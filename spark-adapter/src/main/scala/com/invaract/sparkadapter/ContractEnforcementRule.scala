@@ -433,12 +433,12 @@ object ContractEnforcementRule {
     * infers from), so re-deriving it a second time here would just repeat
     * that match on every analyzed plan the session produces for no reason.
     */
-  private def collectInputSchemas(plan: LogicalPlan, writeQuery: Option[LogicalPlan], declaredInputs: Seq[String]): List[(String, LogicalSchema)] =
-    (
-      // With subqueries: a read inside an IN / EXISTS / scalar subquery is a read like any other.
-      plan.collectWithSubqueries(recognizedRead(declaredInputs)).flatten ++
-        writeQuery.toList.flatMap(_.collectWithSubqueries(recognizedRead(declaredInputs)).flatten)
-    ).distinct.toList.map { case (location, schema) => location -> SparkSchemas.toLogicalSchema(schema) }
+  private def collectInputSchemas(plan: LogicalPlan, writeQuery: Option[LogicalPlan], declaredInputs: Seq[String]): List[(String, LogicalSchema)] = {
+    // With subqueries: a read inside an IN / EXISTS / scalar subquery is a read like any other.
+    val reads: List[(String, StructType)] =
+      (plan :: writeQuery.toList).flatMap(_.collectWithSubqueries(recognizedRead(declaredInputs)).flatten)
+    reads.distinct.map { case (location, schema) => location -> SparkSchemas.toLogicalSchema(schema) }
+  }
 
   /** The format of every recognized read `collectInputSchemas` finds, by the same location, where Spark says what it is
     * (`SparkPlanAdapter.readFormatOf`), for `check.inputFormat`. */
@@ -857,7 +857,7 @@ object ContractEnforcementRule {
       val computed = missing.flatMap { case (name, expression) =>
         scala.util.Try(CatalystSqlParser.parseExpression(expression).transform {
           case u: UnresolvedAttribute => columns.find(_.name.equalsIgnoreCase(u.name)).getOrElse(u)
-        }).toOption.filterNot(_.exists(_.isInstanceOf[UnresolvedAttribute])).map(e => Alias(e, name)())
+        }).toOption.filter(_.collectFirst { case u: UnresolvedAttribute => u }.isEmpty).map(e => Alias(e, name)())
       }
       if (computed.isEmpty) None else Some(Project(columns ++ computed, info.query))
     }
