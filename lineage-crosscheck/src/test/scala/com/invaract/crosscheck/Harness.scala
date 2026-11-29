@@ -66,7 +66,7 @@ object Harness {
 
   /** A contract that declares only the job's output, where it writes: every read is undeclared, as in a job whose
     * contract names only what it produces. Lineage is published for a checked write, so the write must pass. */
-  private def contractFor(job: Job, out: Out): String =
+  private[crosscheck] def contractFor(job: Job, out: Out): String =
     s"""id: ${job.id.replace('-', '_')}
        |version: "1.0.0"
        |outputs:

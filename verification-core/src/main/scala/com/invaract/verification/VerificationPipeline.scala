@@ -62,7 +62,10 @@ final case class CheckedWrite(
     partitioning: Option[WritePartitioning] = None,
     formatOptions: Map[String, Map[String, String]] = Map.empty,
     inputFormats: Map[String, String] = Map.empty,
-    lineagePlan: Option[ir.Plan] = None
+    lineagePlan: Option[ir.Plan] = None,
+    // false when another write the adapter checks names this one's output better, and publishes its lineage: Spark's
+    // CREATE TABLE AS SELECT into a catalog that places the table, which Spark fills with an append that knows where
+    publishLineage: Boolean = true
 )
 
 /** How a write lays out its data: the columns it partitions by, in order (empty when it does not partition), and what an
@@ -145,7 +148,7 @@ object VerificationPipeline {
     requireValidContract(contract, sink, runId, job)
     val checked = write
     val result = evaluateWrite(contract, checked, options, capabilities)
-    publishValidation(contract, result, sink, runId, job, writeKey, if (sink.isEmpty) None else lineageOf(contract, checked, tracesColumns(capabilities)))
+    publishValidation(contract, result, sink, runId, job, writeKey, if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities)))
     if (!result.passed) {
       throw new ContractViolationException(result, explain(contract, checked.plan, result))
     }
@@ -415,7 +418,7 @@ object VerificationPipeline {
       capabilities: Option[AdapterCapabilities],
       job: Option[JobInfo]
   ): Nothing = {
-    publishValidation(contract, result, sink, runId, job, None, if (sink.isEmpty) None else lineageOf(contract, checked, tracesColumns(capabilities)))
+    publishValidation(contract, result, sink, runId, job, None, if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities)))
     throw new ContractViolationException(result, explain(contract, checked.plan, result))
   }
 

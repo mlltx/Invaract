@@ -23,7 +23,8 @@ A write it doesn't recognize is rejected rather than silently passed — see
 | **Hive** | ✅ | ✅ | — | — | Table reads plus multiple write shapes (including `CREATE TABLE ... AS SELECT` and static-partition `INSERT`). Ships with Spark itself, not independently versioned here. |
 | **Avro** | ✅ | ✅ | — | — | Reuses the same generic write recognition as Parquet/CSV — no Avro-specific code needed. |
 | **ClickHouse** | ✅ | ✅ | `DELETE` only | — | `UPDATE`/`MERGE` are not yet translated for this connector. Verified against a real standalone ClickHouse server. |
-| **JDBC** (generic) | ✅ | ✅ | — | — | A table is located as `jdbc:<connection URL>/<table>` whether it is read or written (see [JDBC tables](/reference/contract-format/#jdbc-tables)). Tested against an embedded Derby database. |
+| **Kafka** | ✅ batch and streaming: each topic of `subscribe` or `assign`, or a `subscribePattern` pattern | ✅ batch, and a stream (checked once per micro-batch) | — | Spark's own connector, `spark-sql-kafka-0-10` (for 3.5.9, whose connector is not published, 3.5.8's) | A topic is located as `<bootstrap servers>/<topic>`, format `kafka` (see [Kafka topics](/reference/contract-format/#kafka-topics)). A write with no `topic` option, whose rows choose their topic, is refused. Tested against a real broker in the test process. |
+| **JDBC** (generic) | ✅ | ✅ | — | — | A table is located as `jdbc:<connection URL>/<table>`, read or written, by `dbtable`, by a `query` (each table it reads) or through a JDBC catalog, with the URL's credentials left out (see [JDBC tables](/reference/contract-format/#jdbc-tables)). Tested against an embedded Derby database, and against real PostgreSQL and MySQL servers. |
 
 Parquet, CSV, and JDBC don't support `MERGE`/`UPDATE`/`DELETE` via Spark SQL at all —
 Spark itself rejects those statements before any plan reaches Invaract, so there's
@@ -47,6 +48,7 @@ regardless of which connector issued it:
 | `InsertIntoDataSourceDirCommand` | `INSERT [OVERWRITE] DIRECTORY '<path>' USING <format> SELECT ...` |
 | `CreateDataSourceTableAsSelectCommand` | `df.write.saveAsTable(...)` / `CREATE TABLE ... AS SELECT` against a new table |
 | `WriteToStream` | `df.writeStream...start()`: a Structured Streaming query, checked once when it starts |
+| `WriteToMicroBatchDataSource` (Kafka) | `df.writeStream.format("kafka")...start()`: each micro-batch is checked as a write to its topic, which the stream's own plan does not name |
 | *(the function's own writes)* | `df.writeStream.foreachBatch(f).start()`: the stream itself is not a write; each write `f` makes to a batch is checked as the batch write it is, its input being the files the micro-batch read |
 
 Most new connectors need **zero new recognition code** — any connector built on

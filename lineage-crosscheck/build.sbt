@@ -30,6 +30,7 @@ def supported(key: String): String = {
 }
 val sparkVersion = supported("spark.primary")
 val deltaVersion = supported("delta.primary")
+val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 val icebergVersion = supported("iceberg.primary")
 
 // openlineage-spark 1.55.0 is the release whose spec (2-0-2) verification-core's schema tests vendor; Spline's
@@ -40,6 +41,12 @@ libraryDependencies ++= Seq(
   "io.delta" %% "delta-spark" % deltaVersion % "test",
   "org.apache.iceberg" % "iceberg-spark-runtime-3.5_2.12" % icebergVersion % "test",
   "com.h2database" % "h2" % "2.2.224" % "test",
+  // Kafka jobs: Spark's connector and the in-process broker of its test jar (as spark-adapter's KafkaConnectorSpec uses
+  // it), so a Kafka job runs on any machine without Docker. 3.5.9's connector is not on Maven Central: 3.5.8's runs on it.
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
+  "org.apache.kafka" %% "kafka" % "3.4.1" % "test",
+  "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test",
   "com.invaract" %% "invaract-spark-adapter" % "0.11.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test",

@@ -202,7 +202,11 @@ private[sparkadapter] object WriteCommandSupport {
     case cmd: SaveIntoDataSourceCommand =>
       // The options can hold a password (a JDBC write's), so neither the location nor a message ever shows the map.
       def option(name: String): Option[String] = cmd.options.collectFirst { case (k, v) if k.equalsIgnoreCase(name) => v }
+      val kafka = SparkPlanAdapter.formatOf(cmd.dataSource).contains(KafkaSupport.Format)
       val (location, diagnostic) = (option("path"), option("url"), option("dbtable")) match {
+        case _ if kafka =>
+          val (topic, problem) = KafkaSupport.writeLocation(option)
+          (topic, problem.map(Diagnostic("SaveIntoDataSourceCommand", _)))
         case (Some(path), _, _)          => (path, None)
         case (None, Some(url), Some(tbl)) => (SparkPlanAdapter.jdbcLocation(url, tbl), None)
         case _ =>
@@ -329,7 +333,7 @@ private[sparkadapter] object WriteCommandSupport {
   // writes it with ordinary batch writes - and each of those is checked as the write it is (`isForeachBatch`). Judging
   // the stream itself as a write to a place named "ForeachBatchSink" refused every such stream, under any contract.
   private val writeToStream: PartialFunction[LogicalPlan, WriteCommandInfo] = {
-    case ws: WriteToStream if !isForeachBatchSink(ws.sink) =>
+    case ws: WriteToStream if !isForeachBatchSink(ws.sink) && !KafkaSupport.isSinkTable(ws.sink) =>
       val (location, format, diagnostic) = streamSinkLocationAndFormat(ws)
       WriteCommandInfo(
         location = location,
@@ -373,6 +377,31 @@ private[sparkadapter] object WriteCommandSupport {
   def isForeachBatch(plan: LogicalPlan): Boolean = plan match {
     case ws: WriteToStream => isForeachBatchSink(ws.sink)
     case _                 => false
+  }
+
+  /** Whether `plan` is a stream checked one micro-batch at a time, not when it starts: a stream into `foreachBatch`
+    * (each write its function makes), or into Kafka (`kafkaMicroBatch`: the topic it writes to is in the stream's options,
+    * which reach each micro-batch's plan but not the stream's). */
+  def isCheckedPerBatch(plan: LogicalPlan): Boolean = plan match {
+    case ws: WriteToStream => isForeachBatchSink(ws.sink) || KafkaSupport.isSinkTable(ws.sink)
+    case _                 => false
+  }
+
+  /** A micro-batch of a stream into Kafka (`WriteToMicroBatchDataSource` over the connector's `KafkaTable`): a write to
+    * the topic its options name (`KafkaSupport.writeLocation`), as a batch write to Kafka is. The stream itself is not
+    * judged when it starts (`isCheckedPerBatch`): its plan does not say which topic it writes to. */
+  private val kafkaMicroBatch: PartialFunction[LogicalPlan, WriteCommandInfo] = {
+    case w: org.apache.spark.sql.execution.streaming.sources.WriteToMicroBatchDataSource if KafkaSupport.isSinkTable(w.table) =>
+      def option(name: String): Option[String] = w.writeOptions.collectFirst { case (k, v) if k.equalsIgnoreCase(name) => v }
+      val (location, problem) = KafkaSupport.writeLocation(option)
+      WriteCommandInfo(
+        location = location,
+        query = w.query,
+        format = Some(KafkaSupport.Format),
+        saveMode = Some("append"),
+        outputSchema = w.query.schema,
+        diagnostic = problem.map(Diagnostic("WriteToMicroBatchDataSource", _))
+      )
   }
 
   private def isForeachBatchSink(sink: AnyRef): Boolean = sink.getClass.getSimpleName == "ForeachBatchSink"
@@ -689,6 +718,28 @@ private[sparkadapter] object WriteCommandSupport {
 
   /** The same, for the table a CREATE/REPLACE stages before it commits: the location it was staged with, else its
     * catalog's default. `None` for a table not being created. */
+  /** A DataSourceV2 CREATE or REPLACE TABLE AS SELECT whose new table's location its catalog decides (no `createdAt`:
+    * an Iceberg REST, Hive or Glue catalog, any catalog Invaract cannot compute a layout for). Spark fills the new table
+    * with an append (`AppendData`, which Invaract checks too) that knows where the catalog put it (`stagedTableLocation`,
+    * or the created table's own properties): that write names the output in lineage, not this one, so one table is one
+    * dataset, named where it is stored, as openlineage-spark names it. */
+  private[sparkadapter] def namedByInnerWrite(plan: LogicalPlan): Boolean = plan match {
+    case _: CreateTableAsSelect | _: ReplaceTableAsSelect => combined.lift(plan).exists(_.createdAt.isEmpty)
+    case _                                                 => false
+  }
+
+  /** Where the table a CREATE or REPLACE TABLE AS SELECT made is stored, once it exists: a fresh look-up in its catalog.
+    * `None` for any other plan, or a table that reports no location. */
+  private[sparkadapter] def createdTableLocationAfterCommit(plan: LogicalPlan): Option[String] = {
+    val name = plan match {
+      case c: CreateTableAsSelect  => Some(c.name)
+      case r: ReplaceTableAsSelect => Some(r.name)
+      case _                       => None
+    }
+    name.collect { case ri: ResolvedIdentifier => ri }.flatMap(ri => scala.util.Try(Option(
+      ri.catalog.asInstanceOf[org.apache.spark.sql.connector.catalog.TableCatalog].loadTable(ri.identifier).properties.get("location"))).toOption.flatten)
+  }
+
   private[sparkadapter] def stagedTableLocation(table: NamedRelation): Option[String] = table match {
     case v2: DataSourceV2Relation if v2.table.isInstanceOf[StagedTable] =>
       Option(v2.table.properties.get("location")).orElse(
@@ -1168,8 +1219,28 @@ private[sparkadapter] object WriteCommandSupport {
     * the table's own values, as an Iceberg MERGE (and Spline) counts them. A value a clause copies stays a copy, not a
     * computation. Read through Delta's public clause API (`condition`, `resolvedActions`, each action's
     * `targetColNameParts` and `expr`); `None` when it is not there. An action on a nested field is its top-level
-    * column's: the column keeps its other fields, so the row's own value is one of its sources too.
+    * column's: the column keeps its other fields, so the row's own value is one of its sources too. A column a
+    * schema-evolving MERGE adds is traced the same way, from each clause that assigns it.
     */
+  /** The generated columns of the Delta table at `location` (`GENERATED ALWAYS AS (expression)`), each name with its
+    * expression's SQL, as the table's schema records them (`delta.generationExpression` in a field's metadata). Read by
+    * reflection, as `PartitioningSupport.deltaTablePartitionColumns` reads the log, but from the log's cached snapshot
+    * (`snapshot`), never brought up to date: a generation expression changes only with the table's definition, and this
+    * runs for every Delta write, on the job's thread. `Nil` when there are none, or the log cannot be read. */
+  private[sparkadapter] def deltaGeneratedColumns(location: String): List[(String, String)] =
+    scala.util.Try {
+      val log = Class.forName("org.apache.spark.sql.delta.DeltaLog")
+        .getMethod("forTable", classOf[org.apache.spark.sql.SparkSession], classOf[org.apache.hadoop.fs.Path])
+        .invoke(null, org.apache.spark.sql.SparkSession.active, new org.apache.hadoop.fs.Path(location))
+      val snapshot = log.getClass.getMethod("snapshot").invoke(log)
+      val schema = snapshot.getClass.getMethod("schema").invoke(snapshot).asInstanceOf[org.apache.spark.sql.types.StructType]
+      schema.fields.toList.collect {
+        case f if f.metadata.contains(DeltaGenerationExpression) => f.name -> f.metadata.getString(DeltaGenerationExpression)
+      }
+    }.getOrElse(Nil)
+
+  private val DeltaGenerationExpression = "delta.generationExpression"
+
   private[sparkadapter] def mergeClauses(merge: LogicalPlan, target: LogicalPlan, source: LogicalPlan): Option[LogicalPlan] =
     scala.util.Try {
       import org.apache.spark.sql.catalyst.expressions.{Alias, Coalesce, Expression, Literal, Not, Or}
@@ -1187,22 +1258,29 @@ private[sparkadapter] object WriteCommandSupport {
           )
       }
       val joined = Join(target, source, FullOuter, Some(call[Expression](merge, "condition")), JoinHint.NONE)
+      // The table's columns after the MERGE: its own, then any a schema-evolving MERGE adds (Delta's `migratedSchema`,
+      // under `schema.autoMerge.enabled` or `WITH SCHEMA EVOLUTION`). A row's own value of an added column is null: the
+      // table had none.
+      val added = scala.util.Try(call[Option[org.apache.spark.sql.types.StructType]](merge, "migratedSchema")).toOption.flatten.toList
+        .flatMap(_.fields).filterNot(f => target.output.exists(_.name.equalsIgnoreCase(f.name)))
+      val columns: Seq[(String, Expression)] =
+        target.output.map(c => c.name -> (c: Expression)) ++ added.map(f => f.name -> (Literal(null, f.dataType): Expression))
       def rowsOf(clause: Clause): LogicalPlan = {
-        val columns = target.output.map { column =>
-          val own = clause.actions.filter(_._1.headOption.exists(_.equalsIgnoreCase(column.name)))
-          val value = own.find(_._1.size == 1).map(_._2).getOrElse(
-            if (own.nonEmpty) Coalesce(column +: own.map(_._2))
-            else if (clause.inserts) Literal(null, column.dataType)
-            else column)
-          Alias(value, column.name)()
+        val values = columns.map { case (name, own) =>
+          val assigned = clause.actions.filter(_._1.headOption.exists(_.equalsIgnoreCase(name)))
+          val value = assigned.find(_._1.size == 1).map(_._2).getOrElse(
+            if (assigned.nonEmpty) Coalesce(own +: assigned.map(_._2))
+            else if (clause.inserts) Literal(null, own.dataType)
+            else own)
+          Alias(value, name)()
         }
-        Project(columns, clause.condition.fold(joined: LogicalPlan)(Filter(_, joined)))
+        Project(values, clause.condition.fold(joined: LogicalPlan)(Filter(_, joined)))
       }
       // The rows no clause writes stay as they are, the table's own (an Iceberg MERGE, through Spark's rewrite, writes
       // them back too), but for those a DELETE removes: its condition decides which.
       val deletes = (call[Seq[AnyRef]](merge, "matchedClauses") ++ call[Seq[AnyRef]](merge, "notMatchedBySourceClauses"))
         .filter(isDelete).map(c => call[Option[Expression]](c, "condition").getOrElse(Literal.TrueLiteral))
-      val kept = Project(target.output.map(c => Alias(c, c.name)()), if (deletes.isEmpty) joined else Filter(Not(deletes.reduce(Or)), joined))
+      val kept = Project(columns.map { case (name, own) => Alias(own, name)() }, if (deletes.isEmpty) joined else Filter(Not(deletes.reduce(Or)), joined))
       val written = clauses("matchedClauses", inserts = false) ++ clauses("notMatchedBySourceClauses", inserts = false) ++
         clauses("notMatchedClauses", inserts = true)
       // projected by name, as Spark projects a union it writes: each column is then every branch's, not the first's
@@ -1625,7 +1703,7 @@ private[sparkadapter] object WriteCommandSupport {
     * needs to change.
     */
   val combined: PartialFunction[LogicalPlan, WriteCommandInfo] =
-    insertIntoHadoopFsRelation orElse saveIntoDataSource orElse createDataSourceTableAsSelect orElse writeToStream orElse
+    insertIntoHadoopFsRelation orElse saveIntoDataSource orElse createDataSourceTableAsSelect orElse writeToStream orElse kafkaMicroBatch orElse
       appendData orElse overwriteByExpression orElse overwritePartitionsDynamic orElse replaceTableAsSelect orElse
       createTableAsSelect orElse deltaRowLevelDml orElse dsv2RowLevelWrite orElse deleteFromTable orElse
       createHiveTableAsSelect orElse insertIntoHiveTable orElse insertIntoHiveDir orElse insertIntoDataSourceDir

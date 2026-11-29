@@ -153,7 +153,9 @@ Invaract's own facets, each with a JSON Schema published by the docs site
 
 What is published is configurable, for cost and for privacy: `facets.disabled` (a comma-separated list of facet names,
 for instance `columnLineage,schema`), `schema.maxFields` and `columnLineage.maxFields` (larger schemas and lineage are cut to
-that many fields), `failuresOnly=true` (only runs with a refused write publish at
+that many fields), `columnLineage.nestedFields=true` (a source read out of a struct is the field, by its path,
+`payload.a`, not the struct: opt-in, as no OpenLineage convention for a nested field exists yet and openlineage-spark
+publishes the struct; `ir.Lineage.traceDetailed`'s `nestedFields`), `failuresOnly=true` (only runs with a refused write publish at
 all - for a team that wants lineage tools to show problems only), `emission=perCheck|endOfRun`.
 
 ## 3. Settings
@@ -187,7 +189,7 @@ The configuration file (keys without a prefix):
 | `deadLetter.path` | | a file that keeps what could not be delivered, one event per line, for replay |
 | `maxEventBytes` | `1048576` | an event larger than this sheds `columnLineage`, then `schema`, before it is dropped |
 | `shutdownTimeoutMs` | `5000` | how long the process end waits to close runs and deliver what is queued |
-| `facets.disabled`, `schema.maxFields`, `columnLineage.maxFields`, `failuresOnly`, `emission` | | section 2.4 |
+| `facets.disabled`, `schema.maxFields`, `columnLineage.maxFields`, `columnLineage.nestedFields`, `failuresOnly`, `emission` | | section 2.4 |
 
 A setting that cannot be used (an unknown `transport`, a number that is not one, an `apiKeyEnv` naming a variable that is
 not set when one was asked for explicitly) fails the job at start-up under enforcement, as a broken notification sink
@@ -330,8 +332,9 @@ describes its write, which is why `queue.capacity` defaults to 1,000, not 10,000
 one run per application with what it verified. Both can be on: they are different jobs in the graph (set
 `openLineageNamespace` and `jobName` to keep them apart, or the same `parent` to group them under one orchestrator run),
 and the datasets are the same nodes, since both follow the naming conventions. That is measured, not assumed (section 11):
-on every job of the cross-check corpus the two name every dataset alike, except a table a write creates in a catalog
-(`CREATE TABLE AS SELECT`), which Invaract names by its catalog identifier, as its location does not exist yet.
+on every job of the cross-check corpus the two name every dataset alike, a table a write creates in a catalog
+(`CREATE TABLE AS SELECT`) included: Invaract names it where it is stored, from the catalog's staged table or, for a
+catalog that does not stage its creates, from the catalog once the write has made it (`hive-ctas`).
 
 ## 10. Progress
 
@@ -396,8 +399,8 @@ What the first runs found, and what was done:
 What stays a difference is on the generated page, each with its reason. Most are openlineage-spark reading Spark's
 *optimized* plan (an inferred `isnotnull` filter on every join key; `IN`/`EXISTS` rewritten into semi joins), or a
 reference missing what Invaract follows (subqueries, CTEs, checkpoints, rollup and cube keys, unpivots, a MERGE's clauses,
-the table a DELETE keeps). The page also lists the limits no job measures (a catalog that chooses a new table's location
-itself, a stream's micro-batches, UDF internals, lineage through an RDD).
+the table a DELETE keeps). The page also lists the limits no job measures (a catalog that reports no location for its
+tables, a stream's micro-batches, UDF internals, lineage through an RDD).
 
 A second review, of the corpus itself, by Spark construct, added 69 jobs for the plan shapes most likely to lose lineage:
 names (case, dots, swapped names), plan nodes that rarely appear in tests (hints, typed operations, `observe`, `sample`,
@@ -421,8 +424,14 @@ a gap of Invaract's):
 | Nothing above a streaming watermark was traced (a windowed aggregation, a stream-stream join), nor through `dropDuplicatesWithinWatermark` or `mapGroupsWithState`; nothing through PySpark's `mapInPandas`, `applyInPandas` (grouped, cogrouped, with state) or `mapInArrow`; and a pandas-on-Spark job traced nothing at all (its default index, `AttachDistributedSequence`, was opaque) | missing lineage | each translated (docs/SPARK_ADAPTER.md, "Translation coverage"): a watermark passes through, a deduplication within it is a deduplication, and a Python or stateful function is an opaque `TRANSFORMATION` of every column it is given, its keys grouping the rows |
 | A column a typed `map`, `flatMap`, `mapPartitions` or `mapGroups` function produces, or an RDD-backed DataFrame's (`rdd.toDF`), had no sources | missing lineage | every column the function was given, or the RDD read from its files, typed `TRANSFORMATION` (opaque); for an RDD in a lineage-only plan (`SparkPlanAdapter.translateForLineage`), so enforcement still checks the opaque node |
 | The rows a Delta MERGE leaves were not counted, where an Iceberg MERGE's are (its plan writes them back); a MERGE's `DELETE` clause condition was not reported for Delta | inconsistent lineage | one convention for both formats: the rows no clause touches keep the table's own values (`IDENTITY` from the table), and a `DELETE` condition decides which rows remain (`FILTER`) (`WriteCommandSupport.mergeClauses`, `MergeRows`' `Filter`) |
+| A Delta generated column (`GENERATED ALWAYS AS (amount * 2)`) had no lineage: Delta computes it as it writes, the query does not | missing lineage | traced through its generation expression, read from the table's log (`ContractEnforcementRule.generatedColumnsOf`); corpus job `delta-generated-column`. Neither reference reports it |
+| A column a schema-evolving Delta MERGE adds (`UPDATE SET *`/`INSERT *` from a source with a column the table lacks) had no lineage | missing lineage | traced from each clause that assigns it (`mergeClauses` over `migratedSchema`); corpus job `delta-merge-schema-evolution`. Neither reference reports it |
+| A Spark Kafka read was one dataset (its relation's text, or `kafka` for a stream) and a Kafka write another (`KafkaSourceProvider(no path)`, `KafkaTable`), for enforcement and lineage: a contract could not name a topic, and every topic was one node | wrong datasets | each topic located `<servers>/<topic>`, format `kafka`, on every read and write shape, a stream into Kafka checked per micro-batch (`KafkaSupport`; docs/SPARK_ADAPTER.md, "Kafka topics"); corpus jobs `kafka-*` |
 | A Beam pipeline's Kafka topic (`broker:9092/orders`) named as a URL with the scheme `broker`, and its Pub/Sub topic (`projects/p/topics/t`) as a relative file path | dataset naming | named by the dataset's format as the conventions name them (`OpenLineageNaming.dataset(..., format)`): `kafka://broker:9092`, `orders`; `pubsub`, `topic:p:t` |
 | JDBC tables named otherwise than openlineage-spark names them: a URL with no port had none (`postgres://db`, not `postgres://db:5432`); SQL Server's and Teradata's database properties were left in the namespace; an Oracle thin URL was the namespace itself; Db2, Teradata, MariaDB, Redshift and Trino tables were named as paths (`/sales/orders`); a URL's query swallowed the table | dataset naming | each as openlineage-spark names it (section 2.2), held by `NamingParitySpec` against its `JdbcDatasetUtils` |
+| A table a write created in a catalog that does not stage its creates (the session catalog's Hive CTAS) named by its identifier in the completion event; a V2 CTAS published twice, by its outer command and by the append Spark checks inside it | dataset naming | looked up in its catalog once it exists (`WriteCommandSupport.createdTableLocationAfterCommit`); the outer command publishes no lineage when the inner append does (`CheckedWrite.publishLineage`); corpus job `hive-ctas`, which both references agree with |
+| A streaming query's run showed nothing while it ran: one write's lineage when it started, and no row counts | operability | `StreamingProgressReporter`: a `WriteEvent` for its first micro-batch that wrote rows, then at most one a minute with the rows since, and the rest when it ends (`RUNNING` events with `outputStatistics`) |
+| No PySpark job ran in CI: the Python operators were held only by plan nodes built in Scala | untested | the PySpark corpus (`python/corpus.py`, `PySparkCrossCheckSpec`, CI's `lineage-crosscheck-pyspark`): eleven real PySpark jobs under Invaract, openlineage-spark and Spline, with their own baseline and docs-site page (PySpark Column Lineage Coverage). Neither reference traces a column through a Python UDF or a pandas function |
 | Dataset names for Azure (`abfss://c@a.dfs.core.windows.net/path` named `/path`; `abfs://` and `wasb://` their own namespaces), a trailing `/`, a bucket's root and `hdfs:///` differed from openlineage-spark's | dataset naming | each as openlineage-spark names it (section 2.2), measured against its `FilesystemDatasetUtils` |
 
 It also showed where Invaract reports more than both references (a reliable `checkpoint()`, a cube's keys, an unpivot,
@@ -453,11 +462,11 @@ today, can it hurt a job, and can it be operated. Each finding, and what was don
 | 13 | Safety | Secrets | **Held**: the API key is read from an environment variable named in the settings, never the settings themselves; headers the client or transport set are refused; credentials are stripped from every dataset name, opaque JDBC URLs (`user/password@`, `user=`/`password=` properties) included |
 | 14 | Operability | The publisher's own health is visible only in the log (a summary of dropped, failed and skipped events, at most once a minute) | **Follow-up**: no metrics source (Spark's `MetricsSystem`, a counter an orchestrator can scrape) yet |
 | 15 | Operability | A process killed outright cannot end its run | **Documented**: the backend shows it running; nothing in the process can prevent it |
-| 16 | Operability | A streaming query is checked once, when it starts, so its run carries one write's lineage, not one per micro-batch | **Documented** (as for enforcement, docs/SPARK_ADAPTER.md); the cross-check's `streaming` job shows what is published |
+| 16 | Operability | A streaming query is checked once, when it starts, so its run carries one write's lineage, not one per micro-batch | **Fixed** for liveness: the run gets the rows written while the query runs, at most once a minute (`StreamingProgressReporter`). The lineage stays the start's, as the plan does not change between batches |
 | 17 | Evolution | Invaract's own facets need a versioning rule | **Set**: the schemas are published under a versioned path (`schemas/openlineage/1-0-0/`). A new optional field is a new minor version under a new path (`1-1-0/`); a removed or changed field a new major version; a published version is never edited, so every event's `_schemaURL` keeps validating |
 | 18 | Transports | No Kafka or Kinesis transport, which openlineage-java has | **Follow-up**: HTTP, file and console only; the migration guide says how to reach Kafka meanwhile |
 | 19 | Completeness | A review of the corpus by Spark construct (69 more jobs) found gaps no earlier job measured: a union matched by name, not position; source columns named in the job's case; plan nodes not translated (hints, typed filter, `observe`, `sample`, `offset`, `LATERAL`, `INTERSECT`/`EXCEPT`, Iceberg's `MergeRows`); a read of several paths; Delta UPDATE/DELETE conditions; Iceberg row-level targets named by identifier | **Fixed** (section 11), each held by its corpus job |
-| 20 | Completeness | Typed Dataset operations, RDD-backed DataFrames, streaming watermarks and state, PySpark's pandas and Arrow functions and pandas-on-Spark had no column lineage; Delta and Iceberg MERGEs counted untouched rows differently; object-store and JDBC names differed from openlineage-spark's (Azure, trailing `/`, bucket roots, default ports, database properties, Oracle); a Beam pipeline's Kafka and Pub/Sub topics were misnamed | **Fixed** (section 11). What needs more than a fix (Kafka, PySpark in CI, schema-evolving MERGE, generated columns, connectors and catalogs, tables a catalog places, per-batch streaming events, nested fields) is planned in docs/LINEAGE_PRODUCTION_PLAN.md |
+| 20 | Completeness | Typed Dataset operations, RDD-backed DataFrames, streaming watermarks and state, PySpark's pandas and Arrow functions and pandas-on-Spark had no column lineage; Delta and Iceberg MERGEs counted untouched rows differently; object-store and JDBC names differed from openlineage-spark's (Azure, trailing `/`, bucket roots, default ports, database properties, Oracle); a Beam pipeline's Kafka and Pub/Sub topics were misnamed | **Fixed** (section 11). What needs more than a fix (Kafka, PySpark in CI, schema-evolving MERGE, generated columns, connectors and catalogs, tables a catalog places, per-batch streaming events, nested fields) is planned in docs/LINEAGE_PRODUCTION_PLAN.md, where all but connectors and catalogs and nested fields are now done |
 
 Gates every change to this feature now passes: the OpenLineage 2-0-2 schema on every event, the conformance kit's three
 scenarios on every adapter, mutation testing (at or above 70% on every file changed, section 8), MiMa, coverage, the

@@ -219,8 +219,18 @@ object Lineage {
     * and sort's columns, resolved to the read columns they come from (a filter on a computed column is a filter on
     * what it was computed from). A source is listed once per kind, in plan order.
     */
-  def traceDetailed(plan: Plan, readColumns: Read => Option[Set[String]] = NoReadColumns): DetailedLineage = {
-    val run = new Run(readColumns)
+  def traceDetailed(plan: Plan, readColumns: Read => Option[Set[String]] = NoReadColumns): DetailedLineage =
+    traceDetailed(plan, readColumns, nestedFields = false)
+
+  /** `traceDetailed`, with `nestedFields` saying how a field read out of a struct column is named. Off (`traceDetailed`'s
+    * own form), `payload.a`'s source is the struct column, `payload`, computed. On, when the struct reaches it unchanged
+    * from a read, its source is the field itself, by its path, `payload.a`, copied (a field of a field, `payload.a.b`);
+    * a struct the plan computes is still its columns', computed. A name is then the field's path in its read's schema,
+    * as OpenLineage's nested schema facet implies; no OpenLineage convention for nested fields exists yet, so the form
+    * is opt-in. Indirect lineage follows the same rule: a filter on `payload.a` is a filter on that field.
+    */
+  def traceDetailed(plan: Plan, readColumns: Read => Option[Set[String]], nestedFields: Boolean): DetailedLineage = {
+    val run = new Run(readColumns, nestedFields)
     val columns = (plan match {
       case Write(_, input, _, _, _) => run.dependenciesOfT(input)
       case other                    => run.dependenciesOfT(other)
@@ -285,7 +295,7 @@ object Lineage {
   private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
     matching(name, columns.map(_.name)).flatMap(n => columns.find(_.name == n))
 
-  private final class Run(readColumns: Read => Option[Set[String]]) {
+  private final class Run(readColumns: Read => Option[Set[String]], nestedFields: Boolean) {
     private val outputs = new IdentityMemo[Plan, List[(String, Provenance)]]
     private val scopes = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[Provenance]]]
     private val knownColumns = new IdentityMemo[Plan, Option[List[String]]]
@@ -485,6 +495,15 @@ object Lineage {
       case StructField(struct, field) if builtField(struct, field, input).isDefined =>
         val (value, scope) = builtField(struct, field, input).get
         tailcall(resolveExprT(value, scope))
+      // A field of a struct a read gives unchanged, by its path (opt-in, `traceDetailed`'s `nestedFields`): the field's
+      // own value, copied, not the whole struct's.
+      case StructField(struct, field) if nestedFields =>
+        tailcall(resolveExprT(struct, input)).map { p =>
+          if (p.derivation == DerivationKind.Direct && p.sources.nonEmpty) {
+            def at(ref: ColumnRef) = ref.copy(name = ref.name + "." + field)
+            p.copy(sources = p.sources.map(at), copied = p.copied.map(at))
+          } else combineOperation(List(p))
+        }
       case StructField(struct, _) =>
         // A field projection is a real operation on the struct's own
         // provenance (never Direct, even when the struct itself is), the

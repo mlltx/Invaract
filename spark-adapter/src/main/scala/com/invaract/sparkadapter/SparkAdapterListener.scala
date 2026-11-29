@@ -156,7 +156,9 @@ class SparkAdapterListener(
             },
             operation = info.operation,
             // a table the write created: where it is stored (WriteCommandInfo.createdAt), as the check's lineage names it
-            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(info.createdAt)))),
+            // (and, for one its catalog placed, where the catalog put it, looked up now that it exists)
+            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(info.createdAt)
+              .orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))))),
             partitionColumns = info.partitionColumns,
             datasetType = datasetTypeFor(info.location, info.catalogIdentity),
             job = Some(DryRunReporter.jobInfoOf(qe.sparkSession))

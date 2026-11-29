@@ -246,7 +246,7 @@ private[openlineage] final class OpenLineageMapper(
   }
 
   private def columnLineage(l: WriteLineage): Option[(String, Any)] = {
-    val edges = l.columnLineage
+    val edges = l.columnLineage(settings.columnLineageNestedFields)
     if (edges.isEmpty) None
     else {
       // one input field per source, with every way it reaches the field: a column can be a CASE WHEN's value and its

@@ -49,6 +49,12 @@ final case class WriteLineage(
 
   /** Each output column's sources, then the sources that shape the whole output (filters, joins, grouping keys). */
   lazy val columnLineage: List[ColumnLineageEdge] = plan.fold(List.empty[ColumnLineageEdge])(WriteLineage.trace(_, inputs, output.schema))
+
+  /** `columnLineage`, with `nestedFields` on naming a source read out of a struct column by its path (`payload.a`,
+    * `ir.Lineage.traceDetailed`'s `nestedFields`); off, the same as `columnLineage`. */
+  def columnLineage(nestedFields: Boolean): List[ColumnLineageEdge] =
+    if (!nestedFields) columnLineage
+    else plan.fold(List.empty[ColumnLineageEdge])(WriteLineage.trace(_, inputs, output.schema, nestedFields = true))
 }
 
 object WriteLineage {
@@ -60,7 +66,10 @@ object WriteLineage {
     * does not have (`written`, the output's columns, when known): a MERGE's plan is its source query, whose columns
     * are not all the table's.
     */
-  private[invaract] def trace(plan: ir.Plan, inputs: List[LineageDataset] = Nil, written: Option[LogicalSchema] = None): List[ColumnLineageEdge] = {
+  private[invaract] def trace(plan: ir.Plan, inputs: List[LineageDataset] = Nil, written: Option[LogicalSchema] = None): List[ColumnLineageEdge] =
+    trace(plan, inputs, written, nestedFields = false)
+
+  private[invaract] def trace(plan: ir.Plan, inputs: List[LineageDataset], written: Option[LogicalSchema], nestedFields: Boolean): List[ColumnLineageEdge] = {
     val facts = PlanFacts.of(plan)
     val readLocations = facts.reads.map(_.dataset.location).distinct
     val columnsByLocation = inputs.flatMap(d => d.schema.map(s => d.location -> s.fields.map(_.name).toSet)).toMap
@@ -68,7 +77,7 @@ object WriteLineage {
     def locate(ref: ir.ColumnRef): Option[String] = ref.qualifier.map(facts.locationResolver).filter(readLocations.contains)
     def edge(field: Option[String], source: ir.ColumnRef, transformation: LineageTransformation) =
       locate(source).map(location => ColumnLineageEdge(field, LineageSource(location, source.name), transformation))
-    val lineage = ir.Lineage.traceDetailed(plan, read => columnsByLocation.get(read.dataset.location))
+    val lineage = ir.Lineage.traceDetailed(plan, read => columnsByLocation.get(read.dataset.location), nestedFields)
     val writtenNames = written.map(_.fields.map(_.name.toLowerCase).toSet)
     val columns = lineage.columns.filter(c => writtenNames.forall(_.contains(c.lineage.output.name.toLowerCase))).flatMap { column =>
       val c = column.lineage

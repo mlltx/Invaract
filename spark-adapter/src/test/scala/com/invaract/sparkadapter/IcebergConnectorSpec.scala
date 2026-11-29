@@ -37,6 +37,11 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
       .config("spark.sql.catalog.local", "org.apache.iceberg.spark.SparkCatalog")
       .config("spark.sql.catalog.local.type", "hadoop")
       .config("spark.sql.catalog.local.warehouse", scratchDir.resolve("warehouse").toString)
+      // A catalog that decides where a new table is stored (as Iceberg's REST, Hive and Glue catalogs do), unlike the
+      // Hadoop catalog above, whose layout Invaract can compute: Iceberg's in-memory catalog.
+      .config("spark.sql.catalog.mem", "org.apache.iceberg.spark.SparkCatalog")
+      .config("spark.sql.catalog.mem.catalog-impl", "org.apache.iceberg.inmemory.InMemoryCatalog")
+      .config("spark.sql.catalog.mem.warehouse", scratchDir.resolve("mem_warehouse").toString)
       // add_files/migrate/snapshot need a *default* catalog that can
       // resolve both plain native (non-Iceberg) tables AND Iceberg CALL
       // procedures against the same identifier space - SparkSessionCatalog,
@@ -304,6 +309,47 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
   // A table its own write creates has only its catalog name as the write's location; lineage names it where it will be
   // stored (WriteCommandSupport.createdTableLocation), as openlineage-spark does - the lineage cross-check found it named
   // apart. Each prediction is held to where Iceberg then put the table, compared as OpenLineage names them.
+  // A catalog that decides where a new table is stored (Iceberg's REST, Hive and Glue catalogs; here its in-memory one):
+  // the CREATE TABLE AS SELECT cannot say where before it runs, but the append Spark fills the table with, staged, can.
+  // That append names the output in lineage (the create publishes none), and the write report looks the table up once it
+  // exists: one table, one dataset, where it is stored (docs/LINEAGE_PRODUCTION_PLAN.md, item 6).
+  test("a table a catalog places: lineage names it where the catalog put it, through the append that fills it") {
+    import com.invaract.verification.notification.{ContractValidationEvent, TestNotificationSink}
+    import com.invaract.verification.openlineage.OpenLineageNaming
+    spark.sql("CREATE NAMESPACE IF NOT EXISTS mem.db")
+    capturedPlans.clear()
+    spark.sql("CREATE TABLE mem.db.placed_tbl USING iceberg AS SELECT 1L AS id")
+    val plugin = spark.sessionState.catalogManager.catalog("mem").asInstanceOf[org.apache.spark.sql.connector.catalog.TableCatalog]
+    val stored = plugin.loadTable(org.apache.spark.sql.connector.catalog.Identifier.of(Array("db"), "placed_tbl")).properties.get("location")
+    val ctas = capturedPlans.collectFirst { case p: org.apache.spark.sql.catalyst.plans.logical.CreateTableAsSelect => p }.get
+    val append = capturedPlans.collectFirst { case p: AppendData => p }.get
+    assert(WriteCommandSupport.combined.lift(ctas).get.createdAt.isEmpty, "the create cannot say where before it runs")
+    assert(WriteCommandSupport.combined.lift(append).get.createdAt.contains(stored), "the append it is filled with can")
+    assert(WriteCommandSupport.namedByInnerWrite(ctas) && !WriteCommandSupport.namedByInnerWrite(append))
+    assert(WriteCommandSupport.createdTableLocationAfterCommit(ctas).contains(stored), "once it exists, its catalog says")
+    assert(WriteCommandSupport.createdTableLocationAfterCommit(append).isEmpty, "not a create")
+
+    val sink = new TestNotificationSink
+    val contract = com.invaract.contract.ContractParser.parse(
+      """id: placed
+        |version: "1.0.0"
+        |outputs:
+        |  - { name: out, location: mem/db/placed_tbl }
+        |""".stripMargin)
+    val rule = ContractEnforcementRule.forContract(contract, com.invaract.verification.VerificationOptions(), sink)(spark)
+    rule(ctas); rule(append)
+    val events = sink.events.collect { case e: ContractValidationEvent => e }
+    assert(events.map(_.status) == List("PASSED", "PASSED"), "both are checked")
+    assert(events.head.lineage.isEmpty, "the create publishes no lineage of its own")
+    val output = events(1).lineage.getOrElse(fail("the append publishes the lineage")).output
+    assert(OpenLineageNaming.dataset(output.location, output.catalog, "/") == OpenLineageNaming.dataset(stored), s"$output vs $stored")
+
+    capturedPlans.clear()
+    spark.range(2).writeTo("local.db.placed_by_layout_tbl").create()
+    val computed = capturedPlans.collectFirst { case p: org.apache.spark.sql.catalyst.plans.logical.CreateTableAsSelect => p }.get
+    assert(!WriteCommandSupport.namedByInnerWrite(computed), "a catalog whose layout Invaract computes: the create names it")
+  }
+
   test("a table its own write creates: where it will be stored, as Iceberg then stores it (Hadoop and JDBC catalogs, LOCATION)") {
     import com.invaract.verification.openlineage.OpenLineageNaming
     def stored(catalog: String, namespace: String, table: String): String = {

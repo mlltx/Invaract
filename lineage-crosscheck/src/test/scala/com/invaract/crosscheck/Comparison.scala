@@ -47,8 +47,12 @@ object Comparison {
   * the random part of a Parquet file's name (`part-00000-<uuid>-c000`), which every fixture run writes afresh. */
 object Stable {
   private val partFile = "part-(\\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-c(\\d+)"
-  def apply(s: String, out: String, in: String): String =
-    s.replace(out, "<out>").replace(in, "<in>").replaceAll(partFile, "part-$1-<uuid>-c$2")
+  /** The address of the Kafka broker the Kafka jobs run against (`Fixture.kafka`), a fresh port on every run: `<broker>`. */
+  @volatile var broker: Option[String] = None
+  def apply(s: String, out: String, in: String): String = {
+    val stable = s.replace(out, "<out>").replace(in, "<in>").replaceAll(partFile, "part-$1-<uuid>-c$2")
+    broker.fold(stable)(stable.replace(_, "<broker>"))
+  }
 }
 
 /** What one tool reported about a write, one line per dataset and edge, in the same stable form as the differences:

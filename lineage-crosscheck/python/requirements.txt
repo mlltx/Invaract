@@ -1,0 +1,7 @@
+# The PySpark corpus's Python (PySparkCrossCheckSpec). PySpark is this build's Spark (spark.primary in
+# spark-adapter/src/main/resources/supported-versions.properties); pandas and pyarrow are the newest releases PySpark 3.5's
+# pandas API and Arrow serialization work with (measured: pandas 2.2 and pyarrow 15+ fail, as does numpy 2).
+pyspark==3.5.9
+pandas==2.1.4
+pyarrow==14.0.2
+numpy<2

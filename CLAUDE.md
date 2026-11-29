@@ -92,7 +92,10 @@ don't present it as something external consumers would bind to.
   Invaract's column lineage to them: every difference is fixed or explained in its `Corpus.scala` (as an Invaract gap,
   the other tool's limit, or a convention), Invaract's complete lineage of every job and the exact differences are
   checked in (`crosscheck-baseline.txt`), and docs-site's "Spark Column Lineage Coverage" page (each job's code, its
-  lineage, and why the tools differ) is generated from the run. A change to how Spark plans are translated or traced shows up there:
+  lineage, and why the tools differ) is generated from the run. A PySpark corpus (`python/corpus.py`,
+  `PySparkCrossCheckSpec`, CI's `lineage-crosscheck-pyspark` job) does the same for real PySpark jobs, into
+  `crosscheck-baseline-pyspark.txt` and the "PySpark Column Lineage Coverage" page; locally it needs
+  `INVARACT_CROSSCHECK_PYTHON` (a Python with `python/requirements.txt`) and `INVARACT_CROSSCHECK_JAVA_HOME` (Java 17). A change to how Spark plans are translated or traced shows up there:
   explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11)
 - **Optional extension**: `notification-kafka` (a `NotificationSink`
   publishing to Kafka — see "Notification sinks" in

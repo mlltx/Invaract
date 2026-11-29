@@ -65,6 +65,7 @@ final case class OpenLineageSettings(
     disabledFacets: Set[String] = Set.empty,
     schemaMaxFields: Int = 1000,
     columnLineageMaxFields: Int = 1000,
+    columnLineageNestedFields: Boolean = false,
     failuresOnly: Boolean = false,
     emission: Emission = Emission.PerCheck
 ) {
@@ -84,7 +85,7 @@ object OpenLineageSettings {
     "transport", "url", "endpoint", "apiKeyEnv", "compression", "timeoutMs", "path", "namespace", "jobName",
     "parent.runId", "parent.job.namespace", "parent.job.name", "queue.capacity", "retry.maxAttempts",
     "retry.initialBackoffMs", "retry.maxBackoffMs", "circuit.failures", "circuit.cooldownMs", "deadLetter.path",
-    "maxEventBytes", "shutdownTimeoutMs", "facets.disabled", "schema.maxFields", "columnLineage.maxFields",
+    "maxEventBytes", "shutdownTimeoutMs", "facets.disabled", "schema.maxFields", "columnLineage.maxFields", "columnLineage.nestedFields",
     "failuresOnly", "emission"
   )
 
@@ -202,6 +203,7 @@ object OpenLineageSettings {
       disabledFacets = disabled,
       schemaMaxFields = int("schema.maxFields", 1000, 0),
       columnLineageMaxFields = int("columnLineage.maxFields", 1000, 0),
+      columnLineageNestedFields = flag("columnLineage.nestedFields"),
       failuresOnly = flag("failuresOnly"),
       emission = emission
     )

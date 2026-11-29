@@ -646,6 +646,110 @@ agree
   indirect: only invaract: * <~ file:<out>/out.amount
   indirect: only invaract: * <~ file:<out>/out.id
 
+[delta-merge-schema-evolution invaract]
+  input:  file:<in>/orders
+  input:  file:<out>/out
+  output: file:<out>/out
+  amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
+  amount <- file:<out>/out.amount  [DIRECT/IDENTITY]
+  id <- file:<in>/orders.id  [DIRECT/IDENTITY]
+  id <- file:<out>/out.id  [DIRECT/IDENTITY]
+  status <- file:<in>/orders.status  [DIRECT/IDENTITY]
+  * <~ file:<in>/orders.id  [INDIRECT/JOIN]
+  * <~ file:<out>/out.id  [INDIRECT/JOIN]
+[delta-merge-schema-evolution vs openlineage-spark]
+  direct: only invaract: amount <- file:<out>/out.amount
+  direct: only invaract: id <- file:<out>/out.id
+  direct: only invaract: status <- file:<in>/orders.status
+  indirect: only invaract: * <~ file:<in>/orders.id
+  indirect: only invaract: * <~ file:<out>/out.id
+[delta-merge-schema-evolution vs spline]
+  dependency: only invaract: status <- file:<in>/orders.status
+  indirect: only invaract: * <~ file:<in>/orders.id
+  indirect: only invaract: * <~ file:<out>/out.id
+
+[delta-generated-column invaract]
+  input:  file:<in>/orders
+  output: file:<out>/out
+  amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
+  doubled <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
+  id <- file:<in>/orders.id  [DIRECT/IDENTITY]
+[delta-generated-column vs openlineage-spark]
+  direct: only invaract: doubled <- file:<in>/orders.amount
+[delta-generated-column vs spline]
+  dependency: only invaract: doubled <- file:<in>/orders.amount
+
+[kafka-read invaract]
+  input:  kafka://<broker>:orders
+  output: file:<out>/out
+  amount <- kafka://<broker>:orders.value  [DIRECT/TRANSFORMATION]
+  key <- kafka://<broker>:orders.key  [DIRECT/IDENTITY]
+[kafka-read vs openlineage-spark]
+  direct: only invaract: amount <- kafka://<broker>:orders.value
+  direct: only invaract: key <- kafka://<broker>:orders.key
+[kafka-read vs spline]
+  dependency: only invaract: amount <- kafka://<broker>:orders.value
+  dependency: only invaract: key <- kafka://<broker>:orders.key
+  dependency: only spline: amount <- kafka://:null.value
+  dependency: only spline: key <- kafka://:null.key
+  input: only invaract: kafka://<broker>:orders
+  input: only spline: kafka://:null
+
+[kafka-read-two-topics invaract]
+  input:  kafka://<broker>:orders
+  input:  kafka://<broker>:returns
+  output: file:<out>/out
+  topic <- kafka://<broker>:orders.topic  [DIRECT/IDENTITY]
+  topic <- kafka://<broker>:returns.topic  [DIRECT/IDENTITY]
+  value <- kafka://<broker>:orders.value  [DIRECT/IDENTITY]
+  value <- kafka://<broker>:returns.value  [DIRECT/IDENTITY]
+[kafka-read-two-topics vs openlineage-spark]
+  direct: only invaract: topic <- kafka://<broker>:orders.topic
+  direct: only invaract: topic <- kafka://<broker>:returns.topic
+  direct: only invaract: value <- kafka://<broker>:orders.value
+  direct: only invaract: value <- kafka://<broker>:returns.value
+  input: only invaract: kafka://<broker>:orders
+  input: only invaract: kafka://<broker>:returns
+  input: only openlineage-spark: kafka://<broker>:orders,returns
+[kafka-read-two-topics vs spline]
+  dependency: only invaract: topic <- kafka://<broker>:orders.topic
+  dependency: only invaract: topic <- kafka://<broker>:returns.topic
+  dependency: only invaract: value <- kafka://<broker>:orders.value
+  dependency: only invaract: value <- kafka://<broker>:returns.value
+  dependency: only spline: topic <- kafka://:null.topic
+  dependency: only spline: value <- kafka://:null.value
+  input: only invaract: kafka://<broker>:orders
+  input: only invaract: kafka://<broker>:returns
+  input: only spline: kafka://:null
+
+[kafka-write invaract]
+  input:  file:<in>/orders
+  output: kafka://<broker>:orders_json
+  key <- file:<in>/orders.id  [DIRECT/TRANSFORMATION]
+  value <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
+  value <- file:<in>/orders.id  [DIRECT/TRANSFORMATION]
+[kafka-write vs openlineage-spark]
+  direct: only invaract: key <- file:<in>/orders.id
+  direct: only invaract: value <- file:<in>/orders.amount
+  direct: only invaract: value <- file:<in>/orders.id
+[kafka-write vs spline]
+  output: only invaract: kafka://<broker>:orders_json
+  output: only spline: kafka://:null
+
+[kafka-stream invaract]
+  input:  kafka://<broker>:orders
+  output: kafka://<broker>:orders_upper
+  key <- kafka://<broker>:orders.key  [DIRECT/IDENTITY]
+  value <- kafka://<broker>:orders.value  [DIRECT/TRANSFORMATION]
+[kafka-stream vs openlineage-spark]
+  direct: only invaract: key <- kafka://<broker>:orders.key
+  direct: only invaract: value <- kafka://<broker>:orders.value
+[kafka-stream vs spline]
+  dependency: only invaract: key <- kafka://<broker>:orders.key
+  dependency: only invaract: value <- kafka://<broker>:orders.value
+  input: only invaract: kafka://<broker>:orders
+  output: only invaract: kafka://<broker>:orders_upper
+
 [iceberg-write invaract]
   input:  file:<in>/orders
   output: file:<out>/ice/db/orders_copy
@@ -691,6 +795,16 @@ agree
 [hive-insert vs openlineage-spark]
 agree
 [hive-insert vs spline]
+agree
+
+[hive-ctas invaract]
+  input:  file:<in>/orders
+  output: file:<out>/warehouse/ctas_h
+  doubled <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
+  id <- file:<in>/orders.id  [DIRECT/IDENTITY]
+[hive-ctas vs openlineage-spark]
+agree
+[hive-ctas vs spline]
 agree
 
 [jdbc-input invaract]

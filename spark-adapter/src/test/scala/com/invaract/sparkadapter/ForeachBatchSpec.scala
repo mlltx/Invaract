@@ -149,7 +149,7 @@ class ForeachBatchSpec extends AnyFunSuite {
             .awaitTermination()
         }
       }
-      assert(logged.count(_.contains("a foreachBatch stream is checked through the writes its function makes")) == 1, logged)
+      assert(logged.count(_.contains("a foreachBatch stream, or a stream into Kafka, is checked one micro-batch at a time")) == 1, logged)
     }
   }
 

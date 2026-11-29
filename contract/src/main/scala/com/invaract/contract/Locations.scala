@@ -12,7 +12,9 @@ package com.invaract.contract
   *   - drops a `file:` scheme, which a local-file engine adds to a plain path (`file:/data/x`, `file:///data/x` are `/data/x`);
   *   - lower-cases a URL scheme and folds the spellings of one store into one (`s3a://`, `s3n://` are `s3://`; `abfss://`
   *     is `abfs://`; `wasbs://` is `wasb://`): they name the same objects, through a different client;
-  *   - drops empty and `.` segments, so a repeated `/`, a trailing `/` and a leading `./` change nothing.
+  *   - drops empty and `.` segments, so a repeated `/`, a trailing `/` and a leading `./` change nothing;
+  *   - drops the credentials from a JDBC table's location (`withoutJdbcCredentials`): they say who connects, not which
+  *     table, and are never shown.
   *
   * It leaves case alone (paths and object keys are case-sensitive) and leaves `..` alone (what it climbs out of depends on
   * links the location cannot see).
@@ -28,7 +30,7 @@ object Locations {
   private val SameStore = Map("s3a" -> "s3", "s3n" -> "s3", "abfss" -> "abfs", "wasbs" -> "wasb")
 
   def canonical(location: String): String = {
-    val slashed = location.trim.replace('\\', '/')
+    val slashed = withoutJdbcCredentials(location.trim).replace('\\', '/')
     val local = if (slashed.regionMatches(true, 0, "file:", 0, 5)) slashed.substring(5) else slashed
     local match {
       case UrlScheme(scheme, rest) =>
@@ -37,6 +39,32 @@ object Locations {
       case _ => (if (local.startsWith("/")) "/" else "") + segments(local)
     }
   }
+
+  /** A JDBC location (`jdbc:<connection URL>/<table>`) without the credentials its URL can carry, so a location never
+    * shows a password and a contract names a table without one: a URL's `user:password@`, an Oracle thin URL's
+    * `user/password@`, and a `user`, `username`, `password` or `pwd` property, in a URL's query (`?user=a&ssl=true`) or
+    * among its `;` properties (`;user=a;password=b`), whatever their case. The rest is kept as written. Any other
+    * location is returned as it is.
+    */
+  def withoutJdbcCredentials(location: String): String =
+    if (!location.regionMatches(true, 0, "jdbc:", 0, 5)) location
+    else {
+      val withoutUser = OracleCredentials.replaceAllIn(UserInfo.replaceAllIn(location, "//"), m => scala.util.matching.Regex.quoteReplacement(m.group(1)) + "@")
+      val withoutProperties = CredentialProperty.replaceAllIn(withoutUser, m => if (m.group(1) == "?") "?" else "")
+      DanglingQuery.replaceAllIn(withoutProperties.replace("?&", "?"), "")
+    }
+
+  /** `//user:password@` (or `//user@`) before a host. */
+  private val UserInfo = "//[^/@?;]*@".r
+
+  /** An Oracle thin URL's `user/password@`: what lies between the driver type and the `@`. */
+  private val OracleCredentials = "(?i)(jdbc:oracle:[a-z0-9]+:)[^@/]+/[^@]*@".r
+
+  /** A credential property with its separator; its value runs to the next separator, or to the table (the last `/`). */
+  private val CredentialProperty = "(?i)([?&;])(?:user|username|password|pwd)=[^&;]*?(?=[&;]|/[^/]*$|$)".r
+
+  /** A `?` with nothing left after it. */
+  private val DanglingQuery = "\\?(?=/[^/]*$|$)".r
 
   private def segments(path: String): String = path.split('/').filter(s => s.nonEmpty && s != ".").mkString("/")
 

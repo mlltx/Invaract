@@ -2612,6 +2612,73 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(deletedRows.contains("Filter:s.doubled"), "the DELETE's condition decides which rows are removed")
   }
 
+  test("a column a schema-evolving Delta MERGE adds is traced from each clause that assigns it, and from nothing else") {
+    val tablePath = scratchDir.resolve("merge_evolution_target").toString.replace('\\', '/')
+    val sourcePath = scratchDir.resolve("merge_evolution_source").toString.replace('\\', '/')
+    def reset(): Unit = spark.range(3).withColumn("amount", col("id") * 10).write.format("delta").mode("overwrite")
+      .option("overwriteSchema", "true").save(tablePath)
+    spark.range(4).withColumn("amount", col("id") * 20).withColumn("status", lit("paid")).write.mode("overwrite").parquet(sourcePath)
+    spark.read.parquet(sourcePath).createOrReplaceTempView("merge_evolution_source")
+    def traced(clauses: String, evolve: Boolean): Map[String, Set[String]] = {
+      reset()
+      spark.conf.set("spark.databricks.delta.schema.autoMerge.enabled", evolve.toString)
+      try {
+        capturedPlans.clear()
+        spark.sql(s"MERGE INTO delta.`$tablePath` t USING merge_evolution_source s ON t.id = s.id $clauses").collect()
+      } finally spark.conf.unset("spark.databricks.delta.schema.autoMerge.enabled")
+      val plan = capturedPlans.collectFirst { case p if p.getClass.getSimpleName == "MergeIntoCommand" => p }.getOrElse(fail("no MERGE observed"))
+      val info = WriteCommandSupport.combined.lift(plan).getOrElse(fail("MERGE not recognized"))
+      val lineage = ContractEnforcementRule.lineagePlanOf(info, SparkPlanAdapter.translate(plan).plan, Nil).getOrElse(fail("no lineage plan"))
+      def side(r: com.invaract.ir.ColumnRef) = s"${if (r.qualifier.exists(_.contains("merge_evolution_source")) || r.qualifier.contains("s")) "s" else "t"}.${r.name}"
+      com.invaract.ir.Lineage.traceDetailed(lineage).columns.map(c => c.lineage.output.name -> c.values.map(side)).toMap
+    }
+    val star = traced("WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *", evolve = true)
+    assert(star.keySet == Set("id", "amount", "status"), "the added column is one of the table's")
+    assert(star("status") == Set("s.status"), "assigned by both clauses from the source; the table had no value of its own")
+    assert(star("amount") == Set("t.amount", "s.amount"), "an existing column as before: the rows no clause writes keep theirs")
+    val insertOnly = traced("WHEN MATCHED THEN UPDATE SET t.amount = s.amount WHEN NOT MATCHED THEN INSERT *", evolve = true)
+    assert(insertOnly("status") == Set("s.status"), "the INSERT assigns it; the UPDATE leaves it null, which comes from no column")
+    val unevolved = traced("WHEN MATCHED THEN UPDATE SET t.amount = s.amount WHEN NOT MATCHED THEN INSERT (id, amount) VALUES (s.id, s.amount)", evolve = false)
+    assert(unevolved.keySet == Set("id", "amount"), "no schema evolution: no column added")
+  }
+
+  test("a Delta table's generated column is traced through its generation expression; the checked plan is the query") {
+    io.delta.tables.DeltaTable.createOrReplace(spark).tableName("generated_lineage_tbl").addColumn("id", "BIGINT").addColumn("amount", "BIGINT")
+      .addColumn(io.delta.tables.DeltaTable.columnBuilder("doubled").dataType("BIGINT").generatedAlwaysAs("amount * 2").build())
+      .addColumn(io.delta.tables.DeltaTable.columnBuilder("yr").dataType("INT").generatedAlwaysAs("YEAR(CAST(ID AS TIMESTAMP))").build())
+      .execute()
+    val sourcePath = scratchDir.resolve("generated_lineage_source").toString.replace('\\', '/')
+    spark.range(3).withColumn("amount", col("id") * 10).write.mode("overwrite").parquet(sourcePath)
+    spark.read.parquet(sourcePath).createOrReplaceTempView("generated_lineage_source")
+    def traced(write: => Unit): (Map[String, (Set[String], com.invaract.ir.DerivationKind)], com.invaract.ir.Plan, Option[com.invaract.ir.Plan]) = {
+      capturedPlans.clear()
+      write
+      val plan = capturedPlans.collectFirst { case p if WriteCommandSupport.combined.isDefinedAt(p) => p }.getOrElse(fail("no write observed"))
+      val info = WriteCommandSupport.combined.lift(plan).get
+      val checked = SparkPlanAdapter.translate(plan).plan
+      val lineage = ContractEnforcementRule.lineagePlanOf(info, checked, Nil, Some(plan))
+      val columns = lineage.toList.flatMap(com.invaract.ir.Lineage.traceDetailed(_).columns)
+        .map(c => c.lineage.output.name -> (c.values.map(_.name), c.lineage.derivation)).toMap
+      (columns, checked, lineage)
+    }
+    val (sql, checked, _) = traced(spark.sql("INSERT INTO generated_lineage_tbl (id, amount) SELECT id, amount FROM generated_lineage_source"))
+    assert(sql("doubled") == (Set("amount"), com.invaract.ir.DerivationKind.Computed), "its expression's column, computed")
+    assert(sql("yr") == (Set("id"), com.invaract.ir.DerivationKind.Computed), "a name in another case is the query's column")
+    assert(sql("id") == (Set("id"), com.invaract.ir.DerivationKind.Direct) && sql("amount")._1 == Set("amount"))
+    assert(com.invaract.ir.Lineage.trace(checked).map(_.output.name).toSet == Set("id", "amount"), "checked as before: the query")
+    val location = spark.sql("DESCRIBE DETAIL generated_lineage_tbl").select("location").head.getString(0)
+    val (byPath, _, _) = traced(spark.read.parquet(sourcePath).write.format("delta").mode("append").save(location))
+    assert(byPath("doubled")._1 == Set("amount"), "an append by path too")
+    val (_, _, given) = traced(spark.sql(
+      "INSERT INTO generated_lineage_tbl SELECT id, amount, amount + amount, YEAR(CAST(id AS TIMESTAMP)) FROM generated_lineage_source"))
+    assert(given.isEmpty, "a query that gives the generated columns itself: its own values, and no lineage plan of its own")
+    val (partial, _, _) = traced(spark.sql("INSERT INTO generated_lineage_tbl (id) SELECT id FROM generated_lineage_source"))
+    assert(partial("yr")._1 == Set("id") && !partial.contains("doubled"), "an expression over a column the query does not give is left out")
+    val (plain, _, none) = traced(spark.read.parquet(sourcePath).write.format("delta").mode("overwrite").save(scratchDir.resolve("generated_lineage_plain").toString))
+    assert(none.isEmpty && plain.isEmpty, "a Delta table without generated columns: no lineage plan")
+    assert(WriteCommandSupport.deltaGeneratedColumns(sourcePath).isEmpty, "not a Delta table: none")
+  }
+
   test("a DataFrame built from an RDD is traced, for lineage only, to the files the RDD read; it is checked as the opaque source it is") {
     val sourcePath = scratchDir.resolve("rdd_lineage_source").toString.replace('\\', '/')
     spark.range(3).withColumn("amount", col("id") * 10).write.mode("overwrite").parquet(sourcePath)

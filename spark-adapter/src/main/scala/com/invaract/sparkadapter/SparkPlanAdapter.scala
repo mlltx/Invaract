@@ -96,6 +96,7 @@ import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.datasources.{FileFormat, HadoopFsRelation, LogicalRelation}
+import org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation
 import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
 import org.apache.spark.sql.execution.streaming.StreamingRelation
@@ -373,6 +374,8 @@ private[sparkadapter] object SparkPlanAdapter {
         SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.output.map(_.exprId.id)
       case sr2: StreamingRelationV2 if isBare(sr2.output) =>
         SparkPlanAdapter.streamingRelationV2LocationOf(sr2) -> sr2.output.map(_.exprId.id)
+      case s: StreamingDataSourceV2Relation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+        SparkPlanAdapter.microBatchLocationsOf(s).get.head -> s.output.map(_.exprId.id)
     }
     val fromBareLeaves: Map[Long, String] = disambiguateByKey(bareLeafOccurrences)
 
@@ -406,13 +409,15 @@ private[sparkadapter] object SparkPlanAdapter {
     */
   def locationsOf(lr: LogicalRelation, declaredInputs: Seq[String]): List[String] = lr.relation match {
     case h: HadoopFsRelation if rootsOf(lr, h).nonEmpty => ReadLocations.of(rootsOf(lr, h), declaredInputs)
-    case _                                              => List(locationOf(lr))
+    case other                                          =>
+      jdbcQueryLocationsOf(other).orElse(KafkaSupport.relationLocations(other)).getOrElse(List(locationOf(lr)))
   }
 
   def locationOf(lr: LogicalRelation): String = lr.relation match {
     case h: HadoopFsRelation => rootsOf(lr, h).headOption.getOrElse(lr.relation.toString)
     case other                =>
-      jdbcLocationOf(other).getOrElse(lr.catalogTable.map(_.identifier.toString).getOrElse(lr.relation.toString))
+      jdbcLocationOf(other).orElse(KafkaSupport.relationLocations(other).map(_.head))
+        .getOrElse(lr.catalogTable.map(_.identifier.toString).getOrElse(lr.relation.toString))
   }
 
   /** The paths a file read reads. A micro-batch of a file stream (`foreachBatch`'s DataFrame, or the batch a sink
@@ -467,9 +472,14 @@ private[sparkadapter] object SparkPlanAdapter {
     * `Sink` wrapper (see that case's own doc for why that one *does* need
     * reflection).
     */
-  private[sparkadapter] def tableLocationAndFormat(table: V2Table): (Option[String], Option[String]) = {
-    val props = table.properties()
-    (Option(props.get("location")), Option(props.get("provider")))
+  private[sparkadapter] def tableLocationAndFormat(table: V2Table): (Option[String], Option[String]) = table match {
+    // A table of a JDBC catalog (`JDBCTableCatalog`): located as the same table read or written by `dbtable` is, from
+    // the catalog's connection URL and the table's name in the database (`public.orders`), so the two are one dataset.
+    case jdbc: org.apache.spark.sql.execution.datasources.v2.jdbc.JDBCTable =>
+      (Some(jdbcLocation(jdbc.jdbcOptions.url, (jdbc.ident.namespace :+ jdbc.ident.name).mkString("."))), Some("jdbc"))
+    case _ =>
+      val props = table.properties()
+      (Option(props.get("location")), Option(props.get("provider")))
   }
 
   /** The physical location a legacy V1 `StreamingRelation` (Delta's
@@ -495,21 +505,57 @@ private[sparkadapter] object SparkPlanAdapter {
     * the table reports no `"location"` property (e.g. `rate`, which has
     * no physical location at all).
     */
-  private[sparkadapter] def streamingRelationV2LocationOf(sr: StreamingRelationV2): String =
-    tableLocationAndFormat(sr.table)._1.getOrElse(sr.sourceName)
+  private[sparkadapter] def streamingRelationV2LocationOf(sr: StreamingRelationV2): String = streamingRelationV2LocationsOf(sr).head
+
+  /** Every location a `StreamingRelationV2` reads: each topic of a Kafka source (`KafkaSupport`), else its one location
+    * (`streamingRelationV2LocationOf`'s). Never empty. */
+  private[sparkadapter] def streamingRelationV2LocationsOf(sr: StreamingRelationV2): List[String] =
+    KafkaSupport.streamSourceLocations(sr.sourceName, key => Option(sr.extraOptions.get(key)))
+      .getOrElse(List(tableLocationAndFormat(sr.table)._1.getOrElse(sr.sourceName)))
+
+  /** Every location a micro-batch's DataSourceV2 source reads, when Invaract can name it: each topic of a Kafka source
+    * (`KafkaSupport.microBatchLocations`). `None` for any other source, which stays opaque. */
+  private[sparkadapter] def microBatchLocationsOf(s: StreamingDataSourceV2Relation): Option[List[String]] =
+    KafkaSupport.microBatchLocations(s.stream)
 
   private def jdbcLocationOf(relation: BaseRelation): Option[String] =
-    if (relation.getClass.getSimpleName == "JDBCRelation") {
-      scala.util.Try {
-        val opts = relation.getClass.getMethod("jdbcOptions").invoke(relation).asInstanceOf[JDBCOptions]
-        jdbcLocation(opts.url, opts.tableOrQuery)
-      }.toOption
-    } else None
+    jdbcQueryLocationsOf(relation).map(_.head).orElse(jdbcOptionsOf(relation).map(opts => jdbcLocation(opts.url, opts.tableOrQuery)))
+
+  private def jdbcOptionsOf(relation: BaseRelation): Option[JDBCOptions] =
+    if (relation.getClass.getSimpleName != "JDBCRelation") None
+    else scala.util.Try(relation.getClass.getMethod("jdbcOptions").invoke(relation).asInstanceOf[JDBCOptions]).toOption
+
+  /** The tables a JDBC read by `query` (`format("jdbc").option("query", ...)`) reads, each located as a table read by
+    * `dbtable` is, in the order the query names them: read from the query with Spark's own SQL parser. The database runs
+    * the query, so these are the datasets it reads; a contract declares the tables, not the query. `None` for a read by
+    * `dbtable`, and for a query Spark's parser cannot read (another dialect's SQL), which stays located by its text: no
+    * contract declares that, so under a contract that names its inputs it is reported as an undeclared input.
+    */
+  private[sparkadapter] def jdbcQueryLocationsOf(relation: BaseRelation): Option[List[String]] =
+    jdbcOptionsOf(relation).flatMap { opts =>
+      opts.parameters.get(JDBCOptions.JDBC_QUERY_STRING).flatMap(query => jdbcQueryTables(query).map(_.map(jdbcLocation(opts.url, _))))
+    }
+
+  /** The tables `query` reads, as it names them (`public.orders`), each once, in order; `None` when Spark's SQL parser
+    * cannot read it or it reads no table. A name a `WITH` clause defines is the query's own, not a table. */
+  private[sparkadapter] def jdbcQueryTables(query: String): Option[List[String]] =
+    scala.util.Try(org.apache.spark.sql.catalyst.parser.CatalystSqlParser.parsePlan(query)).toOption.flatMap { parsed =>
+      // every node: children, a WITH clause's queries (inner children) and subqueries in expressions
+      def nodes(p: LogicalPlan): Seq[LogicalPlan] =
+        p +: (p.children ++ p.innerChildren.collect { case c: LogicalPlan => c } ++ p.subqueries).flatMap(nodes)
+      val all = nodes(parsed)
+      val ctes = all.collect { case w: org.apache.spark.sql.catalyst.plans.logical.UnresolvedWith => w.cteRelations.map(_._1.toLowerCase) }.flatten.toSet
+      val tables = all.collect { case r: org.apache.spark.sql.catalyst.analysis.UnresolvedRelation => r.multipartIdentifier }
+        .filterNot(parts => parts.size == 1 && ctes.contains(parts.head.toLowerCase)).map(_.mkString(".")).distinct.toList
+      if (tables.isEmpty) None else Some(tables)
+    }
 
   /** How a JDBC table is located: `jdbc:` + the connection URL + `/` + the table, for a read and a write alike, so a
-    * contract names a table the same way whichever the job does to it.
+    * contract names a table the same way whichever the job does to it. The URL's credentials are left out
+    * (`Locations.withoutJdbcCredentials`): a violation shows the location, and a contract names the table without them.
     */
-  private[sparkadapter] def jdbcLocation(url: String, table: String): String = s"jdbc:$url/$table"
+  private[sparkadapter] def jdbcLocation(url: String, table: String): String =
+    com.invaract.contract.Locations.withoutJdbcCredentials(s"jdbc:$url/$table")
 
   /** The directories of the files `rdd` reads, in the order its lineage reaches them: the parents of the files every
     * file scan (`FileScanRDD`) in its dependencies scans. The walk only follows dependencies (nothing is computed), and
@@ -591,12 +637,14 @@ private[sparkadapter] object SparkPlanAdapter {
         case h: HadoopFsRelation if isDeltaIndex(h)                   => Some("delta")
         case h: HadoopFsRelation                                       => formatOf(h.fileFormat)
         case other if other.getClass.getSimpleName == "JDBCRelation" => Some("jdbc")
+        case other if KafkaSupport.relationLocations(other).isDefined => Some(KafkaSupport.Format)
         case _                                                         => None
       })
     case htr: HiveTableRelation       => Some(htr.tableMeta.provider.getOrElse("hive"))
     case dsv2: DataSourceV2Relation   => tableLocationAndFormat(dsv2.table)._2
     case sr: StreamingRelation        => streamingSourceFormatOf(sr)
     case sr2: StreamingRelationV2     => tableLocationAndFormat(sr2.table)._2.orElse(Option(sr2.sourceName))
+    case s: StreamingDataSourceV2Relation if microBatchLocationsOf(s).isDefined => Some(KafkaSupport.Format)
     case _                            => None
   }
 
@@ -756,6 +804,8 @@ private[sparkadapter] object SparkPlanAdapter {
           // A read of several paths (see the LogicalRelation case): the alias names the read the columns come from.
           case ir.Union((primary: ir.Read) :: extras) if sa.child.isInstanceOf[LogicalRelation] =>
             ir.Union(primary.copy(alias = Some(disambiguatedAliasOf(sa))) :: extras)
+          // A JDBC query's read (see the LogicalRelation case): its columns name no read, so the alias has nothing to name.
+          case queried @ ir.Project(_, _) if sa.child.isInstanceOf[LogicalRelation] => queried
           case other =>
             report(
               "SubqueryAlias",
@@ -769,6 +819,7 @@ private[sparkadapter] object SparkPlanAdapter {
         val usedFallback = lr.relation match {
           case h: HadoopFsRelation => h.location.rootPaths.isEmpty
           case other if other.getClass.getSimpleName == "JDBCRelation" => false
+          case other if KafkaSupport.relationLocations(other).isDefined => false
           case _                    => lr.catalogTable.isEmpty
         }
         if (usedFallback)
@@ -784,7 +835,12 @@ private[sparkadapter] object SparkPlanAdapter {
           bareLeafAliasOf(locations.head, lr.output),
           lr.catalogTable.map(CatalogIdentitySupport.fromCatalogTable)
         )
-        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+        val reads = if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+        // A JDBC query's columns are what the database computes from its tables, which Invaract does not see: each is
+        // opaque, with no source column. Its tables are still the read's datasets.
+        if (SparkPlanAdapter.jdbcQueryLocationsOf(lr.relation).isDefined)
+          ir.Project(reads, lr.output.map(a => ir.NamedExpr(a.name, ir.UDF(None, Nil, Some("a query the database runs")))).toList)
+        else reads
 
       // A real Hive-format catalog table read - confirmed empirically (a
       // real embedded-Derby Hive session, not assumed) to be a genuine,
@@ -841,17 +897,26 @@ private[sparkadapter] object SparkPlanAdapter {
         ir.Read(ir.DatasetRef(srLocation), bareLeafAliasOf(srLocation, sr.output))
 
       case sr2: StreamingRelationV2 =>
-        if (SparkPlanAdapter.tableLocationAndFormat(sr2.table)._1.isEmpty)
+        val locations = SparkPlanAdapter.streamingRelationV2LocationsOf(sr2)
+        if (SparkPlanAdapter.tableLocationAndFormat(sr2.table)._1.isEmpty && KafkaSupport.streamSourceLocations(sr2.sourceName, key => Option(sr2.extraOptions.get(key))).isEmpty)
           report(
             "StreamingRelationV2",
             s"No 'location' property on a '${sr2.sourceName}' streaming source's table; using its source name as a best-effort location"
           )
-        val sr2Location = SparkPlanAdapter.streamingRelationV2LocationOf(sr2)
-        ir.Read(
-          ir.DatasetRef(sr2Location),
-          bareLeafAliasOf(sr2Location, sr2.output),
+        val primary = ir.Read(
+          ir.DatasetRef(locations.head),
+          bareLeafAliasOf(locations.head, sr2.output),
           CatalogIdentitySupport.fromV2Option(sr2.catalog, sr2.identifier)
         )
+        // a Kafka source subscribed to several topics reads each, as a read of several paths does
+        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+
+      // A micro-batch's Kafka source: the topics its stream reads (`KafkaSupport`). Any other micro-batch source stays
+      // opaque, as before.
+      case s: StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+        val locations = SparkPlanAdapter.microBatchLocationsOf(s).get
+        val primary = ir.Read(ir.DatasetRef(locations.head), bareLeafAliasOf(locations.head, s.output))
+        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
 
       // A batch DataSourceV2 catalog read - confirmed empirically (a real
       // Iceberg-enabled session, not assumed) to be the read-side shape

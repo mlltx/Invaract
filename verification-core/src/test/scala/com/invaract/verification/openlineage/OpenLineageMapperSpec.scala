@@ -118,6 +118,21 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(!facetNames(output.get("facets")).contains("columnLineage"), "no column lineage is published rather than an empty one")
   }
 
+  test("columnLineage.nestedFields: a field read out of a struct is named by its path, copied; off, the struct, computed") {
+    val nested = Write(DatasetRef("out/report"), Project(Read(DatasetRef(orders)), List(NamedExpr("id", col("id")),
+      NamedExpr("total", StructField(StructField(col("amount"), "money"), "cents")))), Some("parquet"), Some("overwrite"))
+    def total(s: OpenLineageSettings) = {
+      val input = published(mapper(s), check(plan = nested))(1).get("outputs").get(0).path("facets").path("columnLineage").get("fields").get("total").get("inputFields").get(0)
+      (input.get("field").asText(), input.get("transformations").get(0).get("subtype").asText())
+    }
+    assert(total(settings.copy(columnLineageNestedFields = true)) == (("amount.money.cents", "IDENTITY")))
+    assert(total(settings) == (("amount", "TRANSFORMATION")))
+    val lineage = WriteLineage(LineageDataset("out/x"), Nil, plan = Some(nested))
+    assert(lineage.columnLineage(nestedFields = false) == lineage.columnLineage)
+    assert(lineage.columnLineage(nestedFields = true).map(_.source.field) == List("id", "amount.money.cents"))
+    assert(WriteLineage(LineageDataset("out/x"), Nil).columnLineage(nestedFields = true).isEmpty, "no plan, no lineage")
+  }
+
   private def schemaOf(names: String*) = Some(LogicalSchema(names.toList.map(n => LogicalField(n, StringType))))
 
   test("a read whose columns the adapter reported gives a column only a name it has; one without a schema, any") {

@@ -1,6 +1,7 @@
 # Spark Lineage: Plan for Production-Grade Support
 
-Status: plan. Written after the third review of Invaract's Spark column lineage (docs/OPENLINEAGE.md, section 11). That
+Status: items 1, 2, 3, 4, 6, 7 and 8 are done, and item 5's first step (JDBC against real databases). Each item's
+section starts with what was built and what it was measured against, then the plan as it was written. Written after the third review of Invaract's Spark column lineage (docs/OPENLINEAGE.md, section 11). That
 review closed every gap a fix could close. What is left needs more than a fix: a dependency, a test fixture, a decision
 about a convention, or a design choice that affects enforcement as well as lineage. For each item this document gives:
 
@@ -29,16 +30,16 @@ An item is done when all of these hold. They are the same gates every Spark line
 
 ## Order
 
-| # | Item | Why this order | Size |
-|---|---|---|---|
-| 1 | Kafka (and other non-file streaming sources and sinks) | Wrong for enforcement as well as lineage: every topic is one dataset | M |
-| 2 | PySpark in CI | Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI | M |
-| 3 | Schema-evolving MERGE | A column the MERGE adds has no lineage at all | S |
-| 4 | Generated columns | A generated column has no lineage, though its expression is in the table's metadata | S |
-| 5 | Connectors and catalogs beyond the tested set | Each one is a dataset naming question, and some are enforcement questions too | M per connector, S for naming |
-| 6 | Tables a catalog places | Measured correct for a staging catalog; non-staging catalogs still to confirm | S |
-| 7 | Streaming: lineage per micro-batch | A stream's run carries one write's lineage, not one per batch | M |
-| 8 | Nested-field lineage | Needs a convention OpenLineage does not define yet | M, after a decision |
+| # | Item | Why this order | Size | Status |
+|---|---|---|---|---|
+| 1 | Kafka (and other non-file streaming sources and sinks) | Wrong for enforcement as well as lineage: every topic is one dataset | M | Kafka done; Kinesis, Event Hubs, Pub/Sub Lite to do |
+| 2 | PySpark in CI | Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI | M | Done; UDTF and Spark Connect to do |
+| 3 | Schema-evolving MERGE | A column the MERGE adds has no lineage at all | S | Done (Delta) |
+| 4 | Generated columns | A generated column has no lineage, though its expression is in the table's metadata | S | Done |
+| 5 | Connectors and catalogs beyond the tested set | Each one is a dataset naming question, and some are enforcement questions too | M per connector, S for naming | JDBC done (PostgreSQL, MySQL); the rest to do |
+| 6 | Tables a catalog places | Measured correct for a staging catalog; non-staging catalogs still to confirm | S | Done |
+| 7 | Streaming: lineage per micro-batch | A stream's run carries one write's lineage, not one per batch | M | Done |
+| 8 | Nested-field lineage | Needs a convention OpenLineage does not define yet | M, after a decision | Done, opt-in |
 
 Already closed by the third review, and no longer in this plan:
 
@@ -51,6 +52,42 @@ Already closed by the third review, and no longer in this plan:
 - the naming of Beam's Kafka and Pub/Sub topics.
 
 ## 1. Kafka and other non-file streaming sources and sinks
+
+**Done (Kafka).** `KafkaSupport` (spark-adapter) locates every Kafka read and write per topic, `<bootstrap
+servers>/<topic>`, format `kafka`:
+
+- a batch read (`KafkaRelation`);
+- a stream's source (`StreamingRelationV2`, and `KafkaMicroBatchStream` once the stream runs);
+- a batch write (`SaveIntoDataSourceCommand`);
+- a stream's sink: the micro-batch's `WriteToMicroBatchDataSource`, checked once per batch, since a stream into Kafka
+  carries its topic only in its options.
+
+Two read rules:
+
+- a read of several topics is a `Union` of one read per topic;
+- `assign` names its topics, and `subscribePattern` is read as its pattern.
+
+A write with no `topic` option, whose rows choose their topic, is located at `<each row's topic column>`. No contract
+can declare that location, so under a contract the write is refused, and the refusal says to set the `topic` option.
+The plan's alternative, a contract declaring which topic values are allowed, was not built: no contract field says it
+today.
+
+OpenLineage names a topic `kafka://<first server>`, `<topic>`, as openlineage-spark does.
+
+How it is held:
+
+- `KafkaConnectorSpec`: 14 tests against an in-process broker (`KafkaTestUtils`), enforcement included;
+- corpus jobs `kafka-read`, `kafka-read-two-topics`, `kafka-write` and `kafka-stream`.
+
+Measured against the other tools:
+
+- openlineage-spark names the topic as Invaract does, but gives no column lineage, and names a two-topic read
+  `orders,returns`;
+- Spline names it `kafka://:null`.
+
+Kinesis, Event Hubs and Pub/Sub Lite are not built: their connectors are not in any test classpath yet.
+
+**The plan as written:**
 
 **Today (from the code).** A source read through `StreamingRelationV2` is located by its table's location when the
 table has one, else by the source's short name (`SparkPlanAdapter.streamingRelationV2LocationOf`). Kafka's table has no
@@ -123,6 +160,35 @@ message naming the topic it should declare.
 
 ## 2. PySpark in CI
 
+**Done.** `lineage-crosscheck/python/corpus.py` holds eleven PySpark jobs:
+
+- a Python UDF, a pandas scalar UDF and a pandas grouped-aggregate UDF;
+- `mapInPandas`, `mapInArrow`, `applyInPandas` and a cogroup's `applyInPandas`;
+- pandas-on-Spark, with the default index and with the sequence index;
+- SQL from Python;
+- a `toPandas`/`createDataFrame` round trip.
+
+`PySparkCrossCheckSpec` runs each job in a Python process of its own, with Invaract (the assembled spark-adapter jar),
+openlineage-spark and Spline capturing it. Each job is held to `crosscheck-baseline-pyspark.txt`, and docs-site's
+generated "PySpark Column Lineage Coverage" page comes from the run. CI's `lineage-crosscheck-pyspark` job runs it on
+Linux, with Java 17 for the PySpark process; the Python versions are pinned in `python/requirements.txt`.
+
+Measured: openlineage-spark and Spline give no lineage through a Python UDF or a pandas function; Invaract gives the
+function's input columns.
+
+Two environment facts beyond those below:
+
+- Spline's agent needs `--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED` and commons-configuration 1.10 on
+  the classpath of a PySpark driver;
+- Arrow does not run on Java 21 under Spark 3.5: `DirectByteBuffer(long, int)` is gone.
+
+A Python UDTF and a Spark Connect session are not in the corpus yet:
+
+- UDTFs are Spark 3.5's newest Python API, and few production jobs use them;
+- Spark Connect needs the server started in-process, which is its own fixture.
+
+**The plan as written:**
+
 **Today (measured).** `pyspark_probe.py` ran real PySpark 3.5.9 jobs with Invaract and openlineage-spark both capturing:
 
 | Construct | Invaract | openlineage-spark |
@@ -179,6 +245,14 @@ gated by `changes` like the Scala cross-check.
 
 ## 3. Schema-evolving MERGE
 
+**Done (Delta).** `WriteCommandSupport.mergeClauses` reads `MergeIntoCommand.migratedSchema`, the table's schema after
+the MERGE. A column the MERGE adds gets lineage from each clause that assigns it, and the null rows of a clause that
+does not. Held by the corpus job `delta-merge-schema-evolution` and a `ContractEnforcementRuleSpec` case.
+
+Iceberg's schema-evolving MERGE is not measured yet. Its MERGE is rewritten into a `ReplaceData`/`WriteDelta` whose query already carries the columns it writes.
+
+**The plan as written:**
+
 **Today (measured).** A Delta MERGE with `spark.databricks.delta.schema.autoMerge.enabled` and `UPDATE SET *` /
 `INSERT *` from a source with a column the table lacks (`status`):
 
@@ -214,6 +288,17 @@ The lineage-only plan (`WriteCommandSupport.mergeClauses`) builds each clause's 
 
 ## 4. Generated columns
 
+**Done.** A Delta generated column's lineage is its `delta.generationExpression`'s columns, traced through the query:
+
+- `WriteCommandSupport.deltaGeneratedColumns` reads the expressions from the table's cached snapshot;
+- `ContractEnforcementRule.lineagePlanOf` appends them to the lineage-only plan;
+- an expression that does not parse or resolve leaves the column without lineage.
+
+Held by the corpus job `delta-generated-column`, where openlineage-spark and Spline give the column no lineage, and by
+`ContractEnforcementRuleSpec` cases.
+
+**The plan as written:**
+
 **Today (measured).** A Delta table with `doubled BIGINT GENERATED ALWAYS AS (amount * 2)`, written by `INSERT INTO gen
 (id, amount) SELECT ...`:
 
@@ -246,6 +331,40 @@ having no source.
 **Cost.** Two days.
 
 ## 5. Connectors and catalogs beyond the tested set
+
+**Done: JDBC dialects against real databases (step 1 of the order below).** `JdbcDatabasesSpec` (spark-adapter) runs
+against real PostgreSQL 16 and MySQL 8.0, started as service containers by CI's `jdbc-databases` job. It found and fixed
+three things:
+
+- **Credentials in the connection URL were part of the enforcement location.** A refusal showed them, and a contract
+  had to repeat them. They are now left out (`Locations.withoutJdbcCredentials`, contract), under the rule OpenLineage
+  naming already used. A location that still has them matches the same table.
+- **A read by `query` was located by the query's text.** It is now a read of each table the query names, found with
+  Spark's own SQL parser, tables in a `WITH` clause and a subquery included. The query's columns are opaque: the
+  datasets are known, the column lineage is not. openlineage-spark parses the query for column lineage; doing that
+  needs each table's columns, which Invaract does not read from the database.
+- **A table of a JDBC catalog (`JDBCTableCatalog`) was located by its catalog identifier.** It is now located from the
+  catalog's URL and the table's name, so `INSERT INTO pg.public.orders` and a `dbtable=public.orders` write are one
+  dataset.
+
+The spec also measures:
+
+- reads and writes by `dbtable` (overwrite and append);
+- contract PASS and FAIL;
+- OpenLineage names, as openlineage-spark names them (`postgres://host:5432`, `sales.public.orders`).
+
+The enforcement note below about URL credentials is closed by the first fix. docs/connectors/jdbc.md has the ledger.
+
+Not done yet:
+
+- SQL Server, Oracle and Db2 against real servers. Their naming is held by `NamingParitySpec`; reads and writes are not
+  measured.
+- Hive Metastore and Glue symlinks.
+- BigQuery, Snowflake, Unity Catalog, Nessie, Cassandra, MongoDB and Elasticsearch.
+
+Each needs its connector and a server or emulator, and the `add-spark-connector` survey.
+
+**The plan as written:**
 
 **Today.**
 
@@ -302,6 +421,21 @@ ClickHouse's was.
 
 ## 6. Tables a catalog places
 
+**Done.** Two cases are covered:
+
+- **A catalog that stages its creates**: the location is known when the write is checked. Iceberg's `SparkCatalog`
+  stages every create, whatever catalog backs it: measured for an in-memory catalog (`IcebergConnectorSpec`), and from
+  the code for REST, Hive and Glue.
+- **A catalog that does not stage**, such as the session catalog's Hive CTAS:
+  - `SparkAdapterListener` looks the created table up after the commit
+    (`WriteCommandSupport.createdTableLocationAfterCommit`), so the completion event names it by its location;
+  - a V2 CTAS's inner `AppendData` is the write Spark checks, so the outer command publishes no lineage of its own
+    (`CheckedWrite.publishLineage`). A backend sees one dataset, not two.
+
+The corpus job `hive-ctas` agrees with openlineage-spark and Spline.
+
+**The plan as written:**
+
 **Today (measured).** A CTAS into an Iceberg catalog that chooses where the table is stored (`InMemoryCatalog`, probed
 with `CREATE TABLE mem.db.t USING iceberg AS SELECT ...`): the location is known when the write is checked, through the
 staged table (`createdAt`), and equals the location `DESCRIBE TABLE EXTENDED` reports after the commit. So for a
@@ -336,6 +470,37 @@ compared.
 
 ## 7. Streaming: lineage per micro-batch
 
+**Done.** `StreamingProgressReporter` (spark-adapter), a `StreamingQueryListener`, is installed with the session's sink
+by `InvaractSparkSessionExtension`. For a query it reports:
+
+- its first micro-batch that wrote rows, at once;
+- then at most one `WriteEvent` a minute, carrying the rows written since the last report;
+- the rest when the query ends.
+
+So each row is counted once, and a query with a one-second trigger is reported 60 times an hour, not 3,600. In
+OpenLineage, each report is a `RUNNING` event with `outputStatistics`. The stream is located from its write plan, or,
+into Kafka, from its options. A `foreachBatch` stream's writes are batch writes, already reported as such.
+
+Two things differ from the design below:
+
+- **The interval is fixed at a minute, not a setting.** A neutral setting has to reach every adapter through
+  `ConfigSource`, and Beam and plain Python have no streaming progress to report it for. The minute bounds the event
+  rate whatever the trigger.
+- **The events join the application's run, not one run per query.** That is the run every other event of a Spark job
+  joins (docs/OPENLINEAGE.md), so the run ends when the application does.
+
+Held by `StreamingProgressReporterSpec`, which covers:
+
+- the first batch, then the rest summed;
+- every batch, with no interval;
+- `foreachBatch`;
+- a failing sink;
+- installing twice.
+
+`KafkaConnectorSpec` covers a stream into Kafka.
+
+**The plan as written:**
+
 **Today.** A streaming query is checked once, when it starts, and its run carries that lineage (docs/OPENLINEAGE.md,
 section 12, item 16). That is correct: the plan does not change between batches. But a backend sees no activity while
 the query runs, and no per-batch statistics. openlineage-spark emits an event per micro-batch.
@@ -360,6 +525,40 @@ the query runs, and no per-batch statistics. openlineage-spark emits an event pe
 **Cost.** About a week.
 
 ## 8. Nested-field lineage
+
+**Done, opt-in.** With `columnLineage.nestedFields=true` in the OpenLineage configuration file, a source read out of a
+struct column that reaches the output unchanged is the struct's field, named by its path:
+
+- `payload.city`, an `IDENTITY` copy;
+- a field of a field is `payload.a.b`;
+- a filter on a field is a filter on that field.
+
+Off, the default, the source is the struct column, `TRANSFORMATION`, as openlineage-spark and Spline publish it (the
+corpus's `nested-field` job). It is a key of the OpenLineage configuration file, not a neutral setting: it changes only
+what the OpenLineage sink publishes, on every engine, and the file is already attached through configuration
+(`openLineageConfig`).
+
+The decision behind it:
+
+- OpenLineage defines no form for a nested field: its column lineage facet's `field` is a free string;
+- the path is the form the schema facet's nesting implies;
+- being off by default, a backend that joins on top-level names is unaffected.
+
+What implements it:
+
+- `ir.Lineage.traceDetailed(plan, readColumns, nestedFields)` follows the field when the struct is copied unchanged
+  from a read; a struct the plan computes keeps its columns' lineage;
+- `WriteLineage.columnLineage(nestedFields)` and the OpenLineage mapper pass the setting on.
+
+Held by:
+
+- `DetailedLineageSpec`;
+- `OpenLineageMapperSpec`;
+- `SparkOpenLineageSpec`, a real Spark job with the setting on and off.
+
+Output columns stay top-level, as in every integration.
+
+**The plan as written:**
 
 **Today.**
 

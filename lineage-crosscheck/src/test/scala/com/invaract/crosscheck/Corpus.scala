@@ -63,6 +63,26 @@ final class Fixture(val root: Path) {
   /** orders as a Delta table with two versions: 0 holds the three orders, 1 adds a fourth. */
   val ordersDelta: String = at("orders_delta")
 
+  /** A Kafka broker in this process, started when a Kafka job first needs it: topic `orders` holds the three orders as
+    * JSON, `returns` one more. Stopped when the JVM exits. */
+  lazy val kafka: org.apache.spark.sql.kafka010.KafkaTestUtils = {
+    val broker = new org.apache.spark.sql.kafka010.KafkaTestUtils()
+    broker.setup()
+    sys.addShutdownHook(scala.util.Try(broker.teardown()))
+    Stable.broker = Some(broker.brokerAddress)
+    broker.createTopic("orders", 1)
+    broker.createTopic("returns", 1)
+    broker.sendMessages("orders", Array(
+      """{"id":1,"customer_id":10,"amount":100,"status":"open"}""",
+      """{"id":2,"customer_id":20,"amount":200,"status":"paid"}""",
+      """{"id":3,"customer_id":10,"amount":50,"status":"paid"}"""))
+    broker.sendMessages("returns", Array("""{"id":4,"customer_id":20,"amount":400,"status":"open"}"""))
+    broker
+  }
+  /** A Kafka read of `topics` (`subscribe`), from the earliest message. */
+  def kafkaRead(spark: SparkSession, topics: String): DataFrame =
+    spark.read.format("kafka").option("kafka.bootstrap.servers", kafka.brokerAddress).option("subscribe", topics).load()
+
   def read(spark: SparkSession, path: String): DataFrame = spark.read.parquet(path)
   def orders(spark: SparkSession): DataFrame = read(spark, orders)
   def customers(spark: SparkSession): DataFrame = read(spark, customers)
@@ -302,6 +322,48 @@ object Corpus {
       },
       extensions = delta, conf = deltaConf,
       notes = Map(OLS -> theirs("openlineage-spark does not follow a MERGE's clauses: it reports the amount the INSERT computes (amount * 100) as a copy, does not count the table's own values in the rows no clause writes, and reports no indirect lineage - neither the ON condition, the clause conditions that decide which rows are written, nor the DELETE's condition that decides which are removed."), Spline -> theirs("Spline records no indirect lineage for a MERGE: neither its ON condition, the clause conditions that decide which rows are written, nor the DELETE's condition that decides which are removed."))),
+    Job("delta-merge-schema-evolution", "Delta Lake", "a MERGE with schema evolution adding a column the table lacks (UPDATE SET *, INSERT *)",
+      (s, f, out) => {
+        f.orders(s).limit(0).select("id", "amount").write.format("delta").save(out.at("out"))
+        f.orders(s).select("id", "amount", "status").createOrReplaceTempView("orders")
+        s.conf.set("spark.databricks.delta.schema.autoMerge.enabled", "true")
+        try s.sql(s"MERGE INTO delta.`${out.at("out")}` t USING orders o ON t.id = o.id WHEN MATCHED THEN UPDATE SET * WHEN NOT MATCHED THEN INSERT *")
+        finally s.conf.unset("spark.databricks.delta.schema.autoMerge.enabled")
+      },
+      extensions = delta, conf = deltaConf,
+      notes = Map(OLS -> theirs("openlineage-spark reports no lineage for the column a schema-evolving MERGE adds (status, from the source's status), no indirect lineage for a MERGE (its ON condition), and does not count the rows no clause touches as the table's own values."), Spline -> theirs("Spline reports no lineage for the column a schema-evolving MERGE adds (status), and no indirect lineage for a MERGE (its ON condition)."))),
+    Job("delta-generated-column", "Delta Lake", "an INSERT into a Delta table with a generated column (GENERATED ALWAYS AS amount * 2)",
+      (s, f, out) => {
+        io.delta.tables.DeltaTable.create(s).location(out.at("out")).addColumn("id", "BIGINT").addColumn("amount", "BIGINT")
+          .addColumn(io.delta.tables.DeltaTable.columnBuilder("doubled").dataType("BIGINT").generatedAlwaysAs("amount * 2").build()).execute()
+        f.orders(s).createOrReplaceTempView("orders")
+        s.sql(s"INSERT INTO delta.`${out.at("out")}` (id, amount) SELECT id, amount FROM orders")
+      },
+      extensions = delta, conf = deltaConf,
+      notes = Map(OLS -> theirs("Delta computes a generated column as it writes, from the expression the table's schema records; the query does not compute it. Invaract reads the expression and traces doubled to amount; openlineage-spark reports no lineage for it."), Spline -> theirs("Spline reports no lineage for a generated column either."))),
+    job("kafka-read", "Kafka", "a batch read of a Kafka topic, a field parsed out of each message's value",
+      OLS -> theirs("openlineage-spark names the topic as Invaract does (kafka://<servers>, the topic), but reports no column lineage from a Kafka read: not the key, nor a field parsed out of the message's value."),
+      Spline -> theirs("Spline names a Kafka topic kafka://:null: it reads neither the servers nor the topic from the source's options. Its column dependencies are Invaract's, on that dataset."))((s, f) =>
+      f.kafkaRead(s, "orders").select(col("key"), get_json_object(col("value").cast("string"), "$.amount").as("amount"))),
+    job("kafka-read-two-topics", "Kafka", "a batch read subscribed to two topics",
+      OLS -> theirs("openlineage-spark names a read of two topics as one dataset, orders,returns: the subscribe option as the job wrote it, which is no topic. Invaract reads each topic. openlineage-spark reports no column lineage from a Kafka read either."),
+      Spline -> theirs("Spline names a read of two topics as one dataset, kafka://:null: it reads neither the servers nor the topics from the source's options."))((s, f) =>
+      f.kafkaRead(s, "orders,returns").select(col("topic"), col("value"))),
+    Job("kafka-write", "Kafka", "a batch write of each order, as JSON, to a Kafka topic",
+      (s, f, _) => f.orders(s).select(col("id").cast("string").as("key"), to_json(struct(col("id"), col("amount"))).as("value"))
+        .write.format("kafka").option("kafka.bootstrap.servers", f.kafka.brokerAddress).option("topic", "orders_json").save(),
+      contractLocation = _ => "orders_json",
+      notes = Map(OLS -> theirs("openlineage-spark names the topic as Invaract does, but reports no column lineage into a Kafka write: not the key from id, nor the value built from id and amount."), Spline -> theirs("Spline names the topic it writes kafka://:null: it reads neither the servers nor the topic from the write's options."))),
+    Job("kafka-stream", "Kafka", "a stream from one Kafka topic to another, run once (availableNow)",
+      (s, f, out) => {
+        val q = s.readStream.format("kafka").option("kafka.bootstrap.servers", f.kafka.brokerAddress).option("subscribe", "orders")
+          .option("startingOffsets", "earliest").load().select(col("key"), upper(col("value").cast("string")).as("value"))
+          .writeStream.format("kafka").option("kafka.bootstrap.servers", f.kafka.brokerAddress).option("topic", "orders_upper")
+          .option("checkpointLocation", out.at("checkpoint")).trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow()).start()
+        q.awaitTermination()
+      },
+      contractLocation = _ => "orders_upper",
+      notes = Map(OLS -> theirs("openlineage-spark names both topics as Invaract does, but reports no column lineage for a stream between Kafka topics."), Spline -> theirs("Spline's agent records no lineage for a Structured Streaming query."))),
     Job("iceberg-write", "Apache Iceberg", "an Iceberg table created from a query (writeTo)",
       (s, f, out) => f.orders(s).select(col("id"), col("amount")).writeTo("ice.db.orders_copy").using("iceberg").createOrReplace(),
       contractLocation = _ => "ice.db.orders_copy",
@@ -335,6 +397,17 @@ object Corpus {
         s.sql("INSERT INTO ledger_h SELECT id, amount * 2 FROM orders WHERE status = 'paid'")
       },
       contractLocation = tableLocation("ledger_h"),
+      conf = out => Map(
+        "spark.sql.catalogImplementation" -> "hive",
+        "spark.hadoop.javax.jdo.option.ConnectionURL" -> s"jdbc:derby:;databaseName=${out.at("metastore_db")};create=true"
+      )),
+
+    Job("hive-ctas", "Hive tables", "CREATE TABLE ... STORED AS TEXTFILE AS SELECT: a Hive SerDe table its own write creates",
+      (s, f, out) => {
+        f.orders(s).createOrReplaceTempView("orders")
+        s.sql("CREATE TABLE ctas_h STORED AS TEXTFILE AS SELECT id, amount * 2 AS doubled FROM orders")
+      },
+      contractLocation = tableLocation("ctas_h"),
       conf = out => Map(
         "spark.sql.catalogImplementation" -> "hive",
         "spark.hadoop.javax.jdo.option.ConnectionURL" -> s"jdbc:derby:;databaseName=${out.at("metastore_db")};create=true"

@@ -196,6 +196,37 @@ class DetailedLineageSpec extends AnyFunSuite {
     assert(column(Project(agg, List(NamedExpr("x", StructField(bare("_1"), "id")))), "x").lineage.derivation == DerivationKind.Computed, "an operator that makes its own columns")
   }
 
+  // --- nested fields (opt-in) --------------------------------------------------------------------------------------
+
+  private val withPayload: Read => Option[Set[String]] = r => ordersColumns(r).map(_ + "payload")
+
+  private def nested(plan: Plan, name: String): ColumnDependencies =
+    Lineage.traceDetailed(Write(DatasetRef("out"), plan), withPayload, nestedFields = true).columns.find(_.lineage.output.name == name).get
+
+  test("nested fields on: a field of a struct a read gives unchanged is that field, by its path, copied") {
+    val field = nested(Project(orders, List(NamedExpr("x", StructField(bare("payload"), "a")))), "x")
+    assert(field.values == Set(src("payload.a")) && field.copied == Set(src("payload.a")) && field.transformed.isEmpty)
+    assert(field.lineage.derivation == DerivationKind.Direct && field.lineage.sources == Set(src("payload.a")))
+    val deeper = nested(Project(orders, List(NamedExpr("x", StructField(StructField(bare("payload"), "a"), "b")))), "x")
+    assert(deeper.values == Set(src("payload.a.b")) && deeper.lineage.derivation == DerivationKind.Direct, "a field of a field")
+    val renamed = Project(Project(orders, List(NamedExpr("p", bare("payload")))), List(NamedExpr("x", StructField(bare("p"), "a"))))
+    assert(nested(renamed, "x").values == Set(src("payload.a")), "through a rename: the read's own path")
+    val off = column(Project(orders, List(NamedExpr("x", StructField(bare("payload"), "a")))), "x", withPayload)
+    assert(off.values == Set(src("payload")) && off.lineage.derivation == DerivationKind.Computed, "off (the default): the struct, computed")
+  }
+
+  test("nested fields on: a struct the plan computes, or nothing resolves, is as with them off") {
+    val computed = nested(Project(orders, List(NamedExpr("x", StructField(Function("to_struct", List(bare("id"))), "id")))), "x")
+    assert(computed.values == Set(src("id")) && computed.lineage.derivation == DerivationKind.Computed, "a function's result: its arguments")
+    val unknown = nested(Project(orders, List(NamedExpr("x", StructField(bare("nope"), "a")))), "x")
+    assert(unknown.values.isEmpty && unknown.lineage.derivation == DerivationKind.Constant, "a column no read has")
+    val built = nested(Project(orders, List(NamedExpr("x", StructField(StructConstruct(List("i" -> bare("id"))), "i")))), "x")
+    assert(built.values == Set(src("id")) && built.lineage.derivation == DerivationKind.Direct, "a struct built in the plan: its field's own column")
+    val filtered = Lineage.traceDetailed(Write(DatasetRef("out"), Filter(orders, Comparison(">", StructField(bare("payload"), "a"), Literal(1, "int")))),
+      withPayload, nestedFields = true)
+    assert(filtered.indirect.map(_.source) == List(src("payload.a")), "a filter on a field: on that field")
+  }
+
   test("a qualifier naming another read still rules a read out, whatever its columns") {
     val plan = Project(orders, List(NamedExpr("n", col("name", "customers"))))
     assert(column(plan, "n", ordersColumns).values.isEmpty)

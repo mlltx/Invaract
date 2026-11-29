@@ -223,4 +223,28 @@ class SparkOpenLineageSpec extends AnyFunSuite {
     assert(source.get("field").asText() == "id" && source.get("name").asText().endsWith("/orders"))
     assert(written.get("inputs").elements().asScala.exists(_.get("name").asText().endsWith("/orders")))
   }
+
+  test("columnLineage.nestedFields=true: a column read out of a struct has the struct's field as its source, by its path") {
+    def fieldOf(nested: Boolean): (String, String) = {
+      val dir = Files.createTempDirectory("spark-openlineage-nested")
+      val events = dir.resolve("lineage.jsonl")
+      val config = dir.resolve("openlineage.properties")
+      Files.write(config, s"transport=file\npath=${slashes(events)}\ncolumnLineage.nestedFields=$nested\n".getBytes(StandardCharsets.UTF_8))
+      val spark = SparkSession.builder().master("local[1]").appName("nested").config("spark.ui.enabled", "false")
+        .config("spark.sql.extensions", classOf[InvaractSparkSessionExtension].getName)
+        .config("spark.invaract.openLineageConfig", config.toString).config("spark.invaract.dryRun", "true").getOrCreate()
+      try {
+        spark.range(2).selectExpr("id", "named_struct('city', cast(id as string), 'zip', id) as payload").write.parquet(dir.resolve("events").toString)
+        spark.read.parquet(dir.resolve("events").toString).selectExpr("id", "payload.city as city").write.parquet(dir.resolve("out").toString)
+      } finally spark.stop()
+      val deadline = System.nanoTime() + 30L * 1000000000L
+      def read() = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(json.readTree) else Nil
+      while (!read().exists(_.get("eventType").asText() == "COMPLETE") && System.nanoTime() < deadline) Thread.sleep(50)
+      val output = read().flatMap(_.get("outputs").elements().asScala).find(_.get("name").asText().endsWith("/out")).getOrElse(fail("no write of out"))
+      val source = output.path("facets").path("columnLineage").path("fields").path("city").get("inputFields").get(0)
+      (source.get("field").asText(), source.get("transformations").get(0).get("subtype").asText())
+    }
+    assert(fieldOf(nested = true) == (("payload.city", "IDENTITY")))
+    assert(fieldOf(nested = false) == (("payload", "TRANSFORMATION")), "off, as openlineage-spark publishes it")
+  }
 }

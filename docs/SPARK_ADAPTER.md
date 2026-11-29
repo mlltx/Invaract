@@ -228,6 +228,8 @@ part of).
 | `Generate` (`explode`, `posexplode`, `inline`, ...) | `Generate(input, generator, generatorOutput names, outer)` — it was an opaque `UnknownPlan`, so no column, not even one the generator passes through, could be traced |
 | `Expand` (beneath `ROLLUP`/`CUBE`/`GROUPING SETS`) | `Expand(input, projections, output names)` — it was opaque, so the aggregate above it traced nothing and its grouping id passed for a read column |
 | `LogicalRDD` over a plain RDD (`createDataFrame(rdd)`, `rdd.toDF`) | `UnknownPlan(RDDRelation, ...)` over a `Read` of each directory the RDD's file scans (`FileScanRDD`) read (`scannedDirectories`): what the RDD computes stays opaque, the files it read are its inputs. For lineage only (`translateForLineage`, which `ContractEnforcementRule.lineagePlanOf` uses when the checked plan holds an `RDDRelation`), `Project(<those reads>, <each RDD column> = UDF(None, <every column the scans read>, Some("RDDRelation")))`: each column the RDD produces has every column it read as its sources, typed `TRANSFORMATION`. The checked plan keeps the opaque node, so enforcement is unchanged |
+| A Delta write into a table with generated columns (`GENERATED ALWAYS AS`) the query does not give | for lineage only (`ContractEnforcementRule.generatedColumnsOf`), the query with each generated column appended as its generation expression (`delta.generationExpression`, from the table's cached log snapshot: `WriteCommandSupport.deltaGeneratedColumns`) over the query's columns, matched by name ignoring case: `doubled <- amount`, `TRANSFORMATION`. An expression over a column the query does not give is left out. The checked plan is the query, as before |
+| A Delta MERGE that adds columns (schema evolution: `spark.databricks.delta.schema.autoMerge.enabled`, `WITH SCHEMA EVOLUTION`) | each clause's rows (`WriteCommandSupport.mergeClauses`) over the table's columns after the MERGE (`MergeIntoCommand.migratedSchema`): an added column from each clause that assigns it, null (no source) in a row a clause leaves and in the rows no clause touches |
 | `DeserializeToObject` / `MapElements` / `MapPartitions` / `SerializeFromObject` (typed `map`, `flatMap`, `mapPartitions`) | `Project(input, <each column> = UDF(None, <every column the function was given>, Some(<the node>)))` — what a Scala function computes is not known, so each column it produces depends on every column it was given |
 | `EventTimeWatermark` (`withWatermark`) | transparent pass-through: it marks a column as the event time and changes none (opaque before, so nothing above a watermark, a windowed aggregation or a stream-stream join, was traced) |
 | `DeduplicateWithinWatermark` (`dropDuplicatesWithinWatermark`) | as `Deduplicate`: `Aggregate(input, keys, <each other column its group's first value>)` |
@@ -1184,9 +1186,39 @@ Those files lie inside the stream's source folder, so a contract that declares t
 input is satisfied (`ReadLocations`). Each session builds its own registry, and a stream runs in
 a clone of the job's session with its own rule and registry, which sees both plans.
 
-A non-file source (`rate`, Kafka) has no location: its batches read nothing a contract can
-declare, so the function's write passes a contract that declares no input, and fails one that
-declares the source (`MISSING_INPUT`). `ForeachBatchSpec` records this. `.foreach(writer)`,
+A Kafka source's batches read its topics (`KafkaSupport`, below), which a contract declares like
+any input (`KafkaConnectorSpec`). A source with no location (`rate`, `socket`) reads nothing a
+contract can declare, so the function's write passes a contract that declares no input, and fails
+one that declares the source (`MISSING_INPUT`). `ForeachBatchSpec` records this.
+
+## Kafka topics (`KafkaSupport`)
+
+Spark's Kafka connector (`spark-sql-kafka-0-10`) is located per topic, the way the Beam adapter
+locates `KafkaIO`: `<kafka.bootstrap.servers>/<topic>`, format `kafka`. A contract declares a topic
+alone (`orders`, any cluster) or with its servers (`broker:9092/orders`). OpenLineage names it
+`kafka://<first server>`, `<topic>`, as openlineage-spark does. Before this, every Kafka read was one
+dataset (its relation's text, or the stream's source name `kafka`) and every Kafka write another
+(`KafkaSourceProvider(no path)`, `KafkaTable`), so a contract could not say which topic a job reads
+or writes, and lineage merged every topic into one node.
+
+| Shape | Located at | Read by |
+|---|---|---|
+| batch read (`KafkaRelation`) | each topic of its consumer strategy (`Subscribe`, `Assign`; a `SubscribePattern`'s pattern as it is) | reflection: `strategy`, `sourceOptions` |
+| stream source (`StreamingRelationV2` named `kafka`) | each topic of `subscribe`/`assign`, or `subscribePattern` | the source's options |
+| micro-batch source (`StreamingDataSourceV2Relation` over `KafkaMicroBatchStream`) | the same topics | reflection: the offset reader's `consumerStrategy`, `executorKafkaParams` |
+| batch write (`SaveIntoDataSourceCommand`) | its `topic` option | the command's options |
+| stream write | each micro-batch (`WriteToMicroBatchDataSource` over `KafkaTable`), at its `topic` option | the micro-batch's `writeOptions` |
+
+A read of several topics is a `Union` of one read per topic, as a read of several paths is. The
+stream itself (`WriteToStream` into `KafkaTable`) is not a write (`WriteCommandSupport.isCheckedPerBatch`):
+its plan does not carry the stream's options, so it cannot say which topic it writes to; each
+micro-batch's does. A write with no `topic` option, whose rows choose their topic from a `topic`
+column, is located at `<servers>/<each row's topic column>` with a diagnostic, which no contract
+declares: it is refused. The connector's classes are private to it, so they are matched by class
+name and read by reflection; spark-adapter has no compile-time dependency on it.
+`KafkaConnectorSpec` runs each shape against a real broker (the connector's own test broker,
+`KafkaTestUtils`, in the test JVM: no Docker). Spark 3.5.9's connector is not published on Maven
+Central, so the tests use 3.5.8's (`sparkKafkaVersion` in `build.sbt`). `.foreach(writer)`,
 `console`, `memory` and `noop` streams are still judged as writes, to a place a contract can
 name but no output usually is.
 
@@ -1232,8 +1264,8 @@ ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declare
   the tables under it (H-14), so declaring those works. Answering to the view's name too would
   need an `ir.Read` with two identities: an IR change left for a separate design.
 - **`console`, `memory`, `noop` and `.foreach(writer)` streaming sinks stay refused** under a
-  contract: they have no location a contract could name. A non-file source (`rate`, Kafka) inside
-  `foreachBatch` reads nothing a contract can declare (see "`foreachBatch` streams").
+  contract: they have no location a contract could name. A source with no location (`rate`,
+  `socket`) inside `foreachBatch` reads nothing a contract can declare (see "`foreachBatch` streams").
 - **Sensitivity tags are reported, not enforced** (the contract format reference says so).
 - **Not exercised for the table statements** (`DestructiveDdlSupport`, `SchemaDdlSupport`): Spark
   Connect, the Iceberg forms (covered by construction where a catalyst class such as

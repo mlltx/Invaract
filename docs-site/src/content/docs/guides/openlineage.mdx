@@ -123,6 +123,19 @@ A refused write appears too, so a broken run is visible in the graph, not missin
 facet is `FAILED` with the violations, the `dataQualityAssertions` facet lists each one as a failed assertion, and the run
 ends `FAIL` with an `errorMessage` facet giving the reason.
 
+### Streaming queries
+
+A Spark streaming query is checked once, when it starts; its plan does not change between micro-batches. While it runs,
+Invaract adds `RUNNING` events to the application's run, each with an `outputStatistics` facet giving how many rows the
+stream wrote:
+
+- the first micro-batch that writes rows is reported as soon as it ends;
+- after that, at most one event a minute, with the rows written since the last one;
+- when the query stops, a last event with the rest.
+
+Each row is counted once, so a stream with a one-second trigger sends about 60 events an hour, not 3,600. A
+`foreachBatch` stream's writes are ordinary batch writes, so each write is reported as it completes.
+
 ### What each facet holds
 
 | Facet | On | Holds |
@@ -213,6 +226,7 @@ jobName=orders_daily
 | `facets.disabled` | | comma-separated facets to leave out, by the names in [the facet table](#what-each-facet-holds) |
 | `schema.maxFields` | `1000` | at most this many columns in a `schema` facet |
 | `columnLineage.maxFields` | `1000` | at most this many output columns in a `columnLineage` facet |
+| `columnLineage.nestedFields` | `false` | `true`: a column read out of a struct (`payload.city`) has the struct's field as its source, named by its path (`field: "payload.city"`, an `IDENTITY` copy). With `false`, the source is the whole struct column (`payload`, a `TRANSFORMATION`), which is what `openlineage-spark` publishes. OpenLineage defines no form for a nested field yet, so check that your lineage backend joins on the path before turning it on |
 | `emission` | `perCheck` | `perCheck`: an event per write; `endOfRun`: only `START` and the terminal event, carrying every dataset the run saw |
 | `failuresOnly` | `false` | `true`: publish a run only if a write in it was refused |
 | `queue.capacity` | `1000` | events waiting to be sent; beyond it the newest are dropped, counted and logged |
@@ -271,16 +285,22 @@ lists each construct (projections, conditions, joins, aggregates, windows, rollu
 UDFs, catalog tables, Delta Lake `MERGE`, Iceberg, Hive, JDBC, RDDs, streaming), whether the three agree, and why not where
 they differ. For each job it shows the code and the lineage Invaract publishes for it, so you can check it, and the steps
 to run the comparison yourself. It also lists what Invaract captures that the other tools miss, and its known limits.
+[PySpark Column Lineage Coverage](/reference/pyspark-column-lineage/) does the same for PySpark jobs, which run Python
+code that neither reference tool traces: Python UDFs, pandas UDFs, `mapInPandas`, `applyInPandas` and pandas-on-Spark.
 
 ## Alongside openlineage-spark
 
 The `openlineage-spark` integration publishes one run per Spark SQL query, with the plan's lineage as Spark sees it.
 Invaract publishes one run per application, with what it checked. Both can be on: they are different jobs in the graph, and
 the datasets are the same nodes, measured on every job of the coverage corpus. A table a write creates (`CREATE TABLE AS
-SELECT`, `writeTo(...).create()`) is named by where it will be stored, as `openlineage-spark` names it, when Spark's
-configuration says where that is: a `LOCATION`, the session catalog, or an Iceberg Hadoop or JDBC catalog. In a catalog
-that chooses the location itself when it creates the table, such as an Iceberg Hive, REST or Glue catalog, Invaract names
-the table by its catalog identifier. Set `openLineageNamespace` or
+SELECT`, `writeTo(...).create()`) is named by where it is stored, as `openlineage-spark` names it. Invaract takes the
+location from the first of these that gives it:
+
+- Spark's configuration;
+- the catalog, when it stages the create (every Iceberg catalog does);
+- the catalog once the write has made the table.
+
+A table in a catalog that reports no location is named by its catalog identifier. Set `openLineageNamespace` or
 `jobName` to keep them apart, or the same parent run to group them under one orchestrator run.
 
 ## What's next

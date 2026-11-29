@@ -121,6 +121,7 @@ export default defineConfig({
 						{ label: 'Python Package API', slug: 'reference/python-api' },
 						{ label: 'Connector Support', slug: 'reference/connector-support' },
 						{ label: 'Spark Column Lineage Coverage', slug: 'reference/spark-column-lineage' },
+						{ label: 'PySpark Column Lineage Coverage', slug: 'reference/pyspark-column-lineage' },
 						{ label: 'Engine Version Support', slug: 'reference/spark-version-support' },
 						{ label: 'Engine Capabilities', slug: 'reference/engine-capabilities' },
 						{ label: 'Violation Types', slug: 'reference/violation-types' },
