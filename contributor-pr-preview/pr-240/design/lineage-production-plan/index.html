@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar class="astro-g5ptsecz"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Spark Lineage: Plan for Production-Grade Support | Invaract (Contributor Docs)</title><link rel="canonical" href="https://mlltx.github.io/Invaract/contributor-pr-preview/pr-240/design/lineage-production-plan/"/><link rel="sitemap" href="/Invaract/contributor-pr-preview/pr-240/sitemap-index.xml"/><link rel="shortcut icon" href="/Invaract/contributor-pr-preview/pr-240/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.11"/><meta name="generator" content="Starlight v0.42.11"/><meta property="og:title" content="Spark Lineage: Plan for Production-Grade Support"/><meta property="og:type" content="article"/><meta property="og:url" content="https://mlltx.github.io/Invaract/contributor-pr-preview/pr-240/design/lineage-production-plan/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Status: plan. Written after the third review of Invaract's Spark column lineage (docs/OPENLINEAGE.md, section 11). That review closed every gap a fix co..."/><meta property="og:site_name" content="Invaract (Contributor Docs)"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Status: plan. Written after the third review of Invaract's Spark column lineage (docs/OPENLINEAGE.md, section 11). That review closed every gap a fix co..."/><script>
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar class="astro-g5ptsecz"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Spark Lineage: Plan for Production-Grade Support | Invaract (Contributor Docs)</title><link rel="canonical" href="https://mlltx.github.io/Invaract/contributor-pr-preview/pr-240/design/lineage-production-plan/"/><link rel="sitemap" href="/Invaract/contributor-pr-preview/pr-240/sitemap-index.xml"/><link rel="shortcut icon" href="/Invaract/contributor-pr-preview/pr-240/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.11"/><meta name="generator" content="Starlight v0.42.11"/><meta property="og:title" content="Spark Lineage: Plan for Production-Grade Support"/><meta property="og:type" content="article"/><meta property="og:url" content="https://mlltx.github.io/Invaract/contributor-pr-preview/pr-240/design/lineage-production-plan/"/><meta property="og:locale" content="en"/><meta property="og:description" content="Status: items 1, 2, 3, 4, 6, 7 and 8 are done, and item 5's first step (JDBC against real databases). Each item's section starts with what was built and..."/><meta property="og:site_name" content="Invaract (Contributor Docs)"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="Status: items 1, 2, 3, 4, 6, 7 and 8 are done, and item 5's first step (JDBC against real databases). Each item's section starts with what was built and..."/><script>
 	window.StarlightThemeProvider = (() => {
 		const storedTheme =
 			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
@@ -74,7 +74,8 @@
 </script></div></div></div></sl-sidebar-pane></nav><div class="main-frame astro-yntsjkba"><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex astro-lrzkfocr"><aside class="right-sidebar-container print:hidden astro-lrzkfocr"><div class="right-sidebar astro-lrzkfocr"><div class="lg:sl-hidden astro-qok35upx"><mobile-starlight-toc data-min-h="2" data-max-h="3" class="astro-66cqc7ze"><nav aria-labelledby="starlight__on-this-page--mobile" class="astro-66cqc7ze"><details id="starlight__mobile-toc" class="astro-66cqc7ze"><summary id="starlight__on-this-page--mobile" class="sl-flex astro-66cqc7ze"><span class="toggle sl-flex astro-66cqc7ze">On this page<svg aria-hidden="true" class="caret astro-66cqc7ze astro-hkc32dio" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;"><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current astro-66cqc7ze"></span></summary><div class="dropdown astro-66cqc7ze"><ul class="isMobile astro-jugkfwgx" style="--depth: 0;"><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#_top" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">Overview</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#what-production-grade-means-here" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">What production grade means here</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#order" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">Order</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#1-kafka-and-other-non-file-streaming-sources-and-sinks" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">1. Kafka and other non-file streaming sources and sinks</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#2-pyspark-in-ci" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">2. PySpark in CI</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#3-schema-evolving-merge" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">3. Schema-evolving MERGE</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#4-generated-columns" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">4. Generated columns</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#5-connectors-and-catalogs-beyond-the-tested-set" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">5. Connectors and catalogs beyond the tested set</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#6-tables-a-catalog-places" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">6. Tables a catalog places</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#7-streaming-lineage-per-micro-batch" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">7. Streaming: lineage per micro-batch</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#8-nested-field-lineage" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">8. Nested-field lineage</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/Invaract/contributor-pr-preview/pr-240/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block astro-qok35upx"><div class="sl-container astro-qok35upx"><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul class="astro-jugkfwgx" style="--depth: 0;"><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#_top" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">Overview</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#what-production-grade-means-here" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">What production grade means here</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#order" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">Order</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#1-kafka-and-other-non-file-streaming-sources-and-sinks" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">1. Kafka and other non-file streaming sources and sinks</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#2-pyspark-in-ci" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">2. PySpark in CI</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#3-schema-evolving-merge" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">3. Schema-evolving MERGE</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#4-generated-columns" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">4. Generated columns</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#5-connectors-and-catalogs-beyond-the-tested-set" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">5. Connectors and catalogs beyond the tested set</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#6-tables-a-catalog-places" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">6. Tables a catalog places</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#7-streaming-lineage-per-micro-batch" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">7. Streaming: lineage per micro-batch</span></a></li><li style="--depth: 0;" class="astro-jugkfwgx"><a href="#8-nested-field-lineage" style="--depth: 0;" class="astro-jugkfwgx"><span style="--depth: 0;" class="astro-jugkfwgx">8. Nested-field lineage</span></a></li></ul></nav></starlight-toc><script type="module" src="/Invaract/contributor-pr-preview/pr-240/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane astro-lrzkfocr"><main data-pagefind-body class="astro-g5ptsecz" lang="en" dir="ltr"><div class="content-panel astro-a7po4psb"><div class="sl-container astro-a7po4psb"><h1 id="_top" class="astro-bebwqqxs">Spark Lineage: Plan for Production-Grade Support</h1></div></div><div class="content-panel astro-a7po4psb"><div class="sl-container astro-a7po4psb"><div class="sl-markdown-content"><!-- GENERATED FILE — do not edit. Source: docs/LINEAGE_PRODUCTION_PLAN.md. Regenerate with
      `npm run sync` in contributor-docs/, or just run the build/dev
      scripts, which do it automatically. -->
-<p>Status: plan. Written after the third review of Invaract’s Spark column lineage (docs/OPENLINEAGE.md, section 11). That
+<p>Status: items 1, 2, 3, 4, 6, 7 and 8 are done, and item 5’s first step (JDBC against real databases). Each item’s
+section starts with what was built and what it was measured against, then the plan as it was written. Written after the third review of Invaract’s Spark column lineage (docs/OPENLINEAGE.md, section 11). That
 review closed every gap a fix could close. What is left needs more than a fix: a dependency, a test fixture, a decision
 about a convention, or a design choice that affects enforcement as well as lineage. For each item this document gives:</p>
 <ul>
@@ -159,7 +160,16 @@ fails closed: a contract can declare the dataset, and a write Invaract cannot pl
 
 
 
-<table><thead><tr><th>#</th><th>Item</th><th>Why this order</th><th>Size</th></tr></thead><tbody><tr><td>1</td><td>Kafka (and other non-file streaming sources and sinks)</td><td>Wrong for enforcement as well as lineage: every topic is one dataset</td><td>M</td></tr><tr><td>2</td><td>PySpark in CI</td><td>Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI</td><td>M</td></tr><tr><td>3</td><td>Schema-evolving MERGE</td><td>A column the MERGE adds has no lineage at all</td><td>S</td></tr><tr><td>4</td><td>Generated columns</td><td>A generated column has no lineage, though its expression is in the table’s metadata</td><td>S</td></tr><tr><td>5</td><td>Connectors and catalogs beyond the tested set</td><td>Each one is a dataset naming question, and some are enforcement questions too</td><td>M per connector, S for naming</td></tr><tr><td>6</td><td>Tables a catalog places</td><td>Measured correct for a staging catalog; non-staging catalogs still to confirm</td><td>S</td></tr><tr><td>7</td><td>Streaming: lineage per micro-batch</td><td>A stream’s run carries one write’s lineage, not one per batch</td><td>M</td></tr><tr><td>8</td><td>Nested-field lineage</td><td>Needs a convention OpenLineage does not define yet</td><td>M, after a decision</td></tr></tbody></table>
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>#</th><th>Item</th><th>Why this order</th><th>Size</th><th>Status</th></tr></thead><tbody><tr><td>1</td><td>Kafka (and other non-file streaming sources and sinks)</td><td>Wrong for enforcement as well as lineage: every topic is one dataset</td><td>M</td><td>Kafka done; Kinesis, Event Hubs, Pub/Sub Lite to do</td></tr><tr><td>2</td><td>PySpark in CI</td><td>Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI</td><td>M</td><td>Done; UDTF and Spark Connect to do</td></tr><tr><td>3</td><td>Schema-evolving MERGE</td><td>A column the MERGE adds has no lineage at all</td><td>S</td><td>Done (Delta)</td></tr><tr><td>4</td><td>Generated columns</td><td>A generated column has no lineage, though its expression is in the table’s metadata</td><td>S</td><td>Done</td></tr><tr><td>5</td><td>Connectors and catalogs beyond the tested set</td><td>Each one is a dataset naming question, and some are enforcement questions too</td><td>M per connector, S for naming</td><td>JDBC done (PostgreSQL, MySQL); the rest to do</td></tr><tr><td>6</td><td>Tables a catalog places</td><td>Measured correct for a staging catalog; non-staging catalogs still to confirm</td><td>S</td><td>Done</td></tr><tr><td>7</td><td>Streaming: lineage per micro-batch</td><td>A stream’s run carries one write’s lineage, not one per batch</td><td>M</td><td>Done</td></tr><tr><td>8</td><td>Nested-field lineage</td><td>Needs a convention OpenLineage does not define yet</td><td>M, after a decision</td><td>Done, opt-in</td></tr></tbody></table>
 <p>Already closed by the third review, and no longer in this plan:</p>
 <ul>
 <li>PySpark’s pandas and Arrow operators, and pandas-on-Spark’s default index (<code dir="auto">AttachDistributedSequence</code>, which hid
@@ -171,6 +181,37 @@ every pandas-on-Spark job);</li>
 <li>the naming of Beam’s Kafka and Pub/Sub topics.</li>
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="1-kafka-and-other-non-file-streaming-sources-and-sinks">1. Kafka and other non-file streaming sources and sinks</h2><a class="sl-anchor-link" href="#1-kafka-and-other-non-file-streaming-sources-and-sinks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “1. Kafka and other non-file streaming sources and sinks”</span></a></div>
+<p><strong>Done (Kafka).</strong> <code dir="auto">KafkaSupport</code> (spark-adapter) locates every Kafka read and write per topic, <code dir="auto">&#x3C;bootstrap servers>/&#x3C;topic></code>, format <code dir="auto">kafka</code>:</p>
+<ul>
+<li>a batch read (<code dir="auto">KafkaRelation</code>);</li>
+<li>a stream’s source (<code dir="auto">StreamingRelationV2</code>, and <code dir="auto">KafkaMicroBatchStream</code> once the stream runs);</li>
+<li>a batch write (<code dir="auto">SaveIntoDataSourceCommand</code>);</li>
+<li>a stream’s sink: the micro-batch’s <code dir="auto">WriteToMicroBatchDataSource</code>, checked once per batch, since a stream into Kafka
+carries its topic only in its options.</li>
+</ul>
+<p>Two read rules:</p>
+<ul>
+<li>a read of several topics is a <code dir="auto">Union</code> of one read per topic;</li>
+<li><code dir="auto">assign</code> names its topics, and <code dir="auto">subscribePattern</code> is read as its pattern.</li>
+</ul>
+<p>A write with no <code dir="auto">topic</code> option, whose rows choose their topic, is located at <code dir="auto">&#x3C;each row's topic column></code>. No contract
+can declare that location, so under a contract the write is refused, and the refusal says to set the <code dir="auto">topic</code> option.
+The plan’s alternative, a contract declaring which topic values are allowed, was not built: no contract field says it
+today.</p>
+<p>OpenLineage names a topic <code dir="auto">kafka://&#x3C;first server></code>, <code dir="auto">&#x3C;topic></code>, as openlineage-spark does.</p>
+<p>How it is held:</p>
+<ul>
+<li><code dir="auto">KafkaConnectorSpec</code>: 14 tests against an in-process broker (<code dir="auto">KafkaTestUtils</code>), enforcement included;</li>
+<li>corpus jobs <code dir="auto">kafka-read</code>, <code dir="auto">kafka-read-two-topics</code>, <code dir="auto">kafka-write</code> and <code dir="auto">kafka-stream</code>.</li>
+</ul>
+<p>Measured against the other tools:</p>
+<ul>
+<li>openlineage-spark names the topic as Invaract does, but gives no column lineage, and names a two-topic read
+<code dir="auto">orders,returns</code>;</li>
+<li>Spline names it <code dir="auto">kafka://:null</code>.</li>
+</ul>
+<p>Kinesis, Event Hubs and Pub/Sub Lite are not built: their connectors are not in any test classpath yet.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today (from the code).</strong> A source read through <code dir="auto">StreamingRelationV2</code> is located by its table’s location when the
 table has one, else by the source’s short name (<code dir="auto">SparkPlanAdapter.streamingRelationV2LocationOf</code>). Kafka’s table has no
 location, so every Kafka source in every job is the one dataset <code dir="auto">kafka</code>:</p>
@@ -247,6 +288,32 @@ and Windows CI legs too) as test dependencies of spark-adapter and lineage-cross
 today must name its topic. The migration guide and the connector table say so, and the old form is refused with a
 message naming the topic it should declare.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="2-pyspark-in-ci">2. PySpark in CI</h2><a class="sl-anchor-link" href="#2-pyspark-in-ci"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “2. PySpark in CI”</span></a></div>
+<p><strong>Done.</strong> <code dir="auto">lineage-crosscheck/python/corpus.py</code> holds eleven PySpark jobs:</p>
+<ul>
+<li>a Python UDF, a pandas scalar UDF and a pandas grouped-aggregate UDF;</li>
+<li><code dir="auto">mapInPandas</code>, <code dir="auto">mapInArrow</code>, <code dir="auto">applyInPandas</code> and a cogroup’s <code dir="auto">applyInPandas</code>;</li>
+<li>pandas-on-Spark, with the default index and with the sequence index;</li>
+<li>SQL from Python;</li>
+<li>a <code dir="auto">toPandas</code>/<code dir="auto">createDataFrame</code> round trip.</li>
+</ul>
+<p><code dir="auto">PySparkCrossCheckSpec</code> runs each job in a Python process of its own, with Invaract (the assembled spark-adapter jar),
+openlineage-spark and Spline capturing it. Each job is held to <code dir="auto">crosscheck-baseline-pyspark.txt</code>, and docs-site’s
+generated “PySpark Column Lineage Coverage” page comes from the run. CI’s <code dir="auto">lineage-crosscheck-pyspark</code> job runs it on
+Linux, with Java 17 for the PySpark process; the Python versions are pinned in <code dir="auto">python/requirements.txt</code>.</p>
+<p>Measured: openlineage-spark and Spline give no lineage through a Python UDF or a pandas function; Invaract gives the
+function’s input columns.</p>
+<p>Two environment facts beyond those below:</p>
+<ul>
+<li>Spline’s agent needs <code dir="auto">--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED</code> and commons-configuration 1.10 on
+the classpath of a PySpark driver;</li>
+<li>Arrow does not run on Java 21 under Spark 3.5: <code dir="auto">DirectByteBuffer(long, int)</code> is gone.</li>
+</ul>
+<p>A Python UDTF and a Spark Connect session are not in the corpus yet:</p>
+<ul>
+<li>UDTFs are Spark 3.5’s newest Python API, and few production jobs use them;</li>
+<li>Spark Connect needs the server started in-process, which is its own fixture.</li>
+</ul>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today (measured).</strong> <code dir="auto">pyspark_probe.py</code> ran real PySpark 3.5.9 jobs with Invaract and openlineage-spark both capturing:</p>
 
 
@@ -329,6 +396,11 @@ they do for Scala jobs.</li>
 gated by <code dir="auto">changes</code> like the Scala cross-check.</p>
 <p><strong>Cost.</strong> About a week and a half. The Python environment is pinned in a <code dir="auto">requirements.txt</code> beside the jobs.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="3-schema-evolving-merge">3. Schema-evolving MERGE</h2><a class="sl-anchor-link" href="#3-schema-evolving-merge"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “3. Schema-evolving MERGE”</span></a></div>
+<p><strong>Done (Delta).</strong> <code dir="auto">WriteCommandSupport.mergeClauses</code> reads <code dir="auto">MergeIntoCommand.migratedSchema</code>, the table’s schema after
+the MERGE. A column the MERGE adds gets lineage from each clause that assigns it, and the null rows of a clause that
+does not. Held by the corpus job <code dir="auto">delta-merge-schema-evolution</code> and a <code dir="auto">ContractEnforcementRuleSpec</code> case.</p>
+<p>Iceberg’s schema-evolving MERGE is not measured yet. Its MERGE is rewritten into a <code dir="auto">ReplaceData</code>/<code dir="auto">WriteDelta</code> whose query already carries the columns it writes.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today (measured).</strong> A Delta MERGE with <code dir="auto">spark.databricks.delta.schema.autoMerge.enabled</code> and <code dir="auto">UPDATE SET *</code> /
 <code dir="auto">INSERT *</code> from a source with a column the table lacks (<code dir="auto">status</code>):</p>
 <ul>
@@ -360,6 +432,15 @@ so the assignment is present in the resolved clause; that will be confirmed agai
 </ul>
 <p><strong>Cost.</strong> Two to three days.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="4-generated-columns">4. Generated columns</h2><a class="sl-anchor-link" href="#4-generated-columns"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “4. Generated columns”</span></a></div>
+<p><strong>Done.</strong> A Delta generated column’s lineage is its <code dir="auto">delta.generationExpression</code>’s columns, traced through the query:</p>
+<ul>
+<li><code dir="auto">WriteCommandSupport.deltaGeneratedColumns</code> reads the expressions from the table’s cached snapshot;</li>
+<li><code dir="auto">ContractEnforcementRule.lineagePlanOf</code> appends them to the lineage-only plan;</li>
+<li>an expression that does not parse or resolve leaves the column without lineage.</li>
+</ul>
+<p>Held by the corpus job <code dir="auto">delta-generated-column</code>, where openlineage-spark and Spline give the column no lineage, and by
+<code dir="auto">ContractEnforcementRuleSpec</code> cases.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today (measured).</strong> A Delta table with <code dir="auto">doubled BIGINT GENERATED ALWAYS AS (amount * 2)</code>, written by <code dir="auto">INSERT INTO gen (id, amount) SELECT ...</code>:</p>
 <ul>
 <li><code dir="auto">doubled</code> is in the write’s schema;</li>
@@ -391,6 +472,37 @@ says so.</li>
 </ul>
 <p><strong>Cost.</strong> Two days.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="5-connectors-and-catalogs-beyond-the-tested-set">5. Connectors and catalogs beyond the tested set</h2><a class="sl-anchor-link" href="#5-connectors-and-catalogs-beyond-the-tested-set"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “5. Connectors and catalogs beyond the tested set”</span></a></div>
+<p><strong>Done: JDBC dialects against real databases (step 1 of the order below).</strong> <code dir="auto">JdbcDatabasesSpec</code> (spark-adapter) runs
+against real PostgreSQL 16 and MySQL 8.0, started as service containers by CI’s <code dir="auto">jdbc-databases</code> job. It found and fixed
+three things:</p>
+<ul>
+<li><strong>Credentials in the connection URL were part of the enforcement location.</strong> A refusal showed them, and a contract
+had to repeat them. They are now left out (<code dir="auto">Locations.withoutJdbcCredentials</code>, contract), under the rule OpenLineage
+naming already used. A location that still has them matches the same table.</li>
+<li><strong>A read by <code dir="auto">query</code> was located by the query’s text.</strong> It is now a read of each table the query names, found with
+Spark’s own SQL parser, tables in a <code dir="auto">WITH</code> clause and a subquery included. The query’s columns are opaque: the
+datasets are known, the column lineage is not. openlineage-spark parses the query for column lineage; doing that
+needs each table’s columns, which Invaract does not read from the database.</li>
+<li><strong>A table of a JDBC catalog (<code dir="auto">JDBCTableCatalog</code>) was located by its catalog identifier.</strong> It is now located from the
+catalog’s URL and the table’s name, so <code dir="auto">INSERT INTO pg.public.orders</code> and a <code dir="auto">dbtable=public.orders</code> write are one
+dataset.</li>
+</ul>
+<p>The spec also measures:</p>
+<ul>
+<li>reads and writes by <code dir="auto">dbtable</code> (overwrite and append);</li>
+<li>contract PASS and FAIL;</li>
+<li>OpenLineage names, as openlineage-spark names them (<code dir="auto">postgres://host:5432</code>, <code dir="auto">sales.public.orders</code>).</li>
+</ul>
+<p>The enforcement note below about URL credentials is closed by the first fix. docs/connectors/jdbc.md has the ledger.</p>
+<p>Not done yet:</p>
+<ul>
+<li>SQL Server, Oracle and Db2 against real servers. Their naming is held by <code dir="auto">NamingParitySpec</code>; reads and writes are not
+measured.</li>
+<li>Hive Metastore and Glue symlinks.</li>
+<li>BigQuery, Snowflake, Unity Catalog, Nessie, Cassandra, MongoDB and Elasticsearch.</li>
+</ul>
+<p>Each needs its connector and a server or emulator, and the <code dir="auto">add-spark-connector</code> survey.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today.</strong></p>
 <ul>
 <li><strong>Tested</strong> (docs-site “Connector Support”): Delta, Iceberg, Parquet, CSV, Avro, Hive, JDBC (H2), ClickHouse.</li>
@@ -444,6 +556,22 @@ the connector’s own emulator otherwise), and a corpus job compared with openli
 <p><strong>Cost.</strong> Naming and symlinks: a day per catalog. A connector’s read and write surface: one to two weeks each, as
 ClickHouse’s was.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="6-tables-a-catalog-places">6. Tables a catalog places</h2><a class="sl-anchor-link" href="#6-tables-a-catalog-places"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “6. Tables a catalog places”</span></a></div>
+<p><strong>Done.</strong> Two cases are covered:</p>
+<ul>
+<li><strong>A catalog that stages its creates</strong>: the location is known when the write is checked. Iceberg’s <code dir="auto">SparkCatalog</code>
+stages every create, whatever catalog backs it: measured for an in-memory catalog (<code dir="auto">IcebergConnectorSpec</code>), and from
+the code for REST, Hive and Glue.</li>
+<li><strong>A catalog that does not stage</strong>, such as the session catalog’s Hive CTAS:
+<ul>
+<li><code dir="auto">SparkAdapterListener</code> looks the created table up after the commit
+(<code dir="auto">WriteCommandSupport.createdTableLocationAfterCommit</code>), so the completion event names it by its location;</li>
+<li>a V2 CTAS’s inner <code dir="auto">AppendData</code> is the write Spark checks, so the outer command publishes no lineage of its own
+(<code dir="auto">CheckedWrite.publishLineage</code>). A backend sees one dataset, not two.</li>
+</ul>
+</li>
+</ul>
+<p>The corpus job <code dir="auto">hive-ctas</code> agrees with openlineage-spark and Spline.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today (measured).</strong> A CTAS into an Iceberg catalog that chooses where the table is stored (<code dir="auto">InMemoryCatalog</code>, probed
 with <code dir="auto">CREATE TABLE mem.db.t USING iceberg AS SELECT ...</code>): the location is known when the write is checked, through the
 staged table (<code dir="auto">createdAt</code>), and equals the location <code dir="auto">DESCRIBE TABLE EXTENDED</code> reports after the commit. So for a
@@ -474,6 +602,34 @@ by identifier at check time and by location at completion is one dataset, and it
 compared.</p>
 <p><strong>Cost.</strong> Two days to confirm. A week if the non-staging path is needed.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="7-streaming-lineage-per-micro-batch">7. Streaming: lineage per micro-batch</h2><a class="sl-anchor-link" href="#7-streaming-lineage-per-micro-batch"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “7. Streaming: lineage per micro-batch”</span></a></div>
+<p><strong>Done.</strong> <code dir="auto">StreamingProgressReporter</code> (spark-adapter), a <code dir="auto">StreamingQueryListener</code>, is installed with the session’s sink
+by <code dir="auto">InvaractSparkSessionExtension</code>. For a query it reports:</p>
+<ul>
+<li>its first micro-batch that wrote rows, at once;</li>
+<li>then at most one <code dir="auto">WriteEvent</code> a minute, carrying the rows written since the last report;</li>
+<li>the rest when the query ends.</li>
+</ul>
+<p>So each row is counted once, and a query with a one-second trigger is reported 60 times an hour, not 3,600. In
+OpenLineage, each report is a <code dir="auto">RUNNING</code> event with <code dir="auto">outputStatistics</code>. The stream is located from its write plan, or,
+into Kafka, from its options. A <code dir="auto">foreachBatch</code> stream’s writes are batch writes, already reported as such.</p>
+<p>Two things differ from the design below:</p>
+<ul>
+<li><strong>The interval is fixed at a minute, not a setting.</strong> A neutral setting has to reach every adapter through
+<code dir="auto">ConfigSource</code>, and Beam and plain Python have no streaming progress to report it for. The minute bounds the event
+rate whatever the trigger.</li>
+<li><strong>The events join the application’s run, not one run per query.</strong> That is the run every other event of a Spark job
+joins (docs/OPENLINEAGE.md), so the run ends when the application does.</li>
+</ul>
+<p>Held by <code dir="auto">StreamingProgressReporterSpec</code>, which covers:</p>
+<ul>
+<li>the first batch, then the rest summed;</li>
+<li>every batch, with no interval;</li>
+<li><code dir="auto">foreachBatch</code>;</li>
+<li>a failing sink;</li>
+<li>installing twice.</li>
+</ul>
+<p><code dir="auto">KafkaConnectorSpec</code> covers a stream into Kafka.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today.</strong> A streaming query is checked once, when it starts, and its run carries that lineage (docs/OPENLINEAGE.md,
 section 12, item 16). That is correct: the plan does not change between batches. But a backend sees no activity while
 the query runs, and no per-batch statistics. openlineage-spark emits an event per micro-batch.</p>
@@ -498,6 +654,37 @@ not flood the backend), carrying the batch’s <code dir="auto">outputStatistics
 <p><strong>Proof.</strong> The corpus’s streaming jobs, with the events per batch counted. A unit case for the interval.</p>
 <p><strong>Cost.</strong> About a week.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="8-nested-field-lineage">8. Nested-field lineage</h2><a class="sl-anchor-link" href="#8-nested-field-lineage"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “8. Nested-field lineage”</span></a></div>
+<p><strong>Done, opt-in.</strong> With <code dir="auto">columnLineage.nestedFields=true</code> in the OpenLineage configuration file, a source read out of a
+struct column that reaches the output unchanged is the struct’s field, named by its path:</p>
+<ul>
+<li><code dir="auto">payload.city</code>, an <code dir="auto">IDENTITY</code> copy;</li>
+<li>a field of a field is <code dir="auto">payload.a.b</code>;</li>
+<li>a filter on a field is a filter on that field.</li>
+</ul>
+<p>Off, the default, the source is the struct column, <code dir="auto">TRANSFORMATION</code>, as openlineage-spark and Spline publish it (the
+corpus’s <code dir="auto">nested-field</code> job). It is a key of the OpenLineage configuration file, not a neutral setting: it changes only
+what the OpenLineage sink publishes, on every engine, and the file is already attached through configuration
+(<code dir="auto">openLineageConfig</code>).</p>
+<p>The decision behind it:</p>
+<ul>
+<li>OpenLineage defines no form for a nested field: its column lineage facet’s <code dir="auto">field</code> is a free string;</li>
+<li>the path is the form the schema facet’s nesting implies;</li>
+<li>being off by default, a backend that joins on top-level names is unaffected.</li>
+</ul>
+<p>What implements it:</p>
+<ul>
+<li><code dir="auto">ir.Lineage.traceDetailed(plan, readColumns, nestedFields)</code> follows the field when the struct is copied unchanged
+from a read; a struct the plan computes keeps its columns’ lineage;</li>
+<li><code dir="auto">WriteLineage.columnLineage(nestedFields)</code> and the OpenLineage mapper pass the setting on.</li>
+</ul>
+<p>Held by:</p>
+<ul>
+<li><code dir="auto">DetailedLineageSpec</code>;</li>
+<li><code dir="auto">OpenLineageMapperSpec</code>;</li>
+<li><code dir="auto">SparkOpenLineageSpec</code>, a real Spark job with the setting on and off.</li>
+</ul>
+<p>Output columns stay top-level, as in every integration.</p>
+<p><strong>The plan as written:</strong></p>
 <p><strong>Today.</strong></p>
 <ul>
 <li>The schema facet is nested (a struct’s fields under it).</li>
