@@ -388,6 +388,19 @@ The fixes:
   catalog `in-memory`, from another session. The listener and the streaming reporter now run with the query's own session
   active (`SparkAdapterListener.withActiveSession`).
 
+Under Glue, the catalog's `location` is now its ARN, and enforcement compares it: a contract that declared a Glue
+session's `catalog.location` as a `thrift://` URI no longer matches. The ARN is the catalog service's real address there.
+
+Follow-ups this left, both changes to what enforcement sees, for a PR of their own:
+
+- A Delta path table (``delta.`/data/t` ``) gets a catalog identity, table `/data/t`, from
+  `CatalogIdentitySupport.fromV2`, so a contract requiring a catalog registration is satisfied by a path write. Lineage
+  gives it no symlink (`OpenLineageNaming.table`); the identity itself should be `None`, as Delta's own
+  `isPathIdentifier` decides.
+- `CatalogInfo.location` holds the catalog service's address, except for a table a write created, where
+  `SparkAdapterListener` and `ContractEnforcementRule` put the table's storage path in it. OpenLineage naming tells the two
+  apart by their form (`isStorage`). A separate field for the created table's location would remove that.
+
 `NamingParitySpec` holds the metastore and Glue names to openlineage-spark's own `PathUtils`; the corpus's catalog-table
 jobs hold the warehouse names, and the baseline pins every symlink Invaract publishes. The rest of openlineage-spark's
 catalog handlers (Iceberg's REST, Hive, Glue and Nessie catalogs, Unity Catalog, BigQuery Metastore) are step 4.

@@ -58,8 +58,9 @@ object Locations {
   private val UserInfo = "//[^/@?;]*@".r
 
   /** An Oracle thin URL's `user/password@`: what lies between the driver type and the `@`. A password with characters
-    * the URL gives a meaning to is written in double quotes (`scott/"p@ss-word"@`), and is taken whole. */
-  private val OracleCredentials = "(?i)(jdbc:oracle:[a-z0-9]+:)[^@/]+/(?:\"[^\"]*\"|[^@\"]*)@".r
+    * the URL gives a meaning to is written in double quotes (`scott/"p@ss-word"@`), and is taken whole; one with an
+    * unclosed quote is still taken to the `@`. */
+  private val OracleCredentials = "(?i)(jdbc:oracle:[a-z0-9]+:)[^@/]+/(?:\"[^\"]*\"|[^@]*)@".r
 
   /** A credential property with its separator; its value runs to the next separator, or to the table (the last `/`). */
   private val CredentialProperty = "(?i)([?&;])(?:user|username|password|pwd)=[^&;]*?(?=[&;]|/[^/]*$|$)".r

@@ -136,33 +136,33 @@ class CatalogIdentitySupportSpec extends AnyFunSuite with BeforeAndAfterAll with
     conf.set("hive.metastore.client.factory.class", CatalogIdentitySupport.GlueClientFactory)
     conf.set("hive.metastore.uris", "thrift://not-used-with-glue:9083")
     conf.set("hive.metastore.glue.catalogid", "123456789012")
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(region).contains("arn:aws:glue:eu-west-1:123456789012"))
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map("AWS_REGION" -> "us-east-2")).contains("arn:aws:glue:us-east-2:123456789012"))
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map.empty[String, String]).isEmpty, "no region: no ARN, and not the thrift URI Glue replaces")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:123456789012"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map("AWS_REGION" -> "us-east-2").get).contains("arn:aws:glue:us-east-2:123456789012"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map.empty[String, String].get).isEmpty, "no region: no ARN, and not the thrift URI Glue replaces")
   }
 
   test("the Glue catalog id falls back to spark.glue.accountId; with neither, there is no location") {
     spark.sparkContext.hadoopConfiguration.set("hive.metastore.client.factory.class", CatalogIdentitySupport.GlueClientFactory)
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(region).isEmpty)
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).isEmpty)
     spark.conf.set("spark.glue.accountId", "210987654321")
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(region).contains("arn:aws:glue:eu-west-1:210987654321"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:210987654321"))
     spark.sparkContext.hadoopConfiguration.set("hive.metastore.glue.catalogid", "123456789012")
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(region).contains("arn:aws:glue:eu-west-1:123456789012"), "hive.metastore.glue.catalogid first")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:123456789012"), "hive.metastore.glue.catalogid first")
   }
 
   test("another client factory is not Glue: the thrift URI stands") {
     spark.sparkContext.hadoopConfiguration.set("hive.metastore.client.factory.class", "org.apache.hadoop.hive.ql.metadata.SessionHiveMetaStoreClientFactory")
     spark.sparkContext.hadoopConfiguration.set("hive.metastore.uris", "thrift://real-metastore.example.com:9083")
     spark.sparkContext.hadoopConfiguration.set("hive.metastore.glue.catalogid", "123456789012")
-    assert(CatalogIdentitySupport.hiveMetastoreLocation(region).contains("thrift://real-metastore.example.com:9083"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("thrift://real-metastore.example.com:9083"))
   }
 
   test("awsRegion: AWS_DEFAULT_REGION, then AWS_REGION; a blank one is none") {
-    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> "eu-west-1", "AWS_REGION" -> "us-east-2")).contains("eu-west-1"))
-    assert(CatalogIdentitySupport.awsRegion(Map("AWS_REGION" -> " us-east-2 ")).contains("us-east-2"))
-    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ")).isEmpty)
-    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ", "AWS_REGION" -> "us-east-2")).contains("us-east-2"))
-    assert(CatalogIdentitySupport.awsRegion(Map.empty).isEmpty)
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> "eu-west-1", "AWS_REGION" -> "us-east-2").get).contains("eu-west-1"))
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_REGION" -> " us-east-2 ").get).contains("us-east-2"))
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ").get).isEmpty)
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ", "AWS_REGION" -> "us-east-2").get).contains("us-east-2"))
+    assert(CatalogIdentitySupport.awsRegion(Map.empty[String, String].get).isEmpty)
     assert(CatalogIdentitySupport.glueCatalogArn(Some("1"), None).isEmpty)
     assert(CatalogIdentitySupport.glueCatalogArn(None, Some("r")).isEmpty)
   }

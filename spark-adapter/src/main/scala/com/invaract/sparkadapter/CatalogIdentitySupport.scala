@@ -55,22 +55,27 @@ private[sparkadapter] object CatalogIdentitySupport {
     * `javax.jdo.option.ConnectionURL`, itself only when set - never
     * fabricated when neither is available.
     */
-  private[sparkadapter] def hiveMetastoreLocation: Option[String] = hiveMetastoreLocation(sys.env)
+  private[sparkadapter] def hiveMetastoreLocation: Option[String] = hiveMetastoreLocation(key => Option(System.getenv(key)))
 
-  /** The same, the AWS region read from `env`. */
-  private[sparkadapter] def hiveMetastoreLocation(env: Map[String, String]): Option[String] =
+  /** The same, the AWS region read from `env` (only for Glue). */
+  private[sparkadapter] def hiveMetastoreLocation(env: String => Option[String]): Option[String] =
     activeSession.flatMap { session =>
       scala.util.Try {
         val hadoopConf = session.sessionState.newHadoopConf()
-        def set(value: String) = Option(value).map(_.trim).filter(_.nonEmpty)
-        if (set(hadoopConf.get("hive.metastore.client.factory.class")).contains(GlueClientFactory))
-          glueCatalogArn(set(hadoopConf.get("hive.metastore.glue.catalogid")).orElse(session.conf.getOption("spark.glue.accountId").flatMap(set)),
-            awsRegion(env))
+        if (nonBlank(hadoopConf.get("hive.metastore.client.factory.class")).contains(GlueClientFactory))
+          glueCatalogArn(nonBlank(hadoopConf.get("hive.metastore.glue.catalogid")).orElse(conf(session, "spark.glue.accountId")), awsRegion(env))
         else
-          set(hadoopConf.get("hive.metastore.uris"))
-            .orElse(set(hadoopConf.get("javax.jdo.option.ConnectionURL")).map(url => s"embedded:$url"))
+          nonBlank(hadoopConf.get("hive.metastore.uris"))
+            .orElse(nonBlank(hadoopConf.get("javax.jdo.option.ConnectionURL")).map(url => s"embedded:$url"))
       }.toOption.flatten
     }
+
+  /** A setting's value, `None` when it is unset or blank. */
+  private def nonBlank(value: String): Option[String] = Option(value).map(_.trim).filter(_.nonEmpty)
+
+  /** `session`'s setting `key`, `None` when it is unset or blank. */
+  private def conf(session: SparkSession, key: String): Option[String] =
+    scala.util.Try(session.conf.getOption(key)).toOption.flatten.flatMap(nonBlank)
 
   /** The Hive client factory that makes the AWS Glue Data Catalog the session's metastore (EMR, Glue jobs). */
   private[sparkadapter] val GlueClientFactory = "com.amazonaws.glue.catalog.metastore.AWSGlueDataCatalogHiveClientFactory"
@@ -82,8 +87,8 @@ private[sparkadapter] object CatalogIdentitySupport {
   private[sparkadapter] def glueCatalogArn(catalogId: Option[String], region: Option[String]): Option[String] =
     for (id <- catalogId; r <- region) yield s"arn:aws:glue:$r:$id"
 
-  private[sparkadapter] def awsRegion(env: Map[String, String]): Option[String] =
-    List("AWS_DEFAULT_REGION", "AWS_REGION").flatMap(env.get).map(_.trim).find(_.nonEmpty)
+  private[sparkadapter] def awsRegion(env: String => Option[String]): Option[String] =
+    List("AWS_DEFAULT_REGION", "AWS_REGION").flatMap(key => env(key).flatMap(nonBlank)).headOption
 
   /** For any V1 write/read shape with a real `CatalogTable` - always
     * present for Hive's own reflective commands
@@ -159,9 +164,8 @@ private[sparkadapter] object CatalogIdentitySupport {
     * own on Spark's listener thread. */
   private[sparkadapter] def warehouseOf(name: String): Option[String] =
     activeSession.flatMap { session =>
-      def conf(key: String) = scala.util.Try(session.conf.getOption(key)).toOption.flatten.map(_.trim).filter(_.nonEmpty)
-      conf(s"spark.sql.catalog.$name.warehouse")
-        .orElse(if (name == "spark_catalog") conf("spark.sql.warehouse.dir") else None)
+      conf(session, s"spark.sql.catalog.$name.warehouse")
+        .orElse(if (name == "spark_catalog") conf(session, "spark.sql.warehouse.dir") else None)
     }
 
   /** The one confirmed exception to "a DSv2 catalog never reports a

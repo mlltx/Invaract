@@ -62,7 +62,8 @@ object Captured {
   def fromOpenLineage(file: Path, output: Ds => Boolean): Captured = {
     val events = lines(file)
     val writes = events.filter(_.path("outputs").elements().asScala.exists(o => output(ds(o))))
-    val inputs = writes.flatMap(_.path("inputs").elements().asScala.map(ds)).toSet
+    val inputNodes = writes.flatMap(_.path("inputs").elements().asScala)
+    val inputs = inputNodes.map(ds).toSet
     val outputs = writes.flatMap(_.path("outputs").elements().asScala.filter(o => output(ds(o))))
     val facets = outputs.map(_.path("facets").path("columnLineage")).filterNot(_.isMissingNode)
     def subtypes(input: JsonNode): Set[String] =
@@ -88,7 +89,7 @@ object Captured {
       facet <- facets
       input <- facet.path("dataset").elements().asScala.toList
     } yield Indirect(None, ds(input), input.path("field").asText()) -> subtypes(input)
-    val datasets = writes.flatMap(_.path("inputs").elements().asScala) ++ outputs
+    val datasets = inputNodes ++ outputs
     val symlinks = for {
       d <- datasets
       table <- d.path("facets").path("symlinks").path("identifiers").elements().asScala.toList

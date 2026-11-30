@@ -195,7 +195,7 @@ object OpenLineageNaming {
     * Outside Glue the name is `<namespace parts>.<table>`. `None` when there is no table, or when the "table" is a path
     * (Delta's ``delta.`/data/orders` ``), which no catalog holds. */
   def table(catalog: CatalogInfo): Option[DatasetId] =
-    catalog.table.filterNot(t => t.contains('/') || t.contains('\\')).map { table =>
+    catalog.table.filter(isBare).map { table =>
       catalog.location match {
         case Some(arn) if arn.startsWith(GlueArnPrefix) => DatasetId(arn, ("table" :: (catalog.namespace :+ table)).mkString("/"))
         case location =>
@@ -210,14 +210,13 @@ object OpenLineageNaming {
       }
     }
 
-  /** A warehouse as openlineage-spark names a catalog by it: the URI as configured, a local one `file:/<path>`, without
-    * a trailing `/`. */
-  private[openlineage] def warehouseNamespace(warehouse: String): String = {
-    val trimmed = warehouse.trim.reverse.dropWhile(_ == '/').reverse
-    if (trimmed.startsWith("/")) s"file:$trimmed"
-    else if (trimmed.startsWith("file:///")) "file:/" + trimmed.stripPrefix("file:///")
-    else trimmed
-  }
+  /** A warehouse as openlineage-spark names a catalog by it: the URI as configured without a trailing `/`, a local one
+    * `file:<the absolute path its datasets are named by>`. */
+  private[openlineage] def warehouseNamespace(warehouse: String): String =
+    dataset(warehouse.trim) match {
+      case DatasetId("file", path) => s"file:$path"
+      case _                       => withoutTrailingSlash(warehouse.trim)
+    }
 
   /** Whether `location` is a catalog service's address a lineage consumer can use: a Hive metastore's or a Glue ARN. */
   private[openlineage] def isCatalogService(location: String): Boolean = location.startsWith(GlueArnPrefix) || Thrift.unapplySeq(location).isDefined

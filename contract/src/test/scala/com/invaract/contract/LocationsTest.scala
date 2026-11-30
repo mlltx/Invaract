@@ -61,6 +61,8 @@ class LocationsTest extends AnyFunSuite {
     assert(withoutJdbcCredentials("jdbc:oracle:thin:scott/tiger@db:1521:orcl/orders") == "jdbc:oracle:thin:@db:1521:orcl/orders")
     assert(withoutJdbcCredentials("jdbc:oracle:thin:scott/\"p@ss-w/rd\"@//db:1521/svc/orders") == "jdbc:oracle:thin:@//db:1521/svc/orders",
       "a quoted password is taken whole, an @ or / in it included")
+    assert(withoutJdbcCredentials("jdbc:oracle:thin:scott/\"tig-er@//db:1521/svc/orders") == "jdbc:oracle:thin:@//db:1521/svc/orders",
+      "an unclosed quote still leaves no password behind")
     assert(withoutJdbcCredentials("jdbc:oracle:thin:@//db:1521/svc/orders") == "jdbc:oracle:thin:@//db:1521/svc/orders", "no credentials: as written")
     assert(withoutJdbcCredentials("jdbc:postgresql://db/sales?user=alice&password=s3cret/orders") == "jdbc:postgresql://db/sales/orders")
     assert(withoutJdbcCredentials("jdbc:postgresql://db/sales?USER=alice&ssl=true&Password=s3/cret/orders") == "jdbc:postgresql://db/sales?ssl=true/orders",

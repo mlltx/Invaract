@@ -79,18 +79,18 @@ class NamingParitySpec extends AnyFunSuite {
 
   /** A Hive session catalog's metastore, as Spark is configured for it, and the catalog location spark-adapter reads from
     * that configuration (`CatalogIdentitySupport.hiveMetastoreLocation`, held there by `CatalogIdentitySupportSpec`). */
-  private val metastores = List(
+  private lazy val metastores = List(
     Map("spark.sql.hive.metastore.uris" -> "thrift://meta-a:9083,thrift://meta-b:9083") -> "thrift://meta-a:9083,thrift://meta-b:9083",
     Map("spark.hadoop.hive.metastore.uris" -> "thrift://meta-a") -> "thrift://meta-a",
     Map("spark.hadoop.hive.metastore.client.factory.class" -> "com.amazonaws.glue.catalog.metastore.AWSGlueDataCatalogHiveClientFactory",
       "spark.hadoop.hive.metastore.glue.catalogid" -> "123456789012") -> s"arn:aws:glue:$GlueRegion:123456789012"
   )
 
-  /** The region openlineage-spark reads from `AWS_DEFAULT_REGION` (build.sbt sets it for the tests). */
-  private def GlueRegion: String = sys.env.getOrElse("AWS_DEFAULT_REGION", "unset")
+  /** The region openlineage-spark reads from `AWS_DEFAULT_REGION`, which build.sbt sets for the tests (read in a test,
+    * where a missing one fails it). */
+  private lazy val GlueRegion: String = sys.env.getOrElse("AWS_DEFAULT_REGION", fail("build.sbt sets AWS_DEFAULT_REGION for the tests"))
 
   test("a Hive metastore's or Glue Data Catalog's table is the symlink openlineage-spark gives it") {
-    assert(GlueRegion != "unset", "build.sbt sets AWS_DEFAULT_REGION for the tests")
     val differ = metastores.flatMap { case (conf, location) =>
       val sc = new SparkContext(new SparkConf().setMaster("local[1]").setAppName("NamingParitySpec").set("spark.ui.enabled", "false")
         .set("spark.sql.catalogImplementation", "hive").setAll(conf))
