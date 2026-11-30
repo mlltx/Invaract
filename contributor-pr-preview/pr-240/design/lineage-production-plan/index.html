@@ -553,6 +553,18 @@ where <code dir="auto">SparkSession.active</code> is whatever session that threa
 catalog <code dir="auto">in-memory</code>, from another session. The listener and the streaming reporter now run with the query’s own session
 active (<code dir="auto">SparkAdapterListener.withActiveSession</code>).</li>
 </ul>
+<p>Under Glue, the catalog’s <code dir="auto">location</code> is now its ARN, and enforcement compares it: a contract that declared a Glue
+session’s <code dir="auto">catalog.location</code> as a <code dir="auto">thrift://</code> URI no longer matches. The ARN is the catalog service’s real address there.</p>
+<p>Follow-ups this left, both changes to what enforcement sees, for a PR of their own:</p>
+<ul>
+<li>A Delta path table (<code dir="auto">delta.`/data/t` </code>) gets a catalog identity, table <code dir="auto">/data/t</code>, from
+<code dir="auto">CatalogIdentitySupport.fromV2</code>, so a contract requiring a catalog registration is satisfied by a path write. Lineage
+gives it no symlink (<code dir="auto">OpenLineageNaming.table</code>); the identity itself should be <code dir="auto">None</code>, as Delta’s own
+<code dir="auto">isPathIdentifier</code> decides.</li>
+<li><code dir="auto">CatalogInfo.location</code> holds the catalog service’s address, except for a table a write created, where
+<code dir="auto">SparkAdapterListener</code> and <code dir="auto">ContractEnforcementRule</code> put the table’s storage path in it. OpenLineage naming tells the two
+apart by their form (<code dir="auto">isStorage</code>). A separate field for the created table’s location would remove that.</li>
+</ul>
 <p><code dir="auto">NamingParitySpec</code> holds the metastore and Glue names to openlineage-spark’s own <code dir="auto">PathUtils</code>; the corpus’s catalog-table
 jobs hold the warehouse names, and the baseline pins every symlink Invaract publishes. The rest of openlineage-spark’s
 catalog handlers (Iceberg’s REST, Hive, Glue and Nessie catalogs, Unity Catalog, BigQuery Metastore) are step 4.</p>
