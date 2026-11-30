@@ -109,7 +109,8 @@ options map is never shown.</p>
 <p>The format is <code dir="auto">jdbc</code> on both sides (the provider’s <code dir="auto">DataSourceRegister.shortName()</code> for a
 write; <code dir="auto">SparkPlanAdapter.readFormatOf</code> for a read).</p>
 <p><strong>Credentials are never part of a location.</strong> A URL can carry them (<code dir="auto">user:password@host</code>,
-an Oracle thin URL’s <code dir="auto">user/password@</code>, or a <code dir="auto">user</code>, <code dir="auto">username</code>, <code dir="auto">password</code> or <code dir="auto">pwd</code> property in
+an Oracle thin URL’s <code dir="auto">user/password@</code>, its password taken whole when it is in double quotes as
+Oracle needs for one with a <code dir="auto">-</code>, <code dir="auto">@</code> or <code dir="auto">/</code>, or a <code dir="auto">user</code>, <code dir="auto">username</code>, <code dir="auto">password</code> or <code dir="auto">pwd</code> property in
 its query or <code dir="auto">;</code> properties). <code dir="auto">Locations.withoutJdbcCredentials</code> (contract) leaves them out:</p>
 <ul>
 <li>of the location <code dir="auto">SparkPlanAdapter.jdbcLocation</code> builds;</li>
