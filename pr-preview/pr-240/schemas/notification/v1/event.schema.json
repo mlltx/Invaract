@@ -109,7 +109,8 @@
         "catalogName": { "type": "string" },
         "location": { "type": "string" },
         "namespace": { "type": "array", "items": { "type": "string" } },
-        "table": { "type": "string" }
+        "table": { "type": "string" },
+        "warehouse": { "description": "Where the catalog keeps its tables' data unless a table says otherwise.", "type": "string" }
       }
     },
     "JobInfo": {
