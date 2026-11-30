@@ -34,7 +34,8 @@ The format is `jdbc` on both sides (the provider's `DataSourceRegister.shortName
 write; `SparkPlanAdapter.readFormatOf` for a read).
 
 **Credentials are never part of a location.** A URL can carry them (`user:password@host`,
-an Oracle thin URL's `user/password@`, or a `user`, `username`, `password` or `pwd` property in
+an Oracle thin URL's `user/password@`, its password taken whole when it is in double quotes as
+Oracle needs for one with a `-`, `@` or `/`, or a `user`, `username`, `password` or `pwd` property in
 its query or `;` properties). `Locations.withoutJdbcCredentials` (contract) leaves them out:
 
 - of the location `SparkPlanAdapter.jdbcLocation` builds;

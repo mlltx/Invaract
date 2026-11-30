@@ -390,7 +390,8 @@ the job passes it to Spark. The same table reached in other ways is the same loc
   no column lineage. A query Spark's SQL parser cannot read is located by its text, which no
   contract declares.
 - **With credentials in the URL**: a user and password in the URL (`user:password@host`,
-  `?user=...&password=...`, `;password=...`) are left out of the location. Declare the table
+  `?user=...&password=...`, `;password=...`, or Oracle's `user/password@`, a password in double
+  quotes included) are left out of the location. Declare the table
   without them; a location that still has them also matches. They never appear in a violation
   message.
 
