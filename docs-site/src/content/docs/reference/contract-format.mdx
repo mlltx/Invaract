@@ -283,7 +283,7 @@ outputs:
 | `required` | yes (within a present `catalog:` block) | Whether this dataset must be registered in a catalog at all. `false` records an expected shape without gating anything — `ContractValidator` warns on this combination. |
 | `technology` | no | The catalog implementation. The canonical names are `hive`, `delta`, `iceberg`, `hudi`, `jdbc`, `glue`, `bigquery` and `in-memory`; any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it. |
 | `catalogName` | no | The Spark-level catalog plugin/session-catalog name, e.g. `spark_catalog` — a local alias. |
-| `location` | no | The catalog *service's* own address (e.g. a Hive metastore's `thrift://host:port` URI) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs' own network endpoints. See [Require Catalog Registration](/guides/requiring-catalog-registration/#what-location-can-and-cant-check) for the full explanation. |
+| `location` | no | The catalog *service's* own address (e.g. a Hive metastore's `thrift://host:port` URI, or `arn:aws:glue:<region>:<catalog id>` when the AWS Glue Data Catalog is the metastore and its catalog id and region are configured) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs' own network endpoints. See [Require Catalog Registration](/guides/requiring-catalog-registration/#what-location-can-and-cant-check) for the full explanation. |
 | `namespace` | no | The database/schema path within the catalog, as an ordered list, e.g. `[default]`. |
 | `table` | no | The table name within that namespace. |
 

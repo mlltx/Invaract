@@ -128,7 +128,8 @@ below (from a `FileNotificationSink` — field order is exactly as published):
     "catalogName": "spark_catalog",
     "location": "embedded:jdbc:derby:;databaseName=/tmp/.../metastore_db;create=true",
     "namespace": ["default"],
-    "table": "sales_tbl"
+    "table": "sales_tbl",
+    "warehouse": "file:/tmp/.../spark-warehouse"
   },
   "metadata": {},
   "timestamp": 1789247448778
@@ -136,15 +137,17 @@ below (from a `FileNotificationSink` — field order is exactly as published):
 ```
 
 `catalog` mirrors the same five sub-fields the contract's `catalog:` block declares, but
-describes what the write actually resolved to, not what was required:
+describes what the write actually resolved to, not what was required, and adds the catalog's
+`warehouse`:
 
 | Key | Meaning |
 |---|---|
 | `technology` | The catalog implementation actually observed (`hive`, `delta`, `iceberg`, `jdbc`, or a raw class-name fallback for an unrecognized DSv2 catalog). |
 | `catalogName` | The Spark-level catalog plugin/session-catalog name actually in effect. |
-| `location` | The catalog service's own real address (a Hive metastore's `thrift://` URI, or `embedded:<jdbc-url>`) — absent for Delta/Iceberg/JDBC; see below. |
+| `location` | The catalog service's own real address (a Hive metastore's `thrift://` URI, an AWS Glue Data Catalog's ARN, or `embedded:<jdbc-url>`) — absent for Delta/Iceberg/JDBC; see below. |
 | `namespace` | The database/schema path the write actually registered under. |
 | `table` | The table name the write actually registered under. |
+| `warehouse` | Where the catalog keeps its tables' data unless a table says otherwise: the catalog's `spark.sql.catalog.<name>.warehouse`, else, for the session catalog, `spark.sql.warehouse.dir`. Not part of what a contract declares or is checked against. |
 
 A few things worth being explicit about, since this is the piece the user asking "what's
 actually published" cares about most:
