@@ -201,7 +201,7 @@ This is a manual, PR-scoped check — Stryker4s has no incremental/diff
 mode, so CI cannot enforce "the new code specifically" on its own. (It
 *is* automated for PRs: each module's `mutation-testing-<name>` job diffs
 the PR against its base commit and reruns `sbt stryker` scoped to just the
-changed files; for `spark-adapter` that happens inside the same 8 shards as
+changed files; for `spark-adapter` that happens inside the same shards as
 the whole-module run, each shard mutating only its changed files, so a PR
 touching many files is spread over 8 runners instead of outrunning one
 runner's 6-hour limit — see docs/SPARK_ADAPTER.md's "Incremental checking
@@ -209,7 +209,7 @@ in CI.")
 
 **Adding a new file under `spark-adapter/src/main/scala` also means updating
 `.github/workflows/test.yml`.** `spark-adapter`'s whole-module mutation run is
-sharded across an 8-way matrix job (`mutation-testing-spark-adapter`), and each
+sharded across a matrix job (`mutation-testing-spark-adapter`), and each
 shard's file list is hand-written (`strategy.matrix.include`, one
 comma-separated `files:` string per shard) — see docs/SPARK_ADAPTER.md's
 "Sharding `spark-adapter`'s whole-module run." A new source file isn't

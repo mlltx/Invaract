@@ -1071,8 +1071,13 @@ jobs:
     # JVM) does not hold a slot for six hours, but well above a normal shard: on PR #237,
     # SparkPlanAdapter.scala alone (shard-4) was cancelled at the old 180-minute limit with 59
     # of its 61 mutants tested - a 17-minute initial test run, and 10 mutants that hung until
-    # their ~13-minute per-mutant timeout. 300 leaves headroom as the suite grows.
-    timeout-minutes: 300
+    # their ~13-minute per-mutant timeout. On PR #240 it was cancelled again at 300 minutes: 126 mutants at the
+    # ~2.85 minutes per mutant shards 2 and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
+    # GitHub's 360-minute maximum. So the file was split (its relation-location helpers into RelationLocations.scala,
+    # shard-11: 97 and 29 mutants), shard-4 runs three test runners instead of two (about 7 GB used at two; four
+    # peaked at ~10 GB with the 1 GB test heap, see below), and the limit is 345: below the maximum, above shard-4's
+    # ~300.
+    timeout-minutes: 345
     strategy:
       fail-fast: false
       matrix:
@@ -1083,6 +1088,9 @@ jobs:
             files: "src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala"
           - name: shard-4
             files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
+            concurrency: 3
+          - name: shard-11
+            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala"
           - name: shard-5
             files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
           - name: shard-6
@@ -1171,8 +1179,8 @@ jobs:
       # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
       # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
       # 70% bar for a push's whole shard and a pull request's changed files.
-      # --concurrency 2, not more: see the memory note above this job (4 test runners
-      # lost runners to memory exhaustion).
+      # --concurrency 2, not more, except where a shard sets its own (shard-4's 3): see the memory note above this
+      # job (4 test runners lost runners to memory exhaustion).
       - name: Mutation test spark-adapter (${{ matrix.name }})
         if: steps.scope.outputs.mutate != ''
         shell: bash
@@ -1180,7 +1188,7 @@ jobs:
           MUTATE: ${{ steps.scope.outputs.mutate }}
         run: |
           cd spark-adapter
-          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency 2"
+          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
 
       - name: Upload mutation report
         if: always() && steps.scope.outputs.mutate != ''
