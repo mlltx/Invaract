@@ -3588,10 +3588,20 @@ longer than the whole-module estimates suggested: on PR #237 most shards
 took 40-60 minutes, but <code dir="auto">SparkPlanAdapter.scala</code> alone (shard-4) was
 cancelled at the 180-minute limit the shards then had, with 59 of its 61
 mutants tested (a 17-minute initial test run; 10 mutants hung until their
-~13-minute timeout), so the shard limit is now 300 minutes. The bar is unchanged: each
-shard’s run is held to build.sbt’s 70% break threshold, as the separate job
-was by its CLI override. <code dir="auto">--concurrency</code> stays at 2: 4 test runners lost
-runners to memory exhaustion (see the memory note on the job).</p>
+~13-minute timeout), so the shard limit became 300 minutes. On PR #240 it was
+cancelled again at 300: 126 mutants, at the ~2.85 minutes a mutant shards 2
+and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
+GitHub’s 360-minute maximum. So the file was split, as <code dir="auto">StructuralVerifier</code>
+was: its relation-location and format helpers (where a read or write is,
+<code dir="auto">locationsOf</code>, <code dir="auto">tableLocationAndFormat</code>, the JDBC and Kafka locations, an
+RDD’s scanned directories) moved to a trait, <code dir="auto">RelationLocations</code>, which
+<code dir="auto">SparkPlanAdapter</code> extends, so every caller still names them through
+<code dir="auto">SparkPlanAdapter</code>. That trait is shard-11 (29 mutants), <code dir="auto">SparkPlanAdapter</code>
+stays shard-4 (97 mutants), shard-4 runs three test runners, and the limit
+is 345 minutes. The bar is unchanged: each shard’s run is held to build.sbt’s
+70% break threshold, as the separate job was by its CLI override.
+<code dir="auto">--concurrency</code> is 2 elsewhere: 4 test runners lost runners to memory
+exhaustion (see the memory note on the job); three use about 9 GB of 16.</p>
 <p>A new <code dir="auto">mutation-shard-drift-check</code> job guards the one real risk a
 hand-written per-shard file list introduces: a new file added to
 <code dir="auto">spark-adapter/src/main/scala</code> that nobody assigns to a shard would
