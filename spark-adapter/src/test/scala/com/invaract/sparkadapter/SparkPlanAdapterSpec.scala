@@ -587,6 +587,29 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(SparkPlanAdapter.scannedDirectories(fromFiles.union(fromFiles).rdd).size == 1, "a directory scanned twice is one input")
   }
 
+  test("an RDD's file scans are found within exactly as many RDDs as the walk is allowed, columns and directories alike") {
+    val rdd = readSample().rdd
+    // the fewest RDDs the walk must visit to reach the file scan: one fewer finds nothing
+    val needed = (1 to 50).find(n => SparkPlanAdapter.scannedDirectories(rdd, maxRdds = n).nonEmpty).getOrElse(fail("no file scan within 50 RDDs"))
+    assert(SparkPlanAdapter.scannedDirectories(rdd, maxRdds = needed - 1).isEmpty)
+    assert(SparkPlanAdapter.scannedColumns(rdd, maxRdds = needed).map(_._1) == SparkPlanAdapter.scannedDirectories(rdd, maxRdds = needed))
+    assert(SparkPlanAdapter.scannedColumns(rdd, maxRdds = needed - 1).isEmpty)
+    assert(SparkPlanAdapter.scannedColumns(rdd).flatMap(_._2).toSet == Set("id", "value"))
+  }
+
+  test("a JDBC query's tables: each table it names, once, in order, a WITH clause's own names and unparseable SQL aside") {
+    import SparkPlanAdapter.jdbcQueryTables
+    assert(jdbcQueryTables("select o.id from public.orders o") == Some(List("public.orders")))
+    assert(jdbcQueryTables("select * from a join b on a.id = b.id join a x on x.id = b.id") == Some(List("a", "b")), "each once")
+    assert(jdbcQueryTables("select id from a where id in (select id from b)") == Some(List("a", "b")), "a subquery's table")
+    assert(jdbcQueryTables("with Big as (select * from orders) select * from big join customers c on big.id = c.id") ==
+      Some(List("customers", "orders")), "a WITH clause's name, in any case, is no table; the tables inside it are")
+    assert(jdbcQueryTables("with orders as (select * from raw) select * from sales.orders") == Some(List("sales.orders", "raw")),
+      "a qualified name is a table, even where a WITH clause has its last part")
+    assert(jdbcQueryTables("select 1").isEmpty, "no table")
+    assert(jdbcQueryTables("selec nonsense from").isEmpty, "not SQL Spark's parser reads")
+  }
+
   test("an IN (subquery) condition refers to the subquery's column, so the filter depends on it") {
     readSample().createOrReplaceTempView("plan_adapter_in_outer")
     readSample().createOrReplaceTempView("plan_adapter_in_inner")
