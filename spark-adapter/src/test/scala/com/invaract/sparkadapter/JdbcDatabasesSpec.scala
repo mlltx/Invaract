@@ -60,9 +60,10 @@ class JdbcDatabasesSpec extends ConnectorSpecBase {
   // documentation says)
   private val sqlServer = Database("SQLServer", "SQLSERVER", "com.microsoft.sqlserver.jdbc.SQLServerDriver", t => s"dbo.$t", "sqlserver",
     "master.dbo.orders", (url, u, p) => s"$url;user=$u;password=$p", withClauseInPrepareQuery = true)
-  // Oracle: a thin URL naming a service; Spark creates columns quoted, so a query quotes them too
+  // Oracle: a thin URL naming a service; Spark creates columns quoted, so a query quotes them too. The password is
+  // quoted in the URL, as Oracle's driver needs for one with a character such as `-` or `@`
   private val oracle = Database("Oracle", "ORACLE", "oracle.jdbc.OracleDriver", identity, "oracle", "FREEPDB1.orders",
-    (url, u, p) => url.replace("@", s"$u/$p@"), quote = c => "\"" + c + "\"")
+    (url, u, p) => url.replace("@", s"""$u/"$p"@"""), quote = c => "\"" + c + "\"")
 
   private val databases = Seq(postgres, mysql, sqlServer, oracle)
 
