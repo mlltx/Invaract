@@ -497,11 +497,69 @@ dataset.</li>
 <li>contract PASS and FAIL;</li>
 <li>OpenLineage names, as openlineage-spark names them (<code dir="auto">postgres://host:5432</code>, <code dir="auto">sales.public.orders</code>).</li>
 </ul>
-<p>The enforcement note below about URL credentials is closed by the first fix. docs/connectors/jdbc.md has the ledger.</p>
+<p>The enforcement note below about URL credentials is closed by the first fix. An Oracle password in double quotes (how
+Oracle’s driver takes one with a <code dir="auto">-</code>, <code dir="auto">@</code> or <code dir="auto">/</code>) is stripped whole. docs/connectors/jdbc.md has the ledger.</p>
+<p><strong>Done: catalog symlinks (step 2).</strong> The cross-check now compares the <code dir="auto">symlinks</code> facet too, and its first run found
+Invaract naming a catalog table five ways where openlineage-spark names it one way, by its catalog:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>The catalog</th><th>openlineage-spark</th><th>Invaract before</th></tr></thead><tbody><tr><td>AWS Glue Data Catalog</td><td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;id></code>, <code dir="auto">table/&#x3C;db>/&#x3C;table></code></td><td><code dir="auto">hive://spark_catalog</code>, <code dir="auto">&#x3C;db>.&#x3C;table></code></td></tr><tr><td>Hive metastore at <code dir="auto">thrift://h:9083,thrift://h2:9083</code></td><td><code dir="auto">hive://h:9083</code></td><td>a namespace made of the whole URI list</td></tr><tr><td>Spark’s session catalog, in memory</td><td><code dir="auto">file:&#x3C;warehouse></code></td><td><code dir="auto">in-memory://spark_catalog</code></td></tr><tr><td>Hive with an embedded metastore</td><td><code dir="auto">file:&#x3C;warehouse></code></td><td><code dir="auto">embedded</code>, from the metastore’s Derby URL</td></tr><tr><td>an Iceberg catalog</td><td><code dir="auto">file:&#x3C;its warehouse></code></td><td><code dir="auto">iceberg://&#x3C;catalog></code>, or <code dir="auto">file</code> from the table’s own location</td></tr></tbody></table>
+<p>A path table (Delta’s <code dir="auto">delta.`/data/t` </code>) also had a symlink naming its path as a table; openlineage-spark gives none.</p>
+<p>The fixes:</p>
+<ul>
+<li>A catalog identity carries its catalog’s <code dir="auto">warehouse</code> (<code dir="auto">ir.CatalogIdentity</code>, <code dir="auto">CatalogInfo</code>): the catalog’s
+<code dir="auto">spark.sql.catalog.&#x3C;name>.warehouse</code>, else Spark’s <code dir="auto">spark.sql.warehouse.dir</code> for the session catalog. The symlink is
+named by the Glue ARN, then the metastore (<code dir="auto">hive://</code>), then the warehouse (<code dir="auto">OpenLineageNaming.table</code>). The <code dir="auto">catalog</code>
+facet’s <code dir="auto">warehouseUri</code> is the warehouse, no longer the metastore, and the metastore is its <code dir="auto">metadataUri</code>.</li>
+<li>spark-adapter reads the Glue ARN when Glue is the metastore (<code dir="auto">hive.metastore.client.factory.class</code>): the catalog id
+from <code dir="auto">hive.metastore.glue.catalogid</code> or <code dir="auto">spark.glue.accountId</code>, the region from <code dir="auto">AWS_DEFAULT_REGION</code> or <code dir="auto">AWS_REGION</code>.
+openlineage-spark asks AWS (STS, EC2 metadata) when they are not configured; Invaract does not, since a check must not
+wait on the network.</li>
+<li><strong>The completion event read the catalog from the wrong session.</strong> Spark calls a query listener on its own thread,
+where <code dir="auto">SparkSession.active</code> is whatever session that thread last saw. The Hive job’s completion event named its table’s
+catalog <code dir="auto">in-memory</code>, from another session. The listener and the streaming reporter now run with the query’s own session
+active (<code dir="auto">SparkAdapterListener.withActiveSession</code>).</li>
+</ul>
+<p><code dir="auto">NamingParitySpec</code> holds the metastore and Glue names to openlineage-spark’s own <code dir="auto">PathUtils</code>; the corpus’s catalog-table
+jobs hold the warehouse names, and the baseline pins every symlink Invaract publishes. The rest of openlineage-spark’s
+catalog handlers (Iceberg’s REST, Hive, Glue and Nessie catalogs, Unity Catalog, BigQuery Metastore) are step 4.</p>
 <p>Not done yet:</p>
 <ul>
-<li>Db2 against a real server. Its naming is held by <code dir="auto">NamingParitySpec</code>; reads and writes are not measured.</li>
-<li>Hive Metastore and Glue symlinks.</li>
+<li>Db2 against a real server. Its naming is held by <code dir="auto">NamingParitySpec</code>; reads and writes are not measured. Its image is
+on <code dir="auto">icr.io</code>, which this work’s environment could not reach; CI could run it.</li>
 <li>BigQuery, Snowflake, Unity Catalog, Nessie, Cassandra, MongoDB and Elasticsearch.</li>
 </ul>
 <p>Each needs its connector and a server or emulator, and the <code dir="auto">add-spark-connector</code> survey.</p>

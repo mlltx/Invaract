@@ -307,7 +307,46 @@ own naming (<code dir="auto">FilesystemDatasetUtils</code> and <code dir="auto">
 location (<code dir="auto">s3://key:secret@bucket</code>, <code dir="auto">postgresql://user:pass@host</code>) are always removed (openlineage-spark keeps them in the
 namespace), and a scheme is lower-cased (<code dir="auto">S3://bucket/key</code> is <code dir="auto">s3://bucket</code>, <code dir="auto">key</code>). A dataset that
 resolved to a catalog table also carries the <code dir="auto">symlinks</code> facet naming the table (<code dir="auto">TABLE</code>), and <code dir="auto">catalog</code> when the catalog
-is known.</p>
+is known. The table is named as openlineage-spark names it (<code dir="auto">OpenLineageNaming.table</code>), so a backend joins the two
+producers’ tables:</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>The catalog</th><th>Symlink namespace</th><th>Name</th></tr></thead><tbody><tr><td>AWS Glue Data Catalog (<code dir="auto">hive.metastore.client.factory.class</code> is Glue’s)</td><td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;catalog id></code></td><td><code dir="auto">table/&#x3C;database>/&#x3C;table></code></td></tr><tr><td>Hive metastore (<code dir="auto">hive.metastore.uris</code>)</td><td><code dir="auto">hive://&#x3C;host:port></code> of the first URI</td><td><code dir="auto">&#x3C;database>.&#x3C;table></code></td></tr><tr><td>one with a warehouse (<code dir="auto">spark.sql.warehouse.dir</code>, a catalog’s <code dir="auto">spark.sql.catalog.&#x3C;name>.warehouse</code>)</td><td>the warehouse, <code dir="auto">file:/data/warehouse</code> or <code dir="auto">s3://bucket/warehouse</code></td><td><code dir="auto">&#x3C;database>.&#x3C;table></code></td></tr><tr><td>any other</td><td><code dir="auto">&#x3C;technology>://&#x3C;catalog name></code></td><td><code dir="auto">&#x3C;database>.&#x3C;table></code></td></tr></tbody></table>
+<p>A “table” that is a path (Delta’s <code dir="auto">delta.`/data/orders` </code>) is in no catalog and has no symlink. The Glue ARN needs the
+catalog id (<code dir="auto">hive.metastore.glue.catalogid</code>, else <code dir="auto">spark.glue.accountId</code>) and the region (<code dir="auto">AWS_DEFAULT_REGION</code>, else
+<code dir="auto">AWS_REGION</code>). openlineage-spark also asks AWS for either when it is not configured (STS, the EC2 metadata service);
+Invaract does not, since a check must not wait on the network, and names the table <code dir="auto">hive://spark_catalog</code> instead. Two
+measure the rule: <code dir="auto">NamingParitySpec</code> against openlineage-spark’s own <code dir="auto">PathUtils</code> for a metastore and Glue, and every
+catalog-table job of the cross-check corpus (<code dir="auto">symlink:</code> lines) for the session catalog, Hive and Iceberg warehouses.
+The <code dir="auto">catalog</code> facet’s <code dir="auto">warehouseUri</code> is the warehouse, its <code dir="auto">metadataUri</code> the metastore’s URI or the Glue ARN.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="23-facets">2.3 Facets</h3><a class="sl-anchor-link" href="#23-facets"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “2.3 Facets”</span></a></div>
 <p>Standard facets (OpenLineage 2-0-2, the versions pinned in <code dir="auto">verification-core/src/test/resources/openlineage/</code>):</p>
 
