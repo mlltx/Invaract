@@ -372,11 +372,14 @@ libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
   "org.apache.kafka" %% "kafka" % "3.4.1" % "test",
   "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test", // the broker's metrics; not a transitive dependency of kafka
-  // JDBC drivers for JdbcDatabasesSpec, which reads and writes a real PostgreSQL and MySQL when CI's
-  // jdbc-databases job starts them (INVARACT_TEST_POSTGRES_URL, INVARACT_TEST_MYSQL_URL) and cancels itself otherwise.
+  // JDBC drivers for JdbcDatabasesSpec, which reads and writes a real PostgreSQL, MySQL, SQL Server and Oracle when
+  // CI's jdbc-databases job starts them (INVARACT_TEST_POSTGRES_URL, _MYSQL_URL, _SQLSERVER_URL, _ORACLE_URL) and
+  // cancels itself otherwise. Test scope only; none of them has a dependency of its own that is not optional.
   "org.postgresql" % "postgresql" % "42.7.3" % "test",
   // protobuf-java is only for MySQL X DevAPI, which no test uses: left out rather than add a second protobuf.
   "com.mysql" % "mysql-connector-j" % "8.4.0" % "test" exclude ("com.google.protobuf", "protobuf-java"),
+  "com.microsoft.sqlserver" % "mssql-jdbc" % "12.8.1.jre11" % "test",
+  "com.oracle.database.jdbc" % "ojdbc11" % "23.5.0.24.07" % "test",
   // org.lz4:lz4-java is unmaintained (the upstream project archived) and
   // vulnerable to CVE-2025-12183 (GHSA-vqf4-7m7x-wgfc, out-of-bounds
   // memory read via untrusted compressed input) and CVE-2025-66566

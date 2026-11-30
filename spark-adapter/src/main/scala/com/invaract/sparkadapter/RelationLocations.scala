@@ -251,13 +251,19 @@ private[sparkadapter] trait RelationLocations {
     */
   private[sparkadapter] def jdbcQueryLocationsOf(relation: BaseRelation): Option[List[String]] =
     jdbcOptionsOf(relation).flatMap { opts =>
-      opts.parameters.get(JDBCOptions.JDBC_QUERY_STRING).flatMap(query => jdbcQueryTables(query).map(_.map(jdbcLocation(opts.url, _))))
+      // Spark sends `prepareQuery` (a WITH clause SQL Server cannot take inside the subquery Spark wraps a query in)
+      // ahead of the query: the two are one statement, and a table either names is read
+      val prepare = opts.parameters.get("prepareQuery").fold("")(_ + " ")
+      opts.parameters.get(JDBCOptions.JDBC_QUERY_STRING).flatMap(query => jdbcQueryTables(prepare + query).map(_.map(jdbcLocation(opts.url, _))))
     }
 
-  /** The tables `query` reads, as it names them (`public.orders`), each once, in order; `None` when Spark's SQL parser
-    * cannot read it or it reads no table. A name a `WITH` clause defines is the query's own, not a table. */
+  /** The tables `query` reads, as it names them (`public.orders`, `"public"."orders"` alike), each once, in order;
+    * `None` when Spark's SQL parser cannot read it or it reads no table. A name a `WITH` clause defines is the query's
+    * own, not a table. A database's SQL quotes identifiers in double quotes (PostgreSQL, Oracle, SQL Server's ANSI mode)
+    * where Spark's default SQL reads a string, so the query is read with double-quoted identifiers first, Spark's ANSI
+    * dialect (`spark.sql.ansi.doubleQuotedIdentifiers`), and with Spark's default dialect when that cannot read it. */
   private[sparkadapter] def jdbcQueryTables(query: String): Option[List[String]] =
-    scala.util.Try(org.apache.spark.sql.catalyst.parser.CatalystSqlParser.parsePlan(query)).toOption.flatMap { parsed =>
+    parseDatabaseSql(query).flatMap { parsed =>
       // every node: children, a WITH clause's queries (inner children) and subqueries in expressions
       def nodes(p: LogicalPlan): Seq[LogicalPlan] =
         p +: (p.children ++ p.innerChildren.collect { case c: LogicalPlan => c } ++ p.subqueries).flatMap(nodes)
@@ -267,6 +273,16 @@ private[sparkadapter] trait RelationLocations {
         .filterNot(parts => parts.size == 1 && ctes.contains(parts.head.toLowerCase)).map(_.mkString(".")).distinct.toList
       if (tables.isEmpty) None else Some(tables)
     }
+
+  /** `sql` parsed with double-quoted identifiers (Spark's ANSI dialect), else with Spark's default dialect. */
+  private def parseDatabaseSql(sql: String): Option[LogicalPlan] = {
+    import org.apache.spark.sql.internal.SQLConf
+    def parse = scala.util.Try(org.apache.spark.sql.catalyst.parser.CatalystSqlParser.parsePlan(sql)).toOption
+    val doubleQuotedIdentifiers = new SQLConf
+    doubleQuotedIdentifiers.setConfString(SQLConf.ANSI_ENABLED.key, "true")
+    doubleQuotedIdentifiers.setConfString(SQLConf.DOUBLE_QUOTED_IDENTIFIERS.key, "true")
+    SQLConf.withExistingConf(doubleQuotedIdentifiers)(parse).orElse(parse)
+  }
 
   /** How a JDBC table is located: `jdbc:` + the connection URL + `/` + the table, for a read and a write alike, so a
     * contract names a table the same way whichever the job does to it. The URL's credentials are left out

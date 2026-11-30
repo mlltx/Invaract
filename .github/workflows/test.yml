@@ -2183,7 +2183,7 @@ jobs:
         run: cd lineage-crosscheck && sbt test
 
   jdbc-databases:
-    name: JDBC against PostgreSQL and MySQL
+    name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
     runs-on: ubuntu-latest
     # spark-adapter's JdbcDatabasesSpec against real database servers, started as service containers: a table read or
     # written by dbtable, by a query or through a JDBC catalog is one location, the URL's credentials never shown, and
@@ -2213,6 +2213,25 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1 -uinvaract -pinvaract-test" --health-interval 5s --health-timeout 5s --health-retries 30
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Invaract-test-1
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Invaract-test-1 -Q 'SELECT 1'" --health-interval 10s --health-timeout 10s --health-retries 30
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_PASSWORD: invaract-test
+          APP_USER: invaract
+          APP_USER_PASSWORD: invaract-test
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 10s --health-timeout 10s --health-retries 60
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -2230,6 +2249,10 @@ jobs:
           INVARACT_TEST_MYSQL_URL: jdbc:mysql://localhost:3306/sales
           INVARACT_TEST_JDBC_USER: invaract
           INVARACT_TEST_JDBC_PASSWORD: invaract-test
+          INVARACT_TEST_SQLSERVER_URL: jdbc:sqlserver://localhost:1433;databaseName=master;encrypt=false
+          INVARACT_TEST_SQLSERVER_USER: sa
+          INVARACT_TEST_SQLSERVER_PASSWORD: Invaract-test-1
+          INVARACT_TEST_ORACLE_URL: jdbc:oracle:thin:@//localhost:1521/FREEPDB1
         run: cd spark-adapter && sbt "testOnly com.invaract.sparkadapter.JdbcDatabasesSpec"
 
   lineage-crosscheck-pyspark:

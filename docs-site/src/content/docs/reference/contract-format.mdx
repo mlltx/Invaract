@@ -384,9 +384,11 @@ the job passes it to Spark. The same table reached in other ways is the same loc
   located from the catalog's URL and the table's name in the database. `INSERT INTO
   pg.public.orders` writes `jdbc:<the catalog's URL>/public.orders`.
 - **By a query** (`option("query", ...)`): the read is a read of each table the query names,
-  including tables inside a `WITH` clause or a subquery, so the contract declares the tables,
-  not the query. The database computes the query's columns, so they have no column lineage. A
-  query Spark's SQL parser cannot read is located by its text, which no contract declares.
+  including tables inside a `WITH` clause or a subquery, or in a `prepareQuery` option. The
+  contract declares the tables, not the query. Identifiers may be in double quotes, as
+  PostgreSQL and Oracle write them. The database computes the query's columns, so they have
+  no column lineage. A query Spark's SQL parser cannot read is located by its text, which no
+  contract declares.
 - **With credentials in the URL**: a user and password in the URL (`user:password@host`,
   `?user=...&password=...`, `;password=...`) are left out of the location. Declare the table
   without them; a location that still has them also matches. They never appear in a violation

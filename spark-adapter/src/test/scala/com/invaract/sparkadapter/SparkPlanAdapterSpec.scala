@@ -606,6 +606,12 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       Some(List("customers", "orders")), "a WITH clause's name, in any case, is no table; the tables inside it are")
     assert(jdbcQueryTables("with orders as (select * from raw) select * from sales.orders") == Some(List("sales.orders", "raw")),
       "a qualified name is a table, even where a WITH clause has its last part")
+    assert(jdbcQueryTables("""select b."id" from "public"."orders" b where b."id" > 1""") == Some(List("public.orders")),
+      "identifiers in double quotes, as PostgreSQL and Oracle write them")
+    assert(jdbcQueryTables("select `id` from sales.orders where status = \"paid\"") == Some(List("sales.orders")),
+      "a string in double quotes, where only Spark's default dialect reads it")
+    assert(jdbcQueryTables("select * from events where day > current_date - interval \"1\" day") == Some(List("events")),
+      "SQL only Spark's default dialect reads: with double-quoted identifiers, an interval's string is not one")
     assert(jdbcQueryTables("select 1").isEmpty, "no table")
     assert(jdbcQueryTables("selec nonsense from").isEmpty, "not SQL Spark's parser reads")
   }

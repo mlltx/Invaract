@@ -36,7 +36,7 @@ An item is done when all of these hold. They are the same gates every Spark line
 | 2 | PySpark in CI | Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI | M | Done; UDTF and Spark Connect to do |
 | 3 | Schema-evolving MERGE | A column the MERGE adds has no lineage at all | S | Done (Delta) |
 | 4 | Generated columns | A generated column has no lineage, though its expression is in the table's metadata | S | Done |
-| 5 | Connectors and catalogs beyond the tested set | Each one is a dataset naming question, and some are enforcement questions too | M per connector, S for naming | JDBC done (PostgreSQL, MySQL); the rest to do |
+| 5 | Connectors and catalogs beyond the tested set | Each one is a dataset naming question, and some are enforcement questions too | M per connector, S for naming | JDBC done (PostgreSQL, MySQL, SQL Server, Oracle); the rest to do |
 | 6 | Tables a catalog places | Measured correct for a staging catalog; non-staging catalogs still to confirm | S | Done |
 | 7 | Streaming: lineage per micro-batch | A stream's run carries one write's lineage, not one per batch | M | Done |
 | 8 | Nested-field lineage | Needs a convention OpenLineage does not define yet | M, after a decision | Done, opt-in |
@@ -333,8 +333,8 @@ having no source.
 ## 5. Connectors and catalogs beyond the tested set
 
 **Done: JDBC dialects against real databases (step 1 of the order below).** `JdbcDatabasesSpec` (spark-adapter) runs
-against real PostgreSQL 16 and MySQL 8.0, started as service containers by CI's `jdbc-databases` job. It found and fixed
-three things:
+against real PostgreSQL 16, MySQL 8.0, SQL Server 2022 and Oracle 23 Free, started as service containers by CI's
+`jdbc-databases` job. It found and fixed five things:
 
 - **Credentials in the connection URL were part of the enforcement location.** A refusal showed them, and a contract
   had to repeat them. They are now left out (`Locations.withoutJdbcCredentials`, contract), under the rule OpenLineage
@@ -343,6 +343,10 @@ three things:
   Spark's own SQL parser, tables in a `WITH` clause and a subquery included. The query's columns are opaque: the
   datasets are known, the column lineage is not. openlineage-spark parses the query for column lineage; doing that
   needs each table's columns, which Invaract does not read from the database.
+- **A query with double-quoted identifiers (`b."id"`, as PostgreSQL and Oracle write them) was located by its text.**
+  Spark's default SQL reads double quotes as a string. The query is now parsed with double-quoted identifiers first.
+- **A table named only in `prepareQuery` was missed.** SQL Server needs a `WITH` clause there, since Spark wraps the
+  query in a subquery. `prepareQuery` is now parsed with the query.
 - **A table of a JDBC catalog (`JDBCTableCatalog`) was located by its catalog identifier.** It is now located from the
   catalog's URL and the table's name, so `INSERT INTO pg.public.orders` and a `dbtable=public.orders` write are one
   dataset.
@@ -357,8 +361,7 @@ The enforcement note below about URL credentials is closed by the first fix. doc
 
 Not done yet:
 
-- SQL Server, Oracle and Db2 against real servers. Their naming is held by `NamingParitySpec`; reads and writes are not
-  measured.
+- Db2 against a real server. Its naming is held by `NamingParitySpec`; reads and writes are not measured.
 - Hive Metastore and Glue symlinks.
 - BigQuery, Snowflake, Unity Catalog, Nessie, Cassandra, MongoDB and Elasticsearch.
 
