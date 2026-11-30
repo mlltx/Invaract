@@ -96,10 +96,17 @@ class DeepPlansSpec extends ConnectorSpecBase {
     assert(DeepPlans.onLargeStack(SparkSession.active) == Right(spark))
   }
 
+  /** A real write of `deep(levels)` to `path` whose translation overflows the small stack now: the JIT keeps compiling
+    * between tests, and compiled frames are smaller, so a depth found earlier (`tooDeepForSmallStack`, measured on a
+    * plan that writes nothing) can fit by the time it is used. Doubled until it overflows again. */
+  private def writeTooDeepForSmallStack(path: String): LogicalPlan =
+    Iterator.iterate(tooDeepForSmallStack)(_ * 2).takeWhile(_ <= 4 * 2400).map(levels => analyzedWriteOf(deep(levels), path))
+      .find(plan => onSmallStack(SparkPlanAdapter.translate(plan)).exists(_.isInstanceOf[StackOverflowError]))
+      .getOrElse(fail("no write deep enough to overflow a 128 KB stack"))
+
   test("a write whose check overflows the analyzer thread's stack is checked on a large one: a wrong location is still refused") {
     val declared = dir.resolve("declared").toString
-    val plan = analyzedWriteOf(deep(tooDeepForSmallStack), dir.resolve("elsewhere").toString)
-    assert(onSmallStack(SparkPlanAdapter.translate(plan)).exists(_.isInstanceOf[StackOverflowError]), "the small stack really is too small")
+    val plan = writeTooDeepForSmallStack(dir.resolve("elsewhere").toString)
     val thrown = onSmallStack(ContractEnforcementRule.verifyOrThrow(contract(declared), plan, com.invaract.verification.VerificationOptions()))
     thrown match {
       case Some(e: ContractViolationException) => assert(e.result.violations.map(_.violationType) == List(ViolationType.OutputLocationMismatch))
