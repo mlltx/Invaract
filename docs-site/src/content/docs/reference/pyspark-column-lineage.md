@@ -339,13 +339,14 @@ None of the jobs on this page shows a gap in Invaract's lineage.
 
 Limits of Invaract's Spark lineage that no job on this page measures:
 
-- **A table its own write creates, in a catalog that chooses where to store it.** Invaract names a table a write
-  creates by where it will be stored when Spark's configuration says (a `LOCATION`, the session catalog, an Iceberg
-  Hadoop or JDBC catalog). In a catalog that chooses the location when it creates the table (an Iceberg Hive, REST
-  or Glue catalog, for example), Invaract names the table by its catalog identifier.
+- **A table in a catalog that does not say where it is stored.** Invaract names a table by where it is stored:
+  for a table its own write creates, from Spark's configuration, from the catalog when it stages the create (every
+  Iceberg catalog), or from the catalog once the write has made it (the `hive-ctas` job). A catalog that reports no
+  location for its tables has them named by their catalog identifier.
 - **Streaming queries.** Invaract checks a streaming query written to a sink once, when it starts, and publishes
-  that lineage, not one per micro-batch. A `foreachBatch` function's writes are checked and published batch by
-  batch (the `foreach-batch` job).
+  that lineage, not one per micro-batch; while the query runs it reports the rows written, at most once a minute.
+  A stream into Kafka is checked once per micro-batch (the `kafka-stream` job). A `foreachBatch` function's writes
+  are checked and published batch by batch (the `foreach-batch` job).
 - **User-defined functions.** A column a UDF computes has the UDF's input columns as its sources, typed
   `TRANSFORMATION` and described as opaque: what the function does with them is not known.
 - **RDDs, typed Dataset operations and PySpark's pandas and Arrow functions.** What an RDD's, a typed
