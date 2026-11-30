@@ -75,6 +75,8 @@ Test / javaOptions ++= Seq(
   // Spline's agent closes the jar it reads its defaults from through this package
   "--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED"
 )
+// NamingParitySpec holds Glue Data Catalog symlinks to openlineage-spark's, which reads the region from here
+Test / envVars += "AWS_DEFAULT_REGION" -> "eu-west-1"
 Test / envVars ++= sys.env.get("CROSSCHECK_UPDATE").map(v => Map("CROSSCHECK_UPDATE" -> v)).getOrElse(Map.empty)
 
 scalacOptions ++= Seq("-deprecation", "-feature")

@@ -26,13 +26,20 @@ final case class Indirect(field: Option[String], source: Ds, sourceField: String
   def unfielded: Indirect = copy(field = None)
 }
 
-/** What one tool reports about one write: its datasets, and its column lineage with the OpenLineage transformation
-  * subtypes it gave each edge (empty for Spline, which has no such classification). */
+/** A catalog table a dataset is also known as: the `symlinks` facet's `TABLE` identifier. */
+final case class Symlink(dataset: Ds, table: Ds) {
+  override def toString: String = s"$dataset is table $table"
+}
+
+/** What one tool reports about one write: its datasets, its column lineage with the OpenLineage transformation subtypes
+  * it gave each edge (empty for Spline, which has no such classification), and the catalog table each dataset is (none
+  * for Spline, which publishes no symlinks). */
 final case class Captured(
     inputs: Set[Ds],
     output: Option[Ds],
     direct: Map[Direct, Set[String]],
-    indirect: Map[Indirect, Set[String]]
+    indirect: Map[Indirect, Set[String]],
+    symlinks: Set[Symlink] = Set.empty
 ) {
   /** Every input column each output column depends on, whether by value or by shaping the rows: what Spline's
     * attribute graph can say without classifying edges. */
@@ -81,7 +88,12 @@ object Captured {
       facet <- facets
       input <- facet.path("dataset").elements().asScala.toList
     } yield Indirect(None, ds(input), input.path("field").asText()) -> subtypes(input)
-    Captured(inputs, outputs.headOption.map(ds), merge(direct), merge(indirect ++ indirectPerField))
+    val datasets = writes.flatMap(_.path("inputs").elements().asScala) ++ outputs
+    val symlinks = for {
+      d <- datasets
+      table <- d.path("facets").path("symlinks").path("identifiers").elements().asScala.toList
+    } yield Symlink(ds(d), ds(table))
+    Captured(inputs, outputs.headOption.map(ds), merge(direct), merge(indirect ++ indirectPerField), symlinks.toSet)
   }
 
   private def merge[K](pairs: List[(K, Set[String])]): Map[K, Set[String]] =

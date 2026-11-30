@@ -119,7 +119,23 @@ own naming (`FilesystemDatasetUtils` and `JdbcDatasetUtils`, 1.55.0, in lineage-
 location (`s3://key:secret@bucket`, `postgresql://user:pass@host`) are always removed (openlineage-spark keeps them in the
 namespace), and a scheme is lower-cased (`S3://bucket/key` is `s3://bucket`, `key`). A dataset that
 resolved to a catalog table also carries the `symlinks` facet naming the table (`TABLE`), and `catalog` when the catalog
-is known.
+is known. The table is named as openlineage-spark names it (`OpenLineageNaming.table`), so a backend joins the two
+producers' tables:
+
+| The catalog | Symlink namespace | Name |
+|---|---|---|
+| AWS Glue Data Catalog (`hive.metastore.client.factory.class` is Glue's) | `arn:aws:glue:<region>:<catalog id>` | `table/<database>/<table>` |
+| Hive metastore (`hive.metastore.uris`) | `hive://<host:port>` of the first URI | `<database>.<table>` |
+| one with a warehouse (`spark.sql.warehouse.dir`, a catalog's `spark.sql.catalog.<name>.warehouse`) | the warehouse, `file:/data/warehouse` or `s3://bucket/warehouse` | `<database>.<table>` |
+| any other | `<technology>://<catalog name>` | `<database>.<table>` |
+
+A "table" that is a path (Delta's ``delta.`/data/orders` ``) is in no catalog and has no symlink. The Glue ARN needs the
+catalog id (`hive.metastore.glue.catalogid`, else `spark.glue.accountId`) and the region (`AWS_DEFAULT_REGION`, else
+`AWS_REGION`). openlineage-spark also asks AWS for either when it is not configured (STS, the EC2 metadata service);
+Invaract does not, since a check must not wait on the network, and names the table `hive://spark_catalog` instead. Two
+measure the rule: `NamingParitySpec` against openlineage-spark's own `PathUtils` for a metastore and Glue, and every
+catalog-table job of the cross-check corpus (`symlink:` lines) for the session catalog, Hive and Iceberg warehouses.
+The `catalog` facet's `warehouseUri` is the warehouse, its `metadataUri` the metastore's URI or the Glue ARN.
 
 ### 2.3 Facets
 

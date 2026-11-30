@@ -161,19 +161,21 @@ case class CatalogInfo(
   catalogName: Option[String] = None,
   location: Option[String] = None,
   namespace: List[String] = Nil,
-  table: Option[String] = None
+  table: Option[String] = None,
+  warehouse: Option[String] = None
 ) {
   def toMap: Map[String, Any] =
     Map("namespace" -> namespace) ++
       technology.map("technology" -> _) ++
       catalogName.map("catalogName" -> _) ++
       location.map("location" -> _) ++
-      table.map("table" -> _)
+      table.map("table" -> _) ++
+      warehouse.map("warehouse" -> _)
 }
 
 object CatalogInfo {
   def from(identity: com.invaract.ir.CatalogIdentity): CatalogInfo =
-    CatalogInfo(identity.technology, identity.catalogName, identity.location, identity.namespace, identity.table)
+    CatalogInfo(identity.technology, identity.catalogName, identity.location, identity.namespace, identity.table, identity.warehouse)
 }
 
 /** A write Spark actually executed successfully — `contract` is `None` only

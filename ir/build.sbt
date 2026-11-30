@@ -174,5 +174,12 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Lineage#Provenance.apply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.Lineage$Provenance$"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Lineage#Run.outputsOfT"),
-  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Lineage#Run.this")
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Lineage#Run.this"),
+  // Deliberate break: CatalogIdentity gained `warehouse` (where the catalog keeps its tables' data), the last parameter,
+  // defaulted, so source that builds one compiles unchanged; the generated apply/copy/constructor take one more argument.
+  // OpenLineage names a catalog table by its catalog's warehouse, as openlineage-spark does (docs/OPENLINEAGE.md).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.CatalogIdentity$")
 )

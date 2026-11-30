@@ -545,6 +545,7 @@ agree
 [save-as-table invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/doubled
+  symlink: file:<out>/warehouse/doubled is table file:<out>/warehouse:default.doubled
   double <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [save-as-table vs openlineage-spark]
@@ -555,6 +556,7 @@ agree
 [insert-into invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/totals
+  symlink: file:<out>/warehouse/totals is table file:<out>/warehouse:default.totals
   customer <- file:<in>/orders.customer_id  [DIRECT/IDENTITY]
   total <- file:<in>/orders.amount  [DIRECT/AGGREGATION]
   * <~ file:<in>/orders.customer_id  [INDIRECT/GROUP_BY]
@@ -567,6 +569,7 @@ agree
   input:  file:<in>/customers
   input:  file:<in>/orders
   output: file:<out>/warehouse/by_country
+  symlink: file:<out>/warehouse/by_country is table file:<out>/warehouse:default.by_country
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   country <- file:<in>/customers.country  [DIRECT/IDENTITY]
   * <~ file:<in>/customers.customer_id  [INDIRECT/JOIN]
@@ -580,6 +583,7 @@ agree
 [ctas invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/paid
+  symlink: file:<out>/warehouse/paid is table file:<out>/warehouse:default.paid
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -753,6 +757,7 @@ agree
 [iceberg-write invaract]
   input:  file:<in>/orders
   output: file:<out>/ice/db/orders_copy
+  symlink: file:<out>/ice/db/orders_copy is table file:<out>/ice:db.orders_copy
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [iceberg-write vs openlineage-spark]
@@ -763,6 +768,7 @@ agree
 [iceberg-append invaract]
   input:  file:<in>/orders
   output: file:<out>/ice/db/ledger
+  symlink: file:<out>/ice/db/ledger is table file:<out>/ice:db.ledger
   amount <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [iceberg-append vs openlineage-spark]
@@ -789,6 +795,7 @@ agree
 [hive-insert invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/ledger_h
+  symlink: file:<out>/warehouse/ledger_h is table file:<out>/warehouse:default.ledger_h
   amount <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -800,6 +807,7 @@ agree
 [hive-ctas invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/ctas_h
+  symlink: file:<out>/warehouse/ctas_h is table file:<out>/warehouse:default.ctas_h
   doubled <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [hive-ctas vs openlineage-spark]
@@ -1359,21 +1367,23 @@ agree
 [catalog-table-read invaract]
   input:  file:<in>/orders
   output: file:<out>/out
+  symlink: file:<in>/orders is table file:<out>/warehouse:default.orders_t
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [catalog-table-read vs openlineage-spark]
-agree
+  symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 [catalog-table-read vs spline]
 agree
 
 [permanent-view invaract]
   input:  file:<in>/orders
   output: file:<out>/out
+  symlink: file:<in>/orders is table file:<out>/warehouse:default.orders_t
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   next <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
   * <~ file:<in>/orders.amount  [INDIRECT/FILTER]
 [permanent-view vs openlineage-spark]
-agree
+  symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 [permanent-view vs spline]
 agree
 
@@ -1527,6 +1537,7 @@ agree
 [insert-column-list invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/pairs
+  symlink: file:<out>/warehouse/pairs is table file:<out>/warehouse:default.pairs
   a <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   b <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [insert-column-list vs openlineage-spark]
@@ -1537,6 +1548,7 @@ agree
 [insert-static-partition invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/by_status
+  symlink: file:<out>/warehouse/by_status is table file:<out>/warehouse:default.by_status
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -1558,6 +1570,7 @@ agree
 [bucketed-table invaract]
   input:  file:<in>/orders
   output: file:<out>/warehouse/bucketed
+  symlink: file:<out>/warehouse/bucketed is table file:<out>/warehouse:default.bucketed
   customer_id <- file:<in>/orders.customer_id  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 [bucketed-table vs openlineage-spark]
@@ -1648,6 +1661,7 @@ agree
   input:  file:<in>/orders
   input:  file:<out>/ice/db/acct
   output: file:<out>/ice/db/acct
+  symlink: file:<out>/ice/db/acct is table file:<out>/ice:db.acct
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
   amount <- file:<out>/ice/db/acct.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
@@ -1672,6 +1686,7 @@ agree
 [iceberg-update invaract]
   input:  file:<out>/ice/db/upd
   output: file:<out>/ice/db/upd
+  symlink: file:<out>/ice/db/upd is table file:<out>/ice:db.upd
   amount <- file:<out>/ice/db/upd.amount  [DIRECT/TRANSFORMATION]
   id <- file:<out>/ice/db/upd.id  [DIRECT/IDENTITY]
   status <- file:<out>/ice/db/upd.status  [DIRECT/IDENTITY]
@@ -1690,6 +1705,7 @@ agree
 [iceberg-delete invaract]
   input:  file:<out>/ice/db/del
   output: file:<out>/ice/db/del
+  symlink: file:<out>/ice/db/del is table file:<out>/ice:db.del
   amount <- file:<out>/ice/db/del.amount  [DIRECT/IDENTITY]
   id <- file:<out>/ice/db/del.id  [DIRECT/IDENTITY]
   status <- file:<out>/ice/db/del.status  [DIRECT/IDENTITY]
@@ -1711,6 +1727,7 @@ agree
 [iceberg-overwrite-partitions invaract]
   input:  file:<in>/orders
   output: file:<out>/ice/db/by_status
+  symlink: file:<out>/ice/db/by_status is table file:<out>/ice:db.by_status
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   status <- file:<in>/orders.status  [DIRECT/IDENTITY]
@@ -1722,6 +1739,7 @@ agree
 [iceberg-rtas invaract]
   input:  file:<in>/orders
   output: file:<out>/ice/db/paid
+  symlink: file:<out>/ice/db/paid is table file:<out>/ice:db.paid
   amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
   id <- file:<in>/orders.id  [DIRECT/IDENTITY]
   * <~ file:<in>/orders.status  [INDIRECT/FILTER]

@@ -29,7 +29,8 @@ object Comparison {
           }
         datasets ++
           sides("direct", ours.direct.keySet, theirs.direct.keySet) ++ subtypes("direct", ours.direct, theirs.direct) ++
-          sides("indirect", ours.indirect.keySet, theirs.indirect.keySet) ++ subtypes("indirect", ours.indirect, theirs.indirect)
+          sides("indirect", ours.indirect.keySet, theirs.indirect.keySet) ++ subtypes("indirect", ours.indirect, theirs.indirect) ++
+          sides("symlink", ours.symlinks, theirs.symlinks)
       case Reference.Spline =>
         // Spline does not classify edges: every column an output column's expression refers to is a dependency of it,
         // a CASE WHEN's condition and a window's partitioning included. Its indirect lineage is the columns a Filter,
@@ -64,6 +65,7 @@ object Description {
     def kinds(subtypes: Set[String]) = if (subtypes.isEmpty) "" else subtypes.toList.sorted.mkString("  [", ", ", "]")
     captured.inputs.toList.map(d => s"input:  ${stable(d.toString)}").sorted ++
       captured.output.toList.map(d => s"output: ${stable(d.toString)}") ++
+      captured.symlinks.toList.map(l => s"symlink: ${stable(l.toString)}").sorted ++
       captured.direct.toList.map { case (e, s) => s"${stable(e.toString)}${kinds(s)}" }.sorted ++
       captured.indirect.toList.map { case (e, s) => s"${stable(e.toString)}${kinds(s)}" }.sorted
   }

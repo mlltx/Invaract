@@ -64,13 +64,17 @@ sealed trait Plan {
   *   determine one.
   * @param namespace the database/schema path within the catalog.
   * @param table the table name within `namespace`.
+  * @param warehouse where the catalog keeps its tables' data unless a table says otherwise (Spark's
+  *   `spark.sql.warehouse.dir`, an Iceberg catalog's `warehouse`), when the front-end could determine
+  *   one. Lineage names the catalog by it; enforcement does not compare it.
   */
 case class CatalogIdentity(
   technology: Option[String] = None,
   catalogName: Option[String] = None,
   location: Option[String] = None,
   namespace: List[String] = Nil,
-  table: Option[String] = None
+  table: Option[String] = None,
+  warehouse: Option[String] = None
 )
 
 /** The source of a transformation: a dataset read in its entirety.

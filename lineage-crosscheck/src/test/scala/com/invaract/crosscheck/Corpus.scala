@@ -533,11 +533,11 @@ object Corpus {
       s.sql("CREATE OR REPLACE TEMP VIEW paid AS SELECT id, amount FROM orders WHERE status = 'paid'")
       s.sql("SELECT id, amount * 2 AS doubled FROM paid")
     }),
-    job("catalog-table-read", "Catalog tables", "a catalog table (over existing files) read by name")((s, f) => {
+    job("catalog-table-read", "Catalog tables", "a catalog table (over existing files) read by name", OLS -> choice("orders_t is a catalog table whose files lie outside its catalog's warehouse. openlineage-spark gives such a table no symlink; Invaract names it in its catalog all the same, by the catalog's warehouse as for any other table of that catalog (default.orders_t), so the dataset is still found by its table name."))((s, f) => {
       s.sql(s"CREATE TABLE orders_t USING parquet LOCATION '${f.orders}'")
       s.table("orders_t").select("id", "amount")
     }),
-    job("permanent-view", "SQL", "a permanent SQL view over a catalog table")((s, f) => {
+    job("permanent-view", "SQL", "a permanent SQL view over a catalog table", OLS -> choice("orders_t is a catalog table whose files lie outside its catalog's warehouse. openlineage-spark gives such a table no symlink; Invaract names it in its catalog all the same, by the catalog's warehouse as for any other table of that catalog (default.orders_t), so the dataset is still found by its table name."))((s, f) => {
       s.sql(s"CREATE TABLE orders_t USING parquet LOCATION '${f.orders}'")
       s.sql("CREATE VIEW big AS SELECT id, amount FROM orders_t WHERE amount > 60")
       s.table("big").select(col("id"), (col("amount") + 1).as("next"))

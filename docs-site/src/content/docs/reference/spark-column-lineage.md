@@ -19,7 +19,7 @@ openlineage-spark 1.55.0, Spline agent 2.4.0, Spark 3.5.9. For each job's write,
 
 Spline does not classify edges, so against Spline every column an output column depends on is compared, by value or not.
 
-Invaract agrees with openlineage-spark on 71 of 133 jobs, and with Spline on
+Invaract agrees with openlineage-spark on 69 of 133 jobs, and with Spline on
 88 of 133. A job agrees only when every dataset and every edge, with its type, is the same;
 each difference is listed below with its reason. Most come from one of two things: openlineage-spark reads Spark's
 *optimized* plan, so it also reports columns the optimizer added (such as an `isnotnull` filter on a join key); or
@@ -160,8 +160,8 @@ lineage, `field <~ dataset.column` indirect (`*`: on every row of the output), e
 | Set operation | intersect of two inputs' keys (`intersect`) | ✓ agrees | [differs](#intersect): the other tool's limit |
 | Set operation | exceptAll of two inputs' keys (`except-all`) | [differs](#except-all): the other tool's limit | [differs](#except-all): the other tool's limit |
 | SQL | a temporary view over a temporary view (`nested-views`) | ✓ agrees | ✓ agrees |
-| Catalog tables | a catalog table (over existing files) read by name (`catalog-table-read`) | ✓ agrees | ✓ agrees |
-| SQL | a permanent SQL view over a catalog table (`permanent-view`) | ✓ agrees | ✓ agrees |
+| Catalog tables | a catalog table (over existing files) read by name (`catalog-table-read`) | [differs](#catalog-table-read): a convention | ✓ agrees |
+| SQL | a permanent SQL view over a catalog table (`permanent-view`) | [differs](#permanent-view): a convention | ✓ agrees |
 | SQL | a correlated scalar subquery in the select list (`correlated-scalar`) | [differs](#correlated-scalar): a convention | [differs](#correlated-scalar): the other tool's limit |
 | Caching | CACHE TABLE ... AS SELECT, then a query of it (`cache-table`) | [differs](#cache-table): the other tool's limit | ✓ agrees |
 | Inputs | a partitioned input: a column that comes from the directory names (`partition-column-input`) | ✓ agrees | ✓ agrees |
@@ -1436,6 +1436,7 @@ Invaract publishes:
 input:  file:<in>/orders
 input:  file:<out>/ice/db/acct
 output: file:<out>/ice/db/acct
+symlink: file:<out>/ice/db/acct is table file:<out>/ice:db.acct
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
 amount <- file:<out>/ice/db/acct.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
@@ -1470,6 +1471,7 @@ Invaract publishes:
 ```text
 input:  file:<out>/ice/db/upd
 output: file:<out>/ice/db/upd
+symlink: file:<out>/ice/db/upd is table file:<out>/ice:db.upd
 amount <- file:<out>/ice/db/upd.amount  [DIRECT/TRANSFORMATION]
 id <- file:<out>/ice/db/upd.id  [DIRECT/IDENTITY]
 status <- file:<out>/ice/db/upd.status  [DIRECT/IDENTITY]
@@ -1499,6 +1501,7 @@ Invaract publishes:
 ```text
 input:  file:<out>/ice/db/del
 output: file:<out>/ice/db/del
+symlink: file:<out>/ice/db/del is table file:<out>/ice:db.del
 amount <- file:<out>/ice/db/del.amount  [DIRECT/IDENTITY]
 id <- file:<out>/ice/db/del.id  [DIRECT/IDENTITY]
 status <- file:<out>/ice/db/del.status  [DIRECT/IDENTITY]
@@ -2834,6 +2837,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/doubled
+symlink: file:<out>/warehouse/doubled is table file:<out>/warehouse:default.doubled
 double <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -2856,6 +2860,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/totals
+symlink: file:<out>/warehouse/totals is table file:<out>/warehouse:default.totals
 customer <- file:<in>/orders.customer_id  [DIRECT/IDENTITY]
 total <- file:<in>/orders.amount  [DIRECT/AGGREGATION]
 * <~ file:<in>/orders.customer_id  [INDIRECT/GROUP_BY]
@@ -2881,6 +2886,7 @@ Invaract publishes:
 input:  file:<in>/customers
 input:  file:<in>/orders
 output: file:<out>/warehouse/by_country
+symlink: file:<out>/warehouse/by_country is table file:<out>/warehouse:default.by_country
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 country <- file:<in>/customers.country  [DIRECT/IDENTITY]
 * <~ file:<in>/customers.customer_id  [INDIRECT/JOIN]
@@ -2910,6 +2916,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/paid
+symlink: file:<out>/warehouse/paid is table file:<out>/warehouse:default.paid
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -3278,6 +3285,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/ice/db/orders_copy
+symlink: file:<out>/ice/db/orders_copy is table file:<out>/ice:db.orders_copy
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -3300,6 +3308,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/ice/db/ledger
+symlink: file:<out>/ice/db/ledger is table file:<out>/ice:db.ledger
 amount <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -3361,6 +3370,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/ledger_h
+symlink: file:<out>/warehouse/ledger_h is table file:<out>/warehouse:default.ledger_h
 amount <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -3384,6 +3394,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/ctas_h
+symlink: file:<out>/warehouse/ctas_h is table file:<out>/warehouse:default.ctas_h
 doubled <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -4541,11 +4552,16 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/out
+symlink: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
 
-**Against openlineage-spark**: agrees.
+**Against openlineage-spark** (a convention): orders_t is a catalog table whose files lie outside its catalog's warehouse. openlineage-spark gives such a table no symlink; Invaract names it in its catalog all the same, by the catalog's warehouse as for any other table of that catalog (default.orders_t), so the dataset is still found by its table name.
+
+```text
+symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
+```
 
 **Against Spline**: agrees.
 
@@ -4564,12 +4580,17 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/out
+symlink: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 next <- file:<in>/orders.amount  [DIRECT/TRANSFORMATION]
 * <~ file:<in>/orders.amount  [INDIRECT/FILTER]
 ```
 
-**Against openlineage-spark**: agrees.
+**Against openlineage-spark** (a convention): orders_t is a catalog table whose files lie outside its catalog's warehouse. openlineage-spark gives such a table no symlink; Invaract names it in its catalog all the same, by the catalog's warehouse as for any other table of that catalog (default.orders_t), so the dataset is still found by its table name.
+
+```text
+symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
+```
 
 **Against Spline**: agrees.
 
@@ -4913,6 +4934,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/pairs
+symlink: file:<out>/warehouse/pairs is table file:<out>/warehouse:default.pairs
 a <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 b <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -4936,6 +4958,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/by_status
+symlink: file:<out>/warehouse/by_status is table file:<out>/warehouse:default.by_status
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 * <~ file:<in>/orders.status  [INDIRECT/FILTER]
@@ -4980,6 +5003,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/warehouse/bucketed
+symlink: file:<out>/warehouse/bucketed is table file:<out>/warehouse:default.bucketed
 customer_id <- file:<in>/orders.customer_id  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 ```
@@ -5175,6 +5199,7 @@ Invaract publishes:
 input:  file:<in>/orders
 input:  file:<out>/ice/db/acct
 output: file:<out>/ice/db/acct
+symlink: file:<out>/ice/db/acct is table file:<out>/ice:db.acct
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
 amount <- file:<out>/ice/db/acct.amount  [DIRECT/IDENTITY, DIRECT/TRANSFORMATION]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
@@ -5219,6 +5244,7 @@ Invaract publishes:
 ```text
 input:  file:<out>/ice/db/upd
 output: file:<out>/ice/db/upd
+symlink: file:<out>/ice/db/upd is table file:<out>/ice:db.upd
 amount <- file:<out>/ice/db/upd.amount  [DIRECT/TRANSFORMATION]
 id <- file:<out>/ice/db/upd.id  [DIRECT/IDENTITY]
 status <- file:<out>/ice/db/upd.status  [DIRECT/IDENTITY]
@@ -5257,6 +5283,7 @@ Invaract publishes:
 ```text
 input:  file:<out>/ice/db/del
 output: file:<out>/ice/db/del
+symlink: file:<out>/ice/db/del is table file:<out>/ice:db.del
 amount <- file:<out>/ice/db/del.amount  [DIRECT/IDENTITY]
 id <- file:<out>/ice/db/del.id  [DIRECT/IDENTITY]
 status <- file:<out>/ice/db/del.status  [DIRECT/IDENTITY]
@@ -5298,6 +5325,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/ice/db/by_status
+symlink: file:<out>/ice/db/by_status is table file:<out>/ice:db.by_status
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 status <- file:<in>/orders.status  [DIRECT/IDENTITY]
@@ -5321,6 +5349,7 @@ Invaract publishes:
 ```text
 input:  file:<in>/orders
 output: file:<out>/ice/db/paid
+symlink: file:<out>/ice/db/paid is table file:<out>/ice:db.paid
 amount <- file:<in>/orders.amount  [DIRECT/IDENTITY]
 id <- file:<in>/orders.id  [DIRECT/IDENTITY]
 * <~ file:<in>/orders.status  [INDIRECT/FILTER]

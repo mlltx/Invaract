@@ -199,7 +199,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.InferredWrite.unapply"),
-  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$")
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$"),
+  // Deliberate break: CatalogInfo gained `warehouse`, carried from ir.CatalogIdentity's new field, the last parameter,
+  // defaulted; the generated apply/copy/constructor take one more argument. OpenLineage names a catalog table by its
+  // catalog's warehouse, as openlineage-spark does, and the catalog facet's warehouseUri is now the warehouse.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.CatalogInfo.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.CatalogInfo.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.CatalogInfo.this")
 )
 
 libraryDependencies ++= Seq(

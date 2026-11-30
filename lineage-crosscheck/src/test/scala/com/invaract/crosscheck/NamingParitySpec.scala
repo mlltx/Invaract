@@ -3,10 +3,16 @@
 
 package com.invaract.crosscheck
 
+import com.invaract.verification.notification.CatalogInfo
 import com.invaract.verification.openlineage.{DatasetId, OpenLineageNaming}
 import io.openlineage.client.utils.filesystem.FilesystemDatasetUtils
 import io.openlineage.client.utils.jdbc.JdbcDatasetUtils
+import io.openlineage.spark.agent.util.PathUtils
+import org.apache.spark.{SparkConf, SparkContext}
+import org.apache.spark.sql.catalyst.TableIdentifier
 import org.scalatest.funsuite.AnyFunSuite
+
+import scala.collection.JavaConverters._
 
 /** Invaract's dataset names beside openlineage-spark's own naming code (`FilesystemDatasetUtils`, `JdbcDatasetUtils`), for
   * the locations no corpus job can reach: object stores, HDFS, DBFS and the JDBC databases a job connects to. A dataset
@@ -69,6 +75,33 @@ class NamingParitySpec extends AnyFunSuite {
       if (mine == reference) None else Some(s"$url $table: invaract $mine, openlineage-spark $reference")
     }
     assert(differ.flatten.isEmpty, differ.flatten.mkString("\n"))
+  }
+
+  /** A Hive session catalog's metastore, as Spark is configured for it, and the catalog location spark-adapter reads from
+    * that configuration (`CatalogIdentitySupport.hiveMetastoreLocation`, held there by `CatalogIdentitySupportSpec`). */
+  private val metastores = List(
+    Map("spark.sql.hive.metastore.uris" -> "thrift://meta-a:9083,thrift://meta-b:9083") -> "thrift://meta-a:9083,thrift://meta-b:9083",
+    Map("spark.hadoop.hive.metastore.uris" -> "thrift://meta-a") -> "thrift://meta-a",
+    Map("spark.hadoop.hive.metastore.client.factory.class" -> "com.amazonaws.glue.catalog.metastore.AWSGlueDataCatalogHiveClientFactory",
+      "spark.hadoop.hive.metastore.glue.catalogid" -> "123456789012") -> s"arn:aws:glue:$GlueRegion:123456789012"
+  )
+
+  /** The region openlineage-spark reads from `AWS_DEFAULT_REGION` (build.sbt sets it for the tests). */
+  private def GlueRegion: String = sys.env.getOrElse("AWS_DEFAULT_REGION", "unset")
+
+  test("a Hive metastore's or Glue Data Catalog's table is the symlink openlineage-spark gives it") {
+    assert(GlueRegion != "unset", "build.sbt sets AWS_DEFAULT_REGION for the tests")
+    val differ = metastores.flatMap { case (conf, location) =>
+      val sc = new SparkContext(new SparkConf().setMaster("local[1]").setAppName("NamingParitySpec").set("spark.ui.enabled", "false")
+        .set("spark.sql.catalogImplementation", "hive").setAll(conf))
+      val reference = try {
+        PathUtils.fromTableIdentifier(TableIdentifier("orders", Some("sales")), sc, new java.net.URI("s3://bucket/warehouse/sales.db/orders"))
+          .getSymlinks.asScala.toList.map(l => DatasetId(l.getNamespace, l.getName))
+      } finally sc.stop()
+      val mine = OpenLineageNaming.table(CatalogInfo(Some("hive"), Some("spark_catalog"), Some(location), List("sales"), Some("orders"))).toList
+      if (mine == reference) None else Some(s"$conf: invaract $mine, openlineage-spark $reference")
+    }
+    assert(differ.isEmpty, differ.mkString("\n"))
   }
 
   test("the deliberate differences are still differences, and still what Invaract means them to be") {

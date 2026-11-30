@@ -47,7 +47,8 @@ object OpenLineageNaming {
       // a catalog table: by where it is stored when that is known, as openlineage-spark names it (a table created by
       // the write itself has only its name as its location), else as the catalog's table
       case bare if isBare(bare) && catalog.flatMap(table).isDefined =>
-        catalog.flatMap(_.location).filterNot(isBare).map(dataset(_, None, workingDirectory)).getOrElse(catalog.flatMap(table).get)
+        catalog.flatMap(_.location).filter(l => !isBare(l) && isStorage(l))
+          .map(dataset(_, None, workingDirectory)).getOrElse(catalog.flatMap(table).get)
       case WindowsDrive() => DatasetId("file", absolute(trimmed, workingDirectory))
       case Scheme(rawScheme, rest) =>
         val scheme = rawScheme.toLowerCase
@@ -184,16 +185,52 @@ object OpenLineageNaming {
 
   private def isBare(location: String): Boolean = !location.contains('/') && !location.contains('\\')
 
-  /** The catalog table a dataset resolved to, for the `symlinks` facet: namespace the catalog (its location when it has
-    * one, else `<technology>://<catalog name>`), name `<namespace parts>.<table>`. `None` when there is no table. */
+  /** The catalog table a dataset resolved to, for the `symlinks` facet, named as openlineage-spark names it:
+    *
+    *  - in an AWS Glue Data Catalog, by its ARN, the table `table/<database>/<table>`;
+    *  - in a Hive metastore, `hive://<host:port>` of the first of its `thrift://` URIs;
+    *  - in a catalog with a warehouse, by the warehouse (`file:/data/warehouse`, `s3://bucket/warehouse`);
+    *  - otherwise by the catalog's location, else `<technology>://<catalog name>`.
+    *
+    * Outside Glue the name is `<namespace parts>.<table>`. `None` when there is no table, or when the "table" is a path
+    * (Delta's ``delta.`/data/orders` ``), which no catalog holds. */
   def table(catalog: CatalogInfo): Option[DatasetId] =
-    catalog.table.map { table =>
-      val where = catalog.location.map(l => dataset(l, None, System.getProperty("user.dir")).namespace).orElse {
-        val technology = catalog.technology.getOrElse("catalog")
-        Some(catalog.catalogName.fold(technology)(c => s"$technology://$c"))
-      }.get
-      DatasetId(where, (catalog.namespace :+ table).mkString("."))
+    catalog.table.filterNot(t => t.contains('/') || t.contains('\\')).map { table =>
+      catalog.location match {
+        case Some(arn) if arn.startsWith(GlueArnPrefix) => DatasetId(arn, ("table" :: (catalog.namespace :+ table)).mkString("/"))
+        case location =>
+          val where = location.collect { case Thrift(authority) => s"hive://$authority" }
+            .orElse(catalog.warehouse.map(warehouseNamespace))
+            .orElse(location.filter(isStorage).map(l => dataset(l, None, System.getProperty("user.dir")).namespace))
+            .getOrElse {
+              val technology = catalog.technology.getOrElse("catalog")
+              catalog.catalogName.fold(technology)(c => s"$technology://$c")
+            }
+          DatasetId(where, (catalog.namespace :+ table).mkString("."))
+      }
     }
+
+  /** A warehouse as openlineage-spark names a catalog by it: the URI as configured, a local one `file:/<path>`, without
+    * a trailing `/`. */
+  private[openlineage] def warehouseNamespace(warehouse: String): String = {
+    val trimmed = warehouse.trim.reverse.dropWhile(_ == '/').reverse
+    if (trimmed.startsWith("/")) s"file:$trimmed"
+    else if (trimmed.startsWith("file:///")) "file:/" + trimmed.stripPrefix("file:///")
+    else trimmed
+  }
+
+  /** Whether `location` is a catalog service's address a lineage consumer can use: a Hive metastore's or a Glue ARN. */
+  private[openlineage] def isCatalogService(location: String): Boolean = location.startsWith(GlueArnPrefix) || Thrift.unapplySeq(location).isDefined
+
+  /** Whether a catalog's `location` is where data is stored, rather than the catalog service's address (a metastore, a
+    * Glue ARN, an embedded metastore's `embedded:<connection URL>`), which names no dataset. */
+  private def isStorage(location: String): Boolean = !isCatalogService(location) && !location.startsWith("embedded:")
+
+  /** An AWS Glue Data Catalog's ARN, `arn:aws:glue:<region>:<catalog id>`. */
+  private val GlueArnPrefix = "arn:aws:glue:"
+
+  /** A Hive metastore's `thrift://host:port[,thrift://...]`: the first one's host and port. */
+  private val Thrift = "(?i)thrift://([^/,]+).*".r
 
   private def canonicalScheme(scheme: String): String = scheme match {
     case "s3a" | "s3n"           => "s3"

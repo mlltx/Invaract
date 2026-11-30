@@ -44,7 +44,8 @@ private[sparkadapter] final class StreamingProgressReporter(
 
   override def onQueryProgress(event: StreamingQueryListener.QueryProgressEvent): Unit = Try {
     val p = event.progress
-    val progress = queries.computeIfAbsent(p.id, id => new Progress(StreamingProgressReporter.targetOf(session, id)))
+    // on Spark's listener thread: the target is read with this reporter's session active (SparkAdapterListener.onSuccess)
+    val progress = queries.computeIfAbsent(p.id, id => new Progress(SparkAdapterListener.withActiveSession(session)(StreamingProgressReporter.targetOf(session, id))))
     progress.synchronized {
       progress.rows += math.max(0L, Option(p.sink).map(_.numOutputRows).filter(_ >= 0).getOrElse(p.numInputRows))
       val due = progress.reportedAt.forall(at => clock() - at >= interval)

@@ -143,7 +143,7 @@ Each row is counted once, so a stream with a one-second trigger sends about 60 e
 | `schema` | each dataset | its columns and types, nested columns included |
 | `columnLineage` | the output | where each output column comes from, and how. `DIRECT`: identity, transformation, aggregation, and `masking` when a column reaches the output only through a hash, `mask` or a count. Each source is typed as it reaches the column: one copied by a MERGE's `UPDATE` and computed by its `INSERT` is both `IDENTITY` and `TRANSFORMATION`. `INDIRECT`: what decides an output column's value (a `CASE WHEN`'s tests, a window's partitioning and ordering), or the output's rows (filters, joins, groupings, sorts). Only on engines that trace columns: Spark. See [Spark Column Lineage Coverage](/reference/spark-column-lineage/) for how complete it is |
 | `storage` | each dataset | its format (`parquet`, `delta`, `iceberg`, ...) |
-| `symlinks`, `catalog` | each dataset | the catalog table it is registered as |
+| `symlinks`, `catalog` | each dataset | the catalog table it is registered as, named as openlineage-spark names it (see below) |
 | `lifecycleStateChange` | the output | `OVERWRITE` or `CREATE`, from the write's save mode |
 | `invaract_contract` | the output | the contract, the dataset's declared name, the verdict, the violations, and the transformation's fingerprint when one is computed |
 | `dataQualityAssertions` | the output | the verdict and each violation as an assertion, for backends that show data quality |
@@ -178,6 +178,19 @@ publishes is the same node as one another integration publishes:
 A database URL with no port gets the database's default (`jdbc:postgresql://db/sales` is `postgres://db:5432`), as
 openlineage-spark names it. A relative path is made absolute against the job's working directory, and a trailing `/` is dropped (`s3://bucket/orders/`
 is `s3://bucket`, `orders`). User names and passwords in a location are never published.
+
+A dataset that is a catalog's table also carries a `symlinks` facet naming that table, the way openlineage-spark names
+it, so lineage from either one meets on the same table:
+
+| The table's catalog | Namespace | Name |
+|---|---|---|
+| the AWS Glue Data Catalog | `arn:aws:glue:<region>:<catalog id>` | `table/sales/orders` |
+| a Hive metastore at `thrift://meta:9083` | `hive://meta:9083` | `sales.orders` |
+| a catalog whose warehouse is `s3://bucket/warehouse` (Spark's `spark.sql.warehouse.dir`, an Iceberg catalog's `warehouse`) | `s3://bucket/warehouse` | `sales.orders` |
+
+For Glue, set the catalog id (`--conf spark.hadoop.hive.metastore.glue.catalogid=<account>`, or
+`spark.glue.accountId`) and the region (`AWS_DEFAULT_REGION` or `AWS_REGION` in the driver's environment). Invaract
+does not ask AWS for them; without both, the table is named `hive://spark_catalog`.
 
 ### When a run ends
 

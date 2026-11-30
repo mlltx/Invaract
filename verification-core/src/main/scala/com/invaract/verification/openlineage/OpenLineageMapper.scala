@@ -234,7 +234,8 @@ private[openlineage] final class OpenLineageMapper(
         "identifiers" -> List(obj("namespace" -> t.namespace, "name" -> t.name, "type" -> "TABLE")))),
       d.catalog.flatMap(c => c.table.flatMap(_ => facet("catalog", standard("CatalogDatasetFacet", "1-1-0"),
         "framework" -> c.technology.getOrElse("unknown"), "type" -> c.technology.getOrElse("unknown"),
-        "name" -> c.catalogName.getOrElse(c.technology.getOrElse("unknown")), "warehouseUri" -> c.location)))
+        "name" -> c.catalogName.getOrElse(c.technology.getOrElse("unknown")),
+        "metadataUri" -> c.location.filter(OpenLineageNaming.isCatalogService), "warehouseUri" -> c.warehouse)))
     ).flatten
 
   private def fields(fs: List[LogicalField]): List[Obj] = fs.zipWithIndex.map { case (f, i) =>

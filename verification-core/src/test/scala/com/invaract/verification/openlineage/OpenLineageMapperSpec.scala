@@ -336,7 +336,15 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     val link = output.path("facets").path("symlinks").get("identifiers").get(0)
     assert((link.get("namespace").asText(), link.get("name").asText(), link.get("type").asText()) == (("s3://wh", "db.t", "TABLE")))
     val c = output.path("facets").get("catalog")
-    assert((c.get("framework").asText(), c.get("name").asText(), c.get("warehouseUri").asText()) == (("iceberg", "prod", "s3://wh/db/t")))
+    assert((c.get("framework").asText(), c.get("name").asText()) == (("iceberg", "prod")))
+    assert(!c.has("warehouseUri") && !c.has("metadataUri"), "a table's own location is neither the catalog's warehouse nor its service")
+    val inWarehouse = published(mapper(), check(plan = plan.copy(catalog = Some(catalog.copy(warehouse = Some("s3://wh/"))))))(1).get("outputs").get(0)
+    assert(inWarehouse.path("facets").path("catalog").get("warehouseUri").asText() == "s3://wh/")
+    val viaMetastore = published(mapper(), check(plan = plan.copy(catalog = Some(catalog.copy(technology = Some("hive"),
+      location = Some("thrift://meta:9083"), warehouse = Some("s3://wh"))))))(1).get("outputs").get(0)
+    assert(viaMetastore.path("facets").path("catalog").get("metadataUri").asText() == "thrift://meta:9083")
+    assert(viaMetastore.path("facets").path("symlinks").get("identifiers").get(0).get("namespace").asText() == "hive://meta:9083",
+      "a metastore names the table before the warehouse does")
     val bare = published(mapper(), check(plan = goodPlan.copy(dataset = DatasetRef("db.t"), catalog = Some(catalog.copy(location = None)))))(1).get("outputs").get(0)
     assert(bare.get("name").asText() == "db.t" && !facetNames(bare.get("facets")).contains("symlinks"), "a dataset named by its table needs no symlink to itself")
     val stored = published(mapper(), check(plan = goodPlan.copy(dataset = DatasetRef("db.t"), catalog = Some(catalog))))(1).get("outputs").get(0)
