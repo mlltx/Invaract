@@ -269,13 +269,16 @@ object Lineage {
     * this is stack-safe to *construct* regardless of `xs`'s length, not
     * only to eventually run.
     */
-  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = xs match {
-    case Nil => done(Nil)
-    case head :: tail =>
-      for {
-        b <- tailcall(f(head))
-        bs <- traverseT(tail)(f)
-      } yield b :: bs
+  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
+    // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
+    // after (`b :: bs`) left every element one continuation deeper, which TailCalls reassociates at every step -
+    // quadratic in the list's length (a thousand columns cost seconds; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md,
+    // "Performance")
+    def go(rest: List[A], acc: List[B]): TailRec[List[B]] = rest match {
+      case Nil          => done(acc.reverse)
+      case head :: tail => tailcall(f(head)).flatMap(b => go(tail, b :: acc))
+    }
+    go(xs, Nil)
   }
 
   /** One trace: the walk below, with what it has already worked out for each node. A node shared by several parents
@@ -286,16 +289,15 @@ object Lineage {
     * resolves names ignoring case by default, so a job that refers to `AMOUNT` means a column named `amount`; with
     * names that differ only in case (a case-sensitive engine), the exact name is the only match. */
   private def matching(name: String, names: List[String]): Option[String] =
-    if (names.contains(name)) Some(name)
-    else names.filter(_.equalsIgnoreCase(name)).distinct match {
-      case only :: Nil => Some(only)
-      case _           => None
-    }
-
-  private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
-    matching(name, columns.map(_.name)).flatMap(n => columns.find(_.name == n))
+    new NameIndex[String](names, identity).matching(name)
 
   private final class Run(readColumns: Read => Option[Set[String]], nestedFields: Boolean) {
+    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
+
+    /** The column of `columns` a reference to `name` means (`matching`'s rule), through an index built once per node. */
+    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
+      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).named(name)
+
     private val outputs = new IdentityMemo[Plan, List[(String, Provenance)]]
     private val scopes = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[Provenance]]]
     private val knownColumns = new IdentityMemo[Plan, Option[List[String]]]

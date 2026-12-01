@@ -1619,6 +1619,55 @@ These moved `overall` but not the column whose values they decide:
 
 ---
 
+## 16. Performance
+
+What `computeFingerprint` costs a job, measured (`FingerprintPerformanceSpec` in spark-adapter, run with
+`INVARACT_MEASURE_PERFORMANCE=true`): real Spark 3.5.9 writes, each write's plan checked by the rule `forContract`
+returns, with fingerprinting off and on. Medians of nine runs after three warm-ups, `local[1]`, Java 21, a 4-core cloud
+container. The fingerprint is computed on the job's thread, before the write, as part of the check; "Spark's write" is
+the same write with no check installed (analysis, optimization, planning, and writing four rows), for scale.
+
+| Job | Output columns | Spark's write (ms) | Check, off (ms) | Check, on (ms) | Fingerprint (ms) | Event, off (bytes) | Event, on (bytes) | Event as JSON (ms) |
+|---|---|---|---|---|---|---|---|---|
+| filter, join, aggregate | 5 | 345 | 1.2 | 4.0 | 1.6 | 723 | 3,506 | 0.6 |
+| join and project | 100 | 297 | 1.5 | 12.0 | 9.1 | 716 | 43,964 | 3.5 |
+| join and project | 1,000 | 1,281 | 4.1 | 124.6 | 121.9 | 717 | 428,267 | 19.6 |
+| 200 chained `withColumn` | 4 | 238 | 3.9 | 17.8 | 7.6 | 710 | 2,886 | 0.1 |
+| `v = v + v`, 22 times | 1 | 91 | 0.5 | 1.2 | 0.4 | 715 | 1,621 | 0.1 |
+| union of 50 branches | 2 | 2,152 | 1.6 | 4.9 | 2.8 | 704 | 10,449 | 0.4 |
+| star join of 20 tables | 21 | 621 | 1.7 | 7.3 | 4.5 | 706 | 13,635 | 0.8 |
+
+**What it costs.** About 1% of Spark's own time for the write on an ordinary job (a few milliseconds), 3% at a hundred
+output columns, 10% at a thousand: the cost is linear in the plan, about 0.12 ms an output column, and most of it is now
+SHA-256 itself. A self-referencing chain (`v = v + v`, which inlined as a tree would be `2^22` copies) costs nothing
+extra: each node is hashed once (§10). The validation event grows by about 430 bytes an output column (each column's
+`expression`, `lineage` and `combined` fingerprints); a sink that writes it (file, HTTP) spends 20 ms on JSON for a
+thousand columns. The OpenLineage facet (docs/OPENLINEAGE.md) carries only `overall`, `logic` and the version, whatever
+the width.
+
+**What measuring it found, and fixed.** The first measurement put a thousand columns at 464 ms of fingerprint (522 ms of
+check). Profiling the real plan showed three costs that grew with the square of the width, none in hashing itself:
+
+- every walk's `traverseT` (fingerprint's `Canonicalizer`, ir's `Lineage` and `PropertyAnalysis`) recursed before
+  prepending each element, leaving every element one `TailCalls` continuation deeper, which the trampoline
+  reassociates at every step: a third of the time. Now each element goes onto an accumulator, the continuation in tail
+  position;
+- a reference was resolved by scanning every column of the node it names, case-insensitively, per reference (ir's
+  `Lineage` and the fingerprint's resolution): now `NameIndex` (ir), built once per node per walk, answers exactly as the
+  scan did (`NameIndexSpec` compares them over names made of case-tricky characters, dotted and dotless i, sharp s and a
+  supplementary letter included);
+- each hash was written as hexadecimal with `String.format` per byte (a quarter of the time), and each node's digest
+  looked up its `MessageDigest` afresh: now a table, and one digest per fingerprint.
+
+After: 122 ms for a thousand columns (3.8x faster), 2.8 ms for the fifty-way union (from 14.3, 5x), every fingerprint
+value unchanged (`GoldenFingerprintSpec`, the cross-check's baselines). `ScaleSpec` in ir and in fingerprint holds the
+walks linear on a 20,000-column plan, on every build and under mutation testing, with a bound far below what the
+quadratic walks would take at that width (four hundred times the thousand-column cost).
+
+**Default.** `computeFingerprint` stays off by default. The cost is small, but a fingerprint is worth computing when
+something compares it, and the per-column part of the event grows with the table; a platform turns it on with
+`spark.invaract.computeFingerprint=true`.
+
 ## Non-goals (explicit)
 
 Restated from the top of this document, because they bound every

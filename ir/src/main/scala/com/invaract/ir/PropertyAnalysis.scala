@@ -93,13 +93,16 @@ object PropertyAnalysis {
   def analyzeExpr(expr: Expr, input: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): ColumnPropertyState =
     new Run().resolveExprT(expr, input, axioms).result
 
-  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = xs match {
-    case Nil => done(Nil)
-    case head :: tail =>
-      for {
-        b  <- tailcall(f(head))
-        bs <- traverseT(tail)(f)
-      } yield b :: bs
+  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
+    // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
+    // after (`b :: bs`) left every element one continuation deeper, which TailCalls reassociates at every step -
+    // quadratic in the list's length (a thousand columns cost seconds; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md,
+    // "Performance")
+    def go(rest: List[A], acc: List[B]): TailRec[List[B]] = rest match {
+      case Nil          => done(acc.reverse)
+      case head :: tail => tailcall(f(head)).flatMap(b => go(tail, b :: acc))
+    }
+    go(xs, Nil)
   }
 
   /** One analysis: the walk below, with what it has already worked out for each node, as `Lineage`'s own trace does

@@ -124,13 +124,16 @@ object Canonicalizer {
     * canonicalizes/resolves (`Expr` argument lists, `Plan` children,
     * branches, ...).
     */
-  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = xs match {
-    case Nil => done(Nil)
-    case head :: tail =>
-      for {
-        b <- tailcall(f(head))
-        bs <- traverseT(tail)(f)
-      } yield b :: bs
+  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
+    // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
+    // after (`b :: bs`) left every element one continuation deeper, which TailCalls reassociates at every step -
+    // quadratic in the list's length (a thousand columns cost seconds; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md,
+    // "Performance")
+    def go(rest: List[A], acc: List[B]): TailRec[List[B]] = rest match {
+      case Nil          => done(acc.reverse)
+      case head :: tail => tailcall(f(head)).flatMap(b => go(tail, b :: acc))
+    }
+    go(xs, Nil)
   }
 
   // ---------------------------------------------------------------------
@@ -526,6 +529,11 @@ object Canonicalizer {
     import Markers._
     private val refs = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[Expr]]]
     private val declared = new IdentityMemo[Plan, List[(String, Expr)]]
+    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
+
+    /** The column of `columns` a reference to `name` means (`matching`'s rule), through an index built once per node. */
+    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
+      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).named(name)
 
     def resolveExprDeepT(expr: Expr, input: Plan): TailRec[Expr] = expr match {
       case ColumnReference(ref) => tailcall(resolveRefDeepT(ref, input)).map(_.getOrElse(expr))
@@ -718,14 +726,8 @@ object Canonicalizer {
 
   /** A name among `names`: itself, else the one name equal to it ignoring case (ir.Lineage's rule). */
   private def matching(name: String, names: List[String]): Option[String] =
-    if (names.contains(name)) Some(name)
-    else names.filter(_.equalsIgnoreCase(name)).distinct match {
-      case only :: Nil => Some(only)
-      case _           => None
-    }
+    new NameIndex[String](names, identity).matching(name)
 
-  private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
-    matching(name, columns.map(_.name)).flatMap(n => columns.find(_.name == n))
 
   /** Whether `plan` projects, under `ref`'s name, a column of another read than `ref`'s qualifier (ir.Lineage's rule
     * for telling the sides of a join apart). */

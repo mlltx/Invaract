@@ -43,10 +43,19 @@ object FingerprintHasher {
 
   def hash(node: CanonicalNode): Fingerprint = new Digests().fingerprint(node)
 
+  private val HexDigits = "0123456789abcdef".toCharArray
+
+  /** `bytes` as lowercase hexadecimal, two digits a byte. (Formatting each byte with `%02x` was a quarter of a wide
+    * table's fingerprint time: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance".) */
   private[fingerprint] def toHex(bytes: Array[Byte]): String = {
-    val sb = new StringBuilder(bytes.length * 2)
-    bytes.foreach(b => sb.append(f"${b & 0xff}%02x"))
-    sb.toString()
+    val chars = new Array[Char](bytes.length * 2)
+    var i = 0
+    while (i < bytes.length) {
+      chars(2 * i) = HexDigits((bytes(i) >> 4) & 0xf)
+      chars(2 * i + 1) = HexDigits(bytes(i) & 0xf)
+      i += 1
+    }
+    new String(chars)
   }
 }
 
@@ -64,6 +73,8 @@ object FingerprintHasher {
   */
 private[fingerprint] final class Digests {
   private val memo = new com.invaract.ir.IdentityMemo[CanonicalNode, Array[Byte]]
+  // one digest for every node: digest() leaves it reset (looking one up per node was a tenth of the time)
+  private val md = java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm)
 
   def fingerprint(node: CanonicalNode): Fingerprint =
     Fingerprint(FingerprintHasher.CurrentVersion, FingerprintHasher.Algorithm, hex(node))
@@ -89,7 +100,6 @@ private[fingerprint] final class Digests {
   }
 
   private def digest(kind: Byte, bytes: Array[Byte], children: List[Array[Byte]]): Array[Byte] = {
-    val md = java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm)
     md.update(kind)
     md.update(Encoding.varInt(bytes.length))
     md.update(bytes)

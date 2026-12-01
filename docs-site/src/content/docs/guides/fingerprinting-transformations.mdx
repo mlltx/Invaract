@@ -214,6 +214,26 @@ itemized account of both categories.
 A fingerprint hashes Invaract's translation of the job. When a release of Invaract sees more
 of a job than the release before it, the same job's fingerprint changes once, at the upgrade,
 with no change to the job itself — and its `version` changes with it. Invaract's own build
-holds a corpus of real Spark jobs to their fingerprints and fails when one moves under an
-unchanged version, so a matching `version` means two fingerprints are comparable, whichever
-release took them.
+holds a corpus of real Spark and PySpark jobs to their fingerprints and fails when one moves
+under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7 and 3.5.9
+give every job the same fingerprints), so a matching `version` means two fingerprints are
+comparable, whichever release took them and whichever of those Spark versions ran the job.
+
+## What it costs
+
+The fingerprint is computed while Invaract checks the write, before the write runs. Measured on
+real Spark 3.5.9 writes (the medians of nine runs on a 4-core machine):
+
+| Job | Output columns | Spark's own time for the write | Fingerprint | Validation event grows by |
+|---|---|---|---|---|
+| filter, join and aggregate | 5 | 345 ms | 1.6 ms | 2.8 KB |
+| join and project | 100 | 297 ms | 9.1 ms | 42 KB |
+| join and project | 1,000 | 1,281 ms | 122 ms | 418 KB |
+| union of 50 branches | 2 | 2,152 ms | 2.8 ms | 9.5 KB |
+| star join of 20 tables | 21 | 621 ms | 4.5 ms | 12.6 KB |
+
+About 1% of the write's own time for an ordinary job, and about 10% for a table of a thousand
+columns: the cost grows with the number of output columns (about 0.12 ms each), as does the
+validation event (about 430 bytes each, for the three fingerprints of every column). The
+[OpenLineage facet](/guides/openlineage/) carries only the job's `overall` and `logic`
+fingerprints, so its size does not grow with the table.
