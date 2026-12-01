@@ -117,7 +117,9 @@ save mode;</li>
 <ol>
 <li>Adopting Invaract for Python is a one-time code change per job. <code dir="auto">config.zeroCodeInstall</code> is declared unsupported: a
 deliberate exception to the install half of the External Attachability Requirement in CLAUDE.md. Every setting stays
-configurable from outside the job.</li>
+configurable from outside the job. <em>Superseded in part (2026-11-16, docs/PYTHONIO_ATTACH_DESIGN.md): the wheel’s start-up
+hook and <code dir="auto">INVARACT_AUTO_RUN</code> attach Invaract to a job through settings alone, and <code dir="auto">config.zeroCodeInstall</code> is now
+<code dir="auto">partial</code>; a job’s reads and writes are still checked against the contract only when they go through the package.</em></li>
 <li><strong>No Java where jobs run.</strong> The existing checker is compiled ahead of time into a native program (GraalVM native image)
 and shipped inside the Python package. A Python re-implementation is the fallback only if that fails (section 4).</li>
 <li>“Required” means no empty values in what was written, checked exactly on the data.</li>
@@ -356,6 +358,9 @@ setting cannot be missed.</p>
 <code dir="auto">config.zeroCodeInstall</code> unsupported, with that reason. CLAUDE.md’s External Attachability Requirement asks that the
 baseline installation work without the job’s code. This design trades that away, after the two surveys found the zero-change
 routes too costly to maintain. The maintainers should accept the exception explicitly.</p>
+<p><em>Since docs/PYTHONIO_ATTACH_DESIGN.md (2026-11-16) the exception is narrower: the start-up hook and <code dir="auto">INVARACT_AUTO_RUN</code>
+install Invaract through settings alone, so <code dir="auto">config.zeroCodeInstall</code> is declared <code dir="auto">partial</code>. What still takes a change to the
+job is having its reads and writes checked against the contract: that needs them to go through the package.</em></p>
 <div class="sl-heading-wrapper level-h2"><h2 id="7-guarding-against-reads-and-writes-outside-the-package">7. Guarding against reads and writes outside the package</h2><a class="sl-anchor-link" href="#7-guarding-against-reads-and-writes-outside-the-package"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “7. Guarding against reads and writes outside the package”</span></a></div>
 <p>The package sees only what goes through it. Three guards, in order of cost:</p>
 <ol>
