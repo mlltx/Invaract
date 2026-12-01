@@ -1670,6 +1670,59 @@ quadratic walks would take at that width (four hundred times the thousand-column
 something compares it, and the per-column part of the event grows with the table; a platform turns it on with
 `spark.invaract.computeFingerprint=true`.
 
+## 17. Configuration and UDF code: an investigation (not built)
+
+Section 15 leaves out on purpose what is not the job's code: the session's configuration, and a UDF's body (§7). Both
+can change what a job computes with every fingerprint unchanged. Whether either could be fingerprinted reliably, as a
+level of its own beside `logic` (which must stay what it is), measured on real Spark 3.5.9 plans and real Python:
+
+**The configuration a plan depends on: feasible, precise.** Spark resolves the settings that change an expression's
+result into the expression itself: the parameters `ExpressionParameters` leaves out as configuration. Collected from
+analyzed plans under four sessions (default, ANSI on, the time zone Asia/Tokyo, `spark.sql.legacy.sizeOfNull=false`):
+
+| Job | What its plan carries |
+|---|---|
+| a plain projection | nothing, under any of the four |
+| arithmetic and `sum` | `evalMode` (`LEGACY`, or `ANSI` with ANSI on), on `Multiply` and `Sum` |
+| a cast, `hour(ts)` | `evalMode`, and `timeZoneId` (`Etc/UTC`, or `Asia/Tokyo`) |
+| a division | `evalMode` on `Divide`, and on the cast Spark inserts |
+| `size(array(...))` | `legacySizeOfNull` (`true`; `false` with ANSI on, or the legacy flag off) |
+| `element_at` | `failOnError` (`true` with ANSI on) |
+
+So a `configuration` fingerprint - the sorted, distinct settings a plan's expressions carry, `evalMode=ANSI`,
+`timeZoneId=Asia/Tokyo`, without the expressions' class names (which a Spark release may rename) - would move exactly
+when a setting this job's results depend on changes: not for a job with no time-zone-dependent expression when the time
+zone changes. One refinement the measurement found: Spark gives every `Cast` a time zone, even one from a string to an
+integer (and the cast it inserts below a division); only a cast whose `needsTimeZone` holds depends on it, so a time zone
+would count only there (`TimeZoneAwareExpression.needsTimeZone`). Settings a write reads that no expression carries (the
+datetime rebase modes of a Parquet write, for one) would be outside it.
+
+**A Scala UDF's code: feasible, with limits.** A Scala UDF is a serializable lambda: its `SerializedLambda` names the
+method that implements it and the values it captured, and the method's bytecode can be read as Spark's own
+`ClosureCleaner` reads it (ASM, which Spark ships). Hashed without debug information (line numbers, variable names) and
+without the method's name:
+
+- the same lambda in another session, and the same source written twice (`$anonfun$new$2` and `$anonfun$new$3`, names
+  the compiler numbers by position): the same identity;
+- `x * 2` against `x * 3`: different; `x * k` with `k = 3` captured: the captured value is part of it;
+- `helper(x)`: the call names `UdfProbeHelpers$.helper(J)J`, not what `helper` does - a change inside a method the UDF
+  calls would not move it unless the walk followed calls;
+- a different Scala compiler can compile the same source to other bytecode, so it can move on a toolchain upgrade (as a
+  `version` does for the fingerprint itself), and a lambda nested in the UDF is referred to by a name the compiler
+  numbers by position, which would have to be replaced by that lambda's own identity.
+
+**A PySpark UDF's code: not reliably, from the JVM.** Spark holds a Python UDF as cloudpickle's bytes of the function.
+Run three times as the same driver script, they are identical (and they include the values of the globals it uses), but
+they also include the script's absolute path - a directory per application on YARN or Kubernetes, so a new identity on
+every run - the function's line number and line table (moving it in its file), and the Python version's bytecode.
+Hashing them would report changes that did not happen. Doing better means reading the pickle's structure and dropping
+those parts, which ties Invaract to cloudpickle's format, or an identity computed in Python, which a plain PySpark job
+does not run.
+
+**Where this leaves it.** A `configuration` level is the clear next step: precise, cheap (one pass over expressions the
+translation already visits) and engine-reported, not inferred. A `udfCode` level for Scala and Java UDFs is possible,
+opt-in, with the limits above written next to it. Python UDFs stay opaque (§7).
+
 ## Non-goals (explicit)
 
 Restated from the top of this document, because they bound every
