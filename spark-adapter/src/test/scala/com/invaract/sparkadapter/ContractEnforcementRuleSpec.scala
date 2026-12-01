@@ -1223,9 +1223,12 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
       }
     }
 
-    val expected = com.invaract.fingerprint.TransformationFingerprinter.fingerprint(SparkPlanAdapter.translate(capturedPlans.last).plan)
+    val expected = com.invaract.fingerprint.TransformationFingerprinter.fingerprint(SparkPlanAdapter.translate(capturedPlans.last).plan, None,
+      Some(ExpressionParameters.configurationOf(capturedPlans.last)))
 
     assert(ex.result.fingerprints.contains(expected), "the attached fingerprint must match the plan actually checked, not merely be present")
+    assert(expected.configuration.get.settings == List("evalMode=LEGACY"), "id * 2: ANSI mode, off in this session")
+    assert(ex.getMessage.contains(s"  configuration: ${expected.configuration.get.fingerprint.value} (evalMode=LEGACY)"))
     assert(ex.getMessage.contains("Fingerprints"))
     assert(ex.getMessage.contains(expected.overall.value))
 
