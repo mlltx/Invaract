@@ -63,4 +63,13 @@ class GoldenFingerprintSpec extends AnyFunSuite {
     assert(actual == golden, "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin the new values:\n" +
       actual.toList.sorted.map { case (k, v) => s"""    "$k" -> "$v",""" }.mkString("\n"))
   }
+
+  test("a window column's fingerprint, which carries its partitioning and ordering, is the pinned one") {
+    val read = Read(DatasetRef("s3://lake/orders"))
+    val q = "s3://lake/orders"
+    val w = Window(read, List(NamedExpr("rn", Function("ROW_NUMBER", Nil))), List(ColumnReference(ColumnRef("id", Some(q)))),
+      List(SortOrder(ColumnReference(ColumnRef("amount", Some(q))), ascending = false)))
+    val fp = TransformationFingerprinter.fingerprint(Write(DatasetRef("s3://lake/out"), Project(w, List(NamedExpr("rn", ColumnReference(ColumnRef("rn", None))))), None, None))
+    assert(fp.outputs("rn").expression.value == "e664fa643c995e892b71616dca08ebc10ab4a965c57ff3a9c5f193c93e5d6542", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " + fp.outputs("rn").expression.value)
+  }
 }

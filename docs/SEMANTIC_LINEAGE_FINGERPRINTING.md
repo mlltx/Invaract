@@ -1593,6 +1593,12 @@ These moved `overall` but not the column whose values they decide:
   person comparing them.
 - `logic` (§3) is the fingerprint without the datasets: the same code against a development and a production
   environment, or a daily partition's path, has the same `logic` and a different `overall`.
+- `GoldenFingerprintSpec` pins the exact hashes of one plan with every kind of node and expression, and of a window
+  column's resolved expression, so a change to a tag, a marker or a field's order is a version change too. Scoped
+  Stryker4s on `Canonicalizer`, `TransformationFingerprint` and `Fingerprint` scores 98.46%. Two mutants survive, both
+  left on purpose: `namesAnother`'s `exists` turned to `forall` decides only an unqualified reference, for which either
+  answer takes both sides of a join (equivalent); and the `NoExpression` tag's name, used only for a column `ir.Lineage`
+  traces and the resolution does not, which no plan the translation produces has.
 
 **What it deliberately does not see.**
 
