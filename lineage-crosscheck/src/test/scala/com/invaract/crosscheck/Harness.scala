@@ -14,9 +14,10 @@ final case class Observed(invaract: Captured, openLineageSpark: Captured, spline
     fingerprints: List[Fingerprints] = Nil)
 
 /** The fingerprints of one write Invaract checked: its version, its `logic` (the code, whatever datasets it is run
-  * against) and each output column's `combined`. None of them names a dataset, so they are the same on every run and
-  * machine, wherever the corpus writes: what the fingerprint baseline pins. */
-final case class Fingerprints(version: Int, logic: String, outputs: List[(String, String)])
+  * against), each output column's `combined`, and the settings its results depend on (`configuration`, in a session
+  * whose time zone the harness fixes). None of them names a dataset, so they are the same on every run and machine,
+  * wherever the corpus writes: what the fingerprint baseline pins. */
+final case class Fingerprints(version: Int, logic: String, outputs: List[(String, String)], configuration: Option[List[String]] = None)
 
 object Fingerprints {
   private val json = new com.fasterxml.jackson.databind.ObjectMapper()
@@ -28,7 +29,8 @@ object Fingerprints {
       case e if e.path("eventType").asText() == "CONTRACT_VALIDATION" && e.path("fingerprints").isObject =>
         val f = e.path("fingerprints")
         Fingerprints(f.path("version").asInt(), f.path("logic").path("value").asText(),
-          f.path("outputs").fields().asScala.map(o => o.getKey -> o.getValue.path("combined").path("value").asText()).toList.sortBy(_._1))
+          f.path("outputs").fields().asScala.map(o => o.getKey -> o.getValue.path("combined").path("value").asText()).toList.sortBy(_._1),
+          Option(f.get("configuration")).filter(_.isObject).map(_.path("settings").elements().asScala.map(_.asText()).toList))
     }
 }
 
@@ -92,6 +94,8 @@ object Harness {
     val builder = SparkSession.builder().master("local[1]").appName(job.id)
       .config("spark.ui.enabled", "false")
       .config("spark.sql.shuffle.partitions", "1")
+      // fixed, so the settings a job depends on (its configuration fingerprint) are the same on every machine
+      .config("spark.sql.session.timeZone", "UTC")
       .config("spark.sql.warehouse.dir", out.warehouse)
       .config("spark.sql.extensions", ("com.invaract.sparkadapter.InvaractSparkSessionExtension" :: job.extensions).mkString(","))
       .config("spark.invaract.contract", contract.toString)

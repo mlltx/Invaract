@@ -81,6 +81,21 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(output.path("facets").path("lifecycleStateChange").get("lifecycleStateChange").asText() == "OVERWRITE")
   }
 
+  test("the contract facet's fingerprint: overall, logic, version and the configuration, settings and all") {
+    val validated: ContractValidationEvent = check(fingerprinting = true, configuration = Some(Set("timeZoneId=UTC", "evalMode=ANSI")))
+    val fp = validated.fingerprints.get
+    val facet = published(mapper(), validated)(1).get("outputs").get(0).path("facets").get("invaract_contract").get("fingerprint")
+    assert(facet.get("value").asText() == fp.overall.value && facet.get("logic").asText() == fp.logic.get.value && facet.get("version").asInt == fp.version)
+    val configuration = facet.get("configuration")
+    assert(configuration.get("value").asText() == fp.configuration.get.fingerprint.value)
+    assert(configuration.get("settings").elements().asScala.map(_.asText()).toList == List("evalMode=ANSI", "timeZoneId=UTC"))
+    val unreported = published(mapper(), check(fingerprinting = true))(1).get("outputs").get(0).path("facets").get("invaract_contract").get("fingerprint")
+    assert(unreported.get("configuration") == null, "an adapter that reports no configuration: none in the facet")
+    val none = published(mapper(), check(fingerprinting = true, configuration = Some(Set.empty)))(1).get("outputs").get(0)
+      .path("facets").get("invaract_contract").get("fingerprint").get("configuration")
+    assert(none.get("settings").size == 0 && none.get("value").asText().nonEmpty, "a job no setting changes: an empty list, hashed")
+  }
+
   test("column lineage: each output column's source column in its input dataset, how it is derived") {
     val output = published(mapper(), check())(1).get("outputs").get(0)
     val fields = output.path("facets").path("columnLineage").get("fields")
@@ -568,10 +583,11 @@ class OpenLineageMapperSpec extends AnyFunSuite {
   }
 
   /** A check run through the real pipeline, returning the event it published. */
-  private def check(plan: Plan = goodPlan, outputSchema: LogicalSchema = goodOutput, jobInfo: Option[JobInfo] = Some(job)): ContractValidationEvent = {
+  private def check(plan: Plan = goodPlan, outputSchema: LogicalSchema = goodOutput, jobInfo: Option[JobInfo] = Some(job),
+                    configuration: Option[Set[String]] = None, fingerprinting: Boolean = false): ContractValidationEvent = {
     val sink = new TestNotificationSink
-    try VerificationPipeline.verifyWrite(contract, CheckedWrite(plan, List(orders -> inputSchema), outputSchema, caseSensitive = false, None, Set.empty),
-      VerificationOptions(), Some(sink), None, None, jobInfo)
+    try VerificationPipeline.verifyWrite(contract, CheckedWrite(plan, List(orders -> inputSchema), outputSchema, caseSensitive = false, None, Set.empty,
+      configuration = configuration), VerificationOptions(computeFingerprint = fingerprinting), Some(sink), None, None, jobInfo)
     catch { case _: ContractViolationException => () }
     sink.events.collect { case e: ContractValidationEvent => e }.head
   }

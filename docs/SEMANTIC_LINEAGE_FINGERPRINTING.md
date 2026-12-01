@@ -1670,7 +1670,10 @@ quadratic walks would take at that width (four hundred times the thousand-column
 something compares it, and the per-column part of the event grows with the table; a platform turns it on with
 `spark.invaract.computeFingerprint=true`.
 
-## 17. Configuration and UDF code: an investigation (not built)
+## 17. Configuration and UDF code
+
+The configuration level below is built (`TransformationFingerprint.configuration`); UDF code is an investigation, not
+built.
 
 Section 15 leaves out on purpose what is not the job's code: the session's configuration, and a UDF's body (§7). Both
 can change what a job computes with every fingerprint unchanged. Whether either could be fingerprinted reliably, as a
@@ -1719,9 +1722,30 @@ Hashing them would report changes that did not happen. Doing better means readin
 those parts, which ties Invaract to cloudpickle's format, or an identity computed in Python, which a plain PySpark job
 does not run.
 
-**Where this leaves it.** A `configuration` level is the clear next step: precise, cheap (one pass over expressions the
-translation already visits) and engine-reported, not inferred. A `udfCode` level for Scala and Java UDFs is possible,
-opt-in, with the limits above written next to it. Python UDFs stay opaque (§7).
+**Where this leaves it.** A `udfCode` level for Scala and Java UDFs is possible, opt-in, with the limits above written
+next to it. Python UDFs stay opaque (§7).
+
+**The configuration level, as built.**
+
+- spark-adapter's `ExpressionParameters.configurationOf` walks the analyzed plan's expressions, subqueries' included, and
+  records each parameter of `ExpressionParameters.Configuration` (the excluded ones a session sets) as `name=value`,
+  with the refinements the measurement asked for: a cast's time zone only where `needsTimeZone` holds, its `evalMode`
+  only where it can fail (`!Cast.canUpCast`), no `evalMode=TRY` (a `try_` function's, the job's code), no unresolved
+  value, and an empty `array()`/`map()`'s element type setting only for an empty one. Run only when a fingerprint is
+  computed.
+- It reaches verification-core in `CheckedWrite.configuration`; `TransformationFingerprinter.fingerprint(plan,
+  rowMutation, configuration)` hashes the sorted settings under a `Configuration` tag
+  (`ConfigurationFingerprint(fingerprint, settings)`). `None` from an adapter that reports none (no other adapter
+  computes fingerprints today); `Some(empty)` for a Spark job no setting affects. Not folded into `overall` or `logic`,
+  so neither moved: no version bump, and the cross-check's pinned values are unchanged.
+- Published with the rest: the exception message (`configuration: <hash> (evalMode=LEGACY)`), the validation event
+  (`fingerprints.configuration`, `ConfigurationFingerprint` in event.schema.json) and the OpenLineage facet
+  (`fingerprint.configuration.value` and `.settings`).
+- Held by `ConfigurationFingerprintSpec` (real sessions: none for a plain selection under any session; ANSI mode and the
+  time zone move it, and only for a job that depends on them, while `logic`, `overall` and every column stay; a widening
+  cast, `try_cast` and `try_add` carry none; subqueries count), the fingerprint module's tests (order-independent,
+  `None` vs empty, a pinned golden value) and the lineage cross-check, which pins every corpus job's settings in a fixed
+  session time zone (UTC) on every Spark version CI tests.
 
 ## Non-goals (explicit)
 

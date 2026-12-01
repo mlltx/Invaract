@@ -82,6 +82,7 @@ object PySparkHarness {
     val settings = Map(
       "spark.ui.enabled" -> "false",
       "spark.sql.shuffle.partitions" -> "1",
+      "spark.sql.session.timeZone" -> "UTC",
       "spark.sql.warehouse.dir" -> out.warehouse,
       "spark.driver.extraClassPath" -> classpath,
       // Arrow (pandas UDFs, mapInArrow) on Java 17 and later, as Spark's documentation gives it; and the package Spline's

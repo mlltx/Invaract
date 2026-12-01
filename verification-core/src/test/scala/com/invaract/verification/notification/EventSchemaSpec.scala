@@ -5,7 +5,7 @@ package com.invaract.verification.notification
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.invaract.contract.DatasetType
-import com.invaract.fingerprint.{Fingerprint, OutputFingerprint, TransformationFingerprint}
+import com.invaract.fingerprint.{ConfigurationFingerprint, Fingerprint, OutputFingerprint, TransformationFingerprint}
 import com.invaract.verification._
 
 import org.scalatest.funsuite.AnyFunSuite
@@ -30,7 +30,9 @@ class EventSchemaSpec extends AnyFunSuite {
     overall = fingerprint,
     inputs = Map("file:/in#0" -> fingerprint),
     outputs = Map("id" -> OutputFingerprint(fingerprint, fingerprint, fingerprint, Some(false))),
-    rowMutation = Some(fingerprint)
+    rowMutation = Some(fingerprint),
+    logic = Some(fingerprint),
+    configuration = Some(ConfigurationFingerprint(fingerprint, List("evalMode=ANSI", "timeZoneId=UTC")))
   )
   private val violation = Violation(
     ViolationType.MissingOutputField, "missing 'x'", "add 'x'", column = Some("x"), location = Some("/out"),
@@ -133,7 +135,7 @@ class EventSchemaSpec extends AnyFunSuite {
     // Make that explicit for every definition, including ones no sparse event reaches.
     val defs = EventSchema.schema.get("$defs").fieldNames().asScala.toList
     assert(defs.toSet == Set(
-      "Envelope", "Violation", "Fingerprint", "OutputFingerprint", "TransformationFingerprint", "DataQualityCheckResult",
+      "Envelope", "Violation", "Fingerprint", "ConfigurationFingerprint", "OutputFingerprint", "TransformationFingerprint", "DataQualityCheckResult",
       "RoleConformanceCheckResult", "UnverifiableInput", "CatalogInfo", "JobInfo", "ContractValidationEvent", "WriteEvent",
       "JobSummaryEvent", "ContractInferenceEvent", "DryRunSummaryEvent", "CodeFinding", "CodeScanEvent"
     ))
