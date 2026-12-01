@@ -1638,6 +1638,12 @@ of Invaract”, since a translation change moved fingerprints under an unchanged
 person comparing them.</li>
 <li><code dir="auto">logic</code> (§3) is the fingerprint without the datasets: the same code against a development and a production
 environment, or a daily partition’s path, has the same <code dir="auto">logic</code> and a different <code dir="auto">overall</code>.</li>
+<li><code dir="auto">GoldenFingerprintSpec</code> pins the exact hashes of one plan with every kind of node and expression, and of a window
+column’s resolved expression, so a change to a tag, a marker or a field’s order is a version change too. Scoped
+Stryker4s on <code dir="auto">Canonicalizer</code>, <code dir="auto">TransformationFingerprint</code> and <code dir="auto">Fingerprint</code> scores 98.46%. Two mutants survive, both
+left on purpose: <code dir="auto">namesAnother</code>’s <code dir="auto">exists</code> turned to <code dir="auto">forall</code> decides only an unqualified reference, for which either
+answer takes both sides of a join (equivalent); and the <code dir="auto">NoExpression</code> tag’s name, used only for a column <code dir="auto">ir.Lineage</code>
+traces and the resolution does not, which no plan the translation produces has.</li>
 </ul>
 <p><strong>What it deliberately does not see.</strong></p>
 <ul>
