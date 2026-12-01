@@ -16,7 +16,9 @@ import java.nio.file.{Files, Path, Paths => JPaths}
   *     reference's) never passes unseen;
   *   - Invaract's own lineage of every job is the baseline's, so lineage that was right cannot change unseen even
   *     where every tool agrees;
-  *   - docs-site's "Spark Column Lineage Coverage" page is the one this run generates.
+  *   - docs-site's "Spark Column Lineage Coverage" page is the one this run generates;
+  *   - every checked write's fingerprints are fingerprint-baseline.txt's, unless the fingerprint version was bumped
+  *     (with `CROSSCHECK_ONLY=fingerprints`, only this: see FingerprintBaseline.only).
   *
   * `CROSSCHECK_UPDATE=true sbt test` rewrites the baseline and the page from the run (the notes still have to be right).
   */
@@ -40,7 +42,7 @@ class LineageCrossCheckSpec extends AnyFunSuite {
     results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in), observed.fingerprints)
     assert(observed.fingerprints.nonEmpty, "Invaract published no fingerprint of the checked write")
     assert(observed.fingerprints.forall(_.version == com.invaract.fingerprint.FingerprintHasher.CurrentVersion))
-    for (reference <- Reference.all) {
+    if (!FingerprintBaseline.only) for (reference <- Reference.all) {
       val lines = diffs(reference)
       if (lines.nonEmpty) info(s"vs ${reference.name}:\n  " + lines.mkString("\n  "))
       if (lines.nonEmpty)
@@ -51,6 +53,7 @@ class LineageCrossCheckSpec extends AnyFunSuite {
   }
 
   test("the differences are the baseline's, and the coverage page is this run's") {
+    assume(!FingerprintBaseline.only, "CROSSCHECK_ONLY=fingerprints")
     assert(results.size == Corpus.jobs.size, "every job ran")
     val ordered = Corpus.jobs.map(results)
     val baseline = Report.baseline(ordered)
@@ -73,26 +76,6 @@ class LineageCrossCheckSpec extends AnyFunSuite {
 
   test("the fingerprints are the baseline's; one that moved has a new fingerprint version") {
     assert(results.size == Corpus.jobs.size, "every job ran")
-    val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion
-    val current = Report.fingerprints(Corpus.jobs.map(results), version)
-    val was = if (Files.exists(fingerprintFile)) new String(Files.readAllBytes(fingerprintFile), StandardCharsets.UTF_8) else ""
-    val wasVersion = was.split("\n").find(_.startsWith("version ")).map(_.stripPrefix("version ").trim.toInt)
-    def entries(text: String) = {
-      var section = ""
-      text.split("\n").toList.flatMap { line =>
-        if (line.startsWith("[")) { section = line; Nil }
-        else if (line.startsWith("  ")) List(s"$section ${line.trim.split(' ').init.mkString(" ")}" -> line.trim.split(' ').last)
-        else Nil
-      }.toMap
-    }
-    val (before, now) = (entries(was), entries(current))
-    val moved = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
-    // a fingerprint of a job whose code did not change moved: the version must say so, or two runs of the same job on
-    // either side of the change would be compared as if they were the same ruleset
-    assert(moved.isEmpty || !wasVersion.contains(version),
-      s"fingerprints moved with FingerprintHasher.CurrentVersion still $version: bump it (and say why in its doc), then " +
-        "run CROSSCHECK_UPDATE=true sbt test. Moved:\n  " + moved.mkString("\n  "))
-    if (update) Files.write(fingerprintFile, current.getBytes(StandardCharsets.UTF_8))
-    else assert(was == current, s"$fingerprintFile is out of date (version $wasVersion, now $version): run CROSSCHECK_UPDATE=true sbt test")
+    FingerprintBaseline.check(fingerprintFile, Corpus.jobs.map(results), update, "LineageCrossCheckSpec (CROSSCHECK_UPDATE=true sbt test),\n# and held to on every Spark version spark-adapter is tested against (CI's fingerprint-spark-matrix)")
   }
 }

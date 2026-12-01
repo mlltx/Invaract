@@ -28,7 +28,9 @@ def supported(key: String): String = {
   try props.load(in) finally in.close()
   props.getProperty(key)
 }
-val sparkVersion = supported("spark.primary")
+// INVARACT_TEST_SPARK_VERSION runs the corpus on another Spark spark-adapter is tested against (as spark-adapter's own
+// build takes it): CI's fingerprint-spark-matrix holds the fingerprints to their baseline on each.
+val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", supported("spark.primary"))
 val deltaVersion = supported("delta.primary")
 val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 val icebergVersion = supported("iceberg.primary")

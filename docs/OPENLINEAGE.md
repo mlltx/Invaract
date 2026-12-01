@@ -393,6 +393,12 @@ docs-site's "Spark Column Lineage Coverage" page is generated from the run (`Rep
 Invaract captures that the other tools miss, and Invaract's known gaps and limits. `CROSSCHECK_UPDATE=true sbt test`
 rewrites the baseline and the page. CI runs it (`lineage-crosscheck`) on every pull request and push.
 
+The same run pins each job's fingerprints (`fingerprint-baseline.txt`, `fingerprint-baseline-pyspark.txt`): one that
+moves without `FingerprintHasher.CurrentVersion` bumped fails, and `CROSSCHECK_UPDATE` will not rewrite it.
+`CROSSCHECK_ONLY=fingerprints` with `INVARACT_TEST_SPARK_VERSION=<version>` checks only that, on another Spark: CI's
+`fingerprint-spark-matrix` does so on every Spark version spark-adapter is tested against
+(docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15).
+
 What the first runs found, and what was done:
 
 | Found | Done |

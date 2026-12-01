@@ -96,7 +96,9 @@ don't present it as something external consumers would bind to.
   `PySparkCrossCheckSpec`, CI's `lineage-crosscheck-pyspark` job) does the same for real PySpark jobs, into
   `crosscheck-baseline-pyspark.txt` and the "PySpark Column Lineage Coverage" page; locally it needs
   `INVARACT_CROSSCHECK_PYTHON` (a Python with `python/requirements.txt`) and `INVARACT_CROSSCHECK_JAVA_HOME` (Java 17). A change to how Spark plans are translated or traced shows up there:
-  explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11)
+  explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). The run also pins every job's
+  fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
+  needs `FingerprintHasher.CurrentVersion` bumped
 - **Optional extension**: `notification-kafka` (a `NotificationSink`
   publishing to Kafka — see "Notification sinks" in
   docs/SPARK_ADAPTER.md; not part of the engine's own dependency

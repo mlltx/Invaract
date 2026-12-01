@@ -1293,7 +1293,9 @@ jobs:
       beam: ${{ steps.detect.outputs.beam }}
       # pythonio-adapter's native build, re-run by a change to it or to what it is built from
       pythonio: ${{ steps.detect.outputs.pythonio }}
-      # the lineage cross-check: Spark's engine modules, or the cross-check itself
+      # the fingerprint baseline on every Spark spark-adapter is tested against: Spark's engine modules, or the
+      # cross-check itself (its corpus and baselines)
+      crosscheck: ${{ steps.detect.outputs.crosscheck }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -1308,6 +1310,7 @@ jobs:
             echo "engine=true" >> "$GITHUB_OUTPUT"
             echo "beam=true" >> "$GITHUB_OUTPUT"
             echo "pythonio=true" >> "$GITHUB_OUTPUT"
+            echo "crosscheck=true" >> "$GITHUB_OUTPUT"
             echo "Not a pull request: version matrices always run."
             exit 0
           fi
@@ -1334,6 +1337,13 @@ jobs:
             echo "pythonio=true" >> "$GITHUB_OUTPUT"
           else
             echo "pythonio=false" >> "$GITHUB_OUTPUT"
+          fi
+          # the fingerprint matrix: Spark's engine modules and the cross-check that pins their fingerprints
+          CROSSCHECK_CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- contract ir fingerprint verification-core adapter-testkit spark-adapter lineage-crosscheck .github/workflows/test.yml .github/actions)
+          if [ -n "$CROSSCHECK_CHANGED" ]; then
+            echo "crosscheck=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "crosscheck=false" >> "$GITHUB_OUTPUT"
           fi
 
   spark-version-matrix:
@@ -1704,6 +1714,7 @@ jobs:
               ("iceberg", "iceberg-version-matrix", "iceberg-version"),
               ("beam", "beam-version-matrix", "beam-version"),
               ("beam.python", "beam-python", "beam-python-version"),
+              ("spark", "fingerprint-spark-matrix", "spark-version"),
           ]
 
           drifted = False
@@ -2182,6 +2193,44 @@ jobs:
         shell: bash
         run: cd lineage-crosscheck && sbt test
 
+  fingerprint-spark-matrix:
+    name: Fingerprint stability across Spark versions (${{ matrix.spark-version }})
+    runs-on: ubuntu-latest
+    # Runs the lineage cross-check's corpus on every Spark version spark-adapter is tested against and fails when any
+    # job's fingerprints (lineage-crosscheck/src/test/resources/fingerprint-baseline.txt: each write's logic and each
+    # output column's) differ from the baseline under the same fingerprint version. Two fingerprints with the same
+    # version must have been computed alike: a Spark release whose plans translate differently must not move one
+    # unseen, or a consumer comparing a job's fingerprints across a Spark upgrade is told its logic changed when it
+    # did not. CROSSCHECK_ONLY=fingerprints: what openlineage-spark and Spline report on each release is no part of
+    # that (lineage-crosscheck holds it, on the primary version). docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15.
+    needs: changes
+    if: needs.changes.outputs.crosscheck == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        spark-version: ["3.5.6", "3.5.7", "3.5.9"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      # built against the primary Spark, as a job installs the published jar on whichever Spark it runs
+      - name: Publish spark-adapter locally
+        shell: bash
+        run: cd spark-adapter && sbt publishLocal
+
+      - name: Hold the fingerprints to their baseline on Spark ${{ matrix.spark-version }}
+        shell: bash
+        env:
+          INVARACT_TEST_SPARK_VERSION: ${{ matrix.spark-version }}
+          CROSSCHECK_ONLY: fingerprints
+        run: cd lineage-crosscheck && sbt "testOnly com.invaract.crosscheck.LineageCrossCheckSpec"
+
   jdbc-databases:
     name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
     runs-on: ubuntu-latest
@@ -2303,12 +2352,12 @@ jobs:
   summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test, changes, docker-regression, mutation-testing-ir, mutation-testing-fingerprint, mutation-testing-verification-core, mutation-testing-adapter-testkit, mutation-testing-pythonio-adapter, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-testing-beam-adapter, mutation-testing-spark-adapter, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, jdbc-databases]
+    needs: [test, changes, docker-regression, mutation-testing-ir, mutation-testing-fingerprint, mutation-testing-verification-core, mutation-testing-adapter-testkit, mutation-testing-pythonio-adapter, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-testing-beam-adapter, mutation-testing-spark-adapter, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases]
     if: always()
     steps:
       - name: Check results
         run: |
-          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing-ir.result }}" == "failure" ] || [ "${{ needs.mutation-testing-fingerprint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-verification-core.result }}" == "failure" ] || [ "${{ needs.mutation-testing-adapter-testkit.result }}" == "failure" ] || [ "${{ needs.mutation-testing-pythonio-adapter.result }}" == "failure" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-beam-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-testing-spark-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ]; then
+          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing-ir.result }}" == "failure" ] || [ "${{ needs.mutation-testing-fingerprint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-verification-core.result }}" == "failure" ] || [ "${{ needs.mutation-testing-adapter-testkit.result }}" == "failure" ] || [ "${{ needs.mutation-testing-pythonio-adapter.result }}" == "failure" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-beam-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-testing-spark-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ]; then
             echo "❌ Tests failed"
             exit 1
           else

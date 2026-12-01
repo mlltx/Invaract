@@ -32,6 +32,50 @@ object Fingerprints {
     }
 }
 
+/** Holds a corpus's fingerprints to its checked-in baseline: every one the same, or the fingerprint version bumped. */
+object FingerprintBaseline {
+
+  /** `CROSSCHECK_ONLY=fingerprints`: check only that the fingerprints are the baseline's, not the comparison with the
+    * other tools. CI's fingerprint-spark-matrix job runs the corpus so on every Spark version spark-adapter is tested
+    * against: a Spark release whose plans differ must not move a fingerprint under an unchanged version (what the other
+    * tools report on that release is no part of that). */
+  val only: Boolean = sys.env.get("CROSSCHECK_ONLY").contains("fingerprints")
+
+  /** The notification settings that put each checked write's validation event, with its fingerprints, in `events`. */
+  def notifyConfig(events: Path): String =
+    "sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\n" +
+      s"sink.property.path=${Harness.slashes(events)}\n"
+
+  /** Fails when a fingerprint in `results` differs from `file`'s under the same fingerprint version, or when `file` is
+    * not this run's; rewrites `file` instead when `update`. */
+  def check(file: Path, results: List[Outcome], update: Boolean, source: String): Unit = {
+    val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion
+    val current = Report.fingerprints(results, version, source)
+    val was = if (Files.exists(file)) new String(Files.readAllBytes(file), StandardCharsets.UTF_8) else ""
+    val wasVersion = was.split("\n").find(_.startsWith("version ")).map(_.stripPrefix("version ").trim.toInt)
+    val (before, now) = (entries(was), entries(current))
+    val moved = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
+    // a fingerprint of a job whose code did not change moved: the version must say so, or two runs of the same job on
+    // either side of the change would be compared as if they were the same ruleset
+    assert(moved.isEmpty || !wasVersion.contains(version),
+      s"fingerprints moved with FingerprintHasher.CurrentVersion still $version (Spark ${org.apache.spark.SPARK_VERSION}): " +
+        "bump it (and say why in its doc), then run CROSSCHECK_UPDATE=true sbt test. Moved:\n  " +
+        moved.map(k => s"$k: ${before(k)} -> ${now(k)}").mkString("\n  "))
+    if (update) Files.write(file, current.getBytes(StandardCharsets.UTF_8))
+    else assert(was == current, s"$file is out of date (version ${wasVersion.getOrElse("none")}, now $version): run CROSSCHECK_UPDATE=true sbt test")
+  }
+
+  /** `[job write n] what` -> value, for each line of a baseline. */
+  private def entries(text: String): Map[String, String] = {
+    var section = ""
+    text.split("\n").toList.flatMap { line =>
+      if (line.startsWith("[")) { section = line; Nil }
+      else if (line.startsWith("  ")) { val parts = line.trim.split(' '); List(s"$section ${parts.init.mkString(" ")}" -> parts.last) }
+      else Nil
+    }.toMap
+  }
+}
+
 /** Runs one corpus job in a fresh SparkSession with Invaract, openlineage-spark and Spline's agent all capturing it,
   * each attached the way a platform would attach it (configuration only), and reads back what each reported. */
 object Harness {
@@ -42,8 +86,7 @@ object Harness {
     val contract = dir.resolve("contract.yaml")
     Files.write(contract, contractFor(job, out).getBytes(StandardCharsets.UTF_8))
     val notify = dir.resolve("notify.properties")
-    Files.write(notify, ("sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\n" +
-      s"sink.property.path=${slashes(dir.resolve("events.jsonl"))}\n").getBytes(StandardCharsets.UTF_8))
+    Files.write(notify, FingerprintBaseline.notifyConfig(dir.resolve("events.jsonl")).getBytes(StandardCharsets.UTF_8))
     val olConfig = dir.resolve("openlineage.properties")
     Files.write(olConfig, s"transport=file\npath=${slashes(dir.resolve("invaract.jsonl"))}\nnamespace=crosscheck\n".getBytes(StandardCharsets.UTF_8))
     val builder = SparkSession.builder().master("local[1]").appName(job.id)

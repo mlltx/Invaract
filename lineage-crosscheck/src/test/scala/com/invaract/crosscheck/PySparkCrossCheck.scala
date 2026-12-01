@@ -76,6 +76,8 @@ object PySparkHarness {
     Files.write(contract, Harness.contractFor(job, out).getBytes(StandardCharsets.UTF_8))
     val olConfig = dir.resolve("openlineage.properties")
     Files.write(olConfig, s"transport=file\npath=${Harness.slashes(dir.resolve("invaract.jsonl"))}\nnamespace=crosscheck\n".getBytes(StandardCharsets.UTF_8))
+    val notify = dir.resolve("notify.properties")
+    Files.write(notify, FingerprintBaseline.notifyConfig(dir.resolve("events.jsonl")).getBytes(StandardCharsets.UTF_8))
     val classpath = (adapterJar :: referenceJars).mkString(java.io.File.pathSeparator)
     val settings = Map(
       "spark.ui.enabled" -> "false",
@@ -89,6 +91,8 @@ object PySparkHarness {
       "spark.sql.extensions" -> "com.invaract.sparkadapter.InvaractSparkSessionExtension",
       "spark.invaract.contract" -> contract.toString,
       "spark.invaract.openLineageConfig" -> olConfig.toString,
+      "spark.invaract.computeFingerprint" -> "true",
+      "spark.invaract.notifyConfig" -> notify.toString,
       "spark.extraListeners" -> "io.openlineage.spark.agent.OpenLineageSparkListener",
       "spark.openlineage.transport.type" -> "file",
       "spark.openlineage.transport.location" -> dir.resolve("openlineage-spark.jsonl").toString,
@@ -123,7 +127,8 @@ object PySparkHarness {
       Captured.fromOpenLineage(dir.resolve("openlineage-spark.jsonl"), isOutput),
       Captured.fromSpline(dir.resolve("spline.jsonl"), isOutput),
       refused,
-      Harness.slashes(dir)
+      Harness.slashes(dir),
+      Fingerprints.read(dir.resolve("events.jsonl"))
     )
   }
 
@@ -182,7 +187,8 @@ object PySparkFlavor extends Flavor {
 }
 
 /** Runs the PySpark corpus (PySparkCorpus.jobs) and holds it to what is checked in, as LineageCrossCheckSpec holds the
-  * Scala corpus: crosscheck-baseline-pyspark.txt and docs-site's "PySpark Column Lineage Coverage". Canceled when
+  * Scala corpus: crosscheck-baseline-pyspark.txt, fingerprint-baseline-pyspark.txt and docs-site's "PySpark Column
+  * Lineage Coverage". Canceled when
   * `INVARACT_CROSSCHECK_PYTHON` names no Python (CI's `crosscheck-pyspark` job sets it). */
 class PySparkCrossCheckSpec extends AnyFunSuite {
   private val python = sys.env.get("INVARACT_CROSSCHECK_PYTHON").filter(_.nonEmpty)
@@ -190,6 +196,7 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
   private val results = scala.collection.mutable.LinkedHashMap.empty[Job, Outcome]
   private val update = sys.env.get("CROSSCHECK_UPDATE").contains("true")
   private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline-pyspark.txt")
+  private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline-pyspark.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/pyspark-column-lineage.md")
   private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, Spark " + org.apache.spark.SPARK_VERSION
 
@@ -200,8 +207,10 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
     assert(observed.invaract.output.isDefined, "Invaract published nothing for the write")
     val in = Harness.slashes(fixture.root.resolve("inputs"))
     val diffs = Reference.all.map(r => r -> Comparison.against(r, observed, in)).toMap
-    results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in))
-    for (reference <- Reference.all) {
+    results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in), observed.fingerprints)
+    assert(observed.fingerprints.nonEmpty, "Invaract published no fingerprint of the checked write")
+    assert(observed.fingerprints.forall(_.version == com.invaract.fingerprint.FingerprintHasher.CurrentVersion))
+    if (!FingerprintBaseline.only) for (reference <- Reference.all) {
       val lines = diffs(reference)
       if (lines.nonEmpty) info(s"vs ${reference.name}:\n  " + lines.mkString("\n  "))
       if (lines.nonEmpty)
@@ -213,6 +222,7 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
 
   test("the differences are the PySpark baseline's, and its coverage page is this run's") {
     assume(python.isDefined, "INVARACT_CROSSCHECK_PYTHON names no Python with PySpark")
+    assume(!FingerprintBaseline.only, "CROSSCHECK_ONLY=fingerprints")
     assert(results.size == PySparkCorpus.jobs.size, "every job ran")
     val ordered = PySparkCorpus.jobs.map(results)
     val baseline = Report.baseline(ordered, "PySparkCrossCheckSpec (CROSSCHECK_UPDATE=true, INVARACT_CROSSCHECK_PYTHON set); each difference is explained in PySparkCrossCheck.scala")
@@ -226,5 +236,12 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
         "explain it in PySparkCrossCheck.scala and run CROSSCHECK_UPDATE=true with INVARACT_CROSSCHECK_PYTHON set")
       assert(read(pageFile) == page, s"$pageFile is out of date")
     }
+  }
+
+  test("the PySpark jobs' fingerprints are the baseline's; one that moved has a new fingerprint version") {
+    assume(python.isDefined, "INVARACT_CROSSCHECK_PYTHON names no Python with PySpark")
+    assert(results.size == PySparkCorpus.jobs.size, "every job ran")
+    FingerprintBaseline.check(fingerprintFile, PySparkCorpus.jobs.map(results), update,
+      "PySparkCrossCheckSpec (CROSSCHECK_UPDATE=true, INVARACT_CROSSCHECK_PYTHON set)")
   }
 }

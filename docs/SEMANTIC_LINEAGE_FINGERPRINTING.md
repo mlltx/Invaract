@@ -1591,6 +1591,13 @@ These moved `overall` but not the column whose values they decide:
   the same rules, the translation included - the policy this replaces ("compare fingerprints taken by the same release
   of Invaract", since a translation change moved fingerprints under an unchanged version) could not be checked by the
   person comparing them.
+- That holds across Spark releases too: CI's `fingerprint-spark-matrix` runs the corpus on every Spark version
+  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
+  Spline report on each release is no part of it), and holds every job's fingerprints to the same baseline. Measured on
+  all three: every corpus job's fingerprints identical. A Spark upgrade whose plans translate differently fails there,
+  rather than telling everyone comparing a job's fingerprints across the upgrade that its logic changed. The PySpark
+  corpus is pinned the same way (`fingerprint-baseline-pyspark.txt`, `PySparkCrossCheckSpec`): Python and pandas UDFs,
+  `mapInPandas`, `applyInPandas` and pandas-on-Spark plans.
 - `logic` (§3) is the fingerprint without the datasets: the same code against a development and a production
   environment, or a daily partition's path, has the same `logic` and a different `overall`.
 - `GoldenFingerprintSpec` pins the exact hashes of one plan with every kind of node and expression, and of a window
