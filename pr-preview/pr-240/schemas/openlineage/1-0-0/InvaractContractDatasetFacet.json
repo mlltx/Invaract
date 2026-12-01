@@ -47,8 +47,8 @@
             },
             "fingerprint": {
               "type": "object",
-              "description": "The transformation's semantic fingerprint, when one was computed.",
-              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" } },
+              "description": "The transformation's semantic fingerprint, when one was computed: value covers the datasets it reads and writes, logic only its code (the same code against other datasets has the same logic). Compare two only at the same version.",
+              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" }, "version": { "type": "integer" }, "logic": { "type": "string" } },
               "required": ["algorithm", "value"],
               "additionalProperties": true
             }
