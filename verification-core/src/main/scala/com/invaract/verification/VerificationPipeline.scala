@@ -606,6 +606,7 @@ object VerificationPipeline {
   private def appendFingerprints(sb: StringBuilder, fingerprints: TransformationFingerprint): Unit = {
     sb.append(s"\nFingerprints (v${fingerprints.version}, ${fingerprints.overall.algorithm}):\n")
     sb.append(s"  overall: ${fingerprints.overall.value}\n")
+    fingerprints.logic.foreach(l => sb.append(s"  logic: ${l.value}\n"))
     if (fingerprints.outputs.nonEmpty) {
       sb.append("  outputs:\n")
       fingerprints.outputs.toList.sortBy(_._1).foreach { case (name, output) =>

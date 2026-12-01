@@ -26,6 +26,7 @@ class LineageCrossCheckSpec extends AnyFunSuite {
   private val update = sys.env.get("CROSSCHECK_UPDATE").contains("true")
 
   private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline.txt")
+  private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/spark-column-lineage.md")
   private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, Spark " + org.apache.spark.SPARK_VERSION
 
@@ -36,7 +37,9 @@ class LineageCrossCheckSpec extends AnyFunSuite {
     // a reference publishing nothing for a write is a difference like any other: it needs a note saying why
     val in = Harness.slashes(fixture.root.resolve("inputs"))
     val diffs = Reference.all.map(r => r -> Comparison.against(r, observed, in)).toMap
-    results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in))
+    results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in), observed.fingerprints)
+    assert(observed.fingerprints.nonEmpty, "Invaract published no fingerprint of the checked write")
+    assert(observed.fingerprints.forall(_.version == com.invaract.fingerprint.FingerprintHasher.CurrentVersion))
     for (reference <- Reference.all) {
       val lines = diffs(reference)
       if (lines.nonEmpty) info(s"vs ${reference.name}:\n  " + lines.mkString("\n  "))
@@ -66,5 +69,30 @@ class LineageCrossCheckSpec extends AnyFunSuite {
           "\nIf the change is right, explain it in Corpus.scala and run CROSSCHECK_UPDATE=true sbt test.")
       assert(read(pageFile) == page, s"$pageFile is out of date: run CROSSCHECK_UPDATE=true sbt test")
     }
+  }
+
+  test("the fingerprints are the baseline's; one that moved has a new fingerprint version") {
+    assert(results.size == Corpus.jobs.size, "every job ran")
+    val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion
+    val current = Report.fingerprints(Corpus.jobs.map(results), version)
+    val was = if (Files.exists(fingerprintFile)) new String(Files.readAllBytes(fingerprintFile), StandardCharsets.UTF_8) else ""
+    val wasVersion = was.split("\n").find(_.startsWith("version ")).map(_.stripPrefix("version ").trim.toInt)
+    def entries(text: String) = {
+      var section = ""
+      text.split("\n").toList.flatMap { line =>
+        if (line.startsWith("[")) { section = line; Nil }
+        else if (line.startsWith("  ")) List(s"$section ${line.trim.split(' ').init.mkString(" ")}" -> line.trim.split(' ').last)
+        else Nil
+      }.toMap
+    }
+    val (before, now) = (entries(was), entries(current))
+    val moved = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
+    // a fingerprint of a job whose code did not change moved: the version must say so, or two runs of the same job on
+    // either side of the change would be compared as if they were the same ruleset
+    assert(moved.isEmpty || !wasVersion.contains(version),
+      s"fingerprints moved with FingerprintHasher.CurrentVersion still $version: bump it (and say why in its doc), then " +
+        "run CROSSCHECK_UPDATE=true sbt test. Moved:\n  " + moved.mkString("\n  "))
+    if (update) Files.write(fingerprintFile, current.getBytes(StandardCharsets.UTF_8))
+    else assert(was == current, s"$fingerprintFile is out of date (version $wasVersion, now $version): run CROSSCHECK_UPDATE=true sbt test")
   }
 }

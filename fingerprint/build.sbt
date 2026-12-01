@@ -163,3 +163,16 @@ coverageMinimumStmtTotal := 91
 coverageMinimumBranchTotal := 87
 coverageFailOnMinimum := true
 coverageHighlighting := true
+
+// Deliberate break (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Hardening review"): TransformationFingerprint gained
+// `logic` (the fingerprint of the same code whatever datasets it reads and writes), the last parameter, defaulted, so
+// source that builds one compiles unchanged; the generated apply/copy/constructor take one more argument.
+mimaBinaryIssueFilters ++= {
+  import com.typesafe.tools.mima.core._
+  Seq(
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.apply"),
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.copy"),
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.this"),
+    ProblemFilters.exclude[MissingTypesProblem]("com.invaract.fingerprint.TransformationFingerprint$")
+  )
+}

@@ -30,8 +30,14 @@ object FingerprintHasher {
     * implements. See `Fingerprint`'s own doc for what bumping it means.
     * 4: a node's hash is computed from its children's hashes (`Digests`), so a plan that shares nodes is hashed in
     * time and space in proportion to its distinct nodes; every value changed.
+    * 5: an output's expression is resolved by ir.Lineage's rule (a union's and an expansion's every candidate, the
+    * side of a join a column is from, names matched ignoring case) and carries what its value depends on beside it (an
+    * aggregate's grouping keys, a window function's partitioning and ordering); spark-adapter's translation keeps what
+    * it used to drop (a cast's full target type and TRY mode, a window frame, a function's written parameters, a
+    * sample). Any change to what spark-adapter translates a job into that moves a fingerprint bumps this too (the
+    * lineage cross-check's fingerprint baseline holds it).
     */
-  val CurrentVersion: Int = 4
+  val CurrentVersion: Int = 5
 
   val Algorithm: String = "SHA-256"
 

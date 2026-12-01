@@ -56,17 +56,25 @@ final case class OutputFingerprint(
   * the `Write`'s own `input` plan is byte-identical; when `None`, `overall`
   * is exactly `hash(canonicalizePlan(plan))`, unchanged from before this
   * field existed.
+  *
+  * `logic` is `overall` without the datasets: each read is its place among the plan's reads (`src0`, `src1`, ...,
+  * as `ColumnRef` qualifiers already are), the write names no location, and neither carries its catalog registration.
+  * The same code run against other tables - a development and a production environment, a daily partition's path -
+  * has the same `logic` and a different `overall`; reading one table instead of another moves `overall` alone. Always
+  * `Some` from `TransformationFingerprinter`; `None` only in a value built by hand.
   */
 final case class TransformationFingerprint(
   version: Int,
   overall: Fingerprint,
   inputs: Map[String, Fingerprint],
   outputs: Map[String, OutputFingerprint],
-  rowMutation: Option[Fingerprint] = None
+  rowMutation: Option[Fingerprint] = None,
+  logic: Option[Fingerprint] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "version" -> version,
     "overall" -> overall.toMap,
+    "logic" -> logic.map(_.toMap),
     "inputs" -> inputs.map { case (k, v) => k -> v.toMap },
     "outputs" -> outputs.map { case (k, v) => k -> v.toMap },
     "rowMutation" -> rowMutation.map(_.toMap)
@@ -102,6 +110,9 @@ object TransformationFingerprinter {
       case None         => hash(planNode)
     }
     val rowMutationFingerprint = rowMutationNode.map(hash)
+    val logical = new Canonicalizer.Canon(substitution, logical = true)
+    val logicPlan = logical.plan(plan)
+    val logic = logical.digests.fingerprint(rowMutationNode.fold(logicPlan)(rm => CTag("Transformation", List(logicPlan, rm))))
 
     val inputs = scopeInfo.reads
       .map(r => r.inputKey -> hash(CTag("Read", List(CanonicalNode.stringLeaf(r.location)))))
@@ -125,6 +136,6 @@ object TransformationFingerprinter {
       name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic)
     }.toMap
 
-    TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint)
+    TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint, Some(logic))
   }
 }

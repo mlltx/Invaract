@@ -10,7 +10,27 @@ import java.nio.file.{Files, Path}
 import scala.collection.JavaConverters._
 
 /** What the three tools reported about one job's write. */
-final case class Observed(invaract: Captured, openLineageSpark: Captured, spline: Captured, refused: Option[String], dir: String)
+final case class Observed(invaract: Captured, openLineageSpark: Captured, spline: Captured, refused: Option[String], dir: String,
+    fingerprints: List[Fingerprints] = Nil)
+
+/** The fingerprints of one write Invaract checked: its version, its `logic` (the code, whatever datasets it is run
+  * against) and each output column's `combined`. None of them names a dataset, so they are the same on every run and
+  * machine, wherever the corpus writes: what the fingerprint baseline pins. */
+final case class Fingerprints(version: Int, logic: String, outputs: List[(String, String)])
+
+object Fingerprints {
+  private val json = new com.fasterxml.jackson.databind.ObjectMapper()
+
+  /** Every checked write's fingerprints, in the order Invaract published its validation events (one per write). */
+  def read(events: Path): List[Fingerprints] =
+    if (!Files.exists(events)) Nil
+    else Files.readAllLines(events).asScala.toList.filter(_.trim.nonEmpty).map(json.readTree).collect {
+      case e if e.path("eventType").asText() == "CONTRACT_VALIDATION" && e.path("fingerprints").isObject =>
+        val f = e.path("fingerprints")
+        Fingerprints(f.path("version").asInt(), f.path("logic").path("value").asText(),
+          f.path("outputs").fields().asScala.map(o => o.getKey -> o.getValue.path("combined").path("value").asText()).toList.sortBy(_._1))
+    }
+}
 
 /** Runs one corpus job in a fresh SparkSession with Invaract, openlineage-spark and Spline's agent all capturing it,
   * each attached the way a platform would attach it (configuration only), and reads back what each reported. */
@@ -21,6 +41,9 @@ object Harness {
     val out = Out(dir)
     val contract = dir.resolve("contract.yaml")
     Files.write(contract, contractFor(job, out).getBytes(StandardCharsets.UTF_8))
+    val notify = dir.resolve("notify.properties")
+    Files.write(notify, ("sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\n" +
+      s"sink.property.path=${slashes(dir.resolve("events.jsonl"))}\n").getBytes(StandardCharsets.UTF_8))
     val olConfig = dir.resolve("openlineage.properties")
     Files.write(olConfig, s"transport=file\npath=${slashes(dir.resolve("invaract.jsonl"))}\nnamespace=crosscheck\n".getBytes(StandardCharsets.UTF_8))
     val builder = SparkSession.builder().master("local[1]").appName(job.id)
@@ -30,6 +53,8 @@ object Harness {
       .config("spark.sql.extensions", ("com.invaract.sparkadapter.InvaractSparkSessionExtension" :: job.extensions).mkString(","))
       .config("spark.invaract.contract", contract.toString)
       .config("spark.invaract.openLineageConfig", olConfig.toString)
+      .config("spark.invaract.computeFingerprint", "true")
+      .config("spark.invaract.notifyConfig", notify.toString)
       .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener")
       .config("spark.openlineage.transport.type", "file")
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
@@ -60,7 +85,8 @@ object Harness {
       Captured.fromOpenLineage(dir.resolve("openlineage-spark.jsonl"), isOutput),
       Captured.fromSpline(dir.resolve("spline.jsonl"), isOutput),
       refused,
-      slashes(dir)
+      slashes(dir),
+      Fingerprints.read(dir.resolve("events.jsonl"))
     )
   }
 

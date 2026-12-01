@@ -447,6 +447,7 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(ex.result.fingerprints.isDefined)
     assert(ex.getMessage.contains("Fingerprints (v"))
     val fp = ex.result.fingerprints.get
+    assert(ex.getMessage.contains(s"  logic: ${fp.logic.get.value}\n"), "the code's fingerprint, whatever datasets it is run against")
     assert(ex.getMessage.contains(s"  overall: ${fp.overall.value}\n"))
     assert(fp.outputs.nonEmpty)
     assert(ex.getMessage.contains("  outputs:\n"))

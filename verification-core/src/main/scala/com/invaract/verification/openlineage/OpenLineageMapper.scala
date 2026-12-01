@@ -281,7 +281,10 @@ private[openlineage] final class OpenLineageMapper(
       "status" -> e.status,
       "violations" -> e.violations.map(violation),
       "unverifiableInputs" -> e.unverifiableInputs.map(u => obj("name" -> u.inputName, "location" -> u.inputLocation)),
-      "fingerprint" -> e.fingerprints.map(f => obj("algorithm" -> f.overall.algorithm, "value" -> f.overall.value)))
+      // value: the overall fingerprint (the datasets included); logic: the same code's whatever datasets it is run
+      // against (a development and a production environment alike)
+      "fingerprint" -> e.fingerprints.map(f => obj("algorithm" -> f.overall.algorithm, "value" -> f.overall.value,
+        "version" -> f.version, "logic" -> f.logic.map(_.value))))
 
   private def violation(v: Violation): Obj =
     obj("type" -> v.violationType, "message" -> v.message, "remediation" -> v.remediation,

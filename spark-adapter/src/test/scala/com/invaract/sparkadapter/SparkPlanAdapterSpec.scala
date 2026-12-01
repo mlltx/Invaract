@@ -218,7 +218,8 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     result.plan match {
       case Project(_, columns) =>
         columns.find(_.name == "risk").get.expr match {
-          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "integer"), ColumnReference(ColumnRef("balance", _, _))), _) =>
+          // a cast carries Spark's own type name (DataType.catalogString): `int`, `decimal(18,2)`
+          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "int"), ColumnReference(ColumnRef("balance", _, _))), _) =>
           // expected: name and both dependencies preserved (one wrapped in
           // Spark's own real implicit Cast), even though the UDF's actual
           // risk-scoring logic is opaque to this IR

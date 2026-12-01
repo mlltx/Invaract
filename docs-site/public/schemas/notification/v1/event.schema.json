@@ -64,10 +64,11 @@
     "TransformationFingerprint": {
       "description": "Present only when fingerprinting is on (always, for dry-run events).",
       "type": "object",
-      "required": ["version", "overall", "inputs", "outputs", "rowMutation"],
+      "required": ["version", "overall", "logic", "inputs", "outputs", "rowMutation"],
       "properties": {
         "version": { "type": "integer" },
         "overall": { "$ref": "#/$defs/Fingerprint" },
+        "logic": { "description": "overall without the datasets: the same code against other datasets has the same logic.", "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] },
         "inputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Fingerprint" } },
         "outputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/OutputFingerprint" } },
         "rowMutation": { "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] }

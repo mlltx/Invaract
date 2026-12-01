@@ -882,11 +882,17 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
           SparkPlanAdapter.scannedDirectories(lrdd.rdd).map(location => ir.Read(ir.DatasetRef(location))))
 
       // Operators that decide which rows there are, or how they are partitioned or reported, but change no column:
-      // a join strategy hint, REBALANCE, observe(), a sample. Opaque before, so nothing was traced through them.
+      // a join strategy hint, REBALANCE, observe(). Opaque before, so nothing was traced through them.
       case h: ResolvedHint        => translatePlan(h.child)
       case r: RebalancePartitions => translatePlan(r.child)
       case m: CollectMetrics      => translatePlan(m.child)
-      case s: Sample              => translatePlan(s.child)
+      // A sample keeps a fraction of the rows, or, with replacement, any number of copies of each: a filter, or a
+      // generator of no columns, by a SAMPLE function of its bounds. Its seed is not kept: Dataset.sample draws one at
+      // random per run.
+      case s: Sample =>
+        val bounds = List(ir.Literal(s.lowerBound, "double"), ir.Literal(s.upperBound, "double"))
+        if (s.withReplacement) ir.Generate(translatePlan(s.child), ir.Function("SAMPLE_WITH_REPLACEMENT", bounds), Nil)
+        else ir.Filter(translatePlan(s.child), ir.Function("SAMPLE", bounds))
       case o: Offset              => ir.Limit(translatePlan(o.child), Int.MaxValue, limitValueOf("Offset", o.offsetExpr))
 
       // A typed filter keeps the rows a Scala function accepts, given each row as an object: an opaque function of every
@@ -1093,7 +1099,10 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     private def bareLeafAliasOf(rawLocation: String, attrs: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): Option[String] =
       attrs.headOption.flatMap(attr => aliasDisambiguation.get(attr.exprId.id)).filter(_ != rawLocation)
 
-    def translateExpr(expr: Expression): ir.Expr = expr match {
+    /** `expr` translated, with the parameters it is written with that `ir` has no field for (`ExpressionParameters`). */
+    def translateExpr(expr: Expression): ir.Expr = ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr))
+
+    private def translateExprBare(expr: Expression): ir.Expr = expr match {
       case a: AttributeReference =>
         val qualifier = aliasDisambiguation.get(a.exprId.id).orElse(a.qualifier.lastOption)
         ir.ColumnReference(ir.ColumnRef(a.name, qualifier, Some(a.exprId.id)))
@@ -1114,8 +1123,12 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // of that type) changes nothing: the value is the column's, copied.
       case c: Cast if c.child.resolved && c.child.dataType == c.dataType =>
         translateExpr(c.child)
+      // The full target type (`decimal(18,2)`, `array<int>`), and a TRY cast (try_cast: null where a cast would fail)
+      // as the other function it is. A cast's ANSI or legacy mode is the session's configuration, not the job's code.
+      case c: Cast if c.evalMode == org.apache.spark.sql.catalyst.expressions.EvalMode.TRY =>
+        ir.Function("TRY_CAST", List(ir.Cast(translateExpr(c.child), c.dataType.catalogString)))
       case c: Cast =>
-        ir.Cast(translateExpr(c.child), typeNameOf(c.dataType))
+        ir.Cast(translateExpr(c.child), c.dataType.catalogString)
 
       // Struct field access (`col("address").getField("zip")`, or plain
       // dot syntax `col("address.zip")`) - matched before the generic
@@ -1145,14 +1158,20 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // The window spec (partition/order/frame) is captured once at the
       // plan level by ir.Window; re-representing it per expression here
       // would just duplicate that structure.
+      // ... except its frame, which is each window function's own: kept as its parameter (ExpressionParameters).
       case we: WindowExpression =>
-        translateExpr(we.windowFunction)
+        val frame = we.windowSpec.frameSpecification match {
+          case f: org.apache.spark.sql.catalyst.expressions.SpecifiedWindowFrame => List(s"frame=${f.sql}")
+          case _                                                                 => Nil
+        }
+        ExpressionParameters.attach(translateExpr(we.windowFunction), frame)
 
       // An aggregate's FILTER clause decides which rows' values it aggregates, as a CASE WHEN would.
       case ae: AggregateExpression =>
         val arg = aggregateArg(ae.aggregateFunction)
-        ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase,
-          ae.filter.fold(arg)(f => ir.Conditional(List((translateExpr(f), arg)), None)), ae.isDistinct)
+        ExpressionParameters.attach(ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase,
+          ae.filter.fold(arg)(f => ir.Conditional(List((translateExpr(f), arg)), None)), ae.isDistinct),
+          ExpressionParameters.of(ae.aggregateFunction))
 
       // Boolean combinators. Matched before BinaryComparison/BinaryArithmetic
       // below since Not/And/Or aren't either of those, but are still
