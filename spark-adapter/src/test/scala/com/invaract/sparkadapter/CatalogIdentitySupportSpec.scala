@@ -76,6 +76,11 @@ class CatalogIdentitySupportSpec extends AnyFunSuite with BeforeAndAfterAll with
   override def afterEach(): Unit = {
     spark.sparkContext.hadoopConfiguration.unset("hive.metastore.uris")
     spark.sparkContext.hadoopConfiguration.unset("javax.jdo.option.ConnectionURL")
+    spark.sparkContext.hadoopConfiguration.unset("hive.metastore.client.factory.class")
+    spark.sparkContext.hadoopConfiguration.unset("hive.metastore.glue.catalogid")
+    spark.conf.unset("spark.glue.accountId")
+    spark.conf.unset("spark.sql.catalog.ice.warehouse")
+    spark.conf.unset("spark.sql.catalog.spark_catalog.warehouse")
     spark.conf.set("javax.jdo.option.ConnectionURL", defaultConnectionUrl)
   }
 
@@ -122,6 +127,74 @@ class CatalogIdentitySupportSpec extends AnyFunSuite with BeforeAndAfterAll with
     val location = CatalogIdentitySupport.hiveMetastoreLocation
 
     assert(location.contains("thrift://real-metastore.example.com:9083"))
+  }
+
+  private val region = Map("AWS_DEFAULT_REGION" -> "eu-west-1")
+
+  test("with the Glue Data Catalog as the metastore, the location is its ARN, as openlineage-spark names it, whatever hive.metastore.uris says") {
+    val conf = spark.sparkContext.hadoopConfiguration
+    conf.set("hive.metastore.client.factory.class", CatalogIdentitySupport.GlueClientFactory)
+    conf.set("hive.metastore.uris", "thrift://not-used-with-glue:9083")
+    conf.set("hive.metastore.glue.catalogid", "123456789012")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:123456789012"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map("AWS_REGION" -> "us-east-2").get).contains("arn:aws:glue:us-east-2:123456789012"))
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(Map.empty[String, String].get).isEmpty, "no region: no ARN, and not the thrift URI Glue replaces")
+  }
+
+  test("the Glue catalog id falls back to spark.glue.accountId; with neither, there is no location") {
+    spark.sparkContext.hadoopConfiguration.set("hive.metastore.client.factory.class", CatalogIdentitySupport.GlueClientFactory)
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).isEmpty)
+    spark.conf.set("spark.glue.accountId", "210987654321")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:210987654321"))
+    spark.sparkContext.hadoopConfiguration.set("hive.metastore.glue.catalogid", "123456789012")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("arn:aws:glue:eu-west-1:123456789012"), "hive.metastore.glue.catalogid first")
+  }
+
+  test("another client factory is not Glue: the thrift URI stands") {
+    spark.sparkContext.hadoopConfiguration.set("hive.metastore.client.factory.class", "org.apache.hadoop.hive.ql.metadata.SessionHiveMetaStoreClientFactory")
+    spark.sparkContext.hadoopConfiguration.set("hive.metastore.uris", "thrift://real-metastore.example.com:9083")
+    spark.sparkContext.hadoopConfiguration.set("hive.metastore.glue.catalogid", "123456789012")
+    assert(CatalogIdentitySupport.hiveMetastoreLocation(region.get).contains("thrift://real-metastore.example.com:9083"))
+  }
+
+  test("awsRegion: AWS_DEFAULT_REGION, then AWS_REGION; a blank one is none") {
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> "eu-west-1", "AWS_REGION" -> "us-east-2").get).contains("eu-west-1"))
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_REGION" -> " us-east-2 ").get).contains("us-east-2"))
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ").get).isEmpty)
+    assert(CatalogIdentitySupport.awsRegion(Map("AWS_DEFAULT_REGION" -> " ", "AWS_REGION" -> "us-east-2").get).contains("us-east-2"))
+    assert(CatalogIdentitySupport.awsRegion(Map.empty[String, String].get).isEmpty)
+    assert(CatalogIdentitySupport.glueCatalogArn(Some("1"), None).isEmpty)
+    assert(CatalogIdentitySupport.glueCatalogArn(None, Some("r")).isEmpty)
+  }
+
+  test("warehouseOf: a catalog's own warehouse setting, else the session's warehouse for the session catalog only") {
+    val sessionWarehouse = spark.conf.get("spark.sql.warehouse.dir")
+    assert(sessionWarehouse.contains("warehouse"))
+    assert(CatalogIdentitySupport.warehouseOf("spark_catalog").contains(sessionWarehouse))
+    assert(CatalogIdentitySupport.warehouseOf("ice").isEmpty, "another catalog without a warehouse of its own has none")
+    spark.conf.set("spark.sql.catalog.ice.warehouse", " s3://bucket/ice ")
+    assert(CatalogIdentitySupport.warehouseOf("ice").contains("s3://bucket/ice"))
+    spark.conf.set("spark.sql.catalog.ice.warehouse", " ")
+    assert(CatalogIdentitySupport.warehouseOf("ice").isEmpty, "a blank one is none")
+    spark.conf.set("spark.sql.catalog.spark_catalog.warehouse", "s3://bucket/own")
+    assert(CatalogIdentitySupport.warehouseOf("spark_catalog").contains("s3://bucket/own"), "the catalog's own first")
+  }
+
+  test("a catalog identity carries its catalog's warehouse") {
+    assert(CatalogIdentitySupport.fromCatalogTable(tableIn("default", "t")).warehouse.contains(spark.conf.get("spark.sql.warehouse.dir")))
+  }
+
+  test("withActiveSession runs with the given session active, then puts back the thread's own, or none") {
+    val other = spark.newSession()
+    SparkSession.setActiveSession(spark)
+    assert(SparkAdapterListener.withActiveSession(other)(SparkSession.getActiveSession).contains(other))
+    assert(SparkSession.getActiveSession.contains(spark))
+    SparkSession.clearActiveSession()
+    assert(SparkAdapterListener.withActiveSession(other)(SparkSession.getActiveSession).contains(other))
+    assert(SparkSession.getActiveSession.isEmpty)
+    intercept[IllegalStateException](SparkAdapterListener.withActiveSession(other)(throw new IllegalStateException("x")))
+    assert(SparkSession.getActiveSession.isEmpty, "put back when f throws too")
+    SparkSession.setActiveSession(spark)
   }
 
   test("fromCatalogTable resolves the real Hive metastore location on a Hive session catalog") {

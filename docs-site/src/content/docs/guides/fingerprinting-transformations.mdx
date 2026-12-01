@@ -84,8 +84,9 @@ contract that declares `value` as `long` (the job produces a `double`):
 How to correct it:
   1. Cast 'value' to 'long' in the transformation, or update the contract to declare 'double' if the new type is intentional.
 
-Fingerprints (v4, SHA-256):
+Fingerprints (v5, SHA-256):
   overall: 7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b
+  logic: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
   outputs:
     customer_id: d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549
     value: fb215b585bfe17ec620bd49cb9d5f6d115973c6326301199dfdd432ede138cf4
@@ -99,7 +100,7 @@ Only each output's combined hash is printed, to keep the message readable — se
 a passing check's fingerprint is exactly the baseline a later comparison needs:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 4, "overall": {"version": 4, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 4, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 4, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
+{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 5, "overall": {"version": 5, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 5, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 5, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 5, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
 ```
 
 **Programmatically**, on the `VerificationResult` itself — useful if you're calling
@@ -121,9 +122,10 @@ can be localized to a specific column, not just detected somewhere in the whole 
 
 | Level | What it answers |
 | --- | --- |
-| `overall` | Did *anything* about this transformation change — including things that don't belong to any single output, like the write's format or save mode? |
+| `overall` | Did *anything* about this transformation change — including which datasets it reads and writes, and things that don't belong to any single output, like the write's format or save mode? |
+| `logic` | Did the transformation's *code* change? `overall` without the datasets: each read is its place among the job's reads, and the write names no location. The same job run against a development and a production environment, or against each day's partition, has the same `logic` and a different `overall`. |
 | `inputs` | Which physical datasets does this transformation read, and how many times (keyed `"<location>#<occurrence>"`, so a self-join's two reads of the same table never collapse into one entry)? |
-| `outputs(name).expression` | Did this column's own computation change, syntactically? |
+| `outputs(name).expression` | Did this column's own computation change, syntactically — including what its value depends on besides its own expression: an aggregate's `GROUP BY` keys, a window function's `PARTITION BY`, `ORDER BY` and frame, every branch of a `UNION` it comes from? |
 | `outputs(name).lineage` | Did this column's *resolved* dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)? |
 | `outputs(name).combined` | The practical "did this column change" signal — moves whenever either of the two above does. |
 | `outputs(name).nonDeterministic` | `true`/`false`/absent (unknown) — does this column's definition contain a call Invaract recognizes as producing a different result every run (`rand()`, `uuid()`, `current_timestamp()`, ...)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine's own spelling — Spark's `random()`, BigQuery's `GENERATE_UUID()` — is mapped onto it)? Metadata only; it never affects any hash above. |
@@ -134,16 +136,17 @@ Changing `amount * 1.20` to `amount * 1.25` moves `value`'s `expression`/`combin
 fingerprint at all — the real, complete output from the run this example's hex values were
 captured from is worked through in full in the design document's own §13.
 
-Every hash carries the `version` of the rules that produced it. Compare only fingerprints
-with the same version: a change to the rules changes every value, for the same job. Version
-4 is the current one; it changed how a hash is built (from each part's own hash), so a job
-whose plan merges branches of the same data, or defines a column from itself repeatedly,
-is fingerprinted as quickly as any other. A fingerprint saved under version 3 or earlier
-will not match the same job's version 4 fingerprint.
+Every hash carries the `version` of the rules that produced it, and two fingerprints with the
+same version were computed by the same rules: how Invaract translates a Spark job included.
+Compare only fingerprints with the same version. Version 5 is the current one; it fingerprints
+what earlier versions missed (see "What this can and cannot detect"), so a job that uses any
+of those (a cast, a window, a union, a function's parameters, a sample) has a different
+fingerprint under version 5 than under version 4, though it did not change.
 
 A read's hash is built from its location, so a job reading from a different place (another
-environment's bucket, a renamed folder) has a different `overall` and `inputs`, while each
-output's `expression` and `combined` are unchanged if only the location moved.
+environment's bucket, a renamed folder) has a different `overall` and `inputs`, while its
+`logic` and each output's `expression` and `combined` are unchanged if only the location moved.
+To tell whether a job's code changed between environments or days, compare `logic`.
 
 ## What this can and cannot detect
 
@@ -151,7 +154,18 @@ This hashes the transformation's *definition* as Invaract's translation layer re
 it — never a runtime value, and never anything outside that representation:
 
 - A literal, operator, function, join type/condition, filter, grouping, or cast changing —
-  detected, reliably.
+  detected, reliably. That includes what a function is written with besides its arguments
+  (`first`/`lag` ignoring nulls, `from_json`'s schema and options, a `LIKE`'s escape
+  character, `approx_count_distinct`'s accuracy, a time window's durations), a cast's full
+  type (`decimal(18,2)` vs `decimal(10,4)`) and `try_cast` vs `cast`, a window's frame
+  (`ROWS BETWEEN 1 PRECEDING ...`), and a `sample()`'s fraction.
+- **The session's configuration is not part of the fingerprint.** ANSI mode
+  (`spark.sql.ansi.enabled`), the session time zone and Spark's legacy flags change what some
+  expressions return, but the same code under another configuration fingerprints the same.
+- **A column's own fingerprint covers how each value is computed, not which rows there are.**
+  A filter, a join's type, a sample or a de-duplication changes `overall` and `logic`, not the
+  `combined` of a column it does not compute. To tell whether a column's values could have
+  changed, compare `logic` as well.
 - A `UDF`'s registered name or its declared arguments changing — detected. Its
   **implementation** changing, with the same name and arguments — **not detected**: the
   translated plan carries no version or hash of a UDF's actual body, so this is an honest
@@ -199,20 +213,27 @@ itemized account of both categories.
 
 A fingerprint hashes Invaract's translation of the job. When a release of Invaract sees more
 of a job than the release before it, the same job's fingerprint changes once, at the upgrade,
-with no change to the job itself. The fingerprint's own `version` stays the same, because the
-way a translation is hashed has not changed; what changed is the translation. Compare
-fingerprints taken by the same release of Invaract.
+with no change to the job itself — and its `version` changes with it. Invaract's own build
+holds a corpus of real Spark and PySpark jobs to their fingerprints and fails when one moves
+under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7 and 3.5.9
+give every job the same fingerprints), so a matching `version` means two fingerprints are
+comparable, whichever release took them and whichever of those Spark versions ran the job.
 
-Jobs of these shapes fingerprint differently from the next release on:
+## What it costs
 
-- **A job that reads through a view** (a temporary view used with `spark.sql`, or a persistent
-  view). The view's query is now part of the translation, where it was an opaque step.
-- **A job that uses a `WITH` clause (a CTE).** Each reference to a CTE is now its query, as if
-  it had been written without `WITH`.
-- **A write with no `select` of its own** (a copy, a filter, a sort, a `distinct`, a `union` of
-  reads). The written columns are now listed in the translation, so their lineage is traced.
-- **A query with a subquery** (`IN`, `EXISTS`, a scalar subquery). The subquery's own query is
-  now part of the translation, where it was an empty placeholder.
-- **A read of several paths, or of part of a declared input** (a partition's folder, one file).
-  Every path read is in the translation, and a read inside a declared input is named after that
-  input.
+The fingerprint is computed while Invaract checks the write, before the write runs. Measured on
+real Spark 3.5.9 writes (the medians of nine runs on a 4-core machine):
+
+| Job | Output columns | Spark's own time for the write | Fingerprint | Validation event grows by |
+|---|---|---|---|---|
+| filter, join and aggregate | 5 | 345 ms | 1.6 ms | 2.8 KB |
+| join and project | 100 | 297 ms | 9.1 ms | 42 KB |
+| join and project | 1,000 | 1,281 ms | 122 ms | 418 KB |
+| union of 50 branches | 2 | 2,152 ms | 2.8 ms | 9.5 KB |
+| star join of 20 tables | 21 | 621 ms | 4.5 ms | 12.6 KB |
+
+About 1% of the write's own time for an ordinary job, and about 10% for a table of a thousand
+columns: the cost grows with the number of output columns (about 0.12 ms each), as does the
+validation event (about 430 bytes each, for the three fingerprints of every column). The
+[OpenLineage facet](/guides/openlineage/) carries only the job's `overall` and `logic`
+fingerprints, so its size does not grow with the table.

@@ -52,9 +52,39 @@ class TransformationFingerprinterSpec extends AnyFunSuite {
     assert(outputMap("expression") == fp.outputs("value").expression.toMap)
 
     val topMap = fp.toMap
-    assert(topMap.keySet == Set("version", "overall", "inputs", "outputs", "rowMutation"))
+    assert(topMap.keySet == Set("version", "overall", "logic", "inputs", "outputs", "rowMutation"))
     assert(topMap("version") == fp.version)
     assert(topMap("rowMutation") == None)
+    assert(topMap("logic") == fp.logic.map(_.toMap) && fp.logic.isDefined)
+  }
+
+  test("logic: the same code against other datasets is the same; any change to the code moves it, as it does overall") {
+    def plan(source: String, target: String, rate: String, alias: Option[String] = None, catalog: Option[CatalogIdentity] = None) = {
+      val scope = alias.getOrElse(source)
+      Write(DatasetRef(target), Project(Read(DatasetRef(source), alias, catalog),
+        List(NamedExpr("v", Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some(scope))), Literal(BigDecimal(rate), "decimal")))))),
+        Some("parquet"), Some("overwrite"), catalog)
+    }
+    val dev = TransformationFingerprinter.fingerprint(plan("s3://dev/orders", "s3://dev/out", "1.2"))
+    val prod = TransformationFingerprinter.fingerprint(plan("s3://prod/orders", "s3://prod/out", "1.2"))
+    assert(dev.logic == prod.logic, "another environment's datasets")
+    assert(dev.overall != prod.overall)
+    val catalogued = TransformationFingerprinter.fingerprint(plan("s3://dev/orders", "s3://dev/out", "1.2", Some("o"), Some(CatalogIdentity(Some("hive"), table = Some("orders")))))
+    assert(catalogued.logic == dev.logic, "an alias and a catalog registration are not code")
+    assert(catalogued.overall != dev.overall)
+    assert(TransformationFingerprinter.fingerprint(plan("s3://dev/orders", "s3://dev/out", "1.3")).logic != dev.logic, "a change to the code")
+    val otherFormat = TransformationFingerprinter.fingerprint(plan("s3://dev/orders", "s3://dev/out", "1.2").copy(format = Some("delta")))
+    assert(otherFormat.logic != dev.logic, "the format a job writes is code")
+    // two reads: which is which is kept, by position
+    def joined(first: String, second: String) = TransformationFingerprinter.fingerprint(Write(DatasetRef("out"),
+      Join(Read(DatasetRef(first)), Read(DatasetRef(second)), JoinType.LeftOuter, Some(Comparison("=", ColumnReference(ColumnRef("id", Some(first))), ColumnReference(ColumnRef("id", Some(second))))))))
+    assert(joined("a", "b").logic == joined("x", "y").logic)
+    assert(joined("a", "b").logic != joined("a", "a").logic, "a self-join is not a join of two datasets")
+    // a row mutation is code
+    val mutation = RowMutation(matchCondition = Some(Comparison("=", ColumnReference(ColumnRef("id")), Literal(1, "integer"))))
+    assert(TransformationFingerprinter.fingerprint(plan("a", "b", "1.2"), Some(mutation)).logic != TransformationFingerprinter.fingerprint(plan("a", "b", "1.2")).logic)
+    assert(TransformationFingerprinter.fingerprint(plan("a", "b", "1.2"), Some(mutation)).logic ==
+      TransformationFingerprinter.fingerprint(plan("c", "d", "1.2"), Some(mutation)).logic)
   }
 
   test("determinism: fingerprinting the same plan twice yields identical results") {

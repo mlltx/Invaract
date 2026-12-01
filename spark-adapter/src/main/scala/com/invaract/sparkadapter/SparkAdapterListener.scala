@@ -120,7 +120,13 @@ class SparkAdapterListener(
   // WriteEvent below, at no extra cost - `SparkPlanAdapter.translate`
   // still runs its own full recursive translation for `_lastWrite`
   // exactly as before.
+  // Spark calls this on its listener thread, where `SparkSession.active` is whichever session that thread last saw,
+  // not necessarily this query's: what reads the session (the catalog's technology and warehouse, a created table's
+  // path) reads the query's own (`withActiveSession`)
   override def onSuccess(funcName: String, qe: QueryExecution, durationNs: Long): Unit =
+    SparkAdapterListener.withActiveSession(qe.sparkSession)(written(qe, durationNs))
+
+  private def written(qe: QueryExecution, durationNs: Long): Unit =
     WriteCommandSupport.combined.lift(qe.analyzed).foreach { info =>
       _lastWrite = Some(SparkAdapterListener.translationFor(qe.analyzed))
       sink.foreach { s =>
@@ -155,7 +161,10 @@ class SparkAdapterListener(
               SparkAdapterListener.icebergSnapshotIdOf(catalog, identifier)
             },
             operation = info.operation,
-            catalog = info.catalogIdentity.map(CatalogInfo.from),
+            // a table the write created: where it is stored (WriteCommandInfo.createdAt), as the check's lineage names it
+            // (and, for one its catalog placed, where the catalog put it, looked up now that it exists)
+            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(info.createdAt)
+              .orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))))),
             partitionColumns = info.partitionColumns,
             datasetType = datasetTypeFor(info.location, info.catalogIdentity),
             job = Some(DryRunReporter.jobInfoOf(qe.sparkSession))
@@ -168,6 +177,14 @@ class SparkAdapterListener(
 }
 
 private[sparkadapter] object SparkAdapterListener {
+
+  /** Runs `f` with `session` as the thread's active session, then puts back the one it had (or none). */
+  def withActiveSession[A](session: SparkSession)(f: => A): A = {
+    val previous = SparkSession.getActiveSession
+    SparkSession.setActiveSession(session)
+    try f
+    finally previous.fold(SparkSession.clearActiveSession())(SparkSession.setActiveSession)
+  }
 
   /** A translation, and the plan it was made for. Catalyst copies a node's tags
     * onto plans derived from it by a transformation, so a tag alone could be

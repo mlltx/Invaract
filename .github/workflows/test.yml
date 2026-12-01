@@ -1071,8 +1071,13 @@ jobs:
     # JVM) does not hold a slot for six hours, but well above a normal shard: on PR #237,
     # SparkPlanAdapter.scala alone (shard-4) was cancelled at the old 180-minute limit with 59
     # of its 61 mutants tested - a 17-minute initial test run, and 10 mutants that hung until
-    # their ~13-minute per-mutant timeout. 300 leaves headroom as the suite grows.
-    timeout-minutes: 300
+    # their ~13-minute per-mutant timeout. On PR #240 it was cancelled again at 300 minutes: 126 mutants at the
+    # ~2.85 minutes per mutant shards 2 and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
+    # GitHub's 360-minute maximum. So the file was split (its relation-location helpers into RelationLocations.scala,
+    # shard-11: 97 and 29 mutants), shard-4 runs three test runners instead of two (about 7 GB used at two; four
+    # peaked at ~10 GB with the 1 GB test heap, see below), and the limit is 345: below the maximum, above shard-4's
+    # ~300.
+    timeout-minutes: 345
     strategy:
       fail-fast: false
       matrix:
@@ -1083,12 +1088,15 @@ jobs:
             files: "src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala"
           - name: shard-4
             files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
+            concurrency: 3
+          - name: shard-11
+            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala"
           - name: shard-5
             files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
           - name: shard-6
             files: "src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala,src/main/scala/com/invaract/sparkadapter/FailClosedCommands.scala,src/main/scala/com/invaract/sparkadapter/SparkFunctionAliases.scala,src/main/scala/com/invaract/sparkadapter/notification/HadoopFsNotificationSink.scala,src/main/scala/com/invaract/sparkadapter/DeepPlans.scala,src/main/scala/com/invaract/sparkadapter/TableTargets.scala,src/main/scala/com/invaract/sparkadapter/SchemaDdlSupport.scala"
           - name: shard-8
-            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala"
           - name: shard-9
             files: "src/main/scala/com/invaract/sparkadapter/CheckpointRegistry.scala,src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
           - name: shard-10
@@ -1171,8 +1179,8 @@ jobs:
       # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
       # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
       # 70% bar for a push's whole shard and a pull request's changed files.
-      # --concurrency 2, not more: see the memory note above this job (4 test runners
-      # lost runners to memory exhaustion).
+      # --concurrency 2, not more, except where a shard sets its own (shard-4's 3): see the memory note above this
+      # job (4 test runners lost runners to memory exhaustion).
       - name: Mutation test spark-adapter (${{ matrix.name }})
         if: steps.scope.outputs.mutate != ''
         shell: bash
@@ -1180,7 +1188,7 @@ jobs:
           MUTATE: ${{ steps.scope.outputs.mutate }}
         run: |
           cd spark-adapter
-          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency 2"
+          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
 
       - name: Upload mutation report
         if: always() && steps.scope.outputs.mutate != ''
@@ -1285,6 +1293,9 @@ jobs:
       beam: ${{ steps.detect.outputs.beam }}
       # pythonio-adapter's native build, re-run by a change to it or to what it is built from
       pythonio: ${{ steps.detect.outputs.pythonio }}
+      # the fingerprint baseline on every Spark spark-adapter is tested against: Spark's engine modules, or the
+      # cross-check itself (its corpus and baselines)
+      crosscheck: ${{ steps.detect.outputs.crosscheck }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -1299,6 +1310,7 @@ jobs:
             echo "engine=true" >> "$GITHUB_OUTPUT"
             echo "beam=true" >> "$GITHUB_OUTPUT"
             echo "pythonio=true" >> "$GITHUB_OUTPUT"
+            echo "crosscheck=true" >> "$GITHUB_OUTPUT"
             echo "Not a pull request: version matrices always run."
             exit 0
           fi
@@ -1325,6 +1337,13 @@ jobs:
             echo "pythonio=true" >> "$GITHUB_OUTPUT"
           else
             echo "pythonio=false" >> "$GITHUB_OUTPUT"
+          fi
+          # the fingerprint matrix: Spark's engine modules and the cross-check that pins their fingerprints
+          CROSSCHECK_CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- contract ir fingerprint verification-core adapter-testkit spark-adapter lineage-crosscheck .github/workflows/test.yml .github/actions)
+          if [ -n "$CROSSCHECK_CHANGED" ]; then
+            echo "crosscheck=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "crosscheck=false" >> "$GITHUB_OUTPUT"
           fi
 
   spark-version-matrix:
@@ -1695,6 +1714,7 @@ jobs:
               ("iceberg", "iceberg-version-matrix", "iceberg-version"),
               ("beam", "beam-version-matrix", "beam-version"),
               ("beam.python", "beam-python", "beam-python-version"),
+              ("spark", "fingerprint-spark-matrix", "spark-version"),
           ]
 
           drifted = False
@@ -2044,7 +2064,7 @@ jobs:
           set -o pipefail
           # Every module in modules.json; check_modules.py fails when this list drifts from it.
           pids=()
-          for m in contract ir fingerprint verification-core adapter-testkit plugin spark-adapter beam-adapter runner notification-kafka registry-client pythonio-adapter; do
+          for m in contract ir fingerprint verification-core adapter-testkit plugin spark-adapter beam-adapter runner notification-kafka registry-client pythonio-adapter lineage-crosscheck; do
             (cd "$m" && sbt makeBom 2>&1 | sed "s/^/[$m] /") &
             pids+=($!)
           done
@@ -2145,15 +2165,199 @@ jobs:
         run: cd registry-client && sbt test
         shell: bash
 
+  lineage-crosscheck:
+    name: Lineage cross-check (Invaract vs openlineage-spark and Spline)
+    runs-on: ubuntu-latest
+    # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark and Spline's agent all
+    # capturing each, and fails when Invaract's lineage of any job, or how it differs from either reference, is not
+    # what the checked-in baseline (lineage-crosscheck/src/test/resources/crosscheck-baseline.txt) records, when a
+    # difference has no explanation, or when docs-site's generated "Spark Column Lineage Coverage" page is out of date.
+    # On every pull request and push, whatever it changes: lineage verified there must never change unseen, and a run
+    # takes a few minutes. See docs/OPENLINEAGE.md, "Cross-checking Spark lineage". One Linux leg: it measures
+    # lineage, not platforms.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      - name: Publish spark-adapter locally
+        shell: bash
+        run: cd spark-adapter && sbt publishLocal
+
+      - name: Run the cross-check
+        shell: bash
+        run: cd lineage-crosscheck && sbt test
+
+  fingerprint-spark-matrix:
+    name: Fingerprint stability across Spark versions (${{ matrix.spark-version }})
+    runs-on: ubuntu-latest
+    # Runs the lineage cross-check's corpus on every Spark version spark-adapter is tested against and fails when any
+    # job's fingerprints (lineage-crosscheck/src/test/resources/fingerprint-baseline.txt: each write's logic and each
+    # output column's) differ from the baseline under the same fingerprint version. Two fingerprints with the same
+    # version must have been computed alike: a Spark release whose plans translate differently must not move one
+    # unseen, or a consumer comparing a job's fingerprints across a Spark upgrade is told its logic changed when it
+    # did not. CROSSCHECK_ONLY=fingerprints: what openlineage-spark and Spline report on each release is no part of
+    # that (lineage-crosscheck holds it, on the primary version). docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15.
+    needs: changes
+    if: needs.changes.outputs.crosscheck == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        spark-version: ["3.5.6", "3.5.7", "3.5.9"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      # built against the primary Spark, as a job installs the published jar on whichever Spark it runs
+      - name: Publish spark-adapter locally
+        shell: bash
+        run: cd spark-adapter && sbt publishLocal
+
+      - name: Hold the fingerprints to their baseline on Spark ${{ matrix.spark-version }}
+        shell: bash
+        env:
+          INVARACT_TEST_SPARK_VERSION: ${{ matrix.spark-version }}
+          CROSSCHECK_ONLY: fingerprints
+        run: cd lineage-crosscheck && sbt "testOnly com.invaract.crosscheck.LineageCrossCheckSpec"
+
+  jdbc-databases:
+    name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
+    runs-on: ubuntu-latest
+    # spark-adapter's JdbcDatabasesSpec against real database servers, started as service containers: a table read or
+    # written by dbtable, by a query or through a JDBC catalog is one location, the URL's credentials never shown, and
+    # OpenLineage names it as openlineage-spark does (docs/connectors/jdbc.md). Every other test run cancels the spec,
+    # having no server. Only when an engine module or this workflow changes, as the version matrices.
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: invaract
+          POSTGRES_PASSWORD: invaract-test
+          POSTGRES_DB: sales
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U invaract -d sales" --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: invaract-test
+          MYSQL_DATABASE: sales
+          MYSQL_USER: invaract
+          MYSQL_PASSWORD: invaract-test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uinvaract -pinvaract-test" --health-interval 5s --health-timeout 5s --health-retries 30
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Invaract-test-1
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Invaract-test-1 -Q 'SELECT 1'" --health-interval 10s --health-timeout 10s --health-retries 30
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_PASSWORD: invaract-test
+          APP_USER: invaract
+          APP_USER_PASSWORD: invaract-test
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 10s --health-timeout 10s --health-retries 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      - name: Run the JDBC database tests
+        shell: bash
+        env:
+          INVARACT_TEST_POSTGRES_URL: jdbc:postgresql://localhost:5432/sales
+          INVARACT_TEST_MYSQL_URL: jdbc:mysql://localhost:3306/sales
+          INVARACT_TEST_JDBC_USER: invaract
+          INVARACT_TEST_JDBC_PASSWORD: invaract-test
+          INVARACT_TEST_SQLSERVER_URL: jdbc:sqlserver://localhost:1433;databaseName=master;encrypt=false
+          INVARACT_TEST_SQLSERVER_USER: sa
+          INVARACT_TEST_SQLSERVER_PASSWORD: Invaract-test-1
+          INVARACT_TEST_ORACLE_URL: jdbc:oracle:thin:@//localhost:1521/FREEPDB1
+        run: cd spark-adapter && sbt "testOnly com.invaract.sparkadapter.JdbcDatabasesSpec"
+
+  lineage-crosscheck-pyspark:
+    name: Lineage cross-check, PySpark (Invaract vs openlineage-spark and Spline)
+    runs-on: ubuntu-latest
+    # The PySpark corpus (lineage-crosscheck/python/corpus.py, PySparkCrossCheckSpec): each job a real PySpark job, in a
+    # Python process of its own, with Invaract (spark-adapter's assembled jar, as a PySpark job installs it),
+    # openlineage-spark and Spline's agent capturing it; held to crosscheck-baseline-pyspark.txt and docs-site's
+    # generated "PySpark Column Lineage Coverage" page, as the Scala corpus is held to its own. The Scala cross-check job
+    # runs this spec too, without a Python, where it cancels itself. Java 17 for the PySpark process: Spark 3.5's Arrow
+    # (pandas UDFs, mapInPandas, mapInArrow) does not run on Java 21.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17 for PySpark
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install PySpark, pandas and pyarrow
+        shell: bash
+        run: pip install -r lineage-crosscheck/python/requirements.txt
+
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      - name: Publish and assemble spark-adapter
+        shell: bash
+        run: cd spark-adapter && sbt publishLocal assembly
+
+      - name: Run the PySpark cross-check
+        shell: bash
+        run: |
+          cd lineage-crosscheck
+          INVARACT_CROSSCHECK_PYTHON="$(which python)" INVARACT_CROSSCHECK_JAVA_HOME="$JAVA_HOME_17_X64" \
+            sbt "testOnly com.invaract.crosscheck.PySparkCrossCheckSpec"
+
   summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test, changes, docker-regression, mutation-testing-ir, mutation-testing-fingerprint, mutation-testing-verification-core, mutation-testing-adapter-testkit, mutation-testing-pythonio-adapter, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-testing-beam-adapter, mutation-testing-spark-adapter, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client]
+    needs: [test, changes, docker-regression, mutation-testing-ir, mutation-testing-fingerprint, mutation-testing-verification-core, mutation-testing-adapter-testkit, mutation-testing-pythonio-adapter, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-testing-beam-adapter, mutation-testing-spark-adapter, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases]
     if: always()
     steps:
       - name: Check results
         run: |
-          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing-ir.result }}" == "failure" ] || [ "${{ needs.mutation-testing-fingerprint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-verification-core.result }}" == "failure" ] || [ "${{ needs.mutation-testing-adapter-testkit.result }}" == "failure" ] || [ "${{ needs.mutation-testing-pythonio-adapter.result }}" == "failure" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-beam-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-testing-spark-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ]; then
+          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing-ir.result }}" == "failure" ] || [ "${{ needs.mutation-testing-fingerprint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-verification-core.result }}" == "failure" ] || [ "${{ needs.mutation-testing-adapter-testkit.result }}" == "failure" ] || [ "${{ needs.mutation-testing-pythonio-adapter.result }}" == "failure" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-beam-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-testing-spark-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ]; then
             echo "❌ Tests failed"
             exit 1
           else

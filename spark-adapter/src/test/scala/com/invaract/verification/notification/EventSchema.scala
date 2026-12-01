@@ -31,9 +31,10 @@ object EventSchema {
   private val annotations = Set("$schema", "$id", "title", "description", "examples", "$defs", "$comment")
   private val implemented = Set("$ref", "type", "const", "enum", "required", "properties", "additionalProperties", "items", "oneOf", "allOf", "pattern")
 
-  /** The repository root, found from wherever sbt was started (a module directory or the root). */
+  /** The repository root, found from wherever the tests run: the root, a module directory, or a copy of a module
+    * below it (Stryker4s runs them from `<module>/target/stryker4s-<n>`). */
   def repoFile(relative: String): File =
-    Iterator(new File("."), new File(".."), new File("../.."))
+    Iterator.iterate(new File(".").getCanonicalFile)(_.getParentFile).takeWhile(_ != null)
       .map(dir => new File(dir, relative))
       .find(_.exists())
       .getOrElse(throw new IllegalStateException(s"cannot find '$relative' from ${new File(".").getCanonicalPath}"))

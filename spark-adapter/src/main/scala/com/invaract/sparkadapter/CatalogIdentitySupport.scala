@@ -44,7 +44,8 @@ private[sparkadapter] object CatalogIdentitySupport {
   private[sparkadapter] def sessionCatalogTechnology: Option[String] =
     activeSession.flatMap(s => scala.util.Try(s.conf.get("spark.sql.catalogImplementation")).toOption)
 
-  /** The Hive metastore's own network address - `hive.metastore.uris`
+  /** The Hive metastore's own network address - for the AWS Glue Data Catalog (`GlueClientFactory`), its ARN
+    * (`glueCatalogArn`); otherwise `hive.metastore.uris`
     * (`thrift://host:port[,thrift://host2:port2]`), read from the active
     * session's Hadoop configuration, the durable "which Hive" answer a
     * `catalogName` (a local Spark-session alias) can't give. Empty/unset
@@ -54,16 +55,40 @@ private[sparkadapter] object CatalogIdentitySupport {
     * `javax.jdo.option.ConnectionURL`, itself only when set - never
     * fabricated when neither is available.
     */
-  private[sparkadapter] def hiveMetastoreLocation: Option[String] =
+  private[sparkadapter] def hiveMetastoreLocation: Option[String] = hiveMetastoreLocation(key => Option(System.getenv(key)))
+
+  /** The same, the AWS region read from `env` (only for Glue). */
+  private[sparkadapter] def hiveMetastoreLocation(env: String => Option[String]): Option[String] =
     activeSession.flatMap { session =>
       scala.util.Try {
         val hadoopConf = session.sessionState.newHadoopConf()
-        Option(hadoopConf.get("hive.metastore.uris")).filter(_.nonEmpty)
-          .orElse(
-            Option(hadoopConf.get("javax.jdo.option.ConnectionURL")).filter(_.nonEmpty).map(url => s"embedded:$url")
-          )
+        if (nonBlank(hadoopConf.get("hive.metastore.client.factory.class")).contains(GlueClientFactory))
+          glueCatalogArn(nonBlank(hadoopConf.get("hive.metastore.glue.catalogid")).orElse(conf(session, "spark.glue.accountId")), awsRegion(env))
+        else
+          nonBlank(hadoopConf.get("hive.metastore.uris"))
+            .orElse(nonBlank(hadoopConf.get("javax.jdo.option.ConnectionURL")).map(url => s"embedded:$url"))
       }.toOption.flatten
     }
+
+  /** A setting's value, `None` when it is unset or blank. */
+  private def nonBlank(value: String): Option[String] = Option(value).map(_.trim).filter(_.nonEmpty)
+
+  /** `session`'s setting `key`, `None` when it is unset or blank. */
+  private def conf(session: SparkSession, key: String): Option[String] =
+    scala.util.Try(session.conf.getOption(key)).toOption.flatten.flatMap(nonBlank)
+
+  /** The Hive client factory that makes the AWS Glue Data Catalog the session's metastore (EMR, Glue jobs). */
+  private[sparkadapter] val GlueClientFactory = "com.amazonaws.glue.catalog.metastore.AWSGlueDataCatalogHiveClientFactory"
+
+  /** A Glue Data Catalog's ARN, `arn:aws:glue:<region>:<catalog id>`, as openlineage-spark names it, when both are known.
+    * The catalog id is `hive.metastore.glue.catalogid` or `spark.glue.accountId`, the region `AWS_DEFAULT_REGION` or
+    * `AWS_REGION`. Unlike openlineage-spark, Invaract asks no AWS service for either (STS for the account, the EC2
+    * metadata service for the region): a check must not wait on the network. Without both, `None`. */
+  private[sparkadapter] def glueCatalogArn(catalogId: Option[String], region: Option[String]): Option[String] =
+    for (id <- catalogId; r <- region) yield s"arn:aws:glue:$r:$id"
+
+  private[sparkadapter] def awsRegion(env: String => Option[String]): Option[String] =
+    List("AWS_DEFAULT_REGION", "AWS_REGION").flatMap(key => env(key).flatMap(nonBlank)).headOption
 
   /** For any V1 write/read shape with a real `CatalogTable` - always
     * present for Hive's own reflective commands
@@ -85,12 +110,14 @@ private[sparkadapter] object CatalogIdentitySupport {
   private[sparkadapter] def fromCatalogTable(table: SparkCatalogTable): CatalogIdentity = {
     val technology = sessionCatalogTechnology
     val location = if (technology.contains("hive")) hiveMetastoreLocation else None
+    val catalogName = table.identifier.catalog.getOrElse("spark_catalog")
     CatalogIdentity(
       technology = technology,
-      catalogName = Some(table.identifier.catalog.getOrElse("spark_catalog")),
+      catalogName = Some(catalogName),
       location = location,
       namespace = table.identifier.database.toList,
-      table = Some(table.identifier.table)
+      table = Some(table.identifier.table),
+      warehouse = warehouseOf(catalogName)
     )
   }
 
@@ -126,9 +153,20 @@ private[sparkadapter] object CatalogIdentitySupport {
       catalogName = Some(catalog.name),
       location = deltaSessionCatalogMetastoreLocation(catalog, technology, identifier),
       namespace = identifier.namespace.toList,
-      table = Some(identifier.name)
+      table = Some(identifier.name),
+      warehouse = warehouseOf(catalog.name)
     )
   }
+
+  /** Where the catalog `name` keeps its tables' data unless a table says otherwise: its own
+    * `spark.sql.catalog.<name>.warehouse` (an Iceberg catalog's, and any other's that takes one), else, for the session
+    * catalog, `spark.sql.warehouse.dir`. Read from the active session, which `SparkAdapterListener` makes the query's
+    * own on Spark's listener thread. */
+  private[sparkadapter] def warehouseOf(name: String): Option[String] =
+    activeSession.flatMap { session =>
+      conf(session, s"spark.sql.catalog.$name.warehouse")
+        .orElse(if (name == "spark_catalog") conf(session, "spark.sql.warehouse.dir") else None)
+    }
 
   /** The one confirmed exception to "a DSv2 catalog never reports a
     * location": Delta's own `DeltaCatalog`, when installed as

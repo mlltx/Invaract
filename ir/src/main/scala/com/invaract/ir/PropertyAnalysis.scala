@@ -80,7 +80,8 @@ object PropertyAnalysis {
     case Sort(input, _)           => tailcall(definingExprT(ref, input))
     case Limit(input, _, _)       => tailcall(definingExprT(ref, input))
     case Write(_, input, _, _, _) => tailcall(definingExprT(ref, input))
-    case Aggregate(_, _, _) | Window(_, _, _, _) | Union(_) | Join(_, _, _, _) | Read(_, _, _) | UnknownPlan(_, _, _) => done(None)
+    case Aggregate(_, _, _) | Window(_, _, _, _) | Union(_) | Join(_, _, _, _) | Read(_, _, _) | Generate(_, _, _, _) | Expand(_, _, _) |
+        UnknownPlan(_, _, _) => done(None)
   }
 
   /** Resolves a single, already-extracted `Expr` into its `ColumnPropertyState`
@@ -92,13 +93,16 @@ object PropertyAnalysis {
   def analyzeExpr(expr: Expr, input: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): ColumnPropertyState =
     new Run().resolveExprT(expr, input, axioms).result
 
-  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = xs match {
-    case Nil => done(Nil)
-    case head :: tail =>
-      for {
-        b  <- tailcall(f(head))
-        bs <- traverseT(tail)(f)
-      } yield b :: bs
+  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
+    // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
+    // after (`b :: bs`) left every element one continuation deeper, which TailCalls reassociates at every step -
+    // quadratic in the list's length (a thousand columns cost seconds; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md,
+    // "Performance")
+    def go(rest: List[A], acc: List[B]): TailRec[List[B]] = rest match {
+      case Nil          => done(acc.reverse)
+      case head :: tail => tailcall(f(head)).flatMap(b => go(tail, b :: acc))
+    }
+    go(xs, Nil)
   }
 
   /** One analysis: the walk below, with what it has already worked out for each node, as `Lineage`'s own trace does
@@ -106,6 +110,13 @@ object PropertyAnalysis {
     * stay the same for the whole of one analysis.
     */
   private final class Run {
+    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
+
+    /** The first of `columns` named exactly `name`, through an index built once per node (a scan per reference made a
+      * wide projection quadratic: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance"). */
+    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
+      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).exactly(name)
+
     private val outputs = new IdentityMemo[Plan, List[ColumnPropertyResult]]
     private val scopes = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[ColumnPropertyState]]]
 
@@ -165,6 +176,9 @@ object PropertyAnalysis {
       // A bare Read declares no output list of its own — nothing to trace
       // until something downstream projects it (mirrors Lineage exactly).
       case Read(_, _, _)        => done(Nil)
+      // A generator or an expansion changes the rows: nothing proven of the input's columns is kept (as for an
+      // untranslated node), until an analysis of what each keeps is worth having.
+      case Generate(_, _, _, _) | Expand(_, _, _) => done(Nil)
       case UnknownPlan(_, _, _) => done(Nil)
     }
 
@@ -395,20 +409,20 @@ object PropertyAnalysis {
         )
 
       case Project(input, columns) =>
-        columns.find(_.name == ref.name) match {
+        named(ref.name, columns) match {
           case Some(nc) => tailcall(resolveExprT(nc.expr, input, axioms)).map(Some(_))
           case None     => done(None)
         }
 
       case Aggregate(input, groupBy, aggregates) =>
         val groupByNames: Set[String] = groupBy.collect { case ColumnReference(gref) => gref.name }.toSet
-        aggregates.find(_.name == ref.name) match {
+        named(ref.name, aggregates) match {
           case Some(nc) => tailcall(resolveAggregationColumn(nc, groupByNames, input, axioms)).map(r => Some(r.state))
           case None     => done(None)
         }
 
       case Window(input, windowExprs, _, _) =>
-        windowExprs.find(_.name == ref.name) match {
+        named(ref.name, windowExprs) match {
           case Some(_) => done(Some(ColumnPropertyState.Unknown.copy(unsupported = true)))
           case None    => tailcall(resolveInScopeT(ref, input, axioms))
         }
@@ -445,7 +459,7 @@ object PropertyAnalysis {
 
       case Write(_, input, _, _, _) => tailcall(resolveInScopeT(ref, input, axioms))
 
-      case UnknownPlan(_, _, _) => done(None)
+      case Generate(_, _, _, _) | Expand(_, _, _) | UnknownPlan(_, _, _) => done(None)
     }
 
     private def combineNotNullAll(states: List[ColumnPropertyState]): NullabilityFact =

@@ -124,13 +124,16 @@ object Canonicalizer {
     * canonicalizes/resolves (`Expr` argument lists, `Plan` children,
     * branches, ...).
     */
-  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = xs match {
-    case Nil => done(Nil)
-    case head :: tail =>
-      for {
-        b <- tailcall(f(head))
-        bs <- traverseT(tail)(f)
-      } yield b :: bs
+  private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
+    // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
+    // after (`b :: bs`) left every element one continuation deeper, which TailCalls reassociates at every step -
+    // quadratic in the list's length (a thousand columns cost seconds; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md,
+    // "Performance")
+    def go(rest: List[A], acc: List[B]): TailRec[List[B]] = rest match {
+      case Nil          => done(acc.reverse)
+      case head :: tail => tailcall(f(head)).flatMap(b => go(tail, b :: acc))
+    }
+    go(xs, Nil)
   }
 
   // ---------------------------------------------------------------------
@@ -189,7 +192,7 @@ object Canonicalizer {
     * once too. `digests` is the instance a fingerprint hashes with, so the set-like fields sorted here by hash are
     * not hashed twice.
     */
-  private[fingerprint] final class Canon(scope: Map[String, String]) {
+  private[fingerprint] final class Canon(scope: Map[String, String], logical: Boolean = false) {
     private val exprs = new IdentityMemo[Expr, CanonicalNode]
     private val plans = new IdentityMemo[Plan, CanonicalNode]
     val digests = new Digests
@@ -244,6 +247,8 @@ object Canonicalizer {
       // these three names, never for any other Function.
       case Function(name, _) if FunctionCatalog.isSeedBearing(name) =>
         done(CTag("Function", List(stringLeaf(name))))
+      case Function(name, args) if Markers.SetLike(name) =>
+        traverseT(args)(exprT(_)).map(nodes => CTag("Function", stringLeaf(name) :: sorted(nodes)))
       case Function(name, args) =>
         traverseT(args)(exprT(_)).map(nodes => CTag("Function", stringLeaf(name) :: nodes))
       case UDF(name, args, _engineType) =>
@@ -289,17 +294,20 @@ object Canonicalizer {
         // ColumnRef site) which positional label downstream references are
         // normalized to. See §2.3. catalog, unlike alias, does affect the
         // hash - see canonicalizeCatalogIdentity's own doc.
-        done(CTag("Read", List(stringLeaf(dataset.location), canonicalizeCatalogIdentity(catalog))))
+        // Logical: a read is its place among the plan's reads, not the dataset it reads (see
+        // TransformationFingerprint.logic).
+        if (logical) done(CTag("Read", List(stringLeaf(substituteQualifier(_alias.getOrElse(dataset.location), scope)))))
+        else done(CTag("Read", List(stringLeaf(dataset.location), canonicalizeCatalogIdentity(catalog))))
       case Write(dataset, input, format, saveMode, catalog) =>
         tailcall(planT(input)).map { inputNode =>
           CTag(
             "Write",
             List(
-              stringLeaf(dataset.location),
+              stringLeaf(if (logical) "" else dataset.location),
               inputNode,
               optionNode(format.map(stringLeaf)),
               optionNode(saveMode.map(stringLeaf)),
-              canonicalizeCatalogIdentity(catalog)
+              if (logical) optionNode(None) else canonicalizeCatalogIdentity(catalog)
             )
           )
         }
@@ -359,6 +367,18 @@ object Canonicalizer {
           "Window",
           inputNode :: CTag("PartitionBy", sorted(partitionNodes)) :: CTag("OrderBy", orderNodes) :: windowNodes
         )
+      case Generate(input, generator, outputs, outer) =>
+        // The generated columns' names are part of the output, in order, as a Project's are.
+        for {
+          inputNode <- tailcall(planT(input))
+          generatorNode <- tailcall(exprT(generator))
+        } yield CTag("Generate", List(inputNode, generatorNode, CTag("Outputs", outputs.map(stringLeaf)), stringLeaf(outer.toString)))
+      case Expand(input, projections, outputs) =>
+        // Projection order is not meaning (each makes its own rows), but a projection's expression order is (column i).
+        for {
+          inputNode <- tailcall(planT(input))
+          projectionNodes <- traverseT(projections)(p => traverseT(p)(exprT(_)).map(nodes => CTag("Projection", nodes)))
+        } yield CTag("Expand", List(inputNode, CTag("Projections", sorted(projectionNodes)), CTag("Outputs", outputs.map(stringLeaf))))
       case UnknownPlan(_description, sourceType, children) =>
         // Same description/sourceType split as UnknownExpression above.
         traverseT(children)(planT(_)).map(nodes => CTag("UnknownPlan", stringLeaf(sourceType) :: nodes))
@@ -497,9 +517,23 @@ object Canonicalizer {
     * column several expressions refer to (`v = v + v`, repeated) or a node shared by several parents is resolved
     * once. The expressions it returns share those results as objects: the inlined definition of such a column is a
     * graph of expressions, not a tree, which `Canon` then canonicalises once per object.
+    *
+    * It follows `ir.Lineage`'s resolution rule for rule (a name matched case-insensitively when that is unambiguous; a
+    * union's and an expansion's column i taken from every input or projection; a name both sides of a join have taken
+    * from the side whose column it is, else from both), so a column's `expression` fingerprint covers what its
+    * `lineage` does. Where a column's value depends on more than its own expression it carries that too, under a
+    * marker function (`Markers`): an aggregate's grouping keys, a window function's partitioning and ordering, a
+    * union's or an expansion's every candidate, both sides of a join that cannot be told apart.
     */
   private final class Resolve {
+    import Markers._
     private val refs = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[Expr]]]
+    private val declared = new IdentityMemo[Plan, List[(String, Expr)]]
+    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
+
+    /** The column of `columns` a reference to `name` means (`matching`'s rule), through an index built once per node. */
+    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
+      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).named(name)
 
     def resolveExprDeepT(expr: Expr, input: Plan): TailRec[Expr] = expr match {
       case ColumnReference(ref) => tailcall(resolveRefDeepT(ref, input)).map(_.getOrElse(expr))
@@ -547,48 +581,77 @@ object Canonicalizer {
       }
     }
 
+    /** A column of an aggregate: its expression, with the grouping keys it is computed over. */
+    private def groupedT(nc: NamedExpr, a: Aggregate): TailRec[Expr] =
+      for {
+        value <- tailcall(resolveExprDeepT(nc.expr, a.input))
+        keys <- traverseT(a.groupBy)(resolveExprDeepT(_, a.input))
+      } yield Function(GroupedBy, List(value, Function(GroupBy, keys)))
+
+    /** A window column: its function, with the partitioning and ordering it is computed over. */
+    private def windowedT(nc: NamedExpr, w: Window): TailRec[Expr] =
+      for {
+        value <- tailcall(resolveExprDeepT(nc.expr, w.input))
+        partition <- traverseT(w.partitionBy)(resolveExprDeepT(_, w.input))
+        order <- traverseT(w.orderBy) { o =>
+          tailcall(resolveExprDeepT(o.expr, w.input)).map(e => Function(SortKey, List(e, Literal(o.ascending, "boolean"), Literal(o.nullsFirst, "boolean"))): Expr)
+        }
+      } yield Function(Windowed, List(value, Function(PartitionBy, partition), Function(OrderBy, order)))
+
+    /** Every candidate of a column that several inputs give: one alone is itself. */
+    private def either(candidates: List[Expr]): Option[Expr] = candidates match {
+      case Nil         => None
+      case only :: Nil => Some(only)
+      case several     => Some(Function(Either, several))
+    }
+
+    /** A union's column `i`: each input's column `i`, or, for an input that declares none, the name. */
+    private def unionColumnT(inputs: List[Plan], i: Int, ref: ColumnRef): TailRec[Option[Expr]] =
+      traverseT(inputs) { input =>
+        tailcall(declaredT(input)).flatMap { columns =>
+          columns.lift(i) match {
+            case Some((_, e)) => done(Some(e))
+            case None         => tailcall(resolveRefDeepT(ref.copy(qualifier = None), input))
+          }
+        }
+      }.map(found => either(found.flatten))
+
     private def resolveRefDeepUncachedT(ref: ColumnRef, plan: Plan): TailRec[Option[Expr]] = plan match {
       case Read(dataset, alias, _) =>
         val scope = alias.getOrElse(dataset.location)
         done(if (ref.qualifier.forall(_ == scope)) Some(ColumnReference(ColumnRef(ref.name, Some(scope)))) else None)
       case Project(input, columns) =>
-        columns.find(_.name == ref.name) match {
+        named(ref.name, columns) match {
           case Some(nc) => tailcall(resolveExprDeepT(nc.expr, input)).map(Some(_))
           case None     => done(None)
         }
-      case Aggregate(input, _, aggregates) =>
-        aggregates.find(_.name == ref.name) match {
-          case Some(nc) => tailcall(resolveExprDeepT(nc.expr, input)).map(Some(_))
+      case a @ Aggregate(_, _, aggregates) =>
+        named(ref.name, aggregates) match {
+          case Some(nc) => tailcall(groupedT(nc, a)).map(Some(_))
           case None     => done(None)
         }
-      case Window(input, windowExprs, _, _) =>
-        windowExprs.find(_.name == ref.name) match {
-          case Some(nc) => tailcall(resolveExprDeepT(nc.expr, input)).map(Some(_))
+      case w @ Window(input, windowExprs, _, _) =>
+        named(ref.name, windowExprs) match {
+          case Some(nc) => tailcall(windowedT(nc, w)).map(Some(_))
           case None     => tailcall(resolveRefDeepT(ref, input))
         }
       case Filter(input, _)   => tailcall(resolveRefDeepT(ref, input))
       case Sort(input, _)     => tailcall(resolveRefDeepT(ref, input))
       case Limit(input, _, _) => tailcall(resolveRefDeepT(ref, input))
+      // A union matches its inputs' columns by position, as ir.Lineage does; one whose first input declares no columns
+      // (a read), or does not declare the name, is asked for the name in every input.
+      case Union(Nil) => done(None)
       case Union(inputs) =>
-        // Unlike ir.Lineage's combineUnion (which merges every plausible
-        // candidate's *summary* into one Provenance), reconstructing a
-        // single Expr means picking one concrete candidate when more than
-        // one branch resolves the name - the first, in declared branch
-        // order, deterministically. A narrower limitation than Lineage's own
-        // resolution for this one ambiguous case; the "lineage" fingerprint
-        // layer (built from ir.Lineage.trace directly) is unaffected and
-        // still unions every candidate's real sources. Trampolined the same
-        // way as everywhere else in this file - a Union with many branches
-        // is exactly as real-world-plausible as a long Project chain.
-        def firstMatch(remaining: List[Plan]): TailRec[Option[Expr]] = remaining match {
-          case Nil => done(None)
-          case head :: tail =>
-            tailcall(resolveRefDeepT(ref, head)).flatMap {
-              case found @ Some(_) => done(found)
-              case None            => firstMatch(tail)
-            }
+        tailcall(declaredT(inputs.head)).flatMap { first =>
+          matching(ref.name, first.map(_._1)) match {
+            case Some(name) if !inputs.forall(_.isInstanceOf[Read]) => tailcall(unionColumnT(inputs, first.indexWhere(_._1 == name), ref))
+            case _ =>
+              val asked = if (inputs.forall(_.isInstanceOf[Read])) ref.copy(qualifier = None) else ref
+              traverseT(inputs)(resolveRefDeepT(asked, _)).map(found => either(found.flatten))
+          }
         }
-        firstMatch(inputs)
+      // A name both sides have is the side whose column it is (ir.Lineage's rule: a side that projects another read's
+      // column of that name is ruled out); when that cannot tell, both.
       case Join(left, right, _, _) =>
         for {
           l <- tailcall(resolveRefDeepT(ref, left))
@@ -596,58 +659,115 @@ object Canonicalizer {
         } yield (l, r) match {
           case (Some(lv), None) => Some(lv)
           case (None, Some(rv)) => Some(rv)
-          // Both sides match an unqualified name - genuinely ambiguous.
-          // Same deterministic-but-narrower-than-Lineage choice as Union
-          // above: prefer the left side.
-          case (Some(lv), Some(_)) => Some(lv)
-          case (None, None)        => None
+          case (Some(lv), Some(rv)) =>
+            (namesAnother(ref, left), namesAnother(ref, right)) match {
+              case (true, false) => Some(rv)
+              case (false, true) => Some(lv)
+              case _             => either(List(lv, rv))
+            }
+          case (None, None) => None
         }
       case Write(_, input, _, _, _) => tailcall(resolveRefDeepT(ref, input))
-      case UnknownPlan(_, _, _)     => done(None)
+      // A generated column is its generator, resolved; any other passes through.
+      case Generate(input, generator, outputs, _) =>
+        if (matching(ref.name, outputs).isDefined) tailcall(resolveExprDeepT(generator, input)).map(Some(_))
+        else tailcall(resolveRefDeepT(ref, input))
+      // An expanded column takes its value from each projection's expression at its position: every one of them.
+      case Expand(input, projections, outputs) =>
+        matching(ref.name, outputs).fold(-1)(outputs.indexOf(_)) match {
+          case -1 => done(None)
+          case i  => traverseT(projections.flatMap(_.lift(i)))(resolveExprDeepT(_, input)).map(either)
+        }
+      case UnknownPlan(_, _, _) => done(None)
     }
+
+    /** The columns `plan` declares at its top, each resolved: what `resolvedOutputs` reports, and a union's inputs are
+      * matched by. */
+    def declaredT(plan: Plan): TailRec[List[(String, Expr)]] = declared.getOrElseUpdateT(plan)(declaredUncachedT(plan))
+
+    private def declaredUncachedT(p: Plan): TailRec[List[(String, Expr)]] = p match {
+      case Project(input, columns) =>
+        traverseT(columns)(nc => tailcall(resolveExprDeepT(nc.expr, input)).map(nc.name -> _))
+      case a @ Aggregate(_, _, aggregates) =>
+        traverseT(aggregates)(nc => tailcall(groupedT(nc, a)).map(nc.name -> _))
+      case w @ Window(input, windowExprs, _, _) =>
+        for {
+          base <- tailcall(declaredT(input))
+          windowOnes <- traverseT(windowExprs)(nc => tailcall(windowedT(nc, w)).map(nc.name -> _))
+        } yield base ++ windowOnes
+      case Filter(input, _)   => tailcall(declaredT(input))
+      case Sort(input, _)     => tailcall(declaredT(input))
+      case Limit(input, _, _) => tailcall(declaredT(input))
+      case Union(Nil) => done(Nil)
+      case Union(inputs) =>
+        // column i of every input (one input's alone is itself; a first input that declares none declares nothing)
+        tailcall(declaredT(inputs.head)).flatMap { first =>
+          traverseT(first.zipWithIndex) { case ((name, _), i) =>
+            tailcall(unionColumnT(inputs, i, ColumnRef(name))).map(e => name -> e.getOrElse(ColumnReference(ColumnRef(name))))
+          }
+        }
+      case Join(left, right, _, _) =>
+        for {
+          l <- tailcall(declaredT(left))
+          r <- tailcall(declaredT(right))
+        } yield l ++ r
+      case Write(_, input, _, _, _) => tailcall(declaredT(input))
+      case Generate(input, generator, outputs, _) =>
+        for {
+          base <- tailcall(declaredT(input))
+          resolved <- tailcall(resolveExprDeepT(generator, input))
+        } yield base ++ outputs.map(_ -> resolved)
+      case e @ Expand(_, _, outputs) =>
+        traverseT(outputs.distinct)(name => tailcall(resolveRefDeepT(ColumnRef(name), e)).map(r => name -> r.getOrElse(ColumnReference(ColumnRef(name)))))
+      case Read(_, _, _)        => done(Nil)
+      case UnknownPlan(_, _, _) => done(Nil)
+    }
+  }
+
+  /** A name among `names`: itself, else the one name equal to it ignoring case (ir.Lineage's rule). */
+  private def matching(name: String, names: List[String]): Option[String] =
+    new NameIndex[String](names, identity).matching(name)
+
+
+  /** Whether `plan` projects, under `ref`'s name, a column of another read than `ref`'s qualifier (ir.Lineage's rule
+    * for telling the sides of a join apart). */
+  private def namesAnother(ref: ColumnRef, plan: Plan): Boolean = ref.qualifier.exists { qualifier =>
+    @scala.annotation.tailrec
+    def at(current: Plan): Boolean = current match {
+      case Project(_, columns) =>
+        columns.find(_.name == ref.name) match {
+          case Some(NamedExpr(_, ColumnReference(passed))) => passed.qualifier.exists(_ != qualifier)
+          case _                                         => false
+        }
+      case Filter(input, _)   => at(input)
+      case Sort(input, _)     => at(input)
+      case Limit(input, _, _) => at(input)
+      case _                  => false
+    }
+    at(plan)
+  }
+
+  /** The functions the per-output resolution marks what a column's value depends on beside its own expression with.
+    * A `$` begins none of an engine's function names, so none can be mistaken for one. */
+  private[fingerprint] object Markers {
+    val GroupedBy = "$GROUPED_BY"
+    val GroupBy = "$GROUP_BY"
+    val Windowed = "$WINDOWED"
+    val PartitionBy = "$PARTITION_BY"
+    val OrderBy = "$ORDER_BY"
+    val SortKey = "$SORT_KEY"
+    val Either = "$EITHER"
+    /** Whose arguments carry no order (a grouping's or a partitioning's keys): sorted when canonicalised. */
+    val SetLike = Set(GroupBy, PartitionBy)
   }
 
   def resolveExprDeep(expr: Expr, input: Plan): Expr = new Resolve().resolveExprDeepT(expr, input).result
 
-  /** The per-output deep-resolved expression for every output name a
-    * `Write`'s (or a bare plan's) top-level `Project`/`Aggregate`/`Window`
-    * declares - the same top-level dispatch `ir.Lineage.trace`/`outputsOf`
-    * uses, kept structurally parallel to it deliberately (see this
-    * object's own "Deep expression resolution" doc above for why this
-    * isn't reused directly from `ir.Lineage`).
+  /** The per-output deep-resolved expression for every output name a `Write`'s (or a bare plan's) top-level plan
+    * declares - the same columns `ir.Lineage.trace` reports, resolved by the same rule (see `Resolve`).
     */
-  def resolvedOutputs(plan: Plan): Map[String, Expr] = {
-    val resolve = new Resolve
-    def outputsOfT(p: Plan): TailRec[List[(String, Expr)]] = p match {
-      case Project(input, columns) =>
-        traverseT(columns)(nc => tailcall(resolve.resolveExprDeepT(nc.expr, input)).map(nc.name -> _))
-      case Aggregate(input, _, aggregates) =>
-        traverseT(aggregates)(nc => tailcall(resolve.resolveExprDeepT(nc.expr, input)).map(nc.name -> _))
-      case Window(input, windowExprs, _, _) =>
-        for {
-          base <- tailcall(outputsOfT(input))
-          windowOnes <- traverseT(windowExprs)(nc => tailcall(resolve.resolveExprDeepT(nc.expr, input)).map(nc.name -> _))
-        } yield base ++ windowOnes
-      case Filter(input, _)   => tailcall(outputsOfT(input))
-      case Sort(input, _)     => tailcall(outputsOfT(input))
-      case Limit(input, _, _) => tailcall(outputsOfT(input))
-      case Union(inputs) =>
-        inputs.headOption match {
-          case Some(p) => tailcall(outputsOfT(p))
-          case None    => done(Nil)
-        }
-      case Join(left, right, _, _) =>
-        for {
-          l <- tailcall(outputsOfT(left))
-          r <- tailcall(outputsOfT(right))
-        } yield l ++ r
-      case Write(_, input, _, _, _) => tailcall(outputsOfT(input))
-      case Read(_, _, _)            => done(Nil)
-      case UnknownPlan(_, _, _)     => done(Nil)
-    }
-    // Later entries win on a duplicate name, matching Map's own
-    // to-Map-from-list convention - a real, well-formed plan does not
-    // declare the same output name twice at one boundary regardless.
-    outputsOfT(plan).result.toMap
-  }
+  def resolvedOutputs(plan: Plan): Map[String, Expr] =
+    // Later entries win on a duplicate name, matching Map's own to-Map-from-list convention - a real, well-formed plan
+    // does not declare the same output name twice at one boundary regardless.
+    new Resolve().declaredT(plan).result.toMap
 }

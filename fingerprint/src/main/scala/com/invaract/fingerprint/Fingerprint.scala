@@ -30,17 +30,32 @@ object FingerprintHasher {
     * implements. See `Fingerprint`'s own doc for what bumping it means.
     * 4: a node's hash is computed from its children's hashes (`Digests`), so a plan that shares nodes is hashed in
     * time and space in proportion to its distinct nodes; every value changed.
+    * 5: an output's expression is resolved by ir.Lineage's rule (a union's and an expansion's every candidate, the
+    * side of a join a column is from, names matched ignoring case) and carries what its value depends on beside it (an
+    * aggregate's grouping keys, a window function's partitioning and ordering); spark-adapter's translation keeps what
+    * it used to drop (a cast's full target type and TRY mode, a window frame, a function's written parameters, a
+    * sample). Any change to what spark-adapter translates a job into that moves a fingerprint bumps this too (the
+    * lineage cross-check's fingerprint baseline holds it).
     */
-  val CurrentVersion: Int = 4
+  val CurrentVersion: Int = 5
 
   val Algorithm: String = "SHA-256"
 
   def hash(node: CanonicalNode): Fingerprint = new Digests().fingerprint(node)
 
+  private val HexDigits = "0123456789abcdef".toCharArray
+
+  /** `bytes` as lowercase hexadecimal, two digits a byte. (Formatting each byte with `%02x` was a quarter of a wide
+    * table's fingerprint time: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance".) */
   private[fingerprint] def toHex(bytes: Array[Byte]): String = {
-    val sb = new StringBuilder(bytes.length * 2)
-    bytes.foreach(b => sb.append(f"${b & 0xff}%02x"))
-    sb.toString()
+    val chars = new Array[Char](bytes.length * 2)
+    var i = 0
+    while (i < bytes.length) {
+      chars(2 * i) = HexDigits((bytes(i) >> 4) & 0xf)
+      chars(2 * i + 1) = HexDigits(bytes(i) & 0xf)
+      i += 1
+    }
+    new String(chars)
   }
 }
 
@@ -58,6 +73,8 @@ object FingerprintHasher {
   */
 private[fingerprint] final class Digests {
   private val memo = new com.invaract.ir.IdentityMemo[CanonicalNode, Array[Byte]]
+  // one digest for every node: digest() leaves it reset (looking one up per node was a tenth of the time)
+  private val md = java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm)
 
   def fingerprint(node: CanonicalNode): Fingerprint =
     Fingerprint(FingerprintHasher.CurrentVersion, FingerprintHasher.Algorithm, hex(node))
@@ -83,7 +100,6 @@ private[fingerprint] final class Digests {
   }
 
   private def digest(kind: Byte, bytes: Array[Byte], children: List[Array[Byte]]): Array[Byte] = {
-    val md = java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm)
     md.update(kind)
     md.update(Encoding.varInt(bytes.length))
     md.update(bytes)

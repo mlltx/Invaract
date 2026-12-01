@@ -122,12 +122,15 @@ object InvaractSparkSessionExtension {
           // A configured sink turns dry-run into reporting mode (DryRunReporter): every write-shaped plan,
           // inferred or not, is published, plus one summary at application end.
           val reporter = DryRunReporter.installFor(session, sink)
+          StreamingProgressReporter.installFor(session, sink, None)
           (plan: LogicalPlan) => reporter.check(plan)
         case AttachPlan.DryRun(None) =>
           // With no sink it stays the log-only behavior it always was.
           ContractEnforcementRule.dryRun(logInferredContract)(session)
         case AttachPlan.Enforce(contract, Some(sink)) =>
           session.listenerManager.register(new SparkAdapterListener(Some(sink), Some(contract)))
+          // a stream's writes as it runs, each micro-batch's rows counted (StreamingProgressReporter)
+          StreamingProgressReporter.installFor(session, sink, Some(s"${contract.id}@${contract.version}"))
           ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(session)
         case AttachPlan.Enforce(contract, None) =>
           ContractEnforcementRule.forContract(contract)(session)

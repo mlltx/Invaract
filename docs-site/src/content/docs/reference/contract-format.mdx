@@ -283,7 +283,7 @@ outputs:
 | `required` | yes (within a present `catalog:` block) | Whether this dataset must be registered in a catalog at all. `false` records an expected shape without gating anything — `ContractValidator` warns on this combination. |
 | `technology` | no | The catalog implementation. The canonical names are `hive`, `delta`, `iceberg`, `hudi`, `jdbc`, `glue`, `bigquery` and `in-memory`; any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it. |
 | `catalogName` | no | The Spark-level catalog plugin/session-catalog name, e.g. `spark_catalog` — a local alias. |
-| `location` | no | The catalog *service's* own address (e.g. a Hive metastore's `thrift://host:port` URI) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs' own network endpoints. See [Require Catalog Registration](/guides/requiring-catalog-registration/#what-location-can-and-cant-check) for the full explanation. |
+| `location` | no | The catalog *service's* own address (e.g. a Hive metastore's `thrift://host:port` URI, or `arn:aws:glue:<region>:<catalog id>` when the AWS Glue Data Catalog is the metastore and its catalog id and region are configured) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs' own network endpoints. See [Require Catalog Registration](/guides/requiring-catalog-registration/#what-location-can-and-cant-check) for the full explanation. |
 | `namespace` | no | The database/schema path within the catalog, as an ordered list, e.g. `[default]`. |
 | `table` | no | The table name within that namespace. |
 
@@ -378,7 +378,57 @@ outputs:
 ```
 
 The same string names the table whether the job reads it or writes it. Write the table name as
-the job passes it to Spark.
+the job passes it to Spark. The same table reached in other ways is the same location:
+
+- **Through a JDBC catalog** (`spark.sql.catalog.<name>` set to Spark's `JDBCTableCatalog`):
+  located from the catalog's URL and the table's name in the database. `INSERT INTO
+  pg.public.orders` writes `jdbc:<the catalog's URL>/public.orders`.
+- **By a query** (`option("query", ...)`): the read is a read of each table the query names,
+  including tables inside a `WITH` clause or a subquery, or in a `prepareQuery` option. The
+  contract declares the tables, not the query. Identifiers may be in double quotes, as
+  PostgreSQL and Oracle write them. The database computes the query's columns, so they have
+  no column lineage. A query Spark's SQL parser cannot read is located by its text, which no
+  contract declares.
+- **With credentials in the URL**: a user and password in the URL (`user:password@host`,
+  `?user=...&password=...`, `;password=...`, or Oracle's `user/password@`, a password in double
+  quotes included) are left out of the location. Declare the table
+  without them; a location that still has them also matches. They never appear in a violation
+  message.
+
+For example, with a PostgreSQL URL:
+
+```yaml
+inputs:
+  - name: orders
+    location: "jdbc:jdbc:postgresql://db:5432/sales/public.orders"
+    format: jdbc
+```
+
+### Kafka topics
+
+A Kafka topic is located as the job's bootstrap servers, then `/` and the topic, on Spark
+(`spark.read.format("kafka")`, `readStream.format("kafka")`, a Kafka write) as on Beam (`KafkaIO`).
+Declare the topic alone to match it on any cluster, or with its servers to match only that
+cluster's:
+
+```yaml
+inputs:
+  - name: orders
+    location: orders                   # the topic on any cluster
+    format: kafka
+outputs:
+  - name: enriched
+    location: "broker:9092/enriched"   # only broker:9092's
+    format: kafka
+```
+
+On Spark, a read of several topics (`subscribe` with a comma-separated list, or `assign`) reads
+each of them, so declare each. A `subscribePattern` read is located as its pattern, as the job
+wrote it (`orders-.*`); which topics the pattern matches is known only when the query runs, so a
+contract declares the pattern. A write must name its topic with the `topic` option: a write whose
+rows carry their own `topic` column is refused, since no contract can say where it lands. A
+stream into Kafka is checked once per micro-batch, since its topic is in the stream's options,
+which Spark gives each micro-batch but not the stream when it starts.
 
 ### Resolving a location at runtime
 

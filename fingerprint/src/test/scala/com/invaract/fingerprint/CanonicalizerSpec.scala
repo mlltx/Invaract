@@ -480,10 +480,10 @@ class CanonicalizerSpec extends AnyFunSuite {
     )
     val outer = Project(agg, List(NamedExpr("out", ColumnReference(ColumnRef("total")))))
     val resolved = Canonicalizer.resolvedOutputs(outer)("out")
-    // Must resolve to the "total" declaration specifically, not "customer_id" -
-    // if name-matching used `!=` instead of `==` here, this would either
-    // resolve to the wrong candidate or fail to resolve at all.
-    assert(resolved == AggregateCall("SUM", ColumnReference(ColumnRef("amount", Some("raw.orders")))))
+    // Must resolve to the "total" declaration specifically, not "customer_id", carrying the grouping keys it is
+    // computed over.
+    assert(resolved == Function("$GROUPED_BY", List(AggregateCall("SUM", ColumnReference(ColumnRef("amount", Some("raw.orders")))),
+      Function("$GROUP_BY", List(ColumnReference(ColumnRef("customer_id", Some("raw.orders"))))))))
   }
 
   test("resolveExprDeep matches the correct name among several candidates declared by a Window it passes through") {
@@ -496,7 +496,39 @@ class CanonicalizerSpec extends AnyFunSuite {
     )
     val outer = Project(window, List(NamedExpr("out", ColumnReference(ColumnRef("total")))))
     val resolved = Canonicalizer.resolvedOutputs(outer)("out")
-    assert(resolved == AggregateCall("SUM", ColumnReference(ColumnRef("amount", Some("raw.orders")))))
+    assert(resolved == Function("$WINDOWED", List(AggregateCall("SUM", ColumnReference(ColumnRef("amount", Some("raw.orders")))),
+      Function("$PARTITION_BY", Nil), Function("$ORDER_BY", Nil))))
+  }
+
+  test("a name is matched exactly first, and ignoring case only when that names one column") {
+    val orders = Read(DatasetRef("o"))
+    def col(n: String) = ColumnReference(ColumnRef(n, Some("o")))
+    val both = Project(orders, List(NamedExpr("v", col("lower")), NamedExpr("V", col("upper"))))
+    assert(Canonicalizer.resolvedOutputs(Project(both, List(NamedExpr("out", ColumnReference(ColumnRef("v"))))))("out") == col("lower"))
+    assert(Canonicalizer.resolvedOutputs(Project(both, List(NamedExpr("out", ColumnReference(ColumnRef("V"))))))("out") == col("upper"))
+    assert(Canonicalizer.resolvedOutputs(Project(both, List(NamedExpr("out", ColumnReference(ColumnRef("v_")))))) ("out") == ColumnReference(ColumnRef("v_")))
+    val one = Project(orders, List(NamedExpr("Amount", col("amount"))))
+    assert(Canonicalizer.resolvedOutputs(Project(one, List(NamedExpr("out", ColumnReference(ColumnRef("AMOUNT"))))))("out") == col("amount"))
+    assert(Canonicalizer.resolvedOutputs(Project(both, List(NamedExpr("out", ColumnReference(ColumnRef("v2")))))) ("out") == ColumnReference(ColumnRef("v2")),
+      "none of either case: unresolved")
+  }
+
+  test("a grouped or windowed column carries its grouping, partitioning and ordering: a change to any moves it") {
+    val orders = Read(DatasetRef("raw.orders"))
+    def col(n: String) = ColumnReference(ColumnRef(n, Some("raw.orders")))
+    val sum = NamedExpr("total", AggregateCall("SUM", col("amount")))
+    def grouped(keys: List[Expr]) = encodeExpr(Canonicalizer.resolvedOutputs(Aggregate(orders, keys, List(sum)))("total"))
+    assert(grouped(List(col("a"), col("b"))) == grouped(List(col("b"), col("a"))), "a grouping's keys carry no order")
+    assert(grouped(List(col("a"))) != grouped(List(col("b"))))
+    assert(grouped(List(col("a"))) != grouped(List(col("a"), col("b"))))
+    def windowed(partition: List[Expr], order: List[SortOrder]) = encodeExpr(Canonicalizer.resolvedOutputs(Window(orders, List(sum), partition, order))("total"))
+    val asc = SortOrder(col("ts"))
+    assert(windowed(List(col("a"), col("b")), List(asc)) == windowed(List(col("b"), col("a")), List(asc)), "nor a partitioning's")
+    assert(windowed(List(col("a")), List(asc)) != windowed(List(col("b")), List(asc)))
+    assert(windowed(List(col("a")), List(asc)) != windowed(List(col("a")), List(asc.copy(ascending = false))))
+    assert(windowed(List(col("a")), List(asc)) != windowed(List(col("a")), List(asc.copy(nullsFirst = !asc.nullsFirst))))
+    assert(windowed(List(col("a")), List(asc, SortOrder(col("id")))) != windowed(List(col("a")), List(SortOrder(col("id")), asc)), "an ordering's keys do")
+    assert(windowed(List(col("a")), List(asc)) != windowed(List(col("a")), List(SortOrder(col("id")))))
   }
 
   test("an unqualified reference resolves against a Read (forall over None is vacuously true)") {
@@ -548,23 +580,42 @@ class CanonicalizerSpec extends AnyFunSuite {
       List(NamedExpr("value", Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some(dataset))), Literal(BigDecimal(rate), "decimal")))))
     )
 
-  test("resolveExprDeep resolves through a Union by taking the first branch that declares the name") {
-    val branch1 = unionBranch("a", "1.1")
-    val branch2 = unionBranch("b", "1.2")
-    val outer = Project(Union(List(branch1, branch2)), List(NamedExpr("out", ColumnReference(ColumnRef("value")))))
-    val resolved = Canonicalizer.resolvedOutputs(outer)("out")
-    assert(resolved == Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some("a"))), Literal(BigDecimal("1.1"), "decimal"))))
+  private def branchValue(dataset: String, rate: String): Expr =
+    Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some(dataset))), Literal(BigDecimal(rate), "decimal")))
+
+  test("resolveExprDeep resolves through a Union to every branch's column, in branch order") {
+    val outer = Project(Union(List(unionBranch("a", "1.1"), unionBranch("b", "1.2"))), List(NamedExpr("out", ColumnReference(ColumnRef("value")))))
+    assert(Canonicalizer.resolvedOutputs(outer)("out") == Function("$EITHER", List(branchValue("a", "1.1"), branchValue("b", "1.2"))))
+    val swapped = Project(Union(List(unionBranch("b", "1.2"), unionBranch("a", "1.1"))), List(NamedExpr("out", ColumnReference(ColumnRef("value")))))
+    assert(Canonicalizer.resolvedOutputs(swapped)("out") == Function("$EITHER", List(branchValue("b", "1.2"), branchValue("a", "1.1"))))
+    assert(Canonicalizer.resolvedOutputs(Project(Union(List(unionBranch("a", "1.1"))), List(NamedExpr("out", ColumnReference(ColumnRef("value"))))))("out")
+      == branchValue("a", "1.1"), "one branch is itself")
   }
 
-  test("Union branch order affects which branch's expression a bare reference resolves to") {
-    val branch1 = unionBranch("a", "1.1")
-    val branch2 = unionBranch("b", "1.2")
-    val outerOriginal = Project(Union(List(branch1, branch2)), List(NamedExpr("out", ColumnReference(ColumnRef("value")))))
-    val outerSwapped = Project(Union(List(branch2, branch1)), List(NamedExpr("out", ColumnReference(ColumnRef("value")))))
-    val resolvedOriginal = Canonicalizer.resolvedOutputs(outerOriginal)("out")
-    val resolvedSwapped = Canonicalizer.resolvedOutputs(outerSwapped)("out")
-    assert(resolvedOriginal != resolvedSwapped)
-    assert(resolvedSwapped == Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some("b"))), Literal(BigDecimal("1.2"), "decimal"))))
+  test("a Union matches its branches' columns by position, whatever each branch names them; its own columns too") {
+    def branch(dataset: String, name: String, rate: String) =
+      Project(Read(DatasetRef(dataset)), List(NamedExpr("k", ColumnReference(ColumnRef("k", Some(dataset)))), NamedExpr(name, branchValue(dataset, rate))))
+    val u = Union(List(branch("a", "value", "1.1"), branch("b", "other_name", "1.2")))
+    assert(Canonicalizer.resolvedOutputs(Project(u, List(NamedExpr("out", ColumnReference(ColumnRef("VALUE"))))))("out")
+      == Function("$EITHER", List(branchValue("a", "1.1"), branchValue("b", "1.2"))), "by position, the name matched ignoring case")
+    val outputs = Canonicalizer.resolvedOutputs(u)
+    assert(outputs.keySet == Set("k", "value"))
+    assert(outputs("value") == Function("$EITHER", List(branchValue("a", "1.1"), branchValue("b", "1.2"))))
+    // a change in the second branch alone moves the column
+    val changed = Union(List(branch("a", "value", "1.1"), branch("b", "other_name", "1.3")))
+    assert(encodeExpr(Canonicalizer.resolvedOutputs(changed)("value")) != encodeExpr(outputs("value")))
+    assert(encodeExpr(Canonicalizer.resolvedOutputs(changed)("k")) == encodeExpr(outputs("k")))
+    // a branch that declares no columns (a read) is asked for the name
+    val withRead = Union(List(branch("a", "value", "1.1"), Read(DatasetRef("c"))))
+    assert(Canonicalizer.resolvedOutputs(Project(withRead, List(NamedExpr("out", ColumnReference(ColumnRef("value"))))))("out")
+      == Function("$EITHER", List(branchValue("a", "1.1"), ColumnReference(ColumnRef("value", Some("c"))))))
+    // an input that is a read does not make the union a union of reads: the others still match by position
+    val mixed = Union(List(branch("a", "value", "1.1"), branch("b", "other_name", "1.2"), Read(DatasetRef("c"))))
+    assert(Canonicalizer.resolvedOutputs(Project(mixed, List(NamedExpr("out", ColumnReference(ColumnRef("value"))))))("out")
+      == Function("$EITHER", List(branchValue("a", "1.1"), branchValue("b", "1.2"), ColumnReference(ColumnRef("value", Some("c"))))))
+    // a union of reads alone is asked for the name in each, whatever the qualifier
+    assert(Canonicalizer.resolvedOutputs(Project(Union(List(Read(DatasetRef("p1")), Read(DatasetRef("p2")))), List(NamedExpr("out", ColumnReference(ColumnRef("v", Some("p1")))))))("out")
+      == Function("$EITHER", List(ColumnReference(ColumnRef("v", Some("p1"))), ColumnReference(ColumnRef("v", Some("p2"))))))
   }
 
   test("a Union branch whose qualifier can't match is skipped in favor of one that does") {
@@ -591,16 +642,30 @@ class CanonicalizerSpec extends AnyFunSuite {
     // unambiguous Some/None and None/Some cases).
     val outer = Project(Join(left, right, JoinType.Inner), List(NamedExpr("out", ColumnReference(ColumnRef("id")))))
     val resolved = Canonicalizer.resolvedOutputs(outer)("out")
-    assert(resolved == ColumnReference(ColumnRef("id", Some("raw.orders"))))
+    assert(resolved == Function("$EITHER", List(ColumnReference(ColumnRef("id", Some("raw.orders"))), ColumnReference(ColumnRef("id", Some("raw.customers"))))))
   }
 
-  test("Join side order affects which side an ambiguous unqualified reference resolves to") {
-    val orders = Read(DatasetRef("raw.orders"))
-    val customers = Read(DatasetRef("raw.customers"))
-    val outerOriginal = Project(Join(orders, customers, JoinType.Inner), List(NamedExpr("out", ColumnReference(ColumnRef("id")))))
-    val outerSwapped = Project(Join(customers, orders, JoinType.Inner), List(NamedExpr("out", ColumnReference(ColumnRef("id")))))
-    assert(Canonicalizer.resolvedOutputs(outerOriginal)("out") == ColumnReference(ColumnRef("id", Some("raw.orders"))))
-    assert(Canonicalizer.resolvedOutputs(outerSwapped)("out") == ColumnReference(ColumnRef("id", Some("raw.customers"))))
+  test("a name both sides of a join have is the side whose column it is, when a side projects another read's column of it") {
+    def side(dataset: String, from: String) = Project(Read(DatasetRef(dataset)), List(NamedExpr("v", ColumnReference(ColumnRef("v", Some(from))))))
+    val orders = side("o", "o"); val other = side("e", "e")
+    val ref = ColumnReference(ColumnRef("v", Some("o")))
+    assert(Canonicalizer.resolvedOutputs(Project(Join(orders, other, JoinType.Inner), List(NamedExpr("out", ref))))("out") == ColumnReference(ColumnRef("v", Some("o"))))
+    assert(Canonicalizer.resolvedOutputs(Project(Join(other, orders, JoinType.Inner), List(NamedExpr("out", ref))))("out") == ColumnReference(ColumnRef("v", Some("o"))))
+    // seen through a filter, a sort and a limit
+    val wrapped = Limit(Sort(Filter(other, Literal(true, "boolean")), Nil), 1)
+    assert(Canonicalizer.resolvedOutputs(Project(Join(orders, wrapped, JoinType.Inner), List(NamedExpr("out", ref))))("out") == ColumnReference(ColumnRef("v", Some("o"))))
+    // nor is a side that passes it unqualified, or one that is no projection (an aggregate here)
+    val unqualified = Project(Read(DatasetRef("e")), List(NamedExpr("v", ColumnReference(ColumnRef("v")))))
+    assert(Canonicalizer.resolvedOutputs(Project(Join(orders, unqualified, JoinType.Inner), List(NamedExpr("out", ref))))("out")
+      == Function("$EITHER", List(ColumnReference(ColumnRef("v", Some("o"))), ColumnReference(ColumnRef("v", Some("e"))))))
+    val aggregated = Aggregate(Read(DatasetRef("e")), Nil, List(NamedExpr("v", ColumnReference(ColumnRef("v", Some("e"))))))
+    assert(Canonicalizer.resolvedOutputs(Project(Join(orders, aggregated, JoinType.Inner), List(NamedExpr("out", ref))))("out")
+      == Function("$EITHER", List(ColumnReference(ColumnRef("v", Some("o"))),
+        Function("$GROUPED_BY", List(ColumnReference(ColumnRef("v", Some("e"))), Function("$GROUP_BY", Nil))))))
+    // a side whose column of that name is computed, not passed, is not ruled out
+    val computed = Project(Read(DatasetRef("e")), List(NamedExpr("v", Function("UPPER", List(ColumnReference(ColumnRef("v", Some("e"))))))))
+    assert(Canonicalizer.resolvedOutputs(Project(Join(orders, computed, JoinType.Inner), List(NamedExpr("out", ref))))("out")
+      == Function("$EITHER", List(ColumnReference(ColumnRef("v", Some("o"))), Function("UPPER", List(ColumnReference(ColumnRef("v", Some("e"))))))))
   }
 
   // -----------------------------------------------------------------
@@ -630,5 +695,58 @@ class CanonicalizerSpec extends AnyFunSuite {
       case StructConstruct(List(("first", Literal(0, "integer")), ("second", Arithmetic("+", _)))) => // expected
       case other => fail(s"expected the second field's passthrough reference to be deeply resolved too, got $other")
     }
+  }
+
+  // -----------------------------------------------------------------
+  // Generate and Expand
+  // -----------------------------------------------------------------
+
+  private val genOrders = Read(DatasetRef("raw.orders"))
+  private val genTags = ColumnReference(ColumnRef("tags", Some("raw.orders")))
+  private val genStatus = ColumnReference(ColumnRef("status", Some("raw.orders")))
+
+  test("a generator's input, function, generated names and outer flag each change its encoding") {
+    val base = Generate(genOrders, Function("explode", List(genTags)), List("tag"))
+    assert(encodePlan(base) == encodePlan(Generate(genOrders, Function("explode", List(genTags)), List("tag"))))
+    assert(encodePlan(base) != encodePlan(base.copy(outer = true)))
+    assert(encodePlan(base) != encodePlan(base.copy(outputs = List("t"))))
+    assert(encodePlan(base) != encodePlan(base.copy(generator = Function("explode", List(genStatus)))))
+    assert(encodePlan(base) != encodePlan(base.copy(input = Filter(genOrders, Literal(true, "boolean")))))
+    assert(encodePlan(Generate(genOrders, Function("posexplode", List(genTags)), List("a", "b"))) !=
+      encodePlan(Generate(genOrders, Function("posexplode", List(genTags)), List("b", "a"))), "generated column order is output order")
+  }
+
+  test("an expansion's projections are a set, each projection's expressions and the output names a sequence") {
+    val p1 = List(genTags, Literal(0, "int"))
+    val p2 = List(Literal(null, "null"), Literal(1, "int"))
+    val e = Expand(genOrders, List(p1, p2), List("tags", "gid"))
+    assert(encodePlan(e) == encodePlan(Expand(genOrders, List(p2, p1), List("tags", "gid"))))
+    assert(encodePlan(e) != encodePlan(Expand(genOrders, List(p1.reverse, p2), List("tags", "gid"))))
+    assert(encodePlan(e) != encodePlan(Expand(genOrders, List(p1, p2), List("gid", "tags"))))
+    assert(encodePlan(e) != encodePlan(Expand(genOrders, List(p1), List("tags", "gid"))))
+    assert(encodePlan(e) != encodePlan(e.copy(input = Filter(genOrders, Literal(true, "boolean")))))
+  }
+
+  test("resolvedOutputs: a generated column is its generator, the input's columns pass through; an expansion has none") {
+    val projected = Project(genOrders, List(NamedExpr("id", ColumnReference(ColumnRef("id", Some("raw.orders"))))))
+    val g = Generate(projected, Function("explode", List(genTags)), List("tag", "pos"))
+    val outputs = Canonicalizer.resolvedOutputs(Write(DatasetRef("out"), g))
+    assert(outputs.keySet == Set("id", "tag", "pos"))
+    assert(outputs("tag") == Function("explode", List(genTags)) && outputs("pos") == outputs("tag"))
+    // an expansion's column is every projection's expression at its position
+    val tagsOf = ColumnReference(ColumnRef("tags", Some("raw.orders")))
+    val nulled = Literal(null, "array")
+    val expanded = Canonicalizer.resolvedOutputs(Write(DatasetRef("out"), Expand(genOrders, List(List(genTags), List(nulled)), List("tags", "tags"))))
+    assert(expanded == Map("tags" -> Function("$EITHER", List(tagsOf, nulled))), "a name declared twice is its first declaration")
+  }
+
+  test("resolveExprDeep: through a generator to its function or its input; through an expansion, no single expression") {
+    val g = Generate(genOrders, Function("explode", List(genTags)), List("tag"))
+    assert(Canonicalizer.resolveExprDeep(ColumnReference(ColumnRef("tag")), g) == Function("explode", List(genTags)))
+    assert(Canonicalizer.resolveExprDeep(ColumnReference(ColumnRef("status")), g) == ColumnReference(ColumnRef("status", Some("raw.orders"))))
+    val e = Expand(genOrders, List(List(genTags)), List("tags"))
+    assert(Canonicalizer.resolveExprDeep(ColumnReference(ColumnRef("tags")), e) == ColumnReference(ColumnRef("tags", Some("raw.orders"))))
+    assert(Canonicalizer.resolveExprDeep(ColumnReference(ColumnRef("other")), e) == ColumnReference(ColumnRef("other")), "a name it does not declare resolves to nothing")
+    assert(Canonicalizer.resolveExprDeep(ColumnReference(ColumnRef("TAG")), g) == Function("explode", List(genTags)), "a generated name matched ignoring case")
   }
 }

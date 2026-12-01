@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.{AdapterCapabilities, StructuralVerifier, CheckedWrite, ContractInference, InferredWrite, VerificationOptions, VerificationPipeline, VerificationResult, VerificationSetup}
+import com.invaract.verification.{AdapterCapabilities, AttachSetup, StructuralVerifier, CheckedWrite, ContractInference, InferredWrite, VerificationOptions, VerificationPipeline, VerificationResult, VerificationSetup}
 import com.invaract.contract.{Contract, LogicalSchema, OrgPolicy}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 
@@ -87,6 +87,14 @@ object ContractEnforcementRule {
     * asynchronous, so there is no timing window.
     */
   def forContract(contract: Contract, options: VerificationOptions = VerificationOptions()): SparkSession => LogicalPlan => Unit =
+    session =>
+      // OpenLineage attaches through configuration alone, to a job that installs Invaract in code too
+      AttachSetup.openLineageSink(SparkConfigSource(session)) match {
+        case Some(openLineage) => forContract(contract, options, openLineage)(session)
+        case None              => withoutSink(contract, options)(session)
+      }
+
+  private def withoutSink(contract: Contract, options: VerificationOptions): SparkSession => LogicalPlan => Unit =
     session => {
       SparkSettingNames.check(session, enforcing = true)
       VersionCompatibilityGuard.check(session)
@@ -118,6 +126,9 @@ object ContractEnforcementRule {
     * example.
     */
   def forContract(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
+    session => withSink(contract, options, AttachSetup.withOpenLineage(Some(sink), SparkConfigSource(session)).get)(session)
+
+  private def withSink(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
     session => {
       SparkSettingNames.check(session, enforcing = true)
       VersionCompatibilityGuard.check(session)
@@ -389,7 +400,9 @@ object ContractEnforcementRule {
     // schema would silently stop being checked.
     case lr: LogicalRelation => SparkPlanAdapter.locationsOf(lr, declaredInputs).map(_ -> lr.schema)
     case sr: StreamingRelation => List(SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.schema)
-    case sr2: StreamingRelationV2 => List(SparkPlanAdapter.streamingRelationV2LocationOf(sr2) -> sr2.schema)
+    case sr2: StreamingRelationV2 => SparkPlanAdapter.streamingRelationV2LocationsOf(sr2).map(_ -> sr2.schema)
+    case s: org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+      SparkPlanAdapter.microBatchLocationsOf(s).get.map(_ -> s.schema)
     // A batch DataSourceV2 catalog read - see SparkPlanAdapter's own
     // DataSourceV2Relation case for why this is needed at all (any "pure"
     // DSv2 connector's reads, Iceberg's included, previously fell through
@@ -420,12 +433,12 @@ object ContractEnforcementRule {
     * infers from), so re-deriving it a second time here would just repeat
     * that match on every analyzed plan the session produces for no reason.
     */
-  private def collectInputSchemas(plan: LogicalPlan, writeQuery: Option[LogicalPlan], declaredInputs: Seq[String]): List[(String, LogicalSchema)] =
-    (
-      // With subqueries: a read inside an IN / EXISTS / scalar subquery is a read like any other.
-      plan.collectWithSubqueries(recognizedRead(declaredInputs)).flatten ++
-        writeQuery.toList.flatMap(_.collectWithSubqueries(recognizedRead(declaredInputs)).flatten)
-    ).distinct.toList.map { case (location, schema) => location -> SparkSchemas.toLogicalSchema(schema) }
+  private def collectInputSchemas(plan: LogicalPlan, writeQuery: Option[LogicalPlan], declaredInputs: Seq[String]): List[(String, LogicalSchema)] = {
+    // With subqueries: a read inside an IN / EXISTS / scalar subquery is a read like any other.
+    val reads: List[(String, StructType)] =
+      (plan :: writeQuery.toList).flatMap(_.collectWithSubqueries(recognizedRead(declaredInputs)).flatten)
+    reads.distinct.map { case (location, schema) => location -> SparkSchemas.toLogicalSchema(schema) }
+  }
 
   /** The format of every recognized read `collectInputSchemas` finds, by the same location, where Spark says what it is
     * (`SparkPlanAdapter.readFormatOf`), for `check.inputFormat`. */
@@ -630,9 +643,9 @@ object ContractEnforcementRule {
                     VerificationPipeline.rejectUnverifiableWrite(
                       contract, FailClosedCommands.unverifiable(plan), translated.plan, sink, applicationId, job
                     )
-                  case None if WriteCommandSupport.isForeachBatch(plan) =>
+                  case None if WriteCommandSupport.isCheckedPerBatch(plan) =>
                     if (loggedForeachBatch.compareAndSet(false, true))
-                      logger.info("Invaract: a foreachBatch stream is checked through the writes its function makes.")
+                      logger.info("Invaract: a foreachBatch stream, or a stream into Kafka, is checked one micro-batch at a time, through the writes it makes.")
                   case None =>
                     () // not a Command at all (a Read/Project/Filter/...) - definitely not a write
                 }
@@ -799,9 +812,55 @@ object ContractEnforcementRule {
       // the format each read was made in (check.inputFormat)
       inputFormats = collectInputFormats(plan, writeInfo.map(_.query), declaredInputs),
       // the partition columns and overwrite mode, where Spark states them (check.partitioning)
-      partitioning = writeInfo.flatMap(_.partitioning)
+      partitioning = writeInfo.flatMap(_.partitioning),
+      // what column lineage is traced through when the checked plan is not what the write computes (a MERGE's clauses)
+      lineagePlan = writeInfo.flatMap(lineagePlanOf(_, translated.plan, declaredInputs, Some(plan))),
+      // a CREATE TABLE AS SELECT whose catalog places the table: the append Spark fills it with names it (where it is)
+      publishLineage = !WriteCommandSupport.namedByInnerWrite(plan)
     )
   }
+
+  /** The write `translated` is, as lineage sees it: `info.lineageQuery` in place of its own query (or, for a Delta table
+    * with generated columns the query does not give, the query with them, `generatedColumnsOf`), the table it
+    * creates stored where `info.createdAt` says, and a DataFrame built from an RDD the files the RDD read
+    * (`SparkPlanAdapter.translateForLineage`, from `plan`, the plan `translated` was translated from). `None` when it has
+    * none of them, or `translated` is not a write. */
+  private[sparkadapter] def lineagePlanOf(info: WriteCommandInfo, translated: com.invaract.ir.Plan, declaredInputs: Seq[String],
+                                          plan: Option[LogicalPlan] = None): Option[com.invaract.ir.Plan] = {
+    val rddBacked = plan.filter(_ => StructuralVerifier.collectUnknownPlans(translated).exists(_.sourceType == SparkPlanAdapter.RddRelationSourceType))
+    val traced = rddBacked.map(SparkPlanAdapter.translateForLineage(_, declaredInputs).plan).getOrElse(translated)
+    val generated = if (info.lineageQuery.isEmpty) generatedColumnsOf(info) else None
+    Some(traced).collect {
+      case w: com.invaract.ir.Write if info.lineageQuery.isDefined || info.createdAt.isDefined || rddBacked.isDefined || generated.isDefined => w
+    }.map { write =>
+      write.copy(
+        input = info.lineageQuery.orElse(generated).fold(write.input)(SparkPlanAdapter.translateForLineage(_, declaredInputs).plan),
+        catalog = write.catalog.map(c => c.copy(location = c.location.orElse(info.createdAt)))
+      )
+    }
+  }
+
+  /** A Delta write's query with the table's generated columns it does not give (`GENERATED ALWAYS AS`, which Delta
+    * computes as it writes) appended, each its generation expression over the query's columns: what the table receives.
+    * `None` for any other write, a Delta table with none, or when every expression it has fails to parse or name the
+    * query's columns (then it is left without lineage, as before). The expressions are read from the table's cached
+    * snapshot (`WriteCommandSupport.deltaGeneratedColumns`): no read of its log on the job's thread. */
+  private[sparkadapter] def generatedColumnsOf(info: WriteCommandInfo): Option[LogicalPlan] =
+    if (!info.format.exists(_.equalsIgnoreCase("delta")) || info.operation.isDefined) None
+    else {
+      import org.apache.spark.sql.catalyst.analysis.UnresolvedAttribute
+      import org.apache.spark.sql.catalyst.expressions.Alias
+      import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
+      import org.apache.spark.sql.catalyst.plans.logical.Project
+      val columns = info.query.output
+      val missing = WriteCommandSupport.deltaGeneratedColumns(info.location).filterNot { case (name, _) => columns.exists(_.name.equalsIgnoreCase(name)) }
+      val computed = missing.flatMap { case (name, expression) =>
+        scala.util.Try(CatalystSqlParser.parseExpression(expression).transform {
+          case u: UnresolvedAttribute => columns.find(_.name.equalsIgnoreCase(u.name)).getOrElse(u)
+        }).toOption.filter(_.collectFirst { case u: UnresolvedAttribute => u }.isEmpty).map(e => Alias(e, name)())
+      }
+      if (computed.isEmpty) None else Some(Project(columns ++ computed, info.query))
+    }
 
   /** The dry-run counterpart to `verifyOrThrow`: only the plain-write shape
     * (backed by a real `WriteCommandInfo` from `WriteCommandSupport.combined`

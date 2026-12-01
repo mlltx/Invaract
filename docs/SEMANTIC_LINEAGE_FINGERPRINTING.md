@@ -280,6 +280,7 @@ element, and it is exactly what the element contributes to its parent's hash.
 ```
 TransformationFingerprint
 ├── version: Int
+├── logic: Fingerprint                          // overall without the datasets (§15): reads by position, no write location or catalogs
 ├── overall: Fingerprint                        // canonicalize(whole Plan, incl. Write) —
 │                                                 // or, when rowMutation is Some, hash(Transformation(that plan node, the row mutation node))
 ├── inputs: Map[String, Fingerprint]             // key = "<location>#<occurrenceIndex>"
@@ -456,7 +457,8 @@ string would fall through to the plain `String` encoding, verbatim.
 ### Types
 
 `Cast.targetType` and `Literal.literalType` are both hashed as opaque
-strings — no separate type system is introduced for fingerprinting.
+strings — no separate type system is introduced for fingerprinting. (Since version 5 `spark-adapter` gives a cast's
+full type, `decimal(18,2)`, where it used to give `decimal`; §15.)
 Whatever precision the model records is exactly the precision the
 fingerprint has: if `spark-adapter`'s translator ever emits
 `"decimal(18,2)"` as `targetType` for one cast and `"double"` for
@@ -773,14 +775,15 @@ for the round-trip property tests.
 ```scala
 case class Fingerprint(version: Int, algorithm: String, value: String)
 // value: lowercase hex SHA-256 digest, e.g.
-// Fingerprint(version = 4, algorithm = "SHA-256", value = "4f2a...c9")
+// Fingerprint(version = 5, algorithm = "SHA-256", value = "4f2a...c9")
 ```
 
 **Versioning.** A single monotonically increasing integer,
 `fingerprint_version`, bumped on **any** change that could change output
 bytes for some input: a new/renamed/reordered tag, a changed field-order
 rule, a changed literal or type encoding, a changed alias-substitution
-algorithm, a change to the non-deterministic-function allowlist (even
+algorithm, a change to an adapter's translation that moves a fingerprint of an unchanged job (held for Spark by the
+lineage cross-check's fingerprint baseline, §15), a change to the non-deterministic-function allowlist (even
 though it never changes hash bytes today, per §9 — bump it anyway,
 since the *contents* a consumer should trust to mean "computed under
 ruleset N" includes the metadata rules, not only the hash rules), or a
@@ -838,8 +841,9 @@ the same canonicalizer and hasher, just applied to different subtrees.
   canonicalizes to the same bytes." It does *not* prove "two separate
   Spark runs of the syntactically identical job always produce
   byte-identical `ir.Plan` values" — that is `spark-adapter`'s
-  translation-determinism concern, a real dependency this design relies
-  on but does not itself verify. `UDF.engineType`'s exclusion (above) is
+  translation-determinism concern. Since version 5 it is measured: `FingerprintFidelitySpec` fingerprints the same
+  job in two sessions, and the lineage cross-check pins every corpus job's fingerprints run to run (§15).
+  `UDF.engineType`'s exclusion (above) is
   partly a hedge against exactly this dependency being imperfect.
 - **The non-deterministic-function allowlist (§9) is inherently
   incomplete** and will need maintenance as new built-ins are
@@ -1423,8 +1427,9 @@ A fingerprint section is appended on the same deterministic basis,
 "How to correct it" section:
 
 ```
-Fingerprints (v4, SHA-256):
+Fingerprints (v5, SHA-256):
   overall: 9c3d1a...
+  logic: 4e07b2...
   outputs:
     customer_id: 55ee0f... (unchanged shape n/a — no prior fingerprint available here)
     value:       9a11b2...
@@ -1543,6 +1548,180 @@ canonicalization:
   directly and independently over the same hand-built `ir.Plan` — proving
   `ContractEnforcementRule` doesn't merely attach *some* fingerprint, but
   the correct one for the plan it just checked.
+
+## 15. Hardening review (fingerprint version 5)
+
+A review of the fingerprint as a principal data engineer would use it - to tell, from one run of a Spark job to the
+next, whether the job's logic changed - measured on real Spark 3.5.9 jobs, not argued. Every pair below is two jobs
+that differ in one thing; `FingerprintFidelitySpec` (spark-adapter) holds each one.
+
+**What already held.** The fingerprint was stable where it has to be: the same job in two sessions (different
+expression ids), in two separate JVMs, a CTE query, `rand()`/`uuid()`/`current_timestamp()`, and every literal kind
+Spark produces (map, array, struct, binary, decimal, date, timestamp, interval) hashed identically run to run.
+
+**What it missed.** These changes moved neither a column's fingerprint nor `overall`, so a job could change its
+results with every fingerprint unchanged:
+
+| The change | Why it was invisible | Fixed by |
+|---|---|---|
+| `cast` vs `try_cast` (an error vs a null on a bad value) | the translation kept a cast's target type only | a TRY cast is `TRY_CAST(CAST(...))` |
+| a cast to `decimal(18,2)` vs `decimal(10,4)`, `array<int>` vs `array<string>` | every decimal translated as `decimal`, every array as `array` | a cast keeps its full type (`DataType.catalogString`); only `PlanPrinter` and this module read it |
+| a window frame (`ROWS BETWEEN 1 PRECEDING ...` vs `2 PRECEDING`, `ROWS` vs `RANGE`) | `ir.Window` has no frame, and the translation dropped it | the frame is kept as the window function's parameter |
+| `first`/`last`/`lag`/`lead`/`nth_value`/`any_value` ignoring nulls or not; `from_json`/`from_csv`'s schema and options; a `LIKE`'s escape; `approx_count_distinct`'s accuracy; a time window's durations | a function was translated as its name and child expressions; anything else it is written with was dropped | `ExpressionParameters`: the parameters a job writes are kept (a function's as `parameter` literals, an aggregate's in its name) |
+| `sample(0.5)` vs no sample, vs `sample(0.9)`, with or without replacement | a sample was translated as nothing at all (lineage passes through it) | a `Filter` (or, with replacement, a `Generate` of no columns) by `SAMPLE(lower, upper)`; its seed, drawn at random per run, is not kept |
+
+These moved `overall` but not the column whose values they decide:
+
+| The change | Fixed by |
+|---|---|
+| a window's `ORDER BY` (`row_number()` ascending vs descending) or `PARTITION BY` | a window column's resolved expression carries its partitioning (a set) and ordering (a sequence) |
+| an aggregate's `GROUP BY` keys (`sum(qty)` by `name` vs by `id`) | an aggregate column's resolved expression carries its grouping keys (a set) |
+| a union's second branch; the right side of a join whose two sides both have the column; a computation beneath a `ROLLUP` | the per-column resolution follows `ir.Lineage`'s rule (it had kept its own older copy): a union's and an expansion's every candidate, by position; the side of a join a column is from; names matched ignoring case |
+
+**What a fingerprint is now held to.**
+
+- `ExpressionParametersSpec` sweeps every function Spark registers and fails on a parameter neither kept nor left out
+  with a reason, so one a new Spark version adds is decided, not silently dropped. Left out: the session's
+  configuration (time zone, ANSI mode, legacy flags), Spark's internal bookkeeping (aggregation buffer offsets, the
+  optimizer's pruned schema), and seeds drawn at random per run.
+- The lineage cross-check pins every corpus job's fingerprints (`fingerprint-baseline.txt`: `logic` and each output
+  column's `combined`, none of which names a dataset, so they are the same on every run and machine). A change to how
+  Spark is translated that moves one fails CI unless `FingerprintHasher.CurrentVersion` is bumped; `CROSSCHECK_UPDATE`
+  refuses to rewrite a moved value under the same version. So two fingerprints with the same version were computed by
+  the same rules, the translation included - the policy this replaces ("compare fingerprints taken by the same release
+  of Invaract", since a translation change moved fingerprints under an unchanged version) could not be checked by the
+  person comparing them.
+- That holds across Spark releases too: CI's `fingerprint-spark-matrix` runs the corpus on every Spark version
+  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
+  Spline report on each release is no part of it), and holds every job's fingerprints to the same baseline. Measured on
+  all three: every corpus job's fingerprints identical. A Spark upgrade whose plans translate differently fails there,
+  rather than telling everyone comparing a job's fingerprints across the upgrade that its logic changed. The PySpark
+  corpus is pinned the same way (`fingerprint-baseline-pyspark.txt`, `PySparkCrossCheckSpec`): Python and pandas UDFs,
+  `mapInPandas`, `applyInPandas` and pandas-on-Spark plans.
+- `logic` (§3) is the fingerprint without the datasets: the same code against a development and a production
+  environment, or a daily partition's path, has the same `logic` and a different `overall`.
+- `GoldenFingerprintSpec` pins the exact hashes of one plan with every kind of node and expression, and of a window
+  column's resolved expression, so a change to a tag, a marker or a field's order is a version change too. Scoped
+  Stryker4s on `Canonicalizer`, `TransformationFingerprint` and `Fingerprint` scores 98.46%. Two mutants survive, both
+  left on purpose: `namesAnother`'s `exists` turned to `forall` decides only an unqualified reference, for which either
+  answer takes both sides of a join (equivalent); and the `NoExpression` tag's name, used only for a column `ir.Lineage`
+  traces and the resolution does not, which no plan the translation produces has.
+
+**What it deliberately does not see.**
+
+- **The session's configuration.** ANSI mode, the session time zone and Spark's legacy flags change what some
+  expressions return; the fingerprint describes the job's code, and the same code under another configuration
+  fingerprints the same. A fingerprint of the configuration that changes results would be a separate, additive level.
+- **A UDF's body** (§7). Unchanged: nothing in the plan identifies it.
+- **Which rows there are, in a column's own fingerprint.** A filter, a join's type, a sample or a de-duplication
+  decides which rows a column's values are in, not how each value is computed: `overall` and `logic` move, the column's
+  `combined` does not. A consumer asking "did this column's values change" compares `logic` too.
+
+---
+
+## 16. Performance
+
+What `computeFingerprint` costs a job, measured (`FingerprintPerformanceSpec` in spark-adapter, run with
+`INVARACT_MEASURE_PERFORMANCE=true`): real Spark 3.5.9 writes, each write's plan checked by the rule `forContract`
+returns, with fingerprinting off and on. Medians of nine runs after three warm-ups, `local[1]`, Java 21, a 4-core cloud
+container. The fingerprint is computed on the job's thread, before the write, as part of the check; "Spark's write" is
+the same write with no check installed (analysis, optimization, planning, and writing four rows), for scale.
+
+| Job | Output columns | Spark's write (ms) | Check, off (ms) | Check, on (ms) | Fingerprint (ms) | Event, off (bytes) | Event, on (bytes) | Event as JSON (ms) |
+|---|---|---|---|---|---|---|---|---|
+| filter, join, aggregate | 5 | 345 | 1.2 | 4.0 | 1.6 | 723 | 3,506 | 0.6 |
+| join and project | 100 | 297 | 1.5 | 12.0 | 9.1 | 716 | 43,964 | 3.5 |
+| join and project | 1,000 | 1,281 | 4.1 | 124.6 | 121.9 | 717 | 428,267 | 19.6 |
+| 200 chained `withColumn` | 4 | 238 | 3.9 | 17.8 | 7.6 | 710 | 2,886 | 0.1 |
+| `v = v + v`, 22 times | 1 | 91 | 0.5 | 1.2 | 0.4 | 715 | 1,621 | 0.1 |
+| union of 50 branches | 2 | 2,152 | 1.6 | 4.9 | 2.8 | 704 | 10,449 | 0.4 |
+| star join of 20 tables | 21 | 621 | 1.7 | 7.3 | 4.5 | 706 | 13,635 | 0.8 |
+
+**What it costs.** About 1% of Spark's own time for the write on an ordinary job (a few milliseconds), 3% at a hundred
+output columns, 10% at a thousand: the cost is linear in the plan, about 0.12 ms an output column, and most of it is now
+SHA-256 itself. A self-referencing chain (`v = v + v`, which inlined as a tree would be `2^22` copies) costs nothing
+extra: each node is hashed once (§10). The validation event grows by about 430 bytes an output column (each column's
+`expression`, `lineage` and `combined` fingerprints); a sink that writes it (file, HTTP) spends 20 ms on JSON for a
+thousand columns. The OpenLineage facet (docs/OPENLINEAGE.md) carries only `overall`, `logic` and the version, whatever
+the width.
+
+**What measuring it found, and fixed.** The first measurement put a thousand columns at 464 ms of fingerprint (522 ms of
+check). Profiling the real plan showed three costs that grew with the square of the width, none in hashing itself:
+
+- every walk's `traverseT` (fingerprint's `Canonicalizer`, ir's `Lineage` and `PropertyAnalysis`) recursed before
+  prepending each element, leaving every element one `TailCalls` continuation deeper, which the trampoline
+  reassociates at every step: a third of the time. Now each element goes onto an accumulator, the continuation in tail
+  position;
+- a reference was resolved by scanning every column of the node it names, case-insensitively, per reference (ir's
+  `Lineage` and the fingerprint's resolution): now `NameIndex` (ir), built once per node per walk, answers exactly as the
+  scan did (`NameIndexSpec` compares them over names made of case-tricky characters, dotted and dotless i, sharp s and a
+  supplementary letter included). `PropertyAnalysis`, which matches names exactly, had the same scan and uses the same
+  index's exact lookup; it was the last walk still quadratic, found by `ScaleSpec`'s bound under coverage
+  instrumentation (3.4 s at 20,000 columns, 0.1 s now at 40,000);
+- each hash was written as hexadecimal with `String.format` per byte (a quarter of the time), and each node's digest
+  looked up its `MessageDigest` afresh: now a table, and one digest per fingerprint.
+
+After: 122 ms for a thousand columns (3.8x faster), 2.8 ms for the fifty-way union (from 14.3, 5x), every fingerprint
+value unchanged (`GoldenFingerprintSpec`, the cross-check's baselines). `ScaleSpec` in ir and in fingerprint holds the
+walks linear on a 20,000-column plan, on every build and under mutation testing, with a bound far below what the
+quadratic walks would take at that width (four hundred times the thousand-column cost).
+
+**Default.** `computeFingerprint` stays off by default. The cost is small, but a fingerprint is worth computing when
+something compares it, and the per-column part of the event grows with the table; a platform turns it on with
+`spark.invaract.computeFingerprint=true`.
+
+## 17. Configuration and UDF code: an investigation (not built)
+
+Section 15 leaves out on purpose what is not the job's code: the session's configuration, and a UDF's body (§7). Both
+can change what a job computes with every fingerprint unchanged. Whether either could be fingerprinted reliably, as a
+level of its own beside `logic` (which must stay what it is), measured on real Spark 3.5.9 plans and real Python:
+
+**The configuration a plan depends on: feasible, precise.** Spark resolves the settings that change an expression's
+result into the expression itself: the parameters `ExpressionParameters` leaves out as configuration. Collected from
+analyzed plans under four sessions (default, ANSI on, the time zone Asia/Tokyo, `spark.sql.legacy.sizeOfNull=false`):
+
+| Job | What its plan carries |
+|---|---|
+| a plain projection | nothing, under any of the four |
+| arithmetic and `sum` | `evalMode` (`LEGACY`, or `ANSI` with ANSI on), on `Multiply` and `Sum` |
+| a cast, `hour(ts)` | `evalMode`, and `timeZoneId` (`Etc/UTC`, or `Asia/Tokyo`) |
+| a division | `evalMode` on `Divide`, and on the cast Spark inserts |
+| `size(array(...))` | `legacySizeOfNull` (`true`; `false` with ANSI on, or the legacy flag off) |
+| `element_at` | `failOnError` (`true` with ANSI on) |
+
+So a `configuration` fingerprint - the sorted, distinct settings a plan's expressions carry, `evalMode=ANSI`,
+`timeZoneId=Asia/Tokyo`, without the expressions' class names (which a Spark release may rename) - would move exactly
+when a setting this job's results depend on changes: not for a job with no time-zone-dependent expression when the time
+zone changes. One refinement the measurement found: Spark gives every `Cast` a time zone, even one from a string to an
+integer (and the cast it inserts below a division); only a cast whose `needsTimeZone` holds depends on it, so a time zone
+would count only there (`TimeZoneAwareExpression.needsTimeZone`). Settings a write reads that no expression carries (the
+datetime rebase modes of a Parquet write, for one) would be outside it.
+
+**A Scala UDF's code: feasible, with limits.** A Scala UDF is a serializable lambda: its `SerializedLambda` names the
+method that implements it and the values it captured, and the method's bytecode can be read as Spark's own
+`ClosureCleaner` reads it (ASM, which Spark ships). Hashed without debug information (line numbers, variable names) and
+without the method's name:
+
+- the same lambda in another session, and the same source written twice (`$anonfun$new$2` and `$anonfun$new$3`, names
+  the compiler numbers by position): the same identity;
+- `x * 2` against `x * 3`: different; `x * k` with `k = 3` captured: the captured value is part of it;
+- `helper(x)`: the call names `UdfProbeHelpers$.helper(J)J`, not what `helper` does - a change inside a method the UDF
+  calls would not move it unless the walk followed calls;
+- a different Scala compiler can compile the same source to other bytecode, so it can move on a toolchain upgrade (as a
+  `version` does for the fingerprint itself), and a lambda nested in the UDF is referred to by a name the compiler
+  numbers by position, which would have to be replaced by that lambda's own identity.
+
+**A PySpark UDF's code: not reliably, from the JVM.** Spark holds a Python UDF as cloudpickle's bytes of the function.
+Run three times as the same driver script, they are identical (and they include the values of the globals it uses), but
+they also include the script's absolute path - a directory per application on YARN or Kubernetes, so a new identity on
+every run - the function's line number and line table (moving it in its file), and the Python version's bytecode.
+Hashing them would report changes that did not happen. Doing better means reading the pickle's structure and dropping
+those parts, which ties Invaract to cloudpickle's format, or an identity computed in Python, which a plain PySpark job
+does not run.
+
+**Where this leaves it.** A `configuration` level is the clear next step: precise, cheap (one pass over expressions the
+translation already visits) and engine-reported, not inferred. A `udfCode` level for Scala and Java UDFs is possible,
+opt-in, with the limits above written next to it. Python UDFs stay opaque (§7).
 
 ## Non-goals (explicit)
 
@@ -1953,6 +2132,13 @@ below):
     shaped path tables and assert the resulting locations are equal —
     confirmed to fail against the pre-fix code by temporarily reverting the
     one-line change and rerunning.
+    Later superseded for the case that prompted it: a path-based Delta table's
+    target is a relation over the table's own directory, whose file index
+    reports that directory as its root path, so the DML is now located at the
+    path itself (no diagnostic), each table at its own. The canonicalized
+    text stays only for a target with neither a catalog location nor a file
+    index; the lineage cross-check (docs/OPENLINEAGE.md, section 11) found
+    that a correct path-based `MERGE` was being refused.
   - **`WriteCommandSupport.insertIntoHiveDir`'s fallback for `INSERT ...
     DIRECTORY` with no resolved storage location used `plan.toString`, the
     same instability class.** Its own reachability is, like

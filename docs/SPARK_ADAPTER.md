@@ -215,28 +215,50 @@ part of).
 | `Filter` | `Filter(input, condition)` |
 | `Join` | `Join(left, right, joinType, condition)` |
 | `Aggregate` | `Aggregate(input, groupingExpressions, aggregateExpressions)` |
-| `Union` | `Union(children)` |
+| `Union` | `Union(children)`, each child with its output columns made explicit (`withOutputProjection`): a union matches its inputs' columns by position, so lineage needs every input's column list, a read's included |
 | `Sort` | `Sort(input, order)` |
 | `Window` | `Window(input, windowExpressions, partitionSpec, orderSpec)` |
 | `GlobalLimit` + `LocalLimit` (`.limit(n)`) | `Limit(input, limitValue, offset = 0)` — both nodes (sharing one literal) collapse to one `ir.Limit`, not two |
 | `View` (a temp or persistent view, as `spark.sql` over `createOrReplaceTempView` produces) | transparent pass-through to the view's own query — it was an opaque `UnknownPlan`, so no lineage (and no sensitivity tag) could be traced through a view |
 | `WithCTE` / `CTERelationDef` / `CTERelationRef` (a `WITH` clause) | every reference inlined by the CTE's body (`InlineCTE(alwaysInline = true)`, Spark's own rule), then translated, with the alias map recomputed for the inlined plan so a read and its columns are named after the same alias; a plan that cannot be inlined stays an opaque `UnknownPlan` |
 | a write's query with no projection of its own (a copy, a filter, a sort, a union of reads) | `Project(<translated query>, <the query's own output columns>)` (`withOutputProjection`) — an `ir.Read` declares no columns, so without it the write had no output columns for `ir.Lineage` to trace; a query already ending in `Project`/`Aggregate` is unchanged |
-| a subquery expression in a node (`IN`/`ListQuery`, `EXISTS`, a scalar subquery) | the subquery's plan, its output columns renamed into a scope of its own (`subquery#<n>`, numbered per plan so a fingerprint doesn't depend on Spark's expression ids), joined to the input of the node that uses it as a `LeftSemi` join on the literal `true` — the shape Spark's optimizer rewrites it to. A scalar subquery's value is a `ColumnReference` to that renamed column, so lineage follows it. Before, a subquery's plan (which hangs off an expression, not off the plan's children) was a no-argument function: its reads, joins and filters were invisible to every check |
-| `LogicalRelation` (+ `HadoopFsRelation`) reading several root paths (`spark.read.parquet(a, b)`, a glob Spark expands) | `Union(Read(first), Read(second), ...)` — one read per distinct location (`ReadLocations.of`); columns are traced to the first, as before. Under a contract, a root path inside a declared input is reported at that input's location (`ReadLocations.attribute`), so a partition folder, a file or a glob of files inside a declared input is a read of it; outputs are unaffected. Dry-run attributes each root path to its own dataset (`ReadLocations.datasetRoot`: a file's folder, without trailing `name=value` folders) |
-| `Deduplicate` (`.distinct()`) | transparent pass-through (row count only, no column change) |
+| a subquery expression in a node (`IN`/`ListQuery`, `EXISTS`, a scalar subquery) | the subquery's plan, its output columns renamed into a scope of its own (`subquery#<n>`, numbered per plan so a fingerprint doesn't depend on Spark's expression ids), joined to the input of the node that uses it as a `LeftSemi` join on the literal `true` — the shape Spark's optimizer rewrites it to. A scalar subquery's value is a `ColumnReference` to that renamed column, so lineage follows it - for a correlated one, `Conditional([(outer(<the outer columns it correlates on>), value)], None)`, so those columns decide which value it takes; an `IN`'s `ListQuery` is a function of those columns, so the condition depends on them. Before, a subquery's plan (which hangs off an expression, not off the plan's children) was a no-argument function: its reads, joins and filters were invisible to every check |
+| `LogicalRelation` (+ `HadoopFsRelation`) reading several root paths (`spark.read.parquet(a, b)`, a glob Spark expands) | `Union(Read(first), Read(second), ...)` — one read per distinct location (`ReadLocations.of`); each column is traced to every one of them (a union of reads alone, in `ir.Lineage`). A micro-batch of a file stream (`LogicalRelation.isStreaming`) reads its stream's directory (its `basePath`), not the files that arrived in it. Under a contract, a root path inside a declared input is reported at that input's location (`ReadLocations.attribute`), so a partition folder, a file or a glob of files inside a declared input is a read of it; outputs are unaffected. Dry-run attributes each root path to its own dataset (`ReadLocations.datasetRoot`: a file's folder, without trailing `name=value` folders) |
+| `Deduplicate` (`.distinct()`, `.dropDuplicates(keys)`) / `Distinct` (`SELECT DISTINCT`) | `Aggregate(input, keys, columns)` — what Spark's own optimizer turns them into (`ReplaceDeduplicateWithAggregate`, `ReplaceDistinctWithAggregate`): grouped by the keys, every other column its group's `FIRST` value. Before, deduplication passed straight through (no grouping lineage) and `SELECT DISTINCT` had no translation |
+| `Generate` (`explode`, `posexplode`, `inline`, ...) | `Generate(input, generator, generatorOutput names, outer)` — it was an opaque `UnknownPlan`, so no column, not even one the generator passes through, could be traced |
+| `Expand` (beneath `ROLLUP`/`CUBE`/`GROUPING SETS`) | `Expand(input, projections, output names)` — it was opaque, so the aggregate above it traced nothing and its grouping id passed for a read column |
+| `LogicalRDD` over a plain RDD (`createDataFrame(rdd)`, `rdd.toDF`) | `UnknownPlan(RDDRelation, ...)` over a `Read` of each directory the RDD's file scans (`FileScanRDD`) read (`scannedDirectories`): what the RDD computes stays opaque, the files it read are its inputs. For lineage only (`translateForLineage`, which `ContractEnforcementRule.lineagePlanOf` uses when the checked plan holds an `RDDRelation`), `Project(<those reads>, <each RDD column> = UDF(None, <every column the scans read>, Some("RDDRelation")))`: each column the RDD produces has every column it read as its sources, typed `TRANSFORMATION`. The checked plan keeps the opaque node, so enforcement is unchanged |
+| A Delta write into a table with generated columns (`GENERATED ALWAYS AS`) the query does not give | for lineage only (`ContractEnforcementRule.generatedColumnsOf`), the query with each generated column appended as its generation expression (`delta.generationExpression`, from the table's cached log snapshot: `WriteCommandSupport.deltaGeneratedColumns`) over the query's columns, matched by name ignoring case: `doubled <- amount`, `TRANSFORMATION`. An expression over a column the query does not give is left out. The checked plan is the query, as before |
+| A Delta MERGE that adds columns (schema evolution: `spark.databricks.delta.schema.autoMerge.enabled`, `WITH SCHEMA EVOLUTION`) | each clause's rows (`WriteCommandSupport.mergeClauses`) over the table's columns after the MERGE (`MergeIntoCommand.migratedSchema`): an added column from each clause that assigns it, null (no source) in a row a clause leaves and in the rows no clause touches |
+| `DeserializeToObject` / `MapElements` / `MapPartitions` / `SerializeFromObject` (typed `map`, `flatMap`, `mapPartitions`) | `Project(input, <each column> = UDF(None, <every column the function was given>, Some(<the node>)))` — what a Scala function computes is not known, so each column it produces depends on every column it was given |
+| `EventTimeWatermark` (`withWatermark`) | transparent pass-through: it marks a column as the event time and changes none (opaque before, so nothing above a watermark, a windowed aggregation or a stream-stream join, was traced) |
+| `DeduplicateWithinWatermark` (`dropDuplicatesWithinWatermark`) | as `Deduplicate`: `Aggregate(input, keys, <each other column its group's first value>)` |
+| `FlatMapGroupsWithState` (`mapGroupsWithState`, `flatMapGroupsWithState`) | as `MapGroups`; with an initial state, `Aggregate(Join(input, <the initial state>, FullOuter, <keys equal, null equal to null>), <both sides' keys>, <each column a UDF of every column either function is given>)` |
+| `MapInPandas` / `PythonMapInArrow` (PySpark's `mapInPandas`, `mapInArrow`) | `Project(input, <each column> = UDF(None, <every input column>, Some(<the node>)))` |
+| `FlatMapGroupsInPandas` / `FlatMapGroupsInPandasWithState` (`applyInPandas`, `applyInPandasWithState`) | `Aggregate(input, <the grouping columns>, <each column a UDF of every input column>)` |
+| `FlatMapCoGroupsInPandas` (a cogroup's `applyInPandas`) | `Aggregate(Join(left, right, FullOuter, <keys equal, null equal to null>), <both sides' keys>, <each column a UDF of every column of both>)` |
+| `AttachDistributedSequence` (pandas-on-Spark's default index) | `Project(input, <the index> = UDF(None, Nil, ...) :: <every input column>)`: every column passed through, and a row number from no column (opaque before, so a pandas-on-Spark job traced nothing) |
+| `AppendColumns` (beneath `groupByKey`) / `MapGroups` (`mapGroups`, `flatMapGroups`) | `AppendColumns`: its input, plus the key columns, each a `UDF` of every input column; `MapGroups`: `Aggregate(input, <the grouping columns>, <each column> = UDF(<every data column>))`, so the key decides the groups (`GROUP_BY`) |
 | `Repartition` / `RepartitionByExpression` (`.repartition()`, `.coalesce()`) | transparent pass-through (physical partitioning only) |
+| `ResolvedHint` (`broadcast()`, SQL join hints) / `RebalancePartitions` (`REBALANCE`) / `CollectMetrics` (`observe()`) | transparent pass-through — each was an opaque `UnknownPlan`, so nothing was traced through it (a broadcast hint hid its whole side of the join) |
+| `Sample` (`sample()`, `TABLESAMPLE`) | `Filter(input, Function("SAMPLE", [<lower bound>, <upper bound>]))`; with replacement, `Generate(input, Function("SAMPLE_WITH_REPLACEMENT", [<lower>, <upper>]), Nil)` (a row may be repeated). Every column passes through, and which rows remain is in the plan, so a sample's fraction moves the job's fingerprint. The seed is left out: an unseeded `sample()` draws one per run (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Hardening review") |
+| `Offset` (`.offset(n)`, `OFFSET n`) | `Limit(input, Int.MaxValue, offset = n)` — every row after the first `n` |
+| `TypedFilter` (`Dataset.filter(o => ...)`) | `Filter(input, UDF(None, <every column the function's deserializer reads>, Some("TypedFilter")))` — the rows a Scala function accepts, given each row as an object |
+| `Intersect` / `Except` | what Spark's optimizer rewrites them to: a `LeftSemi`/`LeftAnti` join of the two inputs on every column (null equal to null), deduplicated (`Distinct`) unless `ALL` |
+| `LateralJoin` (`LATERAL (subquery)`) | `Join(left, <the subquery's plan>, joinType, condition)`, the condition the join's own and the left input's columns the subquery correlates on (`outer(...)`) |
+| `MergeRows` (a MERGE into a table with row-level operations: Iceberg's, through Spark's own rewrite) | `Expand(Filter(input, <the instructions' conditions>), <every kept instruction's output row>, <output names>)` — a column's candidates are every instruction's value for it (an UPDATE's assignment, an INSERT's value, a row kept as it is); a DISCARD (a DELETE) writes none, but its condition is in the `Filter`, so it decides which rows remain |
 | `AttributeReference` | `ColumnReference(ColumnRef(name, qualifier, Some(exprId.id)))` — the `id` is translator-assigned identity, opaque outside this module |
 | `Alias` (top-level, in an output list) | `NamedExpr(name, translated child)` |
 | `Alias` (nested elsewhere, e.g. a struct field's name) | `Alias(name, translated child)` — a real `Expr` node, not discarded |
 | `Literal` | `Literal(value, logicalTypeName)` |
-| `Cast` | `Cast(translated child, targetTypeName)` |
-| `WindowExpression` | translated `windowFunction`; spec discarded (already captured at the `Window` plan node) |
-| `AggregateExpression` | `AggregateCall(prettyName, arg, isDistinct)` |
+| `Cast` | `Cast(translated child, <the target type's full SQL name>)` (`decimal(18,2)`, `array<int>`, not only `decimal`/`array`); a `TRY` cast (`try_cast`) is `Function("TRY_CAST", [Cast(...)])`, since it gives null where a cast fails; a cast to the type its value already has (above a view's query, before an insert into a table of that type) is its child: it changes nothing |
+| `WindowExpression` | translated `windowFunction`; its partitioning and ordering are already captured at the `Window` plan node, and its frame (`ROWS BETWEEN 1 PRECEDING AND CURRENT ROW`) is kept as a `frame=<sql>` parameter of the function |
+| any expression's parameters besides its children (`first(x, ignoreNulls)`, `from_json`'s schema and options, a `LIKE`'s escape character, ...) | `ExpressionParameters`: each one a job writes is appended to an `ir.Function`'s arguments as a `Literal("name=value", "parameter")`, or to an `ir.AggregateCall`'s name (`FIRST[ignoreNulls=true]`); session settings (time zone, ANSI mode, legacy flags), Spark's internal bookkeeping and per-run random seeds are left out on purpose, each with why. `ExpressionParametersSpec` sweeps every registered function and fails on a parameter in neither list |
+| `AggregateExpression` | `AggregateCall(prettyName, arg, isDistinct)`; with a `FILTER (WHERE c)` clause the argument is `Conditional([(c, arg)], None)`, so the filter's columns decide its value |
 | `And` / `Or` / `Not` | `BooleanExpr("AND"/"OR"/"NOT", [translated operands])` |
 | `BinaryComparison` (`EqualTo`, `LessThan`, ...) | `Comparison(symbol, left, right)` |
 | `BinaryArithmetic` (`Add`, `Subtract`, ...) / `UnaryMinus` | `Arithmetic(symbol, [left, right])` / `Arithmetic("NEGATE", [child])` |
-| `CaseWhen` / `If` | `Conditional(branches, elseValue)` |
+| `CaseWhen` / `If` | `Conditional(branches, elseValue)`; `IF(c, x, x)` (how Spark writes a column an UPDATE leaves) is `x` |
 | `ScalaUDF` / `PythonUDF` / Hive UDFs | `UDF(name, args, Some(engineType))` + `Diagnostic` — never `Function` |
 | `GetStructField` (`.getField(...)`, dotted struct access) | `StructField(translated child, fieldName)` — matched before the generic fallback: `.prettyName` is the unhelpful `"getstructfield"`, which would otherwise lose the field name to `Function("GETSTRUCTFIELD", ...)` entirely; `fieldName` comes from `.name` when resolvable, else the same `childSchema(ordinal).name` fallback Catalyst's own getter uses |
 | `CreateNamedStruct` (`struct(...)`/`F.struct(...)`) | `StructConstruct(fieldName -> translated value, ...)` — matched for the same reason: `.prettyName` is `"named_struct"`, and only `CreateNamedStruct`'s own `.names`/`.valExprs` accessors know the pairing convention over its flat, alternating `children` |
@@ -1166,9 +1188,39 @@ Those files lie inside the stream's source folder, so a contract that declares t
 input is satisfied (`ReadLocations`). Each session builds its own registry, and a stream runs in
 a clone of the job's session with its own rule and registry, which sees both plans.
 
-A non-file source (`rate`, Kafka) has no location: its batches read nothing a contract can
-declare, so the function's write passes a contract that declares no input, and fails one that
-declares the source (`MISSING_INPUT`). `ForeachBatchSpec` records this. `.foreach(writer)`,
+A Kafka source's batches read its topics (`KafkaSupport`, below), which a contract declares like
+any input (`KafkaConnectorSpec`). A source with no location (`rate`, `socket`) reads nothing a
+contract can declare, so the function's write passes a contract that declares no input, and fails
+one that declares the source (`MISSING_INPUT`). `ForeachBatchSpec` records this.
+
+## Kafka topics (`KafkaSupport`)
+
+Spark's Kafka connector (`spark-sql-kafka-0-10`) is located per topic, the way the Beam adapter
+locates `KafkaIO`: `<kafka.bootstrap.servers>/<topic>`, format `kafka`. A contract declares a topic
+alone (`orders`, any cluster) or with its servers (`broker:9092/orders`). OpenLineage names it
+`kafka://<first server>`, `<topic>`, as openlineage-spark does. Before this, every Kafka read was one
+dataset (its relation's text, or the stream's source name `kafka`) and every Kafka write another
+(`KafkaSourceProvider(no path)`, `KafkaTable`), so a contract could not say which topic a job reads
+or writes, and lineage merged every topic into one node.
+
+| Shape | Located at | Read by |
+|---|---|---|
+| batch read (`KafkaRelation`) | each topic of its consumer strategy (`Subscribe`, `Assign`; a `SubscribePattern`'s pattern as it is) | reflection: `strategy`, `sourceOptions` |
+| stream source (`StreamingRelationV2` named `kafka`) | each topic of `subscribe`/`assign`, or `subscribePattern` | the source's options |
+| micro-batch source (`StreamingDataSourceV2Relation` over `KafkaMicroBatchStream`) | the same topics | reflection: the offset reader's `consumerStrategy`, `executorKafkaParams` |
+| batch write (`SaveIntoDataSourceCommand`) | its `topic` option | the command's options |
+| stream write | each micro-batch (`WriteToMicroBatchDataSource` over `KafkaTable`), at its `topic` option | the micro-batch's `writeOptions` |
+
+A read of several topics is a `Union` of one read per topic, as a read of several paths is. The
+stream itself (`WriteToStream` into `KafkaTable`) is not a write (`WriteCommandSupport.isCheckedPerBatch`):
+its plan does not carry the stream's options, so it cannot say which topic it writes to; each
+micro-batch's does. A write with no `topic` option, whose rows choose their topic from a `topic`
+column, is located at `<servers>/<each row's topic column>` with a diagnostic, which no contract
+declares: it is refused. The connector's classes are private to it, so they are matched by class
+name and read by reflection; spark-adapter has no compile-time dependency on it.
+`KafkaConnectorSpec` runs each shape against a real broker (the connector's own test broker,
+`KafkaTestUtils`, in the test JVM: no Docker). Spark 3.5.9's connector is not published on Maven
+Central, so the tests use 3.5.8's (`sparkKafkaVersion` in `build.sbt`). `.foreach(writer)`,
 `console`, `memory` and `noop` streams are still judged as writes, to a place a contract can
 name but no output usually is.
 
@@ -1205,11 +1257,6 @@ ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declare
   Iceberg, whose atomic create goes through DSv2. Found by the conformance kit's
   `catalog-required-output-registered` scenario, whose Spark runner therefore creates the table first and
   checks only the append. The failure is closed (a false rejection, never a false pass).
-- **A path-based Delta `DELETE`/`UPDATE`/`MERGE` (`delta.`/path``) has no catalog storage location.** The
-  write's location is a best-effort rendering of the target plan (with a diagnostic), so a contract that
-  declares the output's location rejects it with `OUTPUT_LOCATION_MISMATCH`. A catalog-registered Delta
-  table is unaffected, which is why the conformance kit's DML scenarios run on one.
-
 - **Reads and writes outside a query plan are not seen**: RDD actions (`saveAsTextFile`),
   `foreachPartition`/`ForeachWriter` bodies, data collected to the driver and written there, a
   file moved with `FileSystem.rename`. Invisible by nature; the user page "What Invaract on Spark
@@ -1219,8 +1266,8 @@ ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declare
   the tables under it (H-14), so declaring those works. Answering to the view's name too would
   need an `ir.Read` with two identities: an IR change left for a separate design.
 - **`console`, `memory`, `noop` and `.foreach(writer)` streaming sinks stay refused** under a
-  contract: they have no location a contract could name. A non-file source (`rate`, Kafka) inside
-  `foreachBatch` reads nothing a contract can declare (see "`foreachBatch` streams").
+  contract: they have no location a contract could name. A source with no location (`rate`,
+  `socket`) inside `foreachBatch` reads nothing a contract can declare (see "`foreachBatch` streams").
 - **Sensitivity tags are reported, not enforced** (the contract format reference says so).
 - **Not exercised for the table statements** (`DestructiveDdlSupport`, `SchemaDdlSupport`): Spark
   Connect, the Iceberg forms (covered by construction where a catalyst class such as
@@ -3502,10 +3549,20 @@ longer than the whole-module estimates suggested: on PR #237 most shards
 took 40-60 minutes, but `SparkPlanAdapter.scala` alone (shard-4) was
 cancelled at the 180-minute limit the shards then had, with 59 of its 61
 mutants tested (a 17-minute initial test run; 10 mutants hung until their
-~13-minute timeout), so the shard limit is now 300 minutes. The bar is unchanged: each
-shard's run is held to build.sbt's 70% break threshold, as the separate job
-was by its CLI override. `--concurrency` stays at 2: 4 test runners lost
-runners to memory exhaustion (see the memory note on the job).
+~13-minute timeout), so the shard limit became 300 minutes. On PR #240 it was
+cancelled again at 300: 126 mutants, at the ~2.85 minutes a mutant shards 2
+and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
+GitHub's 360-minute maximum. So the file was split, as `StructuralVerifier`
+was: its relation-location and format helpers (where a read or write is,
+`locationsOf`, `tableLocationAndFormat`, the JDBC and Kafka locations, an
+RDD's scanned directories) moved to a trait, `RelationLocations`, which
+`SparkPlanAdapter` extends, so every caller still names them through
+`SparkPlanAdapter`. That trait is shard-11 (29 mutants), `SparkPlanAdapter`
+stays shard-4 (97 mutants), shard-4 runs three test runners, and the limit
+is 345 minutes. The bar is unchanged: each shard's run is held to build.sbt's
+70% break threshold, as the separate job was by its CLI override.
+`--concurrency` is 2 elsewhere: 4 test runners lost runners to memory
+exhaustion (see the memory note on the job); three use about 9 GB of 16.
 
 A new `mutation-shard-drift-check` job guards the one real risk a
 hand-written per-shard file list introduces: a new file added to

@@ -16,9 +16,11 @@ import org.apache.spark.sql.catalyst.expressions.{
   CaseWhen,
   Cast,
   CreateNamedStruct,
+  EqualNullSafe,
   Expression,
   GetStructField,
   If,
+  ListQuery,
   NamedExpression,
   Not,
   NullsFirst,
@@ -43,17 +45,46 @@ import org.apache.spark.sql.catalyst.plans.{
 }
 import org.apache.spark.sql.catalyst.plans.logical.{
   Aggregate,
+  AppendColumns,
+  AttachDistributedSequence,
+  CollectMetrics,
   Deduplicate,
+  DeduplicateWithinWatermark,
+  DeserializeToObject,
+  Distinct,
+  EventTimeWatermark,
+  Except,
+  Expand,
   Filter,
+  FlatMapCoGroupsInPandas,
+  FlatMapGroupsInPandas,
+  FlatMapGroupsInPandasWithState,
+  FlatMapGroupsWithState,
+  Generate,
   GlobalLimit,
+  Intersect,
   Join,
+  JoinHint,
+  LateralJoin,
   LocalLimit,
   LogicalPlan,
+  MapElements,
+  MapGroups,
+  MapInPandas,
+  MapPartitions,
+  MergeRows,
+  Offset,
   Project,
+  PythonMapInArrow,
+  RebalancePartitions,
   Repartition,
   RepartitionByExpression,
+  ResolvedHint,
+  Sample,
+  SerializeFromObject,
   Sort,
   SubqueryAlias,
+  TypedFilter,
   Union,
   View,
   Window,
@@ -65,6 +96,7 @@ import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.datasources.{FileFormat, HadoopFsRelation, LogicalRelation}
+import org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation
 import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
 import org.apache.spark.sql.execution.streaming.StreamingRelation
@@ -141,7 +173,7 @@ case class TranslationResult(plan: ir.Plan, diagnostics: List[Diagnostic])
   * here is purely in stopping real Scala code from depending on this by
   * accident, not in getting a MiMa-enforced guarantee.
   */
-private[sparkadapter] object SparkPlanAdapter {
+private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
 
   /** `ir.UnknownPlan.sourceType` of a Dataset backed directly by an RDD (`createDataFrame(rdd)`, `rdd.toDF`): a source
     * whose origin Invaract cannot see, which `ContractEnforcementRule` refuses under `rejectUndeclaredInputs`.
@@ -157,6 +189,16 @@ private[sparkadapter] object SparkPlanAdapter {
     val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
     val irPlan = translator.translatePlan(plan)
     TranslationResult(irPlan, translator.diagnostics)
+  }
+
+  /** `translate`, as column lineage is traced: a DataFrame built from an RDD is the files the RDD read, each of its
+    * columns an opaque computation of every column read from them (`scannedColumns`), where enforcement keeps it the
+    * opaque source of its own it is (`RddRelationSourceType`: what it computes cannot be checked). Never verified:
+    * `ContractEnforcementRule.lineagePlanOf` builds a write's lineage-only plan with it. */
+  private[sparkadapter] def translateForLineage(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
+    val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
+    translator.forLineage = true
+    TranslationResult(translator.translatePlan(plan), translator.diagnostics)
   }
 
   /** Computes a disambiguated alias for every `SubqueryAlias` occurrence in
@@ -332,6 +374,8 @@ private[sparkadapter] object SparkPlanAdapter {
         SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.output.map(_.exprId.id)
       case sr2: StreamingRelationV2 if isBare(sr2.output) =>
         SparkPlanAdapter.streamingRelationV2LocationOf(sr2) -> sr2.output.map(_.exprId.id)
+      case s: StreamingDataSourceV2Relation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+        SparkPlanAdapter.microBatchLocationsOf(s).get.head -> s.output.map(_.exprId.id)
     }
     val fromBareLeaves: Map[Long, String] = disambiguateByKey(bareLeafOccurrences)
 
@@ -353,181 +397,6 @@ private[sparkadapter] object SparkPlanAdapter {
     }
   }
 
-  /** The physical location a resolved relation should be identified by —
-    * the same logic `translate` uses internally for `ir.Read`/`ir.Write`
-    * locations, factored out separately since `ContractEnforcementRule`
-    * needs this to collect input schemas before deciding whether
-    * verification even applies to a given analyzed plan.
-    */
-  /** Every location `lr` reads, as `ReadLocations` attributes them: one per root path of a file relation (a read of
-    * several paths, or a glob Spark expanded into several), each reported at the declared input it lies inside, if
-    * any; `locationOf` for any other relation. Never empty.
-    */
-  def locationsOf(lr: LogicalRelation, declaredInputs: Seq[String]): List[String] = lr.relation match {
-    case h: HadoopFsRelation if h.location.rootPaths.nonEmpty => ReadLocations.of(h.location.rootPaths.map(_.toString), declaredInputs)
-    case _                                                    => List(locationOf(lr))
-  }
-
-  def locationOf(lr: LogicalRelation): String = lr.relation match {
-    case h: HadoopFsRelation => h.location.rootPaths.headOption.map(_.toString).getOrElse(lr.relation.toString)
-    case other                =>
-      jdbcLocationOf(other).getOrElse(lr.catalogTable.map(_.identifier.toString).getOrElse(lr.relation.toString))
-  }
-
-  /** The physical location a `HiveTableRelation` (a real Hive-format
-    * catalog table read - a text/sequence-file/custom-SerDe table, or any
-    * Hive table with `spark.sql.hive.convertMetastore{Parquet,Orc}` turned
-    * off; a Parquet/ORC Hive table with conversion on, the default,
-    * resolves to `LogicalRelation`/`HadoopFsRelation` instead, already
-    * covered by `locationOf` above) should be identified by.
-    *
-    * Unlike every other Hive-specific case in this module
-    * (`WriteCommandSupport`'s `createHiveTableAsSelect`/`insertIntoHiveTable`/
-    * `insertIntoHiveDir`), this needs no reflection and no `spark-hive`
-    * dependency at all: confirmed empirically (not assumed from the class
-    * name alone) that `HiveTableRelation` itself lives in
-    * `org.apache.spark.sql.catalyst.catalog`, part of plain `spark-catalyst`
-    * - already on this module's `provided` Spark dependency, not the
-    * separate `spark-hive` artifact `WriteCommandSupport`'s write-side
-    * cases need reflection to avoid depending on.
-    */
-  private[sparkadapter] def hiveTableRelationLocationOf(htr: HiveTableRelation): String =
-    htr.tableMeta.storage.locationUri.map(_.toString).getOrElse(htr.tableMeta.identifier.unquotedString)
-
-  /** `JDBCRelation` is `private[sql]` in Spark, so it can't be named as a
-    * pattern-match type outside `org.apache.spark.sql` — but the
-    * `JDBCOptions` it carries (and returns from its public `jdbcOptions()`
-    * accessor) is a fully public class. Identifying the relation by its
-    * simple class name and fetching that accessor reflectively sidesteps
-    * the visibility restriction without needing Spark's own package, and
-    * gives a precise `url`/`table` location instead of the generic
-    * `catalogTable`/`toString` fallback every other non-file relation gets.
-    */
-  /** The physical location and format a resolved DataSourceV2 `Table`
-    * reports about itself, if any — shared by `WriteCommandSupport`'s
-    * `AppendData`/`OverwriteByExpression` cases (whose `NamedRelation`
-    * target resolves to a `DataSourceV2Relation` wrapping one of these)
-    * and this class's own `StreamingRelationV2` read case, since both are
-    * "a `Table` handle for an already-registered catalog table" — the
-    * exact same fact, needed on both the read and write side. Confirmed
-    * empirically (not assumed) that Delta's `DataSourceV2Relation.table`
-    * (a `DeltaTableV2`) reports `properties()` including both
-    * `"location"` (the physical warehouse path) and `"provider"`
-    * (`"delta"`) — a plain, public `java.util.Map<String, String>` on the
-    * public `connector.catalog.Table` interface, needing no reflection or
-    * connector-specific dependency, unlike `WriteToStream`'s legacy V1
-    * `Sink` wrapper (see that case's own doc for why that one *does* need
-    * reflection).
-    */
-  private[sparkadapter] def tableLocationAndFormat(table: V2Table): (Option[String], Option[String]) = {
-    val props = table.properties()
-    (Option(props.get("location")), Option(props.get("provider")))
-  }
-
-  /** The physical location a legacy V1 `StreamingRelation` (Delta's
-    * streaming read included — confirmed empirically the same way its
-    * legacy V1 `DeltaSink` was on the write side, see `WriteCommandSupport`)
-    * should be identified by. `dataSource.options` is Spark's own
-    * normalized options map for the source, carrying the same `"path"`
-    * key `SaveIntoDataSourceCommand`'s options map does on the write
-    * side; `StreamingRelation`/`DataSource` are both plain public
-    * spark-sql classes, no reflection needed here (unlike
-    * `WriteToStream`'s sink). Falls back to the source's own name (e.g.
-    * `"kafka"`) for a non-path-based source.
-    */
-  private[sparkadapter] def streamingRelationLocationOf(sr: StreamingRelation): String =
-    sr.dataSource.options.getOrElse("path", sr.sourceName)
-
-  /** The physical location and format a `StreamingRelationV2` node
-    * reports, reusing `tableLocationAndFormat` on its resolved `table` —
-    * the modern DataSourceV2 counterpart to `streamingRelationLocationOf`
-    * above, for a source whose provider implements `TableProvider`
-    * directly (Kafka, the built-in `rate`/`socket` sources, ...) rather
-    * than the legacy V1 `Source` trait. Falls back to `sourceName` when
-    * the table reports no `"location"` property (e.g. `rate`, which has
-    * no physical location at all).
-    */
-  private[sparkadapter] def streamingRelationV2LocationOf(sr: StreamingRelationV2): String =
-    tableLocationAndFormat(sr.table)._1.getOrElse(sr.sourceName)
-
-  private def jdbcLocationOf(relation: BaseRelation): Option[String] =
-    if (relation.getClass.getSimpleName == "JDBCRelation") {
-      scala.util.Try {
-        val opts = relation.getClass.getMethod("jdbcOptions").invoke(relation).asInstanceOf[JDBCOptions]
-        jdbcLocation(opts.url, opts.tableOrQuery)
-      }.toOption
-    } else None
-
-  /** How a JDBC table is located: `jdbc:` + the connection URL + `/` + the table, for a read and a write alike, so a
-    * contract names a table the same way whichever the job does to it.
-    */
-  private[sparkadapter] def jdbcLocation(url: String, table: String): String = s"jdbc:$url/$table"
-
-  /** Both Spark's built-in file formats (Parquet/CSV/JSON/ORC/text/...,
-    * `FileFormat`) and non-file data sources written via `.save(...)`
-    * (Delta, JDBC, ..., `CreatableRelationProvider`) mix in
-    * `DataSourceRegister`, whose `shortName()` is the same clean,
-    * stable identifier ("parquet", "delta", ...) used everywhere else in
-    * Spark (e.g. `df.write.format("delta")`) — including, notably, in a
-    * contract's own declared `format` string, which is exactly what this
-    * needs to line up with for `StructuralVerifier`'s format check. Takes
-    * `AnyRef` rather than either specific provider trait since the check
-    * is purely on the runtime type either way; a provider that doesn't
-    * implement it has no comparably reliable name to fall back to, so
-    * it's left as `None` rather than guessing from `getClass.getSimpleName`.
-    * Shared with `WriteCommandSupport`, not private to the translator —
-    * both need the same "what format did this actually write" logic.
-    */
-  private[sparkadapter] def formatOf(provider: AnyRef): Option[String] = provider match {
-    case registered: DataSourceRegister => Some(registered.shortName())
-    case _                                => None
-  }
-
-  /** The format a recognized read is made in (`check.inputFormat`), named as a write to the same dataset is named
-    * (`WriteCommandSupport`), so one contract means the same thing on both sides: a catalog table by its provider (`hive`,
-    * `delta`, `parquet`, ...), whatever reader Spark plans for it (a Parquet or ORC Hive table is read as files, but is still
-    * `hive`); a Delta table read by its path `delta`, though Spark reads its files as Parquet; any other file relation by its
-    * file format (`formatOf`); a JDBC relation `jdbc`; a DataSourceV2 table by its `provider` property; a streaming source
-    * by its data source. `None` for a read Spark says nothing reliable about, which is then not checked. Keyed, by
-    * `ContractEnforcementRule`, by the same location the read translates to. */
-  private[sparkadapter] def readFormatOf(plan: LogicalPlan): Option[String] = plan match {
-    case lr: LogicalRelation =>
-      lr.catalogTable.flatMap(_.provider).orElse(lr.relation match {
-        case h: HadoopFsRelation if isDeltaIndex(h)                   => Some("delta")
-        case h: HadoopFsRelation                                       => formatOf(h.fileFormat)
-        case other if other.getClass.getSimpleName == "JDBCRelation" => Some("jdbc")
-        case _                                                         => None
-      })
-    case htr: HiveTableRelation       => Some(htr.tableMeta.provider.getOrElse("hive"))
-    case dsv2: DataSourceV2Relation   => tableLocationAndFormat(dsv2.table)._2
-    case sr: StreamingRelation        => streamingSourceFormatOf(sr)
-    case sr2: StreamingRelationV2     => tableLocationAndFormat(sr2.table)._2.orElse(Option(sr2.sourceName))
-    case _                            => None
-  }
-
-  /** A Delta table's files, as Spark reads them: a `HadoopFsRelation` over Delta's own file index (`TahoeLogFileIndex`,
-    * `TahoeBatchFileIndex`, ...), named by class, as this module names every Delta-internal class it needs no API of. */
-  private def isDeltaIndex(h: HadoopFsRelation): Boolean = h.location.getClass.getName.startsWith("org.apache.spark.sql.delta.")
-
-  /** A legacy streaming source's format: its data source's registered name, which is what the job named
-    * (`readStream.format("csv")`); its class name when the job named it by class, as the data source then reports itself. */
-  private def streamingSourceFormatOf(sr: StreamingRelation): Option[String] =
-    scala.util.Try(sr.dataSource.providingClass.getConstructor().newInstance().asInstanceOf[AnyRef]).toOption.flatMap(formatOf)
-      .orElse(Some(sr.dataSource.className).filterNot(_.contains(".")))
-
-  /** Normalizes Spark's `SaveMode` enum to the same lowercase string
-    * vocabulary a contract's `saveMode` field uses ("append", "overwrite",
-    * "ignore", "error") — mirroring `formatOf`'s convention of matching
-    * whatever a contract author would naturally write. Shared with
-    * `WriteCommandSupport` for the same reason as `formatOf` above.
-    */
-  private[sparkadapter] def saveModeOf(mode: SaveMode): Option[String] = mode match {
-    case SaveMode.Append        => Some("append")
-    case SaveMode.Overwrite     => Some("overwrite")
-    case SaveMode.ErrorIfExists => Some("error")
-    case SaveMode.Ignore        => Some("ignore")
-  }
-
   /** Translates one standalone Catalyst expression via the same
     * `Translator.translateExpr` every plan translation already uses,
     * without needing a full plan to translate around it. Used by
@@ -547,6 +416,9 @@ private[sparkadapter] object SparkPlanAdapter {
   private class Translator(initialAliases: Map[Long, String], declaredInputs: Seq[String]) {
     // Replaced, for the attributes of an inlined CTE, by the map of the inlined plan (see the WithCTE case).
     private var aliasDisambiguation: Map[Long, String] = initialAliases
+
+    // Set by `translateForLineage`: the plan is translated for column lineage, not for a check.
+    var forLineage: Boolean = false
 
     // A secondary, no-arg constructor kept purely for binary compatibility:
     // MiMa flags the loss of the old `Translator()` constructor as a real
@@ -658,6 +530,8 @@ private[sparkadapter] object SparkPlanAdapter {
           // A read of several paths (see the LogicalRelation case): the alias names the read the columns come from.
           case ir.Union((primary: ir.Read) :: extras) if sa.child.isInstanceOf[LogicalRelation] =>
             ir.Union(primary.copy(alias = Some(disambiguatedAliasOf(sa))) :: extras)
+          // A JDBC query's read (see the LogicalRelation case): its columns name no read, so the alias has nothing to name.
+          case queried @ ir.Project(_, _) if sa.child.isInstanceOf[LogicalRelation] => queried
           case other =>
             report(
               "SubqueryAlias",
@@ -671,6 +545,7 @@ private[sparkadapter] object SparkPlanAdapter {
         val usedFallback = lr.relation match {
           case h: HadoopFsRelation => h.location.rootPaths.isEmpty
           case other if other.getClass.getSimpleName == "JDBCRelation" => false
+          case other if KafkaSupport.relationLocations(other).isDefined => false
           case _                    => lr.catalogTable.isEmpty
         }
         if (usedFallback)
@@ -686,7 +561,12 @@ private[sparkadapter] object SparkPlanAdapter {
           bareLeafAliasOf(locations.head, lr.output),
           lr.catalogTable.map(CatalogIdentitySupport.fromCatalogTable)
         )
-        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+        val reads = if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+        // A JDBC query's columns are what the database computes from its tables, which Invaract does not see: each is
+        // opaque, with no source column. Its tables are still the read's datasets.
+        if (SparkPlanAdapter.jdbcQueryLocationsOf(lr.relation).isDefined)
+          ir.Project(reads, lr.output.map(a => ir.NamedExpr(a.name, ir.UDF(None, Nil, Some("a query the database runs")))).toList)
+        else reads
 
       // A real Hive-format catalog table read - confirmed empirically (a
       // real embedded-Derby Hive session, not assumed) to be a genuine,
@@ -743,17 +623,26 @@ private[sparkadapter] object SparkPlanAdapter {
         ir.Read(ir.DatasetRef(srLocation), bareLeafAliasOf(srLocation, sr.output))
 
       case sr2: StreamingRelationV2 =>
-        if (SparkPlanAdapter.tableLocationAndFormat(sr2.table)._1.isEmpty)
+        val locations = SparkPlanAdapter.streamingRelationV2LocationsOf(sr2)
+        if (SparkPlanAdapter.tableLocationAndFormat(sr2.table)._1.isEmpty && KafkaSupport.streamSourceLocations(sr2.sourceName, key => Option(sr2.extraOptions.get(key))).isEmpty)
           report(
             "StreamingRelationV2",
             s"No 'location' property on a '${sr2.sourceName}' streaming source's table; using its source name as a best-effort location"
           )
-        val sr2Location = SparkPlanAdapter.streamingRelationV2LocationOf(sr2)
-        ir.Read(
-          ir.DatasetRef(sr2Location),
-          bareLeafAliasOf(sr2Location, sr2.output),
+        val primary = ir.Read(
+          ir.DatasetRef(locations.head),
+          bareLeafAliasOf(locations.head, sr2.output),
           CatalogIdentitySupport.fromV2Option(sr2.catalog, sr2.identifier)
         )
+        // a Kafka source subscribed to several topics reads each, as a read of several paths does
+        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
+
+      // A micro-batch's Kafka source: the topics its stream reads (`KafkaSupport`). Any other micro-batch source stays
+      // opaque, as before.
+      case s: StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+        val locations = SparkPlanAdapter.microBatchLocationsOf(s).get
+        val primary = ir.Read(ir.DatasetRef(locations.head), bareLeafAliasOf(locations.head, s.output))
+        if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
 
       // A batch DataSourceV2 catalog read - confirmed empirically (a real
       // Iceberg-enabled session, not assumed) to be the read-side shape
@@ -804,8 +693,10 @@ private[sparkadapter] object SparkPlanAdapter {
           a.aggregateExpressions.map(translateNamed).toList
         )
 
+      // Each input with its columns made explicit: a union matches its inputs' columns by position, so lineage needs
+      // every input's column list, a read's included (an `ir.Read` declares none).
       case u: Union =>
-        ir.Union(u.children.map(translatePlan).toList)
+        ir.Union(u.children.map(c => withOutputProjection(c, translatePlan(c))).toList)
 
       case s: Sort =>
         ir.Sort(translatePlan(s.child), s.order.map(translateSortOrder).toList)
@@ -871,8 +762,24 @@ private[sparkadapter] object SparkPlanAdapter {
       case mb if mb.getClass.getSimpleName == "WriteToMicroBatchDataSourceV1" && mb.children.size == 1 =>
         translatePlan(mb.children.head)
 
+      // A generator (explode, posexplode, inline, ...): the child's columns and the generated ones. Before this it was
+      // an opaque UnknownPlan, through which no column - not even the child's own, passed through - could be traced.
+      case g: Generate =>
+        ir.Generate(translatePlan(g.child), translateExpr(g.generator), g.generatorOutput.map(_.name).toList, g.outer)
+
+      // ROLLUP, CUBE and GROUPING SETS: the child's rows, once per grouping set, with the keys not in a set nulled and a
+      // grouping id. Opaque before, so the aggregate above it traced nothing (and its grouping id passed for a column).
+      case e: Expand =>
+        ir.Expand(translatePlan(e.child), e.projections.map(_.map(translateExpr).toList).toList, e.output.map(_.name).toList)
+
+      // `.distinct()`, `.dropDuplicates(keys)` and `SELECT DISTINCT`: what Spark's own optimizer turns them into
+      // (ReplaceDeduplicateWithAggregate, ReplaceDistinctWithAggregate) - a grouping by the keys, every other column
+      // the first value of its group. Translated as passing straight through before, they had no grouping lineage, and
+      // `SELECT DISTINCT` had no translation at all.
       case d: Deduplicate =>
-        translatePlan(d.child)
+        deduplicated(translatePlan(d.child), d.keys.map(_.exprId).toSet, d.child.output)
+      case d: Distinct =>
+        deduplicated(translatePlan(d.child), d.child.output.map(_.exprId).toSet, d.child.output)
       case r: Repartition =>
         translatePlan(r.child)
       case r: RepartitionByExpression =>
@@ -951,15 +858,181 @@ private[sparkadapter] object SparkPlanAdapter {
         )
         ir.UnknownPlan(s"LogicalRDD(checkpointed relation, ${lrdd.output.size} column(s))", "LogicalRDD")
 
+      // The RDD's own computation is opaque, but the files it read are not: an RDD made from a DataFrame's `.rdd` (or
+      // any file source) still holds the scan of them, whose directories are this relation's inputs - with no column
+      // traced through the RDD, which no plan describes.
+      // For lineage: the files the RDD read, each column of the DataFrame an opaque computation of every column read
+      // from them - the RDD's code is a function Invaract cannot see into.
+      case lrdd: LogicalRDD if forLineage && SparkPlanAdapter.scannedColumns(lrdd.rdd).exists(_._2.nonEmpty) =>
+        val scanned = SparkPlanAdapter.scannedColumns(lrdd.rdd)
+        val reads = scanned.map { case (dir, _) => ir.Read(ir.DatasetRef(dir)) }
+        val columns = scanned.flatMap { case (dir, cols) => cols.map(c => ir.ColumnReference(ir.ColumnRef(c, Some(dir)))) }
+        ir.Project(
+          if (reads.size == 1) reads.head else ir.Union(reads),
+          lrdd.output.map(a => ir.NamedExpr(a.name, ir.UDF(None, columns, Some(SparkPlanAdapter.RddRelationSourceType)))).toList
+        )
+
       case lrdd: LogicalRDD =>
         report(
           SparkPlanAdapter.RddRelationSourceType,
           "This Dataset is backed directly by an RDD (createDataFrame(rdd), rdd.toDF, ...); Invaract cannot see " +
-            "what the RDD was computed from"
+            "what the RDD computes, only the files it read"
         )
-        ir.UnknownPlan(s"RDDRelation(RDD-backed relation, ${lrdd.output.size} column(s))", SparkPlanAdapter.RddRelationSourceType)
+        ir.UnknownPlan(s"RDDRelation(RDD-backed relation, ${lrdd.output.size} column(s))", SparkPlanAdapter.RddRelationSourceType,
+          SparkPlanAdapter.scannedDirectories(lrdd.rdd).map(location => ir.Read(ir.DatasetRef(location))))
+
+      // Operators that decide which rows there are, or how they are partitioned or reported, but change no column:
+      // a join strategy hint, REBALANCE, observe(). Opaque before, so nothing was traced through them.
+      case h: ResolvedHint        => translatePlan(h.child)
+      case r: RebalancePartitions => translatePlan(r.child)
+      case m: CollectMetrics      => translatePlan(m.child)
+      // A sample keeps a fraction of the rows, or, with replacement, any number of copies of each: a filter, or a
+      // generator of no columns, by a SAMPLE function of its bounds. Its seed is not kept: Dataset.sample draws one at
+      // random per run.
+      case s: Sample =>
+        val bounds = List(ir.Literal(s.lowerBound, "double"), ir.Literal(s.upperBound, "double"))
+        if (s.withReplacement) ir.Generate(translatePlan(s.child), ir.Function("SAMPLE_WITH_REPLACEMENT", bounds), Nil)
+        else ir.Filter(translatePlan(s.child), ir.Function("SAMPLE", bounds))
+      case o: Offset              => ir.Limit(translatePlan(o.child), Int.MaxValue, limitValueOf("Offset", o.offsetExpr))
+
+      // A typed filter keeps the rows a Scala function accepts, given each row as an object: an opaque function of every
+      // column it deserializes.
+      case t: TypedFilter =>
+        val columns = t.deserializer.references.toSeq.sortBy(_.exprId.id).map(translateExpr).toList
+        ir.Filter(translatePlan(t.child), ir.UDF(None, columns, Some("TypedFilter")))
+
+      // INTERSECT and EXCEPT keep the rows of the left input that the right does (or does not) have: a semi (anti) join
+      // on every column, null equal to null - what Spark's optimizer rewrites them to. Without ALL, each row once: the
+      // join's rows deduplicated.
+      case i: Intersect => translatePlan(once(Join(i.left, i.right, LeftSemi, Some(sameRows(i.left, i.right)), JoinHint.NONE), i.isAll))
+      case e: Except    => translatePlan(once(Join(e.left, e.right, LeftAnti, Some(sameRows(e.left, e.right)), JoinHint.NONE), e.isAll))
+
+      // A LATERAL subquery, joined with each row of its left input: a join of the two, on the join's condition and the
+      // columns of the left input the subquery correlates on.
+      case l: LateralJoin =>
+        val correlated = l.right.outerAttrs.map(translateExpr).toList
+        val conditions = l.condition.map(translateExpr).toList ++ (if (correlated.isEmpty) Nil else List(ir.Function("outer", correlated)))
+        val condition = conditions match {
+          case Nil         => None
+          case one :: Nil  => Some(one)
+          case many        => Some(ir.BooleanExpr("AND", many))
+        }
+        ir.Join(translatePlan(l.left), translatePlan(l.right.plan), translateJoinType(l.joinType), condition)
+
+      // The rows a MERGE into a table with row-level operations (Iceberg's, Spark's own rewrite) writes: each kept row
+      // takes its columns from one instruction's output - an UPDATE's assignments, an INSERT's values, a row kept as it
+      // is - the candidates for a column being every instruction's, as an expansion's are. The instructions' conditions
+      // decide which rows are written, a DISCARD's (a DELETE's) which are removed; a DISCARD writes none.
+      case m: MergeRows =>
+        val instructions = m.matchedInstructions ++ m.notMatchedInstructions ++ m.notMatchedBySourceInstructions
+        val written = instructions.collect { case k: MergeRows.Keep => (k.condition, Seq(k.output)); case s: MergeRows.Split => (s.condition, Seq(s.output, s.otherOutput)) }
+        val discarded = instructions.collect { case d: MergeRows.Discard => d.condition }
+        val kept = (written.map(_._1) ++ discarded).filterNot(_ == CatalystLiteral.TrueLiteral).map(translateExpr).toList
+        val input = translatePlan(m.child)
+        ir.Expand(
+          if (kept.isEmpty) input else ir.Filter(input, kept.reduce((a, b) => ir.BooleanExpr("OR", List(a, b)))),
+          written.flatMap(_._2).map(_.map(translateExpr).toList).toList,
+          m.output.map(_.name).toList
+        )
+
+      // A typed Dataset operation (`map`, `flatMap`, `mapPartitions`, `groupByKey`'s `mapGroups`): a Scala function over
+      // each row, partition or group as an object. What the function computes is opaque; which columns it is given is
+      // not. Each column it produces is an opaque computation of every column deserialized for it, and a grouping's key
+      // groups the rows. Opaque placeholders before, through which no column was traced.
+      case d: DeserializeToObject =>
+        ir.Project(translatePlan(d.child), List(ir.NamedExpr(d.outputObjAttr.name, opaqueOf("DeserializeToObject", d.deserializer.references.toSeq))))
+      case m: MapElements =>
+        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapElements", m.child.output))))
+      case m: MapPartitions =>
+        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapPartitions", m.child.output))))
+      case s: SerializeFromObject =>
+        ir.Project(translatePlan(s.child), s.serializer.map(n => ir.NamedExpr(n.name, opaqueOf("SerializeFromObject", s.child.output))).toList)
+      case a: AppendColumns =>
+        ir.Project(translatePlan(a.child),
+          (a.child.output.map(translateNamed) ++ a.serializer.map(n => ir.NamedExpr(n.name, opaqueOf("AppendColumns", a.deserializer.references.toSeq)))).toList)
+      case g: MapGroups =>
+        ir.Aggregate(translatePlan(g.child), g.groupingAttributes.map(translateExpr).toList,
+          List(ir.NamedExpr(g.outputObjAttr.name, opaqueOf("MapGroups", (g.keyDeserializer.references ++ g.valueDeserializer.references).toSeq))))
+
+      // Streaming operators. A watermark marks a column as the event time and changes no column; a deduplication within
+      // the watermark is a deduplication; `mapGroupsWithState`/`flatMapGroupsWithState` a typed function over each
+      // group, and over its initial state when it has one (cogrouped with it by key). Opaque before, so nothing above a
+      // watermark (a windowed aggregation, a stream-stream join) was traced.
+      case w: EventTimeWatermark => translatePlan(w.child)
+      case d: DeduplicateWithinWatermark =>
+        deduplicated(translatePlan(d.child), d.keys.map(_.exprId).toSet, d.child.output)
+      case g: FlatMapGroupsWithState =>
+        val given = (g.keyDeserializer.references ++ g.valueDeserializer.references).toSeq
+        if (g.hasInitialState)
+          cogrouped("FlatMapGroupsWithState", g.child, g.groupingAttributes, g.initialState, g.initialStateGroupAttrs,
+            List(g.outputObjAttr), given ++ g.initialStateDeserializer.references)
+        else opaqueGroups("FlatMapGroupsWithState", g.child, g.groupingAttributes, List(g.outputObjAttr), given)
+
+      // PySpark's pandas and Arrow functions: a Python function over each partition (`mapInPandas`, `mapInArrow`) or
+      // group (`applyInPandas`, `applyInPandasWithState`, a cogroup's `applyInPandas`), given it as a pandas DataFrame
+      // or an Arrow batch. As for a typed Dataset operation, what it computes is opaque and which columns it is given
+      // is not: each column it returns is an opaque computation of every one of them.
+      case m: MapInPandas      => opaqueRows("MapInPandas", m.child, m.output)
+      case m: PythonMapInArrow => opaqueRows("PythonMapInArrow", m.child, m.output)
+      case g: FlatMapGroupsInPandas =>
+        opaqueGroups("FlatMapGroupsInPandas", g.child, g.groupingAttributes, g.output, g.child.output)
+      case g: FlatMapGroupsInPandasWithState =>
+        opaqueGroups("FlatMapGroupsInPandasWithState", g.child, g.groupingAttributes, g.output, g.child.output)
+      case c: FlatMapCoGroupsInPandas =>
+        cogrouped("FlatMapCoGroupsInPandas", c.left, c.left.output.take(c.leftGroupingLen), c.right,
+          c.right.output.take(c.rightGroupingLen), c.output, c.left.output ++ c.right.output)
+      // pandas-on-Spark's default index (`compute.default_index_type` `distributed-sequence`): every column passed
+      // through, and a row number that comes from no column. Opaque before, so a pandas-on-Spark job traced nothing.
+      case a: AttachDistributedSequence =>
+        ir.Project(translatePlan(a.child),
+          ir.NamedExpr(a.sequenceAttr.name, ir.UDF(None, Nil, Some("AttachDistributedSequence"))) :: a.child.output.map(translateNamed).toList)
 
       case other => opaque(other)
+    }
+
+    /** An opaque function (`kind`) of `columns`, each once, in a stable order. */
+    private def opaqueOf(kind: String, columns: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Expr =
+      ir.UDF(None, columns.distinct.sortBy(_.exprId.id).map(translateExpr).toList, Some(kind))
+
+    /** Each row of `child` given to an opaque function (`kind`) that returns rows of `output`. */
+    private def opaqueRows(kind: String, child: LogicalPlan, output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan =
+      ir.Project(translatePlan(child), output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, child.output))).toList)
+
+    /** `child`'s rows grouped by `keys`, each group given to an opaque function (`kind`) of `given` returning `output`. */
+    private def opaqueGroups(kind: String, child: LogicalPlan, keys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                             output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                             given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan =
+      ir.Aggregate(translatePlan(child), keys.map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given))).toList)
+
+    /** `left`'s and `right`'s rows grouped together by their keys (a cogroup: every key of either side, a null key equal to
+      * a null one), each pair of groups given to an opaque function (`kind`) of `given` returning `output`. */
+    private def cogrouped(kind: String, left: LogicalPlan, leftKeys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                          right: LogicalPlan, rightKeys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                          output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                          given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan = {
+      val on = leftKeys.zip(rightKeys).map { case (l, r) => EqualNullSafe(l, r): Expression }.reduceOption(And).map(translateExpr)
+      ir.Aggregate(ir.Join(translatePlan(left), translatePlan(right), ir.JoinType.FullOuter, on),
+        (leftKeys ++ rightKeys).map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given))).toList)
+    }
+
+    /** `plan`'s rows, each once unless `all`. */
+    private def once(plan: LogicalPlan, all: Boolean): LogicalPlan = if (all) plan else Distinct(plan)
+
+    /** `left`'s and `right`'s rows are the same: each column of one equal to the other's at its position, null equal to
+      * null. */
+    private def sameRows(left: LogicalPlan, right: LogicalPlan): Expression =
+      left.output.zip(right.output).map { case (l, r) => EqualNullSafe(l, r): Expression }.reduceOption(And).getOrElse(CatalystLiteral.TrueLiteral)
+
+    /** The rows of `child` with duplicates of `keys` dropped: grouped by the keys, each other column its group's first
+      * value. */
+    private def deduplicated(child: ir.Plan, keys: Set[org.apache.spark.sql.catalyst.expressions.ExprId],
+                             output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan = {
+      val columns = output.map(a => a -> translateExpr(a)).toList
+      ir.Aggregate(
+        child,
+        columns.collect { case (a, e) if keys(a.exprId) => e },
+        columns.map { case (a, e) => ir.NamedExpr(a.name, if (keys(a.exprId)) e else ir.AggregateCall("FIRST", e)) }
+      )
     }
 
     /** A plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. */
@@ -1026,7 +1099,10 @@ private[sparkadapter] object SparkPlanAdapter {
     private def bareLeafAliasOf(rawLocation: String, attrs: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): Option[String] =
       attrs.headOption.flatMap(attr => aliasDisambiguation.get(attr.exprId.id)).filter(_ != rawLocation)
 
-    def translateExpr(expr: Expression): ir.Expr = expr match {
+    /** `expr` translated, with the parameters it is written with that `ir` has no field for (`ExpressionParameters`). */
+    def translateExpr(expr: Expression): ir.Expr = ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr))
+
+    private def translateExprBare(expr: Expression): ir.Expr = expr match {
       case a: AttributeReference =>
         val qualifier = aliasDisambiguation.get(a.exprId.id).orElse(a.qualifier.lastOption)
         ir.ColumnReference(ir.ColumnRef(a.name, qualifier, Some(a.exprId.id)))
@@ -1043,8 +1119,16 @@ private[sparkadapter] object SparkPlanAdapter {
       case l: CatalystLiteral =>
         ir.Literal(convertLiteralValue(l.value), typeNameOf(l.dataType))
 
+      // A cast to the type its value already has (Spark puts one above a view's query, and before an insert into a table
+      // of that type) changes nothing: the value is the column's, copied.
+      case c: Cast if c.child.resolved && c.child.dataType == c.dataType =>
+        translateExpr(c.child)
+      // The full target type (`decimal(18,2)`, `array<int>`), and a TRY cast (try_cast: null where a cast would fail)
+      // as the other function it is. A cast's ANSI or legacy mode is the session's configuration, not the job's code.
+      case c: Cast if c.evalMode == org.apache.spark.sql.catalyst.expressions.EvalMode.TRY =>
+        ir.Function("TRY_CAST", List(ir.Cast(translateExpr(c.child), c.dataType.catalogString)))
       case c: Cast =>
-        ir.Cast(translateExpr(c.child), typeNameOf(c.dataType))
+        ir.Cast(translateExpr(c.child), c.dataType.catalogString)
 
       // Struct field access (`col("address").getField("zip")`, or plain
       // dot syntax `col("address.zip")`) - matched before the generic
@@ -1074,11 +1158,20 @@ private[sparkadapter] object SparkPlanAdapter {
       // The window spec (partition/order/frame) is captured once at the
       // plan level by ir.Window; re-representing it per expression here
       // would just duplicate that structure.
+      // ... except its frame, which is each window function's own: kept as its parameter (ExpressionParameters).
       case we: WindowExpression =>
-        translateExpr(we.windowFunction)
+        val frame = we.windowSpec.frameSpecification match {
+          case f: org.apache.spark.sql.catalyst.expressions.SpecifiedWindowFrame => List(s"frame=${f.sql}")
+          case _                                                                 => Nil
+        }
+        ExpressionParameters.attach(translateExpr(we.windowFunction), frame)
 
+      // An aggregate's FILTER clause decides which rows' values it aggregates, as a CASE WHEN would.
       case ae: AggregateExpression =>
-        ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase, aggregateArg(ae.aggregateFunction), ae.isDistinct)
+        val arg = aggregateArg(ae.aggregateFunction)
+        ExpressionParameters.attach(ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase,
+          ae.filter.fold(arg)(f => ir.Conditional(List((translateExpr(f), arg)), None)), ae.isDistinct),
+          ExpressionParameters.of(ae.aggregateFunction))
 
       // Boolean combinators. Matched before BinaryComparison/BinaryArithmetic
       // below since Not/And/Or aren't either of those, but are still
@@ -1110,6 +1203,9 @@ private[sparkadapter] object SparkPlanAdapter {
       // doc: If is a single-branch Conditional with an elseValue).
       case cw: CaseWhen =>
         ir.Conditional(cw.branches.map { case (c, v) => (translateExpr(c), translateExpr(v)) }.toList, cw.elseValue.map(translateExpr))
+      // IF(cond, x, x) is x whatever cond is: Spark writes the columns an UPDATE leaves as such.
+      case iff: If if iff.trueValue.semanticEquals(iff.falseValue) =>
+        translateExpr(iff.trueValue)
       case iff: If =>
         ir.Conditional(List((translateExpr(iff.predicate), translateExpr(iff.trueValue))), Some(translateExpr(iff.falseValue)))
 
@@ -1122,10 +1218,23 @@ private[sparkadapter] object SparkPlanAdapter {
       // A scalar subquery's value is its one output column, which `translateSubquery` renamed into the subquery's scope;
       // the subquery itself is joined below the node using it, so lineage follows the value into it. Outside a plan
       // being translated (no number assigned) it stays the generic function it was.
+      // A correlated subquery's value depends on the outer row's columns it correlates on: they decide which value it
+      // takes, as a condition does.
       case s: ScalarSubquery if subqueryNumbers.contains(s.exprId.id) && s.plan.output.nonEmpty =>
         val n = subqueryNumbers(s.exprId.id)
         val out = s.plan.output.head
-        ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, out.name), Some(subqueryScope(n)), Some(out.exprId.id)))
+        val value = ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, out.name), Some(subqueryScope(n)), Some(out.exprId.id)))
+        if (s.outerAttrs.isEmpty) value
+        else ir.Conditional(List((ir.Function("outer", s.outerAttrs.map(translateExpr).toList), value)), None)
+
+      // The subquery of an `IN (subquery)`: its value is the subquery's columns (renamed into its scope, as a scalar
+      // subquery's is), so the condition depends on them - which values of `customers.customer_id` an
+      // `orders.customer_id IN (SELECT customer_id FROM customers)` keeps. Without them the condition named only the
+      // outer column. Correlated columns, its children, stay arguments.
+      case l: ListQuery if subqueryNumbers.contains(l.exprId.id) =>
+        val n = subqueryNumbers(l.exprId.id)
+        val columns = l.plan.output.map(a => ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, a.name), Some(subqueryScope(n)), Some(a.exprId.id))))
+        ir.Function(SparkFunctionAliases.canonicalName(l.prettyName), (columns ++ l.children.map(translateExpr)).toList)
 
       case udf: Expression if isOpaqueUdf(udf) =>
         val engineType = udf.getClass.getSimpleName

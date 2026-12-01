@@ -64,13 +64,17 @@ sealed trait Plan {
   *   determine one.
   * @param namespace the database/schema path within the catalog.
   * @param table the table name within `namespace`.
+  * @param warehouse where the catalog keeps its tables' data unless a table says otherwise (Spark's
+  *   `spark.sql.warehouse.dir`, an Iceberg catalog's `warehouse`), when the front-end could determine
+  *   one. Lineage names the catalog by it; enforcement does not compare it.
   */
 case class CatalogIdentity(
   technology: Option[String] = None,
   catalogName: Option[String] = None,
   location: Option[String] = None,
   namespace: List[String] = Nil,
-  table: Option[String] = None
+  table: Option[String] = None,
+  warehouse: Option[String] = None
 )
 
 /** The source of a transformation: a dataset read in its entirety.
@@ -189,6 +193,25 @@ case class Window(
   partitionBy: List[Expr] = Nil,
   orderBy: List[SortOrder] = Nil
 ) extends Plan {
+  def children: List[Plan] = List(input)
+}
+
+/** Turns each input row into zero or more output rows by a generator — `explode`, `posexplode`, `inline`,
+  * `json_tuple`, `stack` and the like. The output is the input's columns followed by the generator's own (`outputs`,
+  * all computed from `generator`'s arguments); with `outer`, an input row the generator yields nothing for is kept,
+  * its generated columns null. The row count is not preserved, so nothing proven of the input's rows (uniqueness,
+  * a row count) carries over.
+  */
+case class Generate(input: Plan, generator: Expr, outputs: List[String], outer: Boolean = false) extends Plan {
+  def children: List[Plan] = List(input)
+}
+
+/** Turns each input row into one output row per projection — how an engine computes `ROLLUP`, `CUBE` and
+  * `GROUPING SETS` before the aggregate over them. Output column `i` (named `outputs(i)`) is, in each output row, the
+  * `i`-th expression of the projection that produced that row: a grouping key's own column in one, a null in
+  * another, a grouping id literal. Every projection has `outputs.size` expressions.
+  */
+case class Expand(input: Plan, projections: List[List[Expr]], outputs: List[String]) extends Plan {
   def children: List[Plan] = List(input)
 }
 

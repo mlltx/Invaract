@@ -345,6 +345,11 @@ val sparkAvroVersion = sparkVersion
 // not Docker/testcontainers - see that file's own doc comment for why.
 val clickhouseVersion = "0.10.0"
 
+// Spark's Kafka connector is released with Spark, but not every patch release reached Maven Central: 3.5.9's is not
+// there (measured: a 404 for spark-sql-kafka-0-10_2.12-3.5.9.pom, where 3.5.8's resolves). A connector of the same
+// minor release runs on any of its patch releases, so a Spark version without one uses 3.5.8's.
+val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
+
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
   "org.apache.spark" %% "spark-sql" % sparkVersion % "provided",
@@ -359,6 +364,22 @@ libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "test" classifier "tests",
   "org.apache.spark" %% "spark-sql" % sparkVersion % "test" classifier "tests",
   "com.h2database" % "h2" % "2.2.224" % "test",
+  // Spark's own Kafka connector, and its in-process broker (`KafkaTestUtils`, from the connector's test jar, with the
+  // Kafka server it starts): Kafka reads and writes are located per topic (docs/LINEAGE_PRODUCTION_PLAN.md, item 1),
+  // tested against a real broker without Docker, so on every OS the test matrix covers. Test scope only: spark-adapter
+  // reads a Kafka relation's options by reflection and has no compile-time dependency on the connector.
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
+  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
+  "org.apache.kafka" %% "kafka" % "3.4.1" % "test",
+  "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test", // the broker's metrics; not a transitive dependency of kafka
+  // JDBC drivers for JdbcDatabasesSpec, which reads and writes a real PostgreSQL, MySQL, SQL Server and Oracle when
+  // CI's jdbc-databases job starts them (INVARACT_TEST_POSTGRES_URL, _MYSQL_URL, _SQLSERVER_URL, _ORACLE_URL) and
+  // cancels itself otherwise. Test scope only; none of them has a dependency of its own that is not optional.
+  "org.postgresql" % "postgresql" % "42.7.3" % "test",
+  // protobuf-java is only for MySQL X DevAPI, which no test uses: left out rather than add a second protobuf.
+  "com.mysql" % "mysql-connector-j" % "8.4.0" % "test" exclude ("com.google.protobuf", "protobuf-java"),
+  "com.microsoft.sqlserver" % "mssql-jdbc" % "12.8.1.jre11" % "test",
+  "com.oracle.database.jdbc" % "ojdbc11" % "23.5.0.24.07" % "test",
   // org.lz4:lz4-java is unmaintained (the upstream project archived) and
   // vulnerable to CVE-2025-12183 (GHSA-vqf4-7m7x-wgfc, out-of-bounds
   // memory read via untrusted compressed input) and CVE-2025-66566
