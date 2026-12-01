@@ -26,8 +26,13 @@ class ScaleSpec extends AnyFunSuite {
     assert(took < 20, s"took $took s")
   }
 
-  test("the same plan's properties are analysed in linear time") {
-    val (_, took) = seconds(PropertyAnalysis.analyze(wide, Map.empty))
+  test("a projection of 20,000 columns, each referring to one below it, is analysed in linear time (names matched exactly)") {
+    val exact = Project(Project(read, (0 until width).map(i => NamedExpr(s"c$i", ColumnReference(ColumnRef(s"k$i", Some("in"))))).toList),
+      (0 until width).map(i => NamedExpr(s"out$i", ColumnReference(ColumnRef(s"c$i")))).toList)
+    val axioms = Map(ColumnRef("k7", Some("in")) -> ColumnPropertyState.Unknown.copy(notNull = NullabilityFact.Proven))
+    val (properties, took) = seconds(PropertyAnalysis.analyze(exact, axioms))
+    assert(properties.size == width)
+    assert(properties(7).state.notNull == NullabilityFact.Proven && properties(8).state.notNull == NullabilityFact.Unknown, "out7 is k7, through c7")
     assert(took < 20, s"took $took s")
   }
 }

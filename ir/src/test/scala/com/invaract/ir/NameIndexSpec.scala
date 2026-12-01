@@ -39,6 +39,9 @@ class NameIndexSpec extends AnyFunSuite {
     assert(byName.named("W") == Some(columns(3)))
     assert(byName.named("x") == None)
     assert(byName.named("v ").isEmpty)
+    assert(byName.exactly("v") == Some(columns.head), "exactly: the first of the name")
+    assert(byName.exactly("W") == None, "exactly: no other case")
+    assert(byName.exactly("V") == Some(columns(1)))
   }
 
   test("fold: case folded a code point at a time, so it keeps every name equalsIgnoreCase would accept") {

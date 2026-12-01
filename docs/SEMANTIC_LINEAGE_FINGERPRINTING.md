@@ -1655,7 +1655,9 @@ check). Profiling the real plan showed three costs that grew with the square of 
 - a reference was resolved by scanning every column of the node it names, case-insensitively, per reference (ir's
   `Lineage` and the fingerprint's resolution): now `NameIndex` (ir), built once per node per walk, answers exactly as the
   scan did (`NameIndexSpec` compares them over names made of case-tricky characters, dotted and dotless i, sharp s and a
-  supplementary letter included);
+  supplementary letter included). `PropertyAnalysis`, which matches names exactly, had the same scan and uses the same
+  index's exact lookup; it was the last walk still quadratic, found by `ScaleSpec`'s bound under coverage
+  instrumentation (3.4 s at 20,000 columns, 0.1 s now at 40,000);
 - each hash was written as hexadecimal with `String.format` per byte (a quarter of the time), and each node's digest
   looked up its `MessageDigest` afresh: now a table, and one digest per fingerprint.
 

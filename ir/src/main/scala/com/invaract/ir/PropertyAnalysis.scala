@@ -110,6 +110,13 @@ object PropertyAnalysis {
     * stay the same for the whole of one analysis.
     */
   private final class Run {
+    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
+
+    /** The first of `columns` named exactly `name`, through an index built once per node (a scan per reference made a
+      * wide projection quadratic: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance"). */
+    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
+      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).exactly(name)
+
     private val outputs = new IdentityMemo[Plan, List[ColumnPropertyResult]]
     private val scopes = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[ColumnPropertyState]]]
 
@@ -402,20 +409,20 @@ object PropertyAnalysis {
         )
 
       case Project(input, columns) =>
-        columns.find(_.name == ref.name) match {
+        named(ref.name, columns) match {
           case Some(nc) => tailcall(resolveExprT(nc.expr, input, axioms)).map(Some(_))
           case None     => done(None)
         }
 
       case Aggregate(input, groupBy, aggregates) =>
         val groupByNames: Set[String] = groupBy.collect { case ColumnReference(gref) => gref.name }.toSet
-        aggregates.find(_.name == ref.name) match {
+        named(ref.name, aggregates) match {
           case Some(nc) => tailcall(resolveAggregationColumn(nc, groupByNames, input, axioms)).map(r => Some(r.state))
           case None     => done(None)
         }
 
       case Window(input, windowExprs, _, _) =>
-        windowExprs.find(_.name == ref.name) match {
+        named(ref.name, windowExprs) match {
           case Some(_) => done(Some(ColumnPropertyState.Unknown.copy(unsupported = true)))
           case None    => tailcall(resolveInScopeT(ref, input, axioms))
         }

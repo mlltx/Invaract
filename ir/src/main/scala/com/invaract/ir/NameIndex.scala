@@ -28,6 +28,9 @@ private[invaract] final class NameIndex[A](entries: List[A], nameOf: A => String
 
   /** The column a reference to `name` means, if any. */
   def named(name: String): Option[A] = matching(name).flatMap(first.get)
+
+  /** The first column named exactly `name`, if any: for a walk whose rule matches names exactly (`PropertyAnalysis`). */
+  def exactly(name: String): Option[A] = first.get(name)
 }
 
 private[invaract] object NameIndex {
