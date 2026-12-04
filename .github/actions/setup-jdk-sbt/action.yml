@@ -10,12 +10,24 @@ description: >
 #
 # Run it after `actions/checkout` (a local action lives in the checkout, and the sbt cache
 # key is a hash of the checked-out build files).
+#
+# Maven Central rate-limits (HTTP 429) the many runners a pull request starts at once. Two
+# things here keep that from failing a run: the dependency cache below, and `sbt` as
+# .github/scripts/sbt-retry (see its header) ahead of the real one.
 
 inputs:
   java-version:
     description: JDK major version to install
     required: false
     default: '21'
+  save-cache:
+    description: >
+      'true' in the one job per OS that saves sbt's dependency cache for every other job: the
+      `test` matrix's JDK 21 leg, which builds and tests every module. Every other job only
+      restores it. With every job saving, the first to finish (often a light one) won the key
+      and the heavy jobs downloaded their dependencies again on every run.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -25,7 +37,55 @@ runs:
       with:
         java-version: ${{ inputs.java-version }}
         distribution: 'temurin'
-        cache: 'sbt'
+
+    # A new key each month, restored from the newest earlier one of the month when the build files
+    # changed (setup-java's own `cache: 'sbt'` restores only on an exact match, so any build.sbt
+    # change sent every job to Maven Central for everything); the month starts it afresh, so
+    # versions no longer used do not pile up.
+    - name: Name sbt's dependency cache
+      id: sbt-cache
+      shell: bash
+      run: echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
+
+    - name: Restore sbt's dependency cache, and save it when the job ends
+      if: inputs.save-cache == 'true'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.ivy2/cache
+          ~/.sbt
+          !~/.sbt/*.lock
+          ~/.cache/coursier
+          ~/Library/Caches/Coursier
+          ~/AppData/Local/Coursier/Cache
+        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
+        restore-keys: ${{ steps.sbt-cache.outputs.prefix }}
+
+    - name: Restore sbt's dependency cache
+      if: inputs.save-cache != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        # the same paths as above
+        path: |
+          ~/.ivy2/cache
+          ~/.sbt
+          !~/.sbt/*.lock
+          ~/.cache/coursier
+          ~/Library/Caches/Coursier
+          ~/AppData/Local/Coursier/Cache
+        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
+        restore-keys: ${{ steps.sbt-cache.outputs.prefix }}
 
     - name: Set up sbt
       uses: sbt/setup-sbt@v1
+
+    # not on Windows, where a symlinked shell script ahead of sbt.bat on PATH is not what every shell runs
+    - name: Run sbt again when a repository refuses a download
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/sbt-retry"
+        mkdir -p "$dir"
+        echo "INVARACT_REAL_SBT=$(command -v sbt)" >> "$GITHUB_ENV"
+        ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$dir/sbt"
+        echo "$dir" >> "$GITHUB_PATH"

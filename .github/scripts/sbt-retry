@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# sbt, run again when it failed only because a repository refused or dropped a download.
+#
+# Installed as `sbt` ahead of the real one (.github/actions/setup-jdk-sbt, docker/Dockerfile). Maven Central
+# rate-limits (HTTP 429) the many runners a pull request starts at once, and a job that cannot resolve a dependency
+# dies before any test runs: that is all this retries. Any other failure - a compile error, a failing test, a mutation
+# score below its threshold - is returned at once, with sbt's own exit status. Only the end of the output is read,
+# where sbt reports why it stopped: a test that logs an HTTP 503 earlier on is not a reason to run again.
+#
+#   INVARACT_REAL_SBT            the sbt this runs (required)
+#   INVARACT_SBT_ATTEMPTS        how many times in all, default 4
+#   INVARACT_SBT_RETRY_DELAY     the first wait in seconds, default 20; the n-th is n*n times it, at most 180, plus up
+#                                to half again at random, so runners that failed together do not all come back at once
+
+set -u
+real="${INVARACT_REAL_SBT:?INVARACT_REAL_SBT names the sbt to run}"
+attempts="${INVARACT_SBT_ATTEMPTS:-4}"
+delay="${INVARACT_SBT_RETRY_DELAY:-20}"
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+# dependency resolution failing (the launcher's coursier, sbt's, or Ivy's), and why: a refusal or a dropped connection
+# a later attempt can get past, not an artifact that does not exist
+resolution='Error downloading|CantDownloadModule|ResolveException|download error|Server access Error'
+transient='HTTP 429|response code: 429|Too Many Requests|HTTP 50[234]|response code: 50[234]|Connection reset|timed out|SocketTimeoutException'
+
+for (( attempt = 1; ; attempt++ )); do
+  "$real" "$@" 2>&1 | tee "$log"
+  status=${PIPESTATUS[0]}
+  tail -n 200 "$log" > "$log.end"
+  if [ "$status" -eq 0 ] || [ "$attempt" -ge "$attempts" ] ||
+     ! grep -Eq "$resolution" "$log.end" || ! grep -Eq "$transient" "$log.end"; then
+    rm -f "$log.end"
+    exit "$status"
+  fi
+  base=$(( delay * attempt * attempt < 180 ? delay * attempt * attempt : 180 ))
+  wait=$(( base + RANDOM % (base / 2 + 1) ))
+  echo "::warning::sbt could not download a dependency (a repository refused or dropped it); trying again in ${wait}s, attempt $((attempt + 1)) of ${attempts}"
+  sleep "$wait"
+done

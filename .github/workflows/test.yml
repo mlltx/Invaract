@@ -49,19 +49,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up JDK ${{ matrix.java-version }}
-        uses: actions/setup-java@v6
+      # JDK, sbt (which ubuntu-latest and macos-latest do not ship), its dependency cache, and
+      # `sbt` retried when Maven Central rate-limits a download (not on Windows)
+      - name: Set up JDK ${{ matrix.java-version }} and sbt
+        uses: ./.github/actions/setup-jdk-sbt
         with:
           java-version: ${{ matrix.java-version }}
-          distribution: 'temurin'
-          cache: 'sbt'
-
-      # actions/setup-java's cache: 'sbt' only caches sbt's own cache
-      # directories — it doesn't install sbt itself. windows-latest ships
-      # sbt preinstalled, which is why this gap wasn't obvious from that
-      # leg alone; ubuntu-latest and macos-latest do not.
-      - name: Set up sbt
-        uses: sbt/setup-sbt@v1
+          # this OS's JDK 21 leg builds and tests every module: it saves the dependency cache every other job restores
+          save-cache: ${{ matrix.java-version == '21' }}
 
       # Run from inside a module directory, not the repo root: the sbt
       # launcher picks its actual sbt version from project/build.properties
@@ -1043,8 +1038,8 @@ jobs:
   # setup, the Spark cache restore) took ~17 s and publishing contract/ir/
   # fingerprint locally took 1m44s, against a 63m44s mutation step. The Spark
   # distribution is cached (actions/cache, keyed on OS + version, same as the
-  # `test` job above), sbt's own cache is warmed by actions/setup-java's
-  # `cache: 'sbt'`, and the local publish is now restored from cache when
+  # `test` job above), sbt's own cache is restored by
+  # .github/actions/setup-jdk-sbt, and the local publish is now restored from cache when
   # contract/ir/fingerprint are unchanged (see
   # .github/actions/publish-engine-modules). The mutation step itself also
   # includes Stryker's own initial full test run, which is not separately
@@ -1764,8 +1759,8 @@ jobs:
 
   # Unit tests for the scripts CI itself runs: runner_loss.py (decides whether a failed run is
   # re-run by rerun-on-runner-loss.yml - a wrong answer would either hide a real failure behind a
-  # lucky re-run or leave a runner loss red) and memwatch.sh (wraps every mutation job; a bug here
-  # would break those jobs' exit status).
+  # lucky re-run or leave a runner loss red), memwatch.sh (wraps every mutation job; a bug here
+  # would break those jobs' exit status) and sbt-retry (is `sbt` in every job that sets up sbt).
   workflow-scripts:
     name: Workflow script tests
     runs-on: ubuntu-latest
@@ -1777,6 +1772,10 @@ jobs:
       - name: Unit-test runner_loss.py
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_runner_loss
+
+      - name: Unit-test sbt-retry
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_sbt_retry
 
       # modules.json is the one list of the repository's sbt modules; every file that keeps its own
       # (the CI loops, the release steps, dev/build, the warm-up list, the dependency graph, the mutation

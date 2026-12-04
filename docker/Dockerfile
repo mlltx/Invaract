@@ -21,8 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Coursier places the binary.
 ENV SBT_VERSION=1.9.8
 RUN curl -fsSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" \
-      | tar xz -C /usr/local/share \
-    && ln -s /usr/local/share/sbt/bin/sbt /usr/local/bin/sbt
+      | tar xz -C /usr/local/share
+
 
 # Apache Spark 3.5.9, for spark-submit — same distribution as
 # .devcontainer/post-create.sh and .github/workflows/test.yml.
@@ -34,6 +34,11 @@ RUN curl -fsSL "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spa
     && tar -xzf /tmp/spark.tgz -C "$SPARK_HOME" --strip-components=1 \
     && rm /tmp/spark.tgz
 ENV PATH="${SPARK_HOME}/bin:${PATH}"
+
+# `sbt` is .github/scripts/sbt-retry (see its header), here rather than above so that editing it does not
+# invalidate the cached Spark download
+COPY --chmod=755 .github/scripts/sbt-retry /usr/local/bin/sbt
+ENV INVARACT_REAL_SBT=/usr/local/share/sbt/bin/sbt
 
 WORKDIR /workspace
 COPY . .

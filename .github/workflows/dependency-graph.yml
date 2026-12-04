@@ -41,15 +41,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: 'sbt'
-
-      - name: Set up sbt
-        uses: sbt/setup-sbt@v1
+      # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
 
       # Every module after contract resolves some of the engine modules (contract, ir, fingerprint, verification-core,
       # adapter-testkit) by their published coordinates, not unmanagedJars, and each matrix leg is its own checkout, so they are

@@ -1,0 +1,128 @@
+"""sbt-retry: runs sbt again only when it failed resolving a dependency a repository refused or dropped."""
+import os
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sbt-retry")
+
+# As the real runs printed them (PR #246, run 47334859775; PR #240, run 46582840947)
+LAUNCHER_429 = (
+    "[error] [launcher] xsbt.boot.internal.shaded.coursier.error.ResolutionError$CantDownloadModule: "
+    "Error downloading org.scala-sbt:sbt:1.9.8\n"
+    "  retryable HTTP error: https://repo1.maven.org/maven2/org/scala-sbt/sbt/1.9.8/sbt-1.9.8.pom (HTTP 429)\n"
+)
+UPDATE_429 = (
+    "[error] sbt.librarymanagement.ResolveException: Error downloading io.stryker-mutator:stryker4s-testrunner_2.12:1.1.1\n"
+    "[error]   download error: Caught java.io.IOException (Server returned HTTP response code: 429 for URL: "
+    "https://repo1.maven.org/maven2/io/stryker-mutator/stryker4s-testrunner_2.12/1.1.1/stryker4s-testrunner_2.12-1.1.1.pom)\n"
+)
+NOT_FOUND = "[error] sbt.librarymanagement.ResolveException: Error downloading com.example:missing_2.12:1.0\n[error]   Not found\n"
+TEST_FAILURE = "[info] *** 1 TEST FAILED ***\n[error] Failed tests: com.example.SomeSpec\n"
+# a failing test that itself talks about 429s (OpenLineage delivery retries them) is still a failing test
+TEST_FAILURE_ABOUT_429 = "[info] - retries an HTTP 429 *** FAILED ***\n[error] Failed tests: com.example.DeliverySpec\n"
+
+
+class SbtRetry(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.calls = os.path.join(self.dir, "calls")
+
+    def script(self, body):
+        path = os.path.join(self.dir, "sbt")
+        with open(path, "w") as f:
+            f.write("#!/usr/bin/env bash\n" + body)
+        os.chmod(path, 0o755)
+        return path
+
+    def fake_sbt(self, *outcomes):
+        """A stand-in for sbt: its n-th run prints outcomes[n]'s text, as written, and exits with its status; runs past
+        the last repeat the last."""
+        for i, (status, text) in enumerate(outcomes, start=1):
+            with open(os.path.join(self.dir, f"out{i}"), "w") as f:
+                f.write(text)
+            with open(os.path.join(self.dir, f"status{i}"), "w") as f:
+                f.write(str(status))
+        open(self.calls, "w").close()
+        return self.script(
+            f'echo "$*" >> {self.calls!r}\n'
+            f"n=$(wc -l < {self.calls!r}); [ $n -le {len(outcomes)} ] || n={len(outcomes)}\n"
+            f'cat {self.dir!r}/out$n\n'
+            f'exit $(cat {self.dir!r}/status$n)\n')
+
+    def run_wrapper(self, sbt, attempts="4", args=("-batch", "test"), real=True):
+        env = dict(os.environ, INVARACT_SBT_ATTEMPTS=attempts, INVARACT_SBT_RETRY_DELAY="0")
+        if real:
+            env["INVARACT_REAL_SBT"] = sbt
+        else:
+            env.pop("INVARACT_REAL_SBT", None)
+        return subprocess.run([SCRIPT, *args], env=env, capture_output=True, text=True)
+
+    def calls_made(self):
+        with open(self.calls) as f:
+            return f.read().splitlines()
+
+    def test_success_runs_once_and_passes_output_and_arguments_through(self):
+        result = self.run_wrapper(self.fake_sbt((0, "[success] Total time: 1 s\n")), args=("-batch", "testOnly *Spec"))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("[success] Total time: 1 s", result.stdout)
+        self.assertEqual(self.calls_made(), ["-batch testOnly *Spec"])
+
+    def test_a_rate_limited_launcher_is_run_again_until_it_succeeds(self):
+        result = self.run_wrapper(self.fake_sbt((1, LAUNCHER_429), (1, LAUNCHER_429), (0, "[success]\n")))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(self.calls_made()), 3)
+        self.assertEqual(result.stdout.count("::warning::sbt could not download a dependency"), 2)
+        self.assertIn("attempt 2 of 4", result.stdout)
+        self.assertIn("attempt 3 of 4", result.stdout)
+        self.assertIn("(HTTP 429)\n", result.stdout, "the output as sbt printed it, line by line")
+
+    def test_a_rate_limited_update_is_run_again(self):
+        result = self.run_wrapper(self.fake_sbt((1, UPDATE_429), (0, "[success]\n")))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(self.calls_made()), 2)
+
+    def test_it_gives_up_after_the_attempts_with_sbts_own_status(self):
+        result = self.run_wrapper(self.fake_sbt((3, LAUNCHER_429)), attempts="3")
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(len(self.calls_made()), 3)
+        self.assertEqual(result.stdout.count("::warning::"), 2, "no warning after the last attempt")
+
+    def test_one_attempt_means_no_retry(self):
+        result = self.run_wrapper(self.fake_sbt((1, LAUNCHER_429)), attempts="1")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(self.calls_made()), 1)
+
+    def test_a_missing_artifact_is_not_retried(self):
+        result = self.run_wrapper(self.fake_sbt((1, NOT_FOUND)))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(self.calls_made()), 1, "not found is not a refusal: another attempt would not help")
+
+    def test_a_failing_test_is_not_retried(self):
+        for output in (TEST_FAILURE, TEST_FAILURE_ABOUT_429):
+            with self.subTest(output=output):
+                result = self.run_wrapper(self.fake_sbt((1, output)))
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(len(self.calls_made()), 1)
+                self.assertNotIn("::warning::", result.stdout)
+
+    def test_a_download_refused_early_in_a_run_that_then_fails_a_test_is_not_retried(self):
+        # a recovered download, or a test logging one, long before the run ends: only the end says why sbt stopped
+        early = UPDATE_429 + "".join(f"[info] - test {i}\n" for i in range(300))
+        result = self.run_wrapper(self.fake_sbt((1, early + TEST_FAILURE)))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(self.calls_made()), 1)
+
+    def test_stderr_is_passed_through_too(self):
+        result = self.run_wrapper(self.script("echo to-stderr >&2\n"))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("to-stderr", result.stdout)
+
+    def test_the_real_sbt_must_be_named(self):
+        result = self.run_wrapper(self.script("exit 0\n"), real=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("INVARACT_REAL_SBT", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
