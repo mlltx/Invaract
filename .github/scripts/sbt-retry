@@ -20,9 +20,10 @@ log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
 # dependency resolution failing (the launcher's coursier, sbt's, or Ivy's), and why: a refusal or a dropped connection
-# a later attempt can get past, not an artifact that does not exist
+# a later attempt can get past, not an artifact that does not exist. The launcher failing to fetch sbt itself is always
+# one: a build's sbt.version names a release, and Maven Central has answered "not found" for one while rate-limiting.
 resolution='Error downloading|CantDownloadModule|ResolveException|download error|Server access Error'
-transient='HTTP 429|response code: 429|Too Many Requests|HTTP 50[234]|response code: 50[234]|Connection reset|timed out|SocketTimeoutException'
+transient='HTTP 429|response code: 429|Too Many Requests|HTTP 50[234]|response code: 50[234]|Connection reset|timed out|SocketTimeoutException|\[launcher\] could not retrieve sbt '
 
 for (( attempt = 1; ; attempt++ )); do
   "$real" "$@" 2>&1 | tee "$log"

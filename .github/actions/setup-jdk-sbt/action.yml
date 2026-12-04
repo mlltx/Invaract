@@ -38,14 +38,17 @@ runs:
         java-version: ${{ inputs.java-version }}
         distribution: 'temurin'
 
-    # A new key each month, restored from the newest earlier one of the month when the build files
-    # changed (setup-java's own `cache: 'sbt'` restores only on an exact match, so any build.sbt
-    # change sent every job to Maven Central for everything); the month starts it afresh, so
-    # versions no longer used do not pile up.
+    # Restored from the newest earlier cache when there is no exact match: one for other build files,
+    # then an earlier month's, then the cache setup-java's own `cache: 'sbt'` kept before this one.
+    # setup-java's restored only on an exact match, so any build.sbt change sent every job to Maven
+    # Central for everything at once, and a cache no job has saved yet does the same: the 429s this
+    # exists to avoid. The month in the key has the saving job store what it downloaded since.
     - name: Name sbt's dependency cache
       id: sbt-cache
       shell: bash
-      run: echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "any=sbt-deps-${{ runner.os }}-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
+        echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
 
     - name: Restore sbt's dependency cache, and save it when the job ends
       if: inputs.save-cache == 'true'
@@ -59,7 +62,10 @@ runs:
           ~/Library/Caches/Coursier
           ~/AppData/Local/Coursier/Cache
         key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
-        restore-keys: ${{ steps.sbt-cache.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.sbt-cache.outputs.prefix }}
+          ${{ steps.sbt-cache.outputs.any }}
+          setup-java-${{ runner.os }}-
 
     - name: Restore sbt's dependency cache
       if: inputs.save-cache != 'true'
@@ -74,7 +80,10 @@ runs:
           ~/Library/Caches/Coursier
           ~/AppData/Local/Coursier/Cache
         key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
-        restore-keys: ${{ steps.sbt-cache.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.sbt-cache.outputs.prefix }}
+          ${{ steps.sbt-cache.outputs.any }}
+          setup-java-${{ runner.os }}-
 
     - name: Set up sbt
       uses: sbt/setup-sbt@v1

@@ -17,6 +17,14 @@ UPDATE_429 = (
     "[error]   download error: Caught java.io.IOException (Server returned HTTP response code: 429 for URL: "
     "https://repo1.maven.org/maven2/io/stryker-mutator/stryker4s-testrunner_2.12/1.1.1/stryker4s-testrunner_2.12-1.1.1.pom)\n"
 )
+# Maven Central answering "not found" for sbt itself, a release it has, as it did under load (PR #246, run 47444894421)
+LAUNCHER_NOT_FOUND = (
+    "[error] [launcher] xsbt.boot.internal.shaded.coursier.error.ResolutionError$CantDownloadModule: "
+    "Error downloading org.scala-sbt:sbt:1.11.7\n"
+    "  not found: /home/runner/.ivy2/local/org.scala-sbt/sbt/1.11.7/ivys/ivy.xml\n"
+    "  not found: https://repo1.maven.org/maven2/org/scala-sbt/sbt/1.11.7/sbt-1.11.7.pom\n"
+    "[error] [launcher] could not retrieve sbt 1.11.7\n"
+)
 NOT_FOUND = "[error] sbt.librarymanagement.ResolveException: Error downloading com.example:missing_2.12:1.0\n[error]   Not found\n"
 TEST_FAILURE = "[info] *** 1 TEST FAILED ***\n[error] Failed tests: com.example.SomeSpec\n"
 # a failing test that itself talks about 429s (OpenLineage delivery retries them) is still a failing test
@@ -79,6 +87,11 @@ class SbtRetry(unittest.TestCase):
 
     def test_a_rate_limited_update_is_run_again(self):
         result = self.run_wrapper(self.fake_sbt((1, UPDATE_429), (0, "[success]\n")))
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(len(self.calls_made()), 2)
+
+    def test_the_launcher_not_finding_sbt_itself_is_run_again(self):
+        result = self.run_wrapper(self.fake_sbt((1, LAUNCHER_NOT_FOUND), (0, "[success]\n")))
         self.assertEqual(result.returncode, 0)
         self.assertEqual(len(self.calls_made()), 2)
 
