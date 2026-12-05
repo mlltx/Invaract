@@ -57,8 +57,6 @@ jobs:
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
-        with:
-          maven-central-mirror: 'false'  # published jars are built from Maven Central's own files
 
       # Imports the private key into a real gpg keyring and configures
       # gpg-agent for non-interactive passphrase use (loopback pinentry) —

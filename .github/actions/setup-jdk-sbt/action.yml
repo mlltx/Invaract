@@ -28,13 +28,6 @@ inputs:
       and the heavy jobs downloaded their dependencies again on every run.
     required: false
     default: 'false'
-  maven-central-mirror:
-    description: >
-      'false' to download from Maven Central only, not from Google's mirror of it first: for the jobs
-      whose jars are published (release.yml, its dry run, publish-spark-jars.yml), so that what goes
-      out is built from Maven Central's own files. Single jobs, which Maven Central rarely refuses.
-    required: false
-    default: 'true'
 
 runs:
   using: composite
@@ -100,7 +93,6 @@ runs:
     # on end, or answered "not found" for a release it has. The launcher reads ~/.sbt/repositories itself;
     # sbt.override.build.repos has every build, and the build of its project/ plugins, use that list too.
     - name: Download from Google's mirror of Maven Central first
-      if: inputs.maven-central-mirror == 'true'
       shell: bash
       run: |
         mkdir -p ~/.sbt

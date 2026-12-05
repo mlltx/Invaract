@@ -46,8 +46,6 @@ jobs:
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
-        with:
-          maven-central-mirror: 'false'  # published jars are built from Maven Central's own files
 
       # contract and ir have no dependency on each other; fingerprint needs
       # ir; verification-core needs those three; spark-adapter needs all four (see dev/build's comments for the
