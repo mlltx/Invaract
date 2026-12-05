@@ -52,11 +52,13 @@ jobs:
       # JDK, sbt (which ubuntu-latest and macos-latest do not ship), its dependency cache, and
       # `sbt` retried when Maven Central rate-limits a download (not on Windows)
       - name: Set up JDK ${{ matrix.java-version }} and sbt
+        id: setup
         uses: ./.github/actions/setup-jdk-sbt
         with:
           java-version: ${{ matrix.java-version }}
-          # this OS's JDK 21 leg builds and tests every module: it saves the dependency cache every other job restores
-          save-cache: ${{ matrix.java-version == '21' }}
+          # each leg saves its OS and JDK's dependency cache, which every other job on them restores;
+          # the last step below fills it with every module's dependencies
+          save-cache: 'true'
 
       # Run from inside a module directory, not the repo root: the sbt
       # launcher picks its actual sbt version from project/build.properties
@@ -211,6 +213,21 @@ jobs:
         with:
           name: reports-${{ matrix.os }}-java${{ matrix.java-version }}
           path: demo/output/*.json
+
+      # The dependency cache this leg saves is the one every other job on its OS and JDK restores, so it
+      # holds every module's dependencies, not only those of the modules built above: a job that had to
+      # fetch its own (notification-kafka's, lineage-crosscheck's) from Maven Central on every run was
+      # refused one file (HTTP 429) for minutes on end. Only when no cache matched this leg's exact key,
+      # which is when a new one is saved. A module that cannot resolve on this JDK is passed over.
+      - name: Resolve every module's dependencies into the cache this job saves
+        if: steps.setup.outputs.sbt-cache-hit != 'true'
+        shell: bash
+        run: |
+          for module in $(jq -r '.modules[].name' modules.json | tr -d '\r'); do
+            echo "::group::$module"
+            (cd "$module" && sbt -batch update Test/update) || echo "::notice::$module's dependencies did not resolve on Java ${{ matrix.java-version }}; the cache goes without them"
+            echo "::endgroup::"
+          done
 
   docker-regression:
     name: Contract regression pack (Docker)
