@@ -61,7 +61,7 @@ runs:
           ~/.cache/coursier
           ~/Library/Caches/Coursier
           ~/AppData/Local/Coursier/Cache
-        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
+        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '.github/sbt/repositories') }}
         restore-keys: |
           ${{ steps.sbt-cache.outputs.prefix }}
           ${{ steps.sbt-cache.outputs.any }}
@@ -79,7 +79,7 @@ runs:
           ~/.cache/coursier
           ~/Library/Caches/Coursier
           ~/AppData/Local/Coursier/Cache
-        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala') }}
+        key: ${{ steps.sbt-cache.outputs.prefix }}${{ hashFiles('**/*.sbt', '**/project/build.properties', '**/project/**.scala', '.github/sbt/repositories') }}
         restore-keys: |
           ${{ steps.sbt-cache.outputs.prefix }}
           ${{ steps.sbt-cache.outputs.any }}
@@ -87,6 +87,17 @@ runs:
 
     - name: Set up sbt
       uses: sbt/setup-sbt@v1
+
+    # Every build downloads from Google's mirror of Maven Central first (.github/sbt/repositories): Maven Central
+    # rate-limits the many runners a pull request starts at once, and has refused one file to every attempt for minutes
+    # on end, or answered "not found" for a release it has. The launcher reads ~/.sbt/repositories itself;
+    # sbt.override.build.repos has every build, and the build of its project/ plugins, use that list too.
+    - name: Download from Google's mirror of Maven Central first
+      shell: bash
+      run: |
+        mkdir -p ~/.sbt
+        cp "$GITHUB_WORKSPACE/.github/sbt/repositories" ~/.sbt/repositories
+        echo "SBT_OPTS=${SBT_OPTS:+$SBT_OPTS }-Dsbt.override.build.repos=true" >> "$GITHUB_ENV"
 
     # not on Windows, where a symlinked shell script ahead of sbt.bat on PATH is not what every shell runs
     - name: Run sbt again when a repository refuses a download

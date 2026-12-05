@@ -39,6 +39,9 @@ ENV PATH="${SPARK_HOME}/bin:${PATH}"
 # invalidate the cached Spark download
 COPY --chmod=755 .github/scripts/sbt-retry /usr/local/bin/sbt
 ENV INVARACT_REAL_SBT=/usr/local/share/sbt/bin/sbt
+# Google's mirror of Maven Central first, as in CI (.github/actions/setup-jdk-sbt)
+COPY .github/sbt/repositories /root/.sbt/repositories
+ENV SBT_OPTS=-Dsbt.override.build.repos=true
 
 WORKDIR /workspace
 COPY . .
