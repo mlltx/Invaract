@@ -64,8 +64,10 @@ class VerificationPipelineSpec extends AnyFunSuite {
       output: LogicalSchema = goodOutput,
       rowMutation: Option[MutationClassification] = None,
       boundaries: Set[String] = Set.empty,
-      notes: List[String] = Nil
-  ) = CheckedWrite(plan, List(orders -> inputSchema.toLogical), output, caseSensitive = false, rowMutation, boundaries, notes)
+      notes: List[String] = Nil,
+      configuration: Option[Set[String]] = None
+  ) = CheckedWrite(plan, List(orders -> inputSchema.toLogical), output, caseSensitive = false, rowMutation, boundaries, notes,
+    configuration = configuration)
 
   private def validationEvents(sink: TestNotificationSink): List[ContractValidationEvent] =
     sink.events.collect { case e: ContractValidationEvent => e }
@@ -452,6 +454,23 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(fp.outputs.nonEmpty)
     assert(ex.getMessage.contains("  outputs:\n"))
     fp.outputs.foreach { case (name, output) => assert(ex.getMessage.contains(s"    $name: ${output.combined.value}\n"), name) }
+  }
+
+  test("computeFingerprint: the configuration the adapter reports is fingerprinted, and named in the explanation") {
+    def message(configuration: Option[Set[String]]) = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols(), configuration = configuration), VerificationOptions(computeFingerprint = true))
+    }
+    val ex = message(Some(Set("timeZoneId=UTC", "evalMode=ANSI")))
+    val c = ex.result.fingerprints.get.configuration.get
+    assert(c.settings == List("evalMode=ANSI", "timeZoneId=UTC"))
+    assert(ex.getMessage.contains(s"  configuration: ${c.fingerprint.value} (evalMode=ANSI, timeZoneId=UTC)\n"))
+    val none = message(Some(Set.empty))
+    assert(none.getMessage.contains(s"  configuration: ${none.result.fingerprints.get.configuration.get.fingerprint.value} (no setting)\n"))
+    val unreported = message(None)
+    assert(unreported.result.fingerprints.get.configuration.isEmpty && !unreported.getMessage.contains("configuration:"))
+    val sink = new TestNotificationSink
+    VerificationPipeline.verifyWrite(contract, checked(configuration = Some(Set("evalMode=LEGACY"))), VerificationOptions(computeFingerprint = true), Some(sink))
+    assert(validationEvents(sink).head.fingerprints.get.configuration.get.settings == List("evalMode=LEGACY"), "published as computed")
   }
 
   test("computeFingerprint: an adapter that declares fingerprints unsupported publishes none, and the write still goes on") {

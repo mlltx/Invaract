@@ -52,7 +52,8 @@ class TransformationFingerprinterSpec extends AnyFunSuite {
     assert(outputMap("expression") == fp.outputs("value").expression.toMap)
 
     val topMap = fp.toMap
-    assert(topMap.keySet == Set("version", "overall", "logic", "inputs", "outputs", "rowMutation"))
+    assert(topMap.keySet == Set("version", "overall", "logic", "configuration", "inputs", "outputs", "rowMutation"))
+    assert(topMap("configuration") == None, "no configuration reported")
     assert(topMap("version") == fp.version)
     assert(topMap("rowMutation") == None)
     assert(topMap("logic") == fp.logic.map(_.toMap) && fp.logic.isDefined)
@@ -396,5 +397,26 @@ class TransformationFingerprinterSpec extends AnyFunSuite {
     val rowMutationNode = Canonicalizer.canonicalizeRowMutation(mutation, scope)
     val expected = FingerprintHasher.hash(CTag("Transformation", List(planNode, rowMutationNode)))
     assert(TransformationFingerprinter.fingerprint(plan, Some(mutation)).overall == expected)
+  }
+
+  test("configuration: none unless the adapter reports one; the settings sorted, their hash whatever their order") {
+    val plan = customerValuesPlan(BigDecimal("1.20"))
+    val without = TransformationFingerprinter.fingerprint(plan)
+    assert(without.configuration.isEmpty && TransformationFingerprinter.fingerprint(plan, None, None).configuration.isEmpty)
+    val one = TransformationFingerprinter.fingerprint(plan, None, Some(Set("timeZoneId=UTC", "evalMode=ANSI")))
+    val other = TransformationFingerprinter.fingerprint(plan, None, Some(Set("evalMode=ANSI", "timeZoneId=UTC")))
+    assert(one.configuration.get.settings == List("evalMode=ANSI", "timeZoneId=UTC"))
+    assert(one.configuration == other.configuration)
+    assert(one.configuration.get.fingerprint == FingerprintHasher.hash(CTag("Configuration",
+      List(CanonicalNode.stringLeaf("evalMode=ANSI"), CanonicalNode.stringLeaf("timeZoneId=UTC")))))
+    assert(one.configuration.get.fingerprint.version == FingerprintHasher.CurrentVersion)
+    val none = TransformationFingerprinter.fingerprint(plan, None, Some(Set.empty))
+    assert(none.configuration.get.settings.isEmpty, "a job no setting changes: reported, and empty")
+    assert(none.configuration.get.fingerprint == FingerprintHasher.hash(CTag("Configuration", Nil)))
+    val legacy = TransformationFingerprinter.fingerprint(plan, None, Some(Set("evalMode=LEGACY", "timeZoneId=UTC")))
+    assert(legacy.configuration != one.configuration && legacy.configuration != none.configuration)
+    assert(legacy.copy(configuration = None) == without && one.copy(configuration = None) == without,
+      "the configuration moves nothing else: not overall, logic, inputs or outputs")
+    assert(one.toMap("configuration") == Some(one.configuration.get.fingerprint.toMap + ("settings" -> List("evalMode=ANSI", "timeZoneId=UTC"))))
   }
 }

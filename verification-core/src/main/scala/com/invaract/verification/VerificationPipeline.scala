@@ -65,7 +65,10 @@ final case class CheckedWrite(
     lineagePlan: Option[ir.Plan] = None,
     // false when another write the adapter checks names this one's output better, and publishes its lineage: Spark's
     // CREATE TABLE AS SELECT into a catalog that places the table, which Spark fills with an append that knows where
-    publishLineage: Boolean = true
+    publishLineage: Boolean = true,
+    // the configuration the plan's results depend on, each setting `name=value` (`evalMode=ANSI`), as the adapter reports
+    // it, for the configuration fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 17); `None` when it does not
+    configuration: Option[Set[String]] = None
 )
 
 /** How a write lays out its data: the columns it partitions by, in order (empty when it does not partition), and what an
@@ -223,7 +226,7 @@ object VerificationPipeline {
         // happened upstream of the boundary - so it is logged once per check,
         // at WARN, rather than left for a reader of the hash alone to discover.
         fingerprintCaveat(unresolvedBoundaryTypes(planFacts.unknownPlans, checked.lineageBoundaryTypes), checked.resolutionNotes).foreach(logger.warn)
-        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation))
+        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration))
       } else None
 
     // See VerificationOptions.staticDataQuality's own doc and
@@ -607,6 +610,9 @@ object VerificationPipeline {
     sb.append(s"\nFingerprints (v${fingerprints.version}, ${fingerprints.overall.algorithm}):\n")
     sb.append(s"  overall: ${fingerprints.overall.value}\n")
     fingerprints.logic.foreach(l => sb.append(s"  logic: ${l.value}\n"))
+    fingerprints.configuration.foreach { c =>
+      sb.append(s"  configuration: ${c.fingerprint.value}" + (if (c.settings.isEmpty) " (no setting)" else c.settings.mkString(" (", ", ", ")")) + "\n")
+    }
     if (fingerprints.outputs.nonEmpty) {
       sb.append("  outputs:\n")
       fingerprints.outputs.toList.sortBy(_._1).foreach { case (name, output) =>

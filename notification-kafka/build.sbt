@@ -112,3 +112,12 @@ assembly / assemblyMergeStrategy := {
 // for the same reason they aren't for plugin/runner - real example-based
 // tests against Kafka's own MockProducer are the bar instead (see
 // KafkaNotificationSinkSpec).
+
+// com.github.luben:zstd-jni: kafka-clients 3.9.2 declares 1.5.6-4 (runtime scope, for compression.type=zstd), and
+// Maven Central's CDN answers HTTP 429 for that one jar to every client, for hours (checked from CI and from a
+// separate network on 2026-12-05; 1.5.6-6 and 1.5.6-10 too, while 1.5.6-5, 1.5.6-8 and 1.5.7-x download), so this
+// module could not be built at all. 1.5.6-5 is the same zstd release (1.5.6) in the next build of its JNI binding:
+// the same com.github.luben.zstd classes kafka-clients' ZstdFactory uses. If 1.5.6-5 ever stops resolving, pick
+// another build that does rather than assuming this one is special (the same rule CLAUDE.md gives for the
+// scoverage plugin's pin).
+dependencyOverrides += "com.github.luben" % "zstd-jni" % "1.5.6-5"

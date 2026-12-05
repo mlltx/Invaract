@@ -87,6 +87,7 @@ How to correct it:
 Fingerprints (v5, SHA-256):
   overall: 7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b
   logic: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
+  configuration: 26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d (evalMode=LEGACY)
   outputs:
     customer_id: d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549
     value: fb215b585bfe17ec620bd49cb9d5f6d115973c6326301199dfdd432ede138cf4
@@ -100,7 +101,7 @@ Only each output's combined hash is printed, to keep the message readable — se
 a passing check's fingerprint is exactly the baseline a later comparison needs:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 5, "overall": {"version": 5, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 5, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 5, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 5, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
+{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 5, "overall": {"version": 5, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 5, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "configuration": {"version": 5, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 5, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 5, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
 ```
 
 **Programmatically**, on the `VerificationResult` itself — useful if you're calling
@@ -124,6 +125,7 @@ can be localized to a specific column, not just detected somewhere in the whole 
 | --- | --- |
 | `overall` | Did *anything* about this transformation change — including which datasets it reads and writes, and things that don't belong to any single output, like the write's format or save mode? |
 | `logic` | Did the transformation's *code* change? `overall` without the datasets: each read is its place among the job's reads, and the write names no location. The same job run against a development and a production environment, or against each day's partition, has the same `logic` and a different `overall`. |
+| `configuration` | Did the *settings its results depend on* change? The settings Spark resolved into the job's expressions that change what they return, listed (`settings`) and hashed: `evalMode=ANSI` or `LEGACY` (ANSI mode), `timeZoneId=...` (the session time zone, only where an expression depends on it), `failOnError`, `legacySizeOfNull`. A job no setting affects has none. Not part of `overall` or `logic`, which describe the code. |
 | `inputs` | Which physical datasets does this transformation read, and how many times (keyed `"<location>#<occurrence>"`, so a self-join's two reads of the same table never collapse into one entry)? |
 | `outputs(name).expression` | Did this column's own computation change, syntactically — including what its value depends on besides its own expression: an aggregate's `GROUP BY` keys, a window function's `PARTITION BY`, `ORDER BY` and frame, every branch of a `UNION` it comes from? |
 | `outputs(name).lineage` | Did this column's *resolved* dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)? |
@@ -148,6 +150,39 @@ environment's bucket, a renamed folder) has a different `overall` and `inputs`, 
 `logic` and each output's `expression` and `combined` are unchanged if only the location moved.
 To tell whether a job's code changed between environments or days, compare `logic`.
 
+## Tell a configuration change from a code change
+
+Some Spark settings change what the same code returns. With ANSI mode off,
+`cast('abc' as int)` is null and an integer overflow wraps around; with it on, both fail the
+job (Spark 4.0 turns ANSI mode on by default). The session time zone, which is the driver
+machine's own unless `spark.sql.session.timeZone` sets it, moves what `hour(ts)`,
+`to_date(ts)` and a string read as a timestamp return. When one of these changes, the job's
+`logic` does not: its code is the same.
+
+`configuration` records the settings a job's results depend on, read from the expressions
+Spark resolved them into, so it changes only for a job a setting affects:
+
+| Job | `configuration.settings` |
+| --- | --- |
+| a plain selection of columns | none, whatever the session |
+| arithmetic, `sum`, a cast that can fail | `evalMode=LEGACY`, or `evalMode=ANSI` with ANSI mode on |
+| `hour(ts)`, a string cast to a timestamp | also `timeZoneId=...`, the session's |
+| `element_at` | also `failOnError=true` with ANSI mode on |
+| `try_cast`, `try_add` | none: a `try_` function is the job's code |
+
+So when a job's output changes:
+
+- `logic` the same, `configuration` different: a setting changed, and `settings` says which.
+  A platform-wide change (turning ANSI mode on, moving drivers to another time zone, upgrading
+  to a Spark with other defaults) shows up as exactly the jobs it affects.
+- `logic` different: the code changed.
+- Both the same: neither; look at the data it read.
+
+A development and a production environment whose settings differ show up the same way: the
+same `logic`, another `configuration`. `configuration` is computed with the rest of the
+fingerprint (`spark.invaract.computeFingerprint=true`), and published with it: in the
+exception message, the validation event and the [OpenLineage facet](/guides/openlineage/).
+
 ## What this can and cannot detect
 
 This hashes the transformation's *definition* as Invaract's translation layer represents
@@ -159,9 +194,12 @@ it — never a runtime value, and never anything outside that representation:
   character, `approx_count_distinct`'s accuracy, a time window's durations), a cast's full
   type (`decimal(18,2)` vs `decimal(10,4)`) and `try_cast` vs `cast`, a window's frame
   (`ROWS BETWEEN 1 PRECEDING ...`), and a `sample()`'s fraction.
-- **The session's configuration is not part of the fingerprint.** ANSI mode
-  (`spark.sql.ansi.enabled`), the session time zone and Spark's legacy flags change what some
-  expressions return, but the same code under another configuration fingerprints the same.
+- **The session's configuration is its own level, `configuration`, not part of `overall` or
+  `logic`.** ANSI mode (`spark.sql.ansi.enabled`), the session time zone and Spark's legacy
+  flags change what some expressions return; the same code under another configuration has
+  the same `logic` and another `configuration` (see "Tell a configuration change from a code
+  change" below). Settings that only change how a write lays out its files (Parquet's
+  compression, its datetime rebase mode) are in neither.
 - **A column's own fingerprint covers how each value is computed, not which rows there are.**
   A filter, a join's type, a sample or a de-duplication changes `overall` and `logic`, not the
   `combined` of a column it does not compute. To tell whether a column's values could have

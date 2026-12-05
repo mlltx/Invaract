@@ -166,7 +166,8 @@ coverageHighlighting := true
 
 // Deliberate break (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Hardening review"): TransformationFingerprint gained
 // `logic` (the fingerprint of the same code whatever datasets it reads and writes), the last parameter, defaulted, so
-// source that builds one compiles unchanged; the generated apply/copy/constructor take one more argument.
+// source that builds one compiles unchanged; the generated apply/copy/constructor take one more argument. The same for
+// `configuration` after it (section 17: the settings the results depend on), likewise last and defaulted.
 mimaBinaryIssueFilters ++= {
   import com.typesafe.tools.mima.core._
   Seq(

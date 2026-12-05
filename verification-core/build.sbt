@@ -192,6 +192,9 @@ mimaBinaryIssueFilters ++= Seq(
   // Deliberate break, MERGE lineage: CheckedWrite also gained a trailing `lineagePlan` (the plan column lineage is
   // traced through when it is not the checked one: a MERGE's clauses, docs/OPENLINEAGE.md section 11), covered by the
   // same filters above.
+  // Deliberate break, the configuration fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 17): CheckedWrite
+  // gained a trailing `configuration` (the settings the adapter reports the plan's results depend on), covered by the
+  // same filters above.
   // Deliberate break, partitioned outputs (capability check.partitioning): CheckedWrite gained a trailing `partitioning`
   // (covered by its filters above) and ContractInference's InferredWrite one too, so a dry run's draft records the keys.
   // InferredWrite is private[invaract]; nothing outside this repository builds one.

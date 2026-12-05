@@ -188,7 +188,7 @@ private[sparkadapter] final class DryRunReporter(
       val mutation = RowMutationSupport.classify(inferred.plan).collect {
         case RowMutationSupport.Classification.Extracted(_, m) => m
       }
-      TransformationFingerprinter.fingerprint(inferred.translated.plan, mutation)
+      TransformationFingerprinter.fingerprint(inferred.translated.plan, mutation, Some(ExpressionParameters.configurationOf(inferred.plan)))
     }.toOption
 
   private def eventOf(

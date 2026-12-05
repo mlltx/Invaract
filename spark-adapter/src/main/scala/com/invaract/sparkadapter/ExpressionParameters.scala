@@ -4,7 +4,8 @@
 package com.invaract.sparkadapter
 
 import com.invaract.ir
-import org.apache.spark.sql.catalyst.expressions.Expression
+import org.apache.spark.sql.catalyst.expressions.{Cast, Expression}
+import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.types.DataType
 
 /** What a Spark expression is written with besides its child expressions: `first(x, ignoreNulls = true)`'s
@@ -14,7 +15,8 @@ import org.apache.spark.sql.types.DataType
   * arguments as a `parameter` literal (`ignoreNulls=true`), which no lineage or property analysis reads, or to an
   * `ir.AggregateCall`'s name (`FIRST[ignoreNulls=true]`).
   *
-  * The rest are left out on purpose (`Excluded`, each with why): settings of the session (a time zone, ANSI mode),
+  * The rest are left out of the translation on purpose (`Excluded`, each with why): settings of the session (a time
+  * zone, ANSI mode; `configurationOf` records these for the configuration fingerprint instead),
   * Spark's internal bookkeeping, and seeds drawn at random per run. `ExpressionParametersSpec` sweeps every function
   * Spark registers and fails on a parameter in neither list, so one a new Spark version adds is decided, not dropped.
   */
@@ -56,6 +58,39 @@ private[sparkadapter] object ExpressionParameters {
     "hideSeed" -> "rand()/randn(): whether the seed is shown, not what it is",
     "branches" -> "CASE WHEN's branches are its child expressions, translated as such"
   )
+
+  /** The excluded parameters a session's configuration sets: what `configurationOf` records. */
+  val Configuration: Set[String] = Set("timeZoneId", "failOnError", "ansiEnabled", "evalMode", "nullOnDivideByZero",
+    "legacySizeOfNull", "legacyNegativeIndex", "allowNullComparisonResult", "useStringTypeWhenEmpty",
+    "followThreeValuedLogic", "chunkBase64")
+
+  /** The configuration `plan`'s results depend on (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 17): each setting
+    * Spark resolved into one of its expressions, subqueries' included, that changes what the expression returns,
+    * `name=value` (`evalMode=ANSI`, `timeZoneId=Asia/Tokyo`). A plan with no such expression depends on none. */
+  def configurationOf(plan: LogicalPlan): Set[String] =
+    plan.collectWithSubqueries { case node => node.expressions.flatMap(_.collect { case e => settingsOf(e) }.flatten) }.flatten.toSet
+
+  /** `e`'s own settings, without its children's: those of `Configuration` it was resolved with and that change its
+    * result. A cast's time zone only when it needs one (to or from a timestamp: `Cast.needsTimeZone`; Spark gives every
+    * cast one), and its ANSI mode only when it can fail (not a cast Spark can always make, `Cast.canUpCast`); the type an
+    * empty `array()` or `map()` takes only for an empty one. An
+    * evaluation mode of `TRY` is the job's code (`try_cast`, `try_add`), not its configuration. An unresolved setting
+    * (`None`) is none. */
+  private[sparkadapter] def settingsOf(e: Expression): List[String] =
+    parameterNames(e.getClass) match {
+      case Some(ns) if ns.size == e.productArity =>
+        ns.zip(e.productIterator.toList).collect { case (n, v) if Configuration(n) && counts(e, n, v) => s"$n=${render(v)}" }
+      case _ => Nil
+    }
+
+  private def counts(e: Expression, name: String, value: Any): Boolean = (e, name, value) match {
+    case (_, _, None)                    => false
+    case (_, "evalMode", v) if String.valueOf(v) == "TRY" => false
+    case (c: Cast, "timeZoneId", _)      => c.needsTimeZone
+    case (c: Cast, "evalMode", _)        => !Cast.canUpCast(c.child.dataType, c.dataType)
+    case (_, "useStringTypeWhenEmpty", _) => e.children.isEmpty // the type of an empty array() or map() only
+    case _                               => true
+  }
 
   private val mirror = scala.reflect.runtime.universe.runtimeMirror(getClass.getClassLoader)
   private val names = new java.util.concurrent.ConcurrentHashMap[Class[_], Option[List[String]]]
