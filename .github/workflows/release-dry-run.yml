@@ -31,6 +31,8 @@ jobs:
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
+        with:
+          maven-central-mirror: 'false'  # as release.yml, which this rehearses
 
       # A key that exists only for this run. Loopback pinentry lets gpg take the passphrase from the
       # environment, which is how sbt-pgp supplies it in release.yml too.
