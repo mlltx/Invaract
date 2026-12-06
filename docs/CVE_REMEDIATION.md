@@ -2194,6 +2194,72 @@ version (`2.1.2`), no evictions. A real `sbt test` run: 348 passed, 0
 failed, 26 canceled (the same working-as-intended cancellations as every
 prior run on this module).
 
+## 7ae. `lineage-crosscheck`'s first pass, and Kafka 3.4.1 → 3.9.2 in it and `spark-adapter`
+
+`lineage-crosscheck` (not published; its whole classpath is test scope, §2 bucket 3) had never had a pass, and resolved
+every vulnerable version `spark-adapter` had already fixed, because it builds the same Spark/Hive/Delta/Iceberg/Kafka
+tree without any of `spark-adapter`'s pins. The Dependabot alerts against `lineage-crosscheck/build.sbt`:
+
+| Artifact | Before | After | How |
+|---|---|---|---|
+| `org.apache.kafka:kafka_2.12` (2 alerts, fixed 3.9.1) | 3.4.1 | 3.9.2 | direct dependency upgraded |
+| `org.apache.kafka:kafka-clients` (CVE-2026-33558, fixed 3.9.2) | 3.4.1 | 3.9.2 | follows `kafka_2.12` (wins eviction over `spark-sql-kafka`'s 3.4.1) |
+| `org.apache.zookeeper:zookeeper` (fixed 3.7.2) | 3.6.4 | 3.9.5 | `spark-adapter`'s pin |
+| `com.google.protobuf:protobuf-java` (CVE-2024-7254, fixed 3.25.5) | 3.19.6 | 3.25.5 | `spark-adapter`'s pin |
+| `io.netty:netty-codec-http` (19 alerts, fixed 4.1.137.Final) | 4.1.96.Final | 4.1.137.Final | `spark-adapter`'s pin, all 16 `io.netty` artifacts together |
+| `org.apache.thrift:libthrift` (5 alerts, fixed 0.24.0) | 0.12.0 | 0.24.0 | `spark-adapter`'s pin, with its `TFramedTransport` shim (§7m) copied into this module's test sources |
+| `com.fasterxml.jackson.core:jackson-core` (3 alerts, fixed 2.18.11) | 2.15.2 | 2.18.11 | `spark-adapter`'s pin (core/databind/annotations/module-scala together) |
+| `org.lz4:lz4-java` | 1.8.0 | excluded; `at.yawk.lz4:lz4-java` 1.11.4 | `spark-adapter`'s fork switch (§7b) |
+
+**Copied first, as a set.** Rather than re-derive each fix, the module takes every pin `spark-adapter/build.sbt` holds
+for the same tree (the table above, plus Arrow 17.0.0 — Netty 4.1.137 needs it — Guava, snappy-java, aircompressor,
+commons-lang3, log4j, Derby 10.17.1.0 on Java 21 with `derbytools`, and the `jackson-mapper-asl`/`httpclient5`/
+`httpcore5` exclusions). Two were not copied, because this classpath already resolved a newer fixed release: Avro
+(1.11.5, against the pin's 1.11.4) and Ivy (2.5.3, against 2.5.2). The comment in `lineage-crosscheck/build.sbt` points
+at `spark-adapter/build.sbt` for each CVE's detail rather than repeating it; the two should move together.
+
+**Kafka: the direct dependency, upgraded first.** Only `kafka_2.12` (the in-process test broker) is declared here;
+`kafka-clients` comes through it and through `spark-sql-kafka-0-10`. 3.9.2 is the newest `kafka_2.12` there is: Kafka 4
+publishes no Scala 2.12 build and drops ZooKeeper mode. Upgrading it lifts `kafka-clients` to 3.9.2 too, so no pin was
+needed for the client. `spark-adapter` declared the same `kafka_2.12` 3.4.1 (it had the same alerts) and moved with it.
+
+**A real incompatibility, found by running the corpus, not by resolution.** The classpath resolved cleanly, and the first
+run aborted `LineageCrossCheckSpec` at its first Kafka job: `IllegalAccessError: failed to access class
+org.apache.kafka.common.utils.SystemTime from class org.apache.spark.sql.kafka010.KafkaTestUtils`. Spark 3.5's
+`KafkaTestUtils` (the broker in `spark-sql-kafka-0-10`'s test jar, which both modules used) is compiled to call `new
+SystemTime()`; Kafka 3.9 made that class package-private, behind `Time.SYSTEM` (checked with `javap`: public with a
+public constructor in 3.7.2, package-private in 3.9.2). No 3.5 connector build is compiled against a newer Kafka, so it
+cannot run on any Kafka that has these fixes. Both modules now use `KafkaTestBroker` (test sources, one copy in each):
+an embedded ZooKeeper and one `KafkaServer` in ZooKeeper mode on free ports, through Kafka's and ZooKeeper's public
+server API, with the five calls the tests made (`setup`, `createTopic`, `sendMessages`, `brokerAddress`, `teardown`).
+The connector's test jar is no longer a dependency of either module, and neither is the explicit
+`com.yammer.metrics:metrics-core` 2.2.0, which `kafka_2.12` 3.9.2's POM now declares itself.
+
+**One pin with no CVE.** `kafka-clients` 3.9.2 asks for `zstd-jni` 1.5.6-4, which Maven Central's CDN refuses to serve
+(`notification-kafka`'s comment, 2026-12-05); both modules pin 1.5.6-5, as `notification-kafka` does. Here it replaces
+Spark's own 1.5.5-4, so Spark's zstd codec runs on it as well as Kafka's.
+
+**New tests, for what the upgrade changes that nothing tested** (`spark-adapter`):
+
+- `KafkaConnectorSpec`, "a write compressed with each codec Kafka offers reads back whole": a write under a contract with
+  `kafka.compression.type` gzip, snappy, lz4 and zstd, each read back through the broker, and an unknown codec failing
+  the write (so the option provably reaches the producer). Kafka 3.9.2's codecs run on the lz4 fork, `zstd-jni` and
+  snappy-java this build pins; no other test compressed a record.
+- `ZstdCodecSpec`: a shuffle and a broadcast with `spark.io.compression.codec=zstd`, and a Parquet file written with
+  zstd, on the new `zstd-jni` (Spark's default codecs are lz4 and snappy, so nothing else reached it).
+
+`lineage-crosscheck` takes no copy of these: its corpus compresses no Kafka record and sets no zstd codec, and its
+versions of all three libraries are `spark-adapter`'s.
+
+**Verified.** `lineage-crosscheck`: before any change, 139 passed, 0 failed, 13 canceled (the PySpark jobs, which need
+`INVARACT_CROSSCHECK_PYTHON`); after, the same 139 passed, with every baseline (`crosscheck-baseline.txt`,
+`fingerprint-baseline.txt`) and the generated docs-site page unchanged; and `PySparkCrossCheckSpec`, run with a Python
+holding `python/requirements.txt` and Java 17, 13 passed. `spark-adapter`: `KafkaConnectorSpec` (15) and
+`ZstdCodecSpec` (2) pass; the full suite: still to run at the time of writing. Each classpath was checked to resolve exactly the
+fixed versions (`export Test/fullClasspath`, before and after).
+
+**Reachability:** test scope in both modules; nothing here reaches a published jar.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2430,6 +2496,9 @@ prior run on this module).
       on a fourth `dependencyTree` run. Confirmed via `dependencyTree`
       (all seven single-version, no evictions) and a real `sbt test` run
       (348 passed, 0 failed, 26 canceled).
+- [x] `lineage-crosscheck`'s first pass, and Kafka 3.4.1 → 3.9.2 there and in `spark-adapter` — see §7ae: the module
+      copies `spark-adapter`'s pins; Spark 3.5's `KafkaTestUtils` cannot run on Kafka 3.9, so both modules use their own
+      `KafkaTestBroker`; new tests for Kafka's record compression codecs and Spark's zstd codec.
 - [ ] Walk the rest of the Scala/Maven bucket per §4's manual workflow,
       batched per §5 — one coordinate (or tightly-related group, per §7a's
       Netty→Arrow→Jackson chain) at a time, real test suite run after
