@@ -137,6 +137,30 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(reads(SparkPlanAdapter.translate(pattern.head._1).plan) == List(at("ord.*")), "a pattern, as the job wrote it")
   }
 
+  // Kafka's record compression runs in kafka-clients on libraries this build pins (the at.yawk.lz4 fork, zstd-jni,
+  // snappy-java; docs/CVE_REMEDIATION.md 7ae): the producer compresses each batch, the broker validates it, the consumer
+  // decompresses it. Nothing else here compresses a record, so a pin kafka-clients could not use would pass every other
+  // test.
+  test("a write compressed with each codec Kafka offers reads back whole, and is checked as any other write") {
+    val sent = read("subscribe" -> "orders").select(col("value").cast("string")).collect().map(_.getString(0)).sorted
+    assert(sent.length == 2)
+    Seq("gzip", "snappy", "lz4", "zstd").foreach { codec =>
+      val topic = s"compressed-$codec"
+      broker.createTopic(topic, 1)
+      enforcing(contract("orders", at(topic))) {
+        read("subscribe" -> "orders").select("key", "value").write.format("kafka")
+          .option("kafka.bootstrap.servers", servers).option("kafka.compression.type", codec).option("topic", topic).save()
+      }
+      val back = read("subscribe" -> topic).select(col("value").cast("string")).collect().map(_.getString(0)).sorted
+      assert(back.toSeq == sent.toSeq, codec)
+    }
+    // the option reaches the producer: a codec Kafka does not know fails the write instead of being ignored
+    broker.createTopic("compressed-none", 1)
+    assert(scala.util.Try(read("subscribe" -> "orders").select("value").write.format("kafka")
+      .option("kafka.bootstrap.servers", servers).option("kafka.compression.type", "no-such-codec")
+      .option("topic", "compressed-none").save()).isFailure)
+  }
+
   test("PASS: a contract that declares the topics, by name alone or with their servers") {
     enforcing(contract("orders", at("out"))) {
       read("subscribe" -> "orders").select("key", "value").write.format("kafka")

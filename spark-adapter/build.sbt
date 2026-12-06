@@ -370,7 +370,12 @@ libraryDependencies ++= Seq(
   // reads a Kafka relation's options by reflection and has no compile-time dependency on the connector.
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
-  "org.apache.kafka" %% "kafka" % "3.4.1" % "test",
+  // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and ZooKeeper mode, which
+  // KafkaTestUtils' broker runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over
+  // spark-sql-kafka's 3.4.1, kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and
+  // beam-adapter already use). KafkaConnectorSpec reads and writes through this broker and client
+  // (docs/CVE_REMEDIATION.md 7ae).
+  "org.apache.kafka" %% "kafka" % "3.9.2" % "test",
   "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test", // the broker's metrics; not a transitive dependency of kafka
   // JDBC drivers for JdbcDatabasesSpec, which reads and writes a real PostgreSQL, MySQL, SQL Server and Oracle when
   // CI's jdbc-databases job starts them (INVARACT_TEST_POSTGRES_URL, _MYSQL_URL, _SQLSERVER_URL, _ORACLE_URL) and
@@ -876,7 +881,11 @@ dependencyOverrides ++= Seq(
   "org.apache.logging.log4j" % "log4j-core" % "2.25.5",
   "org.apache.logging.log4j" % "log4j-api" % "2.25.5",
   "org.apache.logging.log4j" % "log4j-1.2-api" % "2.25.5",
-  "org.apache.logging.log4j" % "log4j-slf4j2-impl" % "2.25.5"
+  "org.apache.logging.log4j" % "log4j-slf4j2-impl" % "2.25.5",
+  // Not a CVE: kafka-clients 3.9.2 (the Kafka test broker's, above) asks for zstd-jni 1.5.6-4, which Maven Central's
+  // CDN refuses to serve; 1.5.6-5 is the same zstd release in the next build of its JNI binding (the same pin, and
+  // reason, as notification-kafka/build.sbt). It replaces Spark's own 1.5.5-4 here, so Spark's zstd codec runs on it.
+  "com.github.luben" % "zstd-jni" % "1.5.6-5"
 )
 
 // NOT overridden, unlike everything above - commons-lang:commons-lang
