@@ -47,12 +47,90 @@ libraryDependencies ++= Seq(
   // it), so a Kafka job runs on any machine without Docker. 3.5.9's connector is not on Maven Central: 3.5.8's runs on it.
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
-  "org.apache.kafka" %% "kafka" % "3.4.1" % "test",
+  // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and ZooKeeper mode, which
+  // KafkaTestUtils' broker runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over
+  // spark-sql-kafka's 3.4.1, kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and
+  // beam-adapter already use). The corpus's four Kafka jobs run against this broker and client.
+  "org.apache.kafka" %% "kafka" % "3.9.2" % "test",
   "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test",
   "com.invaract" %% "invaract-spark-adapter" % "0.11.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test",
-  "org.scalatest" %% "scalatest" % "3.2.18" % "test"
+  "org.scalatest" %% "scalatest" % "3.2.18" % "test",
+  // The maintained fork of the archived org.lz4:lz4-java (excluded below), as spark-adapter, notification-kafka and
+  // beam-adapter pin it: same net.jpountz classes, which Spark's shuffle compression and Kafka's LZ4 codec use.
+  "at.yawk.lz4" % "lz4-java" % "1.11.4" % "test"
+)
+
+// Dependency CVE fixes (docs/CVE_REMEDIATION.md 7ae). This module's test classpath is spark-adapter's (Spark, Hive,
+// Delta, Iceberg, Kafka) plus the two other agents, so it takes the versions spark-adapter/build.sbt already pins and
+// verifies, where each CVE, and why its version is the one chosen, is written down; keep the two in step. Test scope
+// only: nothing here is published. Leaves out spark-adapter's avro and ivy pins: this classpath already resolves
+// newer, fixed releases of both (avro 1.11.5, ivy 2.5.3).
+dependencyOverrides ++= Seq(
+  // Arrow moves with Netty: arrow-memory-netty 12.0.1 cannot run on Netty 4.1.137
+  "org.apache.arrow" % "arrow-vector" % "17.0.0",
+  "org.apache.arrow" % "arrow-memory-core" % "17.0.0",
+  "org.apache.arrow" % "arrow-memory-netty" % "17.0.0",
+  // jackson-core ReDoS and the jackson-databind advisories; jackson-module-scala must match databind's minor version
+  "com.fasterxml.jackson.core" % "jackson-core" % "2.18.11",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.18.11",
+  "com.fasterxml.jackson.core" % "jackson-annotations" % "2.18.11",
+  "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.18.11",
+  // Spark/Hive (curator) and Kafka's broker: 3.6.4 and 3.8.4 -> 3.9.5
+  "org.apache.zookeeper" % "zookeeper" % "3.9.5",
+  // Every io.netty artifact moves together, never partially
+  "io.netty" % "netty-all" % "4.1.137.Final",
+  "io.netty" % "netty-buffer" % "4.1.137.Final",
+  "io.netty" % "netty-codec" % "4.1.137.Final",
+  "io.netty" % "netty-codec-http" % "4.1.137.Final",
+  "io.netty" % "netty-codec-http2" % "4.1.137.Final",
+  "io.netty" % "netty-codec-socks" % "4.1.137.Final",
+  "io.netty" % "netty-common" % "4.1.137.Final",
+  "io.netty" % "netty-handler" % "4.1.137.Final",
+  "io.netty" % "netty-handler-proxy" % "4.1.137.Final",
+  "io.netty" % "netty-resolver" % "4.1.137.Final",
+  "io.netty" % "netty-transport" % "4.1.137.Final",
+  "io.netty" % "netty-transport-classes-epoll" % "4.1.137.Final",
+  "io.netty" % "netty-transport-classes-kqueue" % "4.1.137.Final",
+  "io.netty" % "netty-transport-native-epoll" % "4.1.137.Final",
+  "io.netty" % "netty-transport-native-kqueue" % "4.1.137.Final",
+  "io.netty" % "netty-transport-native-unix-common" % "4.1.137.Final",
+  // Hive 2.3.9's libthrift 0.12.0 -> 0.24.0. Needs the TFramedTransport shim in this module's test sources
+  // (src/test/scala/org/apache/thrift/transport/), and Spark's own javax-namespace servlet/annotation APIs pinned back
+  "org.apache.thrift" % "libthrift" % "0.24.0",
+  "jakarta.servlet" % "jakarta.servlet-api" % "4.0.3",
+  "jakarta.annotation" % "jakarta.annotation-api" % "1.3.5",
+  "io.airlift" % "aircompressor" % "2.0.3",
+  "org.apache.commons" % "commons-lang3" % "3.18.0",
+  "org.xerial.snappy" % "snappy-java" % "1.1.10.12",
+  "com.google.guava" % "guava" % "33.7.2-jre",
+  // Spark's (and Spline's bundle's) 3.19.6 -> 3.25.5, CVE-2024-7254
+  "com.google.protobuf" % "protobuf-java" % "3.25.5",
+  "org.apache.logging.log4j" % "log4j-core" % "2.25.5",
+  "org.apache.logging.log4j" % "log4j-api" % "2.25.5",
+  "org.apache.logging.log4j" % "log4j-1.2-api" % "2.25.5",
+  "org.apache.logging.log4j" % "log4j-slf4j2-impl" % "2.25.5",
+  // Not a CVE: kafka-clients 3.9.2 asks for zstd-jni 1.5.6-4, which Maven Central's CDN refuses to serve (the same pin,
+  // and reason, as notification-kafka/build.sbt)
+  "com.github.luben" % "zstd-jni" % "1.5.6-5"
+)
+
+// Derby 10.14.2.0 -> 10.17.1.0 for the Hive jobs' metastore, as spark-adapter does: 10.17 needs Java 21 (CI runs this
+// module on 21; an older JDK keeps 10.14) and moved EmbeddedDriver into derbytools.
+val runningOnJdk21Plus: Boolean =
+  scala.util.Try(sys.props("java.specification.version").split('.').head.toInt >= 21).getOrElse(false)
+libraryDependencies ++= (if (runningOnJdk21Plus) Seq("org.apache.derby" % "derbytools" % "10.17.1.0" % "test") else Seq.empty)
+dependencyOverrides ++= (if (runningOnJdk21Plus) Seq("org.apache.derby" % "derby" % "10.17.1.0") else Seq.empty)
+
+excludeDependencies ++= Seq(
+  // Jackson 1.x, abandoned with an unfixed CVE, used by nothing that runs here (as in spark-adapter)
+  ExclusionRule("org.codehaus.jackson", "jackson-mapper-asl"),
+  // the archived lz4 coordinate, replaced by at.yawk.lz4 above
+  ExclusionRule("org.lz4", "lz4-java"),
+  // libthrift 0.24.0's HTTP transport only
+  ExclusionRule("org.apache.httpcomponents.client5", "httpclient5"),
+  ExclusionRule("org.apache.httpcomponents.core5", "httpcore5")
 )
 
 // One JVM per run, the corpus in order: each job builds and stops its own SparkSession.
