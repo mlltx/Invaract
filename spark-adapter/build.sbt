@@ -620,7 +620,9 @@ dependencyOverrides ++= Seq(
   // as above - this module runs no ZooKeeper Admin Server and does no
   // config-value logging of its own - but the classpath should still
   // carry the fixed version.
-  "org.apache.zookeeper" % "zookeeper" % "3.9.5",
+  // 3.9.5 -> 3.9.7, the newest 3.9.x. Not 3.10.0, the newest overall: its class files are Java 17's
+  // (major version 61), and CI's test matrix runs this module on Java 11 too.
+  "org.apache.zookeeper" % "zookeeper" % "3.9.7",
   // Netty pinned to a single consistent version across every io.netty
   // artifact this tree resolves (confirmed the full set via
   // `sbt Test/dependencyTree` - `netty-tcnative-*` excluded, since those

@@ -64,7 +64,9 @@ dependencyOverrides ++= Seq(
   // potential credentials at INFO level, fixed 3.9.5) and CVE-2024-51504
   // (Admin Server's IPAuthenticationProvider trusts a spoofable
   // X-Forwarded-For header, fixed 3.9.3). 3.9.5 covers all three.
-  "org.apache.zookeeper" % "zookeeper" % "3.9.5",
+  // 3.9.5 -> 3.9.7, the newest 3.9.x. Not 3.10.0, the newest overall: its class files are Java 17's
+  // (major version 61), and CI's test matrix runs this module on Java 11 too.
+  "org.apache.zookeeper" % "zookeeper" % "3.9.7",
   // Netty pinned to a single consistent version across every io.netty
   // artifact Spark's own tree resolves here (confirmed via
   // `sbt Compile/dependencyTree`) - same coordinate set and reasoning as

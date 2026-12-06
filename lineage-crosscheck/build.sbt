@@ -77,8 +77,8 @@ dependencyOverrides ++= Seq(
   "com.fasterxml.jackson.core" % "jackson-databind" % "2.18.11",
   "com.fasterxml.jackson.core" % "jackson-annotations" % "2.18.11",
   "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.18.11",
-  // Spark/Hive (curator) and Kafka's broker: 3.6.4 and 3.8.4 -> 3.9.5
-  "org.apache.zookeeper" % "zookeeper" % "3.9.5",
+  // Spark/Hive (curator) and Kafka's broker: 3.6.4 and 3.8.4 -> 3.9.7, the newest 3.9.x (not 3.10.0: Java 17 only)
+  "org.apache.zookeeper" % "zookeeper" % "3.9.7",
   // Every io.netty artifact moves together, never partially
   "io.netty" % "netty-all" % "4.1.137.Final",
   "io.netty" % "netty-buffer" % "4.1.137.Final",

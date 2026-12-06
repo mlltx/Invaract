@@ -2204,7 +2204,7 @@ tree without any of `spark-adapter`'s pins. The Dependabot alerts against `linea
 |---|---|---|---|
 | `org.apache.kafka:kafka_2.12` (2 alerts, fixed 3.9.1) | 3.4.1 | 3.9.2 | direct dependency upgraded |
 | `org.apache.kafka:kafka-clients` (CVE-2026-33558, fixed 3.9.2) | 3.4.1 | 3.9.2 | follows `kafka_2.12` (wins eviction over `spark-sql-kafka`'s 3.4.1) |
-| `org.apache.zookeeper:zookeeper` (fixed 3.7.2) | 3.6.4 | 3.9.5 | `spark-adapter`'s pin |
+| `org.apache.zookeeper:zookeeper` (fixed 3.7.2) | 3.6.4 | 3.9.7 | `spark-adapter`'s pin, then moved to the newest 3.9.x everywhere (below) |
 | `com.google.protobuf:protobuf-java` (CVE-2024-7254, fixed 3.25.5) | 3.19.6 | 3.25.5 | `spark-adapter`'s pin |
 | `io.netty:netty-codec-http` (19 alerts, fixed 4.1.137.Final) | 4.1.96.Final | 4.1.137.Final | `spark-adapter`'s pin, all 16 `io.netty` artifacts together |
 | `org.apache.thrift:libthrift` (5 alerts, fixed 0.24.0) | 0.12.0 | 0.24.0 | `spark-adapter`'s pin, with its `TFramedTransport` shim (§7m) copied into this module's test sources |
@@ -2260,6 +2260,14 @@ holding `python/requirements.txt` and Java 17, 13 passed. `spark-adapter`: `Kafk
 fixed versions (`export Test/fullClasspath`, before and after).
 
 **Reachability:** test scope in both modules; nothing here reaches a published jar.
+
+**ZooKeeper 3.9.5 → 3.9.7 in every module that pins it** (`spark-adapter`, `plugin`, `runner`, `beam-adapter`,
+`lineage-crosscheck`), so they stay on one version. 3.9.7 is the newest 3.9.x. 3.10.0, the newest release, was not
+taken: its class files are Java 17's (major version 61, checked on `ZooKeeper.class`; 3.9.7's are Java 8's), and CI's
+`test` matrix runs `plugin`, `runner` and `spark-adapter` on Java 11. In `runner` this is compile scope: its assembled
+jar bundles Spark's tree, so the demo job's `spark-submit` runs on it. Each module's test classpath resolves
+`zookeeper`/`zookeeper-jute` 3.9.7 alone, with Netty still 4.1.137.Final (`netty-tcnative` moves to 2.0.84.Final with it;
+`beam-adapter` keeps its own 2.0.52.Final).
 
 ## 8. Next steps checklist
 
@@ -2499,7 +2507,8 @@ fixed versions (`export Test/fullClasspath`, before and after).
       (348 passed, 0 failed, 26 canceled).
 - [x] `lineage-crosscheck`'s first pass, and Kafka 3.4.1 → 3.9.2 there and in `spark-adapter` — see §7ae: the module
       copies `spark-adapter`'s pins; Spark 3.5's `KafkaTestUtils` cannot run on Kafka 3.9, so both modules use their own
-      `KafkaTestBroker`; new tests for Kafka's record compression codecs and Spark's zstd codec.
+      `KafkaTestBroker`; new tests for Kafka's record compression codecs and Spark's zstd codec; ZooKeeper 3.9.7 in every
+      module that pins it (not 3.10.0, which needs Java 17).
 - [ ] Walk the rest of the Scala/Maven bucket per §4's manual workflow,
       batched per §5 — one coordinate (or tightly-related group, per §7a's
       Netty→Arrow→Jackson chain) at a time, real test suite run after
