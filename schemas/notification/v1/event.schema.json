@@ -51,6 +51,16 @@
         "value": { "type": "string" }
       }
     },
+    "ConfigurationFingerprint": {
+      "type": "object",
+      "required": ["version", "algorithm", "value", "settings"],
+      "properties": {
+        "version": { "type": "integer" },
+        "algorithm": { "type": "string" },
+        "value": { "type": "string" },
+        "settings": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "OutputFingerprint": {
       "type": "object",
       "required": ["expression", "lineage", "combined", "nonDeterministic"],
@@ -64,10 +74,12 @@
     "TransformationFingerprint": {
       "description": "Present only when fingerprinting is on (always, for dry-run events).",
       "type": "object",
-      "required": ["version", "overall", "inputs", "outputs", "rowMutation"],
+      "required": ["version", "overall", "logic", "configuration", "inputs", "outputs", "rowMutation"],
       "properties": {
         "version": { "type": "integer" },
         "overall": { "$ref": "#/$defs/Fingerprint" },
+        "logic": { "description": "overall without the datasets: the same code against other datasets has the same logic.", "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] },
+        "configuration": { "description": "The settings the results depend on (Spark: those resolved into the plan's expressions, such as evalMode=ANSI or timeZoneId=UTC), hashed, with each setting; null from an adapter that does not report them.", "oneOf": [{ "$ref": "#/$defs/ConfigurationFingerprint" }, { "type": "null" }] },
         "inputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Fingerprint" } },
         "outputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/OutputFingerprint" } },
         "rowMutation": { "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] }
@@ -109,7 +121,8 @@
         "catalogName": { "type": "string" },
         "location": { "type": "string" },
         "namespace": { "type": "array", "items": { "type": "string" } },
-        "table": { "type": "string" }
+        "table": { "type": "string" },
+        "warehouse": { "description": "Where the catalog keeps its tables' data unless a table says otherwise.", "type": "string" }
       }
     },
     "JobInfo": {
