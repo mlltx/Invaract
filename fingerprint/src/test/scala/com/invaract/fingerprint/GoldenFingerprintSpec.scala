@@ -72,4 +72,10 @@ class GoldenFingerprintSpec extends AnyFunSuite {
     val fp = TransformationFingerprinter.fingerprint(Write(DatasetRef("s3://lake/out"), Project(w, List(NamedExpr("rn", ColumnReference(ColumnRef("rn", None))))), None, None))
     assert(fp.outputs("rn").expression.value == "e664fa643c995e892b71616dca08ebc10ab4a965c57ff3a9c5f193c93e5d6542", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " + fp.outputs("rn").expression.value)
   }
+
+  test("a configuration's fingerprint is the pinned one") {
+    val fp = TransformationFingerprinter.fingerprint(plan, Some(mutation), Some(Set("timeZoneId=UTC", "evalMode=ANSI", "failOnError=true")))
+    assert(fp.configuration.get.fingerprint.value == "72016a019dcf9cd843f16479f64221a81c4b6f165a13382eecb32206531d2444", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " +
+      fp.configuration.get.fingerprint.value)
+  }
 }

@@ -36,6 +36,16 @@ final case class OutputFingerprint(
   )
 }
 
+/** The configuration a transformation's results depend on (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 17): the
+  * settings the engine resolved into its expressions that change what they return, each `name=value`, sorted -
+  * Spark's `evalMode=ANSI` (ANSI mode), `timeZoneId=Asia/Tokyo` (the session time zone, where an expression depends on
+  * one), `legacySizeOfNull=false`. Only those the plan carries: a job with no expression a setting changes depends on
+  * none, and its `settings` is empty. `fingerprint` hashes them; the same code run under another configuration has the
+  * same `logic` and another `configuration`. */
+final case class ConfigurationFingerprint(fingerprint: Fingerprint, settings: List[String]) {
+  def toMap: Map[String, Any] = fingerprint.toMap + ("settings" -> settings)
+}
+
 /** The full fingerprint hierarchy for one transformation — see
   * docs/SEMANTIC_LINEAGE_FINGERPRINTING.md §3. `overall` covers the entire
   * plan (including, for a `Write`, its `format`/`saveMode`/`dataset`,
@@ -62,6 +72,9 @@ final case class OutputFingerprint(
   * The same code run against other tables - a development and a production environment, a daily partition's path -
   * has the same `logic` and a different `overall`; reading one table instead of another moves `overall` alone. Always
   * `Some` from `TransformationFingerprinter`; `None` only in a value built by hand.
+  *
+  * `configuration` is the settings the results depend on (`ConfigurationFingerprint`), when the adapter reports them
+  * (Spark does); `None` from an adapter that does not. It is not part of `overall` or `logic`: those describe the code.
   */
 final case class TransformationFingerprint(
   version: Int,
@@ -69,12 +82,14 @@ final case class TransformationFingerprint(
   inputs: Map[String, Fingerprint],
   outputs: Map[String, OutputFingerprint],
   rowMutation: Option[Fingerprint] = None,
-  logic: Option[Fingerprint] = None
+  logic: Option[Fingerprint] = None,
+  configuration: Option[ConfigurationFingerprint] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "version" -> version,
     "overall" -> overall.toMap,
     "logic" -> logic.map(_.toMap),
+    "configuration" -> configuration.map(_.toMap),
     "inputs" -> inputs.map { case (k, v) => k -> v.toMap },
     "outputs" -> outputs.map { case (k, v) => k -> v.toMap },
     "rowMutation" -> rowMutation.map(_.toMap)
@@ -95,7 +110,12 @@ object TransformationFingerprinter {
     *   `TransformationFingerprint.rowMutation`'s own doc for exactly how
     *   this affects `overall`.
     */
-  def fingerprint(plan: Plan, rowMutation: Option[RowMutation] = None): TransformationFingerprint = {
+  def fingerprint(plan: Plan, rowMutation: Option[RowMutation] = None): TransformationFingerprint =
+    fingerprint(plan, rowMutation, None)
+
+  /** The same, with the configuration the plan's results depend on (`ConfigurationFingerprint`), as the adapter that
+    * translated it reports it: each setting `name=value`. `None` when the adapter does not report it. */
+  def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]]): TransformationFingerprint = {
     val scopeInfo = Canonicalizer.buildScopeInfo(plan)
     val substitution = scopeInfo.substitution
 
@@ -136,6 +156,12 @@ object TransformationFingerprinter {
       name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic)
     }.toMap
 
-    TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint, Some(logic))
+    val configurationFingerprint = configuration.map { settings =>
+      val sorted = settings.toList.sorted
+      ConfigurationFingerprint(hash(CTag("Configuration", sorted.map(CanonicalNode.stringLeaf))), sorted)
+    }
+
+    TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint, Some(logic),
+      configurationFingerprint)
   }
 }

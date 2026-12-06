@@ -47,8 +47,9 @@
             },
             "fingerprint": {
               "type": "object",
-              "description": "The transformation's semantic fingerprint, when one was computed: value covers the datasets it reads and writes, logic only its code (the same code against other datasets has the same logic). Compare two only at the same version.",
-              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" }, "version": { "type": "integer" }, "logic": { "type": "string" } },
+              "description": "The transformation's semantic fingerprint, when one was computed: value covers the datasets it reads and writes, logic only its code (the same code against other datasets has the same logic), configuration the settings its results depend on. Compare two only at the same version.",
+              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" }, "version": { "type": "integer" }, "logic": { "type": "string" },
+                "configuration": { "type": "object", "description": "The settings the results depend on, hashed (value), and each one (settings), such as evalMode=ANSI or timeZoneId=UTC.", "properties": { "value": { "type": "string" }, "settings": { "type": "array", "items": { "type": "string" } } }, "required": ["value", "settings"] } },
               "required": ["algorithm", "value"],
               "additionalProperties": true
             }

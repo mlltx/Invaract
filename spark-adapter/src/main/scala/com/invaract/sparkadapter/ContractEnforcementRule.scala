@@ -597,7 +597,8 @@ object ContractEnforcementRule {
         // publishes the same key (`WriteKeys`).
         val writeKey = WriteKeys.keyFor(analyzedPlan, com.invaract.verification.OutputChecker.namesOf(w))
         VerificationPipeline.verifyWrite(
-          contract, checkedWrite(plan, translated, declaredInputs), options, sink, applicationId, capabilities, job, Some(writeKey)
+          contract, checkedWrite(plan, translated, declaredInputs, options.computeFingerprint), options, sink, applicationId, capabilities,
+          job, Some(writeKey)
         )
         // Recorded only once it has passed: a write the check blocked never lands, so it must not count as the output
         // having been written (`DeclaredOutputs`). A write that passes here and then fails while Spark runs it is still
@@ -792,7 +793,7 @@ object ContractEnforcementRule {
     * honoured (`SQLConf.get` is the active session's conf on the analyzer
     * thread this rule runs on).
     */
-  private def checkedWrite(plan: LogicalPlan, translated: TranslationResult, declaredInputs: Seq[String]): CheckedWrite = {
+  private def checkedWrite(plan: LogicalPlan, translated: TranslationResult, declaredInputs: Seq[String], fingerprinting: Boolean): CheckedWrite = {
     val writeInfo = WriteCommandSupport.combined.lift(plan)
     CheckedWrite(
       plan = translated.plan,
@@ -816,7 +817,9 @@ object ContractEnforcementRule {
       // what column lineage is traced through when the checked plan is not what the write computes (a MERGE's clauses)
       lineagePlan = writeInfo.flatMap(lineagePlanOf(_, translated.plan, declaredInputs, Some(plan))),
       // a CREATE TABLE AS SELECT whose catalog places the table: the append Spark fills it with names it (where it is)
-      publishLineage = !WriteCommandSupport.namedByInnerWrite(plan)
+      publishLineage = !WriteCommandSupport.namedByInnerWrite(plan),
+      // the settings the write's results depend on, for the configuration fingerprint; only when one is computed
+      configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None
     )
   }
 

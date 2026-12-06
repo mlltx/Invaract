@@ -145,7 +145,7 @@ Each row is counted once, so a stream with a one-second trigger sends about 60 e
 | `storage` | each dataset | its format (`parquet`, `delta`, `iceberg`, ...) |
 | `symlinks`, `catalog` | each dataset | the catalog table it is registered as, named as openlineage-spark names it (see below) |
 | `lifecycleStateChange` | the output | `OVERWRITE` or `CREATE`, from the write's save mode |
-| `invaract_contract` | the output | the contract, the dataset's declared name, the verdict, the violations, and the transformation's fingerprint when one is computed |
+| `invaract_contract` | the output | the contract, the dataset's declared name, the verdict, the violations, and the transformation's fingerprint when one is computed (its `value`, its `logic` and the `configuration` its results depend on: see [Fingerprint a Transformation](/guides/fingerprinting-transformations/)) |
 | `dataQualityAssertions` | the output | the verdict and each violation as an assertion, for backends that show data quality |
 | `outputStatistics`, `version` | the output | rows, bytes and files written, and the Delta version or Iceberg snapshot, when the engine reports them |
 | `processing_engine`, `jobType`, `parent` | the run, the job | the engine and its version; the run's orchestrator run, when set |
