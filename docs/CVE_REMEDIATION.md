@@ -2255,7 +2255,8 @@ versions of all three libraries are `spark-adapter`'s.
 `INVARACT_CROSSCHECK_PYTHON`); after, the same 139 passed, with every baseline (`crosscheck-baseline.txt`,
 `fingerprint-baseline.txt`) and the generated docs-site page unchanged; and `PySparkCrossCheckSpec`, run with a Python
 holding `python/requirements.txt` and Java 17, 13 passed. `spark-adapter`: `KafkaConnectorSpec` (15) and
-`ZstdCodecSpec` (2) pass; the full suite: still to run at the time of writing. Each classpath was checked to resolve exactly the
+`ZstdCodecSpec` (2) pass; the full suite, 1160 passed, 0 failed, 29 canceled (`JdbcDatabasesSpec`, which needs real databases, and the opt-in
+`FingerprintPerformanceSpec`). Each classpath was checked to resolve exactly the
 fixed versions (`export Test/fullClasspath`, before and after).
 
 **Reachability:** test scope in both modules; nothing here reaches a published jar.
