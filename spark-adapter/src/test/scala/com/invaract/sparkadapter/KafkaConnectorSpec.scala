@@ -11,7 +11,6 @@ import com.invaract.verification.openlineage.OpenLineageNaming
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.functions._
-import org.apache.spark.sql.kafka010.KafkaTestUtils
 import org.apache.spark.sql.streaming.Trigger
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
@@ -19,12 +18,12 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.file.Files
 
 /** Kafka topics, read and written through Spark's Kafka connector against a real broker in this process
-  * (`KafkaTestUtils`, the connector's own test broker): each topic is its own dataset, `<servers>/<topic>`, format
+  * (`KafkaTestBroker`, standing in for the connector's own test broker): each topic is its own dataset, `<servers>/<topic>`, format
   * `kafka` (`KafkaSupport`), on the batch and the streaming side, for enforcement and lineage alike
   * (docs/LINEAGE_PRODUCTION_PLAN.md, item 1). Before, every Kafka read was one dataset and every Kafka write another. */
 class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
 
-  private var broker: KafkaTestUtils = _
+  private var broker: KafkaTestBroker = _
   private var spark: SparkSession = _
   private def servers = broker.brokerAddress
   private def at(topic: String) = s"$servers/$topic"
@@ -34,7 +33,7 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
   private val captured = new java.util.concurrent.ConcurrentLinkedQueue[LogicalPlan]()
 
   override def beforeAll(): Unit = {
-    broker = new KafkaTestUtils()
+    broker = new KafkaTestBroker()
     broker.setup()
     Seq("orders", "returns", "out", "elsewhere").foreach(broker.createTopic(_, 1))
     broker.sendMessages("orders", Array("""{"id":1,"amount":10}""", """{"id":2,"amount":20}"""))

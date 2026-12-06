@@ -43,16 +43,16 @@ libraryDependencies ++= Seq(
   "io.delta" %% "delta-spark" % deltaVersion % "test",
   "org.apache.iceberg" % "iceberg-spark-runtime-3.5_2.12" % icebergVersion % "test",
   "com.h2database" % "h2" % "2.2.224" % "test",
-  // Kafka jobs: Spark's connector and the in-process broker of its test jar (as spark-adapter's KafkaConnectorSpec uses
-  // it), so a Kafka job runs on any machine without Docker. 3.5.9's connector is not on Maven Central: 3.5.8's runs on it.
+  // Kafka jobs: Spark's connector and a broker in the test JVM (KafkaTestBroker, in this module's test sources, on the
+  // Kafka server below), so a Kafka job runs on any machine without Docker. 3.5.9's connector is not on Maven Central:
+  // 3.5.8's runs on it.
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
-  "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test" classifier "tests",
-  // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and ZooKeeper mode, which
-  // KafkaTestUtils' broker runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over
-  // spark-sql-kafka's 3.4.1, kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and
-  // beam-adapter already use). The corpus's four Kafka jobs run against this broker and client.
+  // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and the ZooKeeper mode KafkaTestBroker
+  // runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over spark-sql-kafka's 3.4.1,
+  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and beam-adapter already use). The
+  // connector's own test broker (KafkaTestUtils, its "tests" jar) cannot run on 3.9, so KafkaTestBroker replaces it, as
+  // in spark-adapter. The corpus's four Kafka jobs run against this broker and client.
   "org.apache.kafka" %% "kafka" % "3.9.2" % "test",
-  "com.yammer.metrics" % "metrics-core" % "2.2.0" % "test",
   "com.invaract" %% "invaract-spark-adapter" % "0.11.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test",

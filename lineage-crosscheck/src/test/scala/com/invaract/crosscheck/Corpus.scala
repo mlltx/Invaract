@@ -65,8 +65,8 @@ final class Fixture(val root: Path) {
 
   /** A Kafka broker in this process, started when a Kafka job first needs it: topic `orders` holds the three orders as
     * JSON, `returns` one more. Stopped when the JVM exits. */
-  lazy val kafka: org.apache.spark.sql.kafka010.KafkaTestUtils = {
-    val broker = new org.apache.spark.sql.kafka010.KafkaTestUtils()
+  lazy val kafka: KafkaTestBroker = {
+    val broker = new KafkaTestBroker()
     broker.setup()
     sys.addShutdownHook(scala.util.Try(broker.teardown()))
     Stable.broker = Some(broker.brokerAddress)
