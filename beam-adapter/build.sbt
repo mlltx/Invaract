@@ -276,7 +276,9 @@ dependencyOverrides += "commons-beanutils" % "commons-beanutils" % "1.11.0"
 // (and shares no root cause with) the separate Jetty finding below; Hadoop pulls that
 // one directly. Test scope only, so this never reaches a job under check - no code in
 // this module's own test suites starts a ZooKeeper client or logs its configuration.
-dependencyOverrides += "org.apache.zookeeper" % "zookeeper" % "3.9.5"
+// 3.9.5 -> 3.9.7, the newest 3.9.x. Not 3.10.0, the newest overall: its class files are Java 17's
+// (major version 61), and every other module that pins it runs on Java 11 too.
+dependencyOverrides += "org.apache.zookeeper" % "zookeeper" % "3.9.7"
 
 // org.eclipse.jetty:jetty-security (and its whole 9.4.53.v20231009 family - jetty-
 // server/-http/-io/-util/-util-ajax/-servlet/-webapp/-xml/-client, all the same version,

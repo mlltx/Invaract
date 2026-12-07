@@ -1218,8 +1218,9 @@ micro-batch's does. A write with no `topic` option, whose rows choose their topi
 column, is located at `<servers>/<each row's topic column>` with a diagnostic, which no contract
 declares: it is refused. The connector's classes are private to it, so they are matched by class
 name and read by reflection; spark-adapter has no compile-time dependency on it.
-`KafkaConnectorSpec` runs each shape against a real broker (the connector's own test broker,
-`KafkaTestUtils`, in the test JVM: no Docker). Spark 3.5.9's connector is not published on Maven
+`KafkaConnectorSpec` runs each shape against a real broker in the test JVM (`KafkaTestBroker`, an
+embedded ZooKeeper and one Kafka 3.9.2 broker, in place of the connector's own `KafkaTestUtils`,
+which cannot run on Kafka 3.9: docs/CVE_REMEDIATION.md 7ae; no Docker). Spark 3.5.9's connector is not published on Maven
 Central, so the tests use 3.5.8's (`sparkKafkaVersion` in `build.sbt`). `.foreach(writer)`,
 `console`, `memory` and `noop` streams are still judged as writes, to a place a contract can
 name but no output usually is.

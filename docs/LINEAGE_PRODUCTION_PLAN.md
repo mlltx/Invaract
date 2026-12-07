@@ -76,7 +76,7 @@ OpenLineage names a topic `kafka://<first server>`, `<topic>`, as openlineage-sp
 
 How it is held:
 
-- `KafkaConnectorSpec`: 14 tests against an in-process broker (`KafkaTestUtils`), enforcement included;
+- `KafkaConnectorSpec`: 15 tests against an in-process broker (`KafkaTestBroker`), enforcement included;
 - corpus jobs `kafka-read`, `kafka-read-two-topics`, `kafka-write` and `kafka-stream`.
 
 Measured against the other tools:
@@ -142,8 +142,9 @@ format `kafka`. Since the third review, OpenLineage naming turns that into `kafk
 
 **Proof.**
 
-- `spark-sql-kafka-0-10` and its test jar (`KafkaTestUtils`: an in-process broker, no Docker, so it runs on the macOS
-  and Windows CI legs too) as test dependencies of spark-adapter and lineage-crosscheck.
+- `spark-sql-kafka-0-10` and Kafka's own broker as test dependencies of spark-adapter and lineage-crosscheck, run in the
+  test JVM by `KafkaTestBroker` (no Docker, so it runs on the macOS and Windows CI legs too). It replaced the connector's
+  test jar (`KafkaTestUtils`), which cannot run on Kafka 3.9 (docs/CVE_REMEDIATION.md 7ae).
 - Corpus jobs:
   - a batch read and write;
   - a stream from one topic to another;

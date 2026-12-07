@@ -11,7 +11,6 @@ import com.invaract.verification.openlineage.OpenLineageNaming
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.functions._
-import org.apache.spark.sql.kafka010.KafkaTestUtils
 import org.apache.spark.sql.streaming.Trigger
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
@@ -19,12 +18,12 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.file.Files
 
 /** Kafka topics, read and written through Spark's Kafka connector against a real broker in this process
-  * (`KafkaTestUtils`, the connector's own test broker): each topic is its own dataset, `<servers>/<topic>`, format
+  * (`KafkaTestBroker`, standing in for the connector's own test broker): each topic is its own dataset, `<servers>/<topic>`, format
   * `kafka` (`KafkaSupport`), on the batch and the streaming side, for enforcement and lineage alike
   * (docs/LINEAGE_PRODUCTION_PLAN.md, item 1). Before, every Kafka read was one dataset and every Kafka write another. */
 class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
 
-  private var broker: KafkaTestUtils = _
+  private var broker: KafkaTestBroker = _
   private var spark: SparkSession = _
   private def servers = broker.brokerAddress
   private def at(topic: String) = s"$servers/$topic"
@@ -34,7 +33,7 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
   private val captured = new java.util.concurrent.ConcurrentLinkedQueue[LogicalPlan]()
 
   override def beforeAll(): Unit = {
-    broker = new KafkaTestUtils()
+    broker = new KafkaTestBroker()
     broker.setup()
     Seq("orders", "returns", "out", "elsewhere").foreach(broker.createTopic(_, 1))
     broker.sendMessages("orders", Array("""{"id":1,"amount":10}""", """{"id":2,"amount":20}"""))
@@ -135,6 +134,30 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(reads(SparkPlanAdapter.translate(assigned.head._1).plan) == List(at("returns")))
     val pattern = writesOf(read("subscribePattern" -> "ord.*").write.mode("overwrite").parquet(Files.createTempDirectory("k").toString))
     assert(reads(SparkPlanAdapter.translate(pattern.head._1).plan) == List(at("ord.*")), "a pattern, as the job wrote it")
+  }
+
+  // Kafka's record compression runs in kafka-clients on libraries this build pins (the at.yawk.lz4 fork, zstd-jni,
+  // snappy-java; docs/CVE_REMEDIATION.md 7ae): the producer compresses each batch, the broker validates it, the consumer
+  // decompresses it. Nothing else here compresses a record, so a pin kafka-clients could not use would pass every other
+  // test.
+  test("a write compressed with each codec Kafka offers reads back whole, and is checked as any other write") {
+    val sent = read("subscribe" -> "orders").select(col("value").cast("string")).collect().map(_.getString(0)).sorted
+    assert(sent.length == 2)
+    Seq("gzip", "snappy", "lz4", "zstd").foreach { codec =>
+      val topic = s"compressed-$codec"
+      broker.createTopic(topic, 1)
+      enforcing(contract("orders", at(topic))) {
+        read("subscribe" -> "orders").select("key", "value").write.format("kafka")
+          .option("kafka.bootstrap.servers", servers).option("kafka.compression.type", codec).option("topic", topic).save()
+      }
+      val back = read("subscribe" -> topic).select(col("value").cast("string")).collect().map(_.getString(0)).sorted
+      assert(back.toSeq == sent.toSeq, codec)
+    }
+    // the option reaches the producer: a codec Kafka does not know fails the write instead of being ignored
+    broker.createTopic("compressed-none", 1)
+    assert(scala.util.Try(read("subscribe" -> "orders").select("value").write.format("kafka")
+      .option("kafka.bootstrap.servers", servers).option("kafka.compression.type", "no-such-codec")
+      .option("topic", "compressed-none").save()).isFailure)
   }
 
   test("PASS: a contract that declares the topics, by name alone or with their servers") {
