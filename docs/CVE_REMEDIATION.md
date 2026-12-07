@@ -2303,7 +2303,8 @@ Maven Central; that is still true (9.4.58.v20250814 is the newest, and Hadoop 3.
 Hadoop brings it, as the embedded server of its web UIs and its HTTP client; `beam-adapter`'s tests use Hadoop only
 through `FileSystem` for Parquet reads and writes. `excludeDependencies` now drops both `org.eclipse.jetty` and
 `org.eclipse.jetty.websocket` (hadoop-yarn-common's websocket jars, the same 9.4 family), leaving no Jetty jar on the
-classpath, and the full suite passing without them is the evidence (its result: still running at the time of writing).
+classpath, and the full suite passing without them is the evidence: 412 passed, 0 failed, 26 canceled, the same as
+before the change (the cancellations are the scenarios its capability declaration marks unsupported or not applicable).
 
 **`commons-beanutils` left the classpath.** It came only through `commons-configuration2` 2.10.1; 2.15.1 does not
 depend on it. `beam-adapter`'s §7t override for it is now inert; kept, since a Beam release in the version matrix could
