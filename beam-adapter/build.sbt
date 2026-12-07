@@ -94,8 +94,11 @@ libraryDependencies ++= Seq(
   // Parquet IO (and the Hadoop classes it needs) that scenario jobs read and write, and the JSON-in-YAML reader.
   "org.apache.beam" % "beam-runners-direct-java" % beamVersion % "test",
   "org.apache.beam" % "beam-sdks-java-io-parquet" % beamVersion % "test",
-  "org.apache.hadoop" % "hadoop-client" % "3.4.1" % "test",
-  "org.apache.hadoop" % "hadoop-common" % "3.4.1" % "test",
+  // 3.4.1 -> 3.4.3, the newest Hadoop with Java 8 class files (3.5.0's are Java 17's, and CI's test matrix runs this
+  // module on Java 11): brings nimbus-jose-jwt 10.4 in place of 9.37.2 (fixed 9.37.4). See the CVE pins further down
+  // (docs/CVE_REMEDIATION.md 7af).
+  "org.apache.hadoop" % "hadoop-client" % "3.4.3" % "test",
+  "org.apache.hadoop" % "hadoop-common" % "3.4.3" % "test",
   // The other IOs a Beam job commonly reads and writes, so the adapter's tests can build real pipelines with them (the
   // graphs are only constructed, never run against the services): BigQuery, Kafka and JDBC.
   "org.apache.beam" % "beam-sdks-java-io-google-cloud-platform" % beamVersion % "test",
@@ -280,32 +283,40 @@ dependencyOverrides += "commons-beanutils" % "commons-beanutils" % "1.11.0"
 // (major version 61), and every other module that pins it runs on Java 11 too.
 dependencyOverrides += "org.apache.zookeeper" % "zookeeper" % "3.9.7"
 
-// org.eclipse.jetty:jetty-security (and its whole 9.4.53.v20231009 family - jetty-
-// server/-http/-io/-util/-util-ajax/-servlet/-webapp/-xml/-client, all the same version,
-// confirmed via `dependencyTree` - no split, unlike the Netty finding above): a
-// transitive of hadoop-client/hadoop-common 3.4.1 (test scope), which bundles Jetty as
-// the embedded HTTP server for Hadoop's own web UIs (NameNode/ResourceManager/etc.).
-// CVE-2026-10050 (GHSA-2fvj-hgj9-j2gr, CWE-?, CVSS 8.7 High): DigestAuthentication.apply()
-// in Jetty's HTTP *client* encodes the username/password/realm with
-// getBytes(StandardCharsets.ISO_8859_1) before hashing; any character above U+00FF
-// silently becomes '?', so a password with every non-Latin-1 character replaced by '?'
-// produces the identical MD5 Digest response hash as the original - letting an attacker
-// who knows a victim's username bypass Digest authentication. Affected
-// 9.4.0.v20161208-9.4.58.v20250814; the advisory names 9.4.63 as the fix for this line,
-// but **no such artifact exists on Maven Central** - confirmed directly: 9.4.58.v20250814
-// is the newest 9.4.x release actually published for jetty-security/jetty-util/every
-// sibling in this family (`maven-metadata.xml`, `lastUpdated` well after this CVE's own
-// disclosure date), and fetching 9.4.63's own expected path returns a plain 404. The 9.4.x
-// line is EOL; Eclipse's real fix landed only in the 10.x/11.x/12.x lines, which would be
-// a major-version jump for an API Hadoop's own compiled 3.4.1 code was built against -
-// the same class of risk spark-adapter's build.sbt documents for an unexamined Netty/
-// Arrow jump, except here there is no later 9.4.x release to fall back to if it breaks,
-// and verifying a cross-major-line swap is out of proportion to a test-scope-only finding.
-// **Accepted risk**, per docs/CVE_REMEDIATION.md §3's template (same shape as that
-// section's Derby case: no patched version of the affected line exists at all). Low
-// reachability: test scope only (never reaches a job under check), and nothing in this
-// module's own code - or in Hadoop's test-scope use here - configures an HTTP client to
-// authenticate via Jetty's `DigestAuthentication` class in the first place.
+// org.eclipse.jetty (jetty-security/-http/-server/-io/-util/-util-ajax/-servlet/-webapp/-xml/-client, one 9.4.x
+// family): only hadoop-client/hadoop-common bring it in, as the embedded HTTP server of Hadoop's own web UIs
+// (NameNode, ResourceManager) and its HTTP client - none of which the Parquet reads and writes this module's tests make
+// through Hadoop's FileSystem ever start. Excluded rather than accepted: two advisories have no fix on the 9.4 line on
+// Maven Central - CVE-2026-10050 (jetty-security; "fixed in 9.4.63", but 9.4.58.v20250814 is the newest 9.4 release
+// published, and Hadoop 3.5.0 itself still ships it) and the jetty-http alert fixed only in 12.0.12 (the 9.4 line is
+// EOL) - and moving Hadoop to Jetty 12 is a different API. Before this, both were recorded as accepted risk
+// (docs/CVE_REMEDIATION.md 7u); the whole suite passing without Jetty on the classpath is what shows nothing here needs
+// it (7af). If a future test starts a Hadoop web server or HTTP client, this exclusion is what breaks it.
+// The websocket artifacts (org.eclipse.jetty.websocket, hadoop-yarn-common's) are the same 9.4 family, built on it.
+excludeDependencies ++= Seq(ExclusionRule("org.eclipse.jetty"), ExclusionRule("org.eclipse.jetty.websocket"))
+
+// CVE pins for transitives of Hadoop and Beam (test and `provided` scope; docs/CVE_REMEDIATION.md 7af). Each is the
+// newest release of its line, with Java 8 class files.
+dependencyOverrides ++= Seq(
+  // Hadoop 3.4.1 and 3.4.3 both declare 2.10.1; affected >= 2.2, < 2.15.0
+  "org.apache.commons" % "commons-configuration2" % "2.15.1",
+  // Hadoop 3.4.3 declares 10.4, already past the fix (9.37.4); the newest release instead of Hadoop's choice
+  "com.nimbusds" % "nimbus-jose-jwt" % "10.11",
+  // beam-sdks-java-io-google-cloud-platform/beam-sdks-java-extensions-sql 2.77.0 bring 20250517; fixed 20260719
+  "org.json" % "json" % "20260814",
+  // beam-sdks-java-core 2.77.0 (and 2.78.0, the newest Beam) declares 1.62.0; affected <= 1.66.0. The stable 1.x
+  // family moves together; the -alpha and instrumentation artifacts are on their own version lines and stay as Beam
+  // and the GCP libraries declare them.
+  "io.opentelemetry" % "opentelemetry-api" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-common" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-context" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk-common" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk-extension-autoconfigure-spi" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk-logs" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk-metrics" % "1.68.0",
+  "io.opentelemetry" % "opentelemetry-sdk-trace" % "1.68.0"
+)
 
 // com.charleskorn.kaml:kaml: a transitive of beam-sdks-java-io-google-cloud-platform/
 // beam-sdks-java-extensions-sql/beam-sdks-java-io-kafka 2.77.0 (all test scope), resolves

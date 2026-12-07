@@ -379,10 +379,13 @@ libraryDependencies ++= Seq(
   // JDBC drivers for JdbcDatabasesSpec, which reads and writes a real PostgreSQL, MySQL, SQL Server and Oracle when
   // CI's jdbc-databases job starts them (INVARACT_TEST_POSTGRES_URL, _MYSQL_URL, _SQLSERVER_URL, _ORACLE_URL) and
   // cancels itself otherwise. Test scope only; none of them has a dependency of its own that is not optional.
-  "org.postgresql" % "postgresql" % "42.7.3" % "test",
+  // 42.7.3 -> 42.7.15, the newest release (an advisory affects >= 42.2.0, < 42.7.11; docs/CVE_REMEDIATION.md 7af)
+  "org.postgresql" % "postgresql" % "42.7.15" % "test",
   // protobuf-java is only for MySQL X DevAPI, which no test uses: left out rather than add a second protobuf.
   "com.mysql" % "mysql-connector-j" % "8.4.0" % "test" exclude ("com.google.protobuf", "protobuf-java"),
-  "com.microsoft.sqlserver" % "mssql-jdbc" % "12.8.1.jre11" % "test",
+  // 12.8.1 -> 13.6.3, the newest non-preview release (an advisory affects >= 12.8.0, < 12.8.2), in its Java 11 build:
+  // CI runs this module on Java 11 too. JdbcDatabasesSpec holds it to a real SQL Server in CI's jdbc-databases job.
+  "com.microsoft.sqlserver" % "mssql-jdbc" % "13.6.3.jre11" % "test",
   "com.oracle.database.jdbc" % "ojdbc11" % "23.5.0.24.07" % "test",
   // org.lz4:lz4-java is unmaintained (the upstream project archived) and
   // vulnerable to CVE-2025-12183 (GHSA-vqf4-7m7x-wgfc, out-of-bounds
