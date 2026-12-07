@@ -186,7 +186,7 @@ today.</p>
 <p>OpenLineage names a topic <code dir="auto">kafka://&#x3C;first server></code>, <code dir="auto">&#x3C;topic></code>, as openlineage-spark does.</p>
 <p>How it is held:</p>
 <ul>
-<li><code dir="auto">KafkaConnectorSpec</code>: 14 tests against an in-process broker (<code dir="auto">KafkaTestUtils</code>), enforcement included;</li>
+<li><code dir="auto">KafkaConnectorSpec</code>: 15 tests against an in-process broker (<code dir="auto">KafkaTestBroker</code>), enforcement included;</li>
 <li>corpus jobs <code dir="auto">kafka-read</code>, <code dir="auto">kafka-read-two-topics</code>, <code dir="auto">kafka-write</code> and <code dir="auto">kafka-stream</code>.</li>
 </ul>
 <p>Measured against the other tools:</p>
@@ -254,8 +254,9 @@ way JDBC’s are.</li>
 </ul>
 <p><strong>Proof.</strong></p>
 <ul>
-<li><code dir="auto">spark-sql-kafka-0-10</code> and its test jar (<code dir="auto">KafkaTestUtils</code>: an in-process broker, no Docker, so it runs on the macOS
-and Windows CI legs too) as test dependencies of spark-adapter and lineage-crosscheck.</li>
+<li><code dir="auto">spark-sql-kafka-0-10</code> and Kafka’s own broker as test dependencies of spark-adapter and lineage-crosscheck, run in the
+test JVM by <code dir="auto">KafkaTestBroker</code> (no Docker, so it runs on the macOS and Windows CI legs too). It replaced the connector’s
+test jar (<code dir="auto">KafkaTestUtils</code>), which cannot run on Kafka 3.9 (docs/CVE_REMEDIATION.md 7ae).</li>
 <li>Corpus jobs:
 <ul>
 <li>a batch read and write;</li>
