@@ -1657,7 +1657,8 @@ cross-major-line swap is out of proportion to a test-scope-only finding.
 **Accepted risk**, per §3's template — the same shape as this document's
 own Derby case in §7: no patched version of the affected line exists at
 all, so there is no honest "bump" or "pin" to apply, only document and
-accept. Low reachability: test scope only (never reaches a job under
+accept. **Superseded by §7af:** Jetty is now excluded from `beam-adapter`
+altogether, since nothing its tests run needs it. Low reachability: test scope only (never reaches a job under
 check), and nothing in this module's own code, or in Hadoop's test-scope
 use here, configures an HTTP client to authenticate via Jetty's
 `DigestAuthentication` class in the first place.
@@ -2269,6 +2270,54 @@ jar bundles Spark's tree, so the demo job's `spark-submit` runs on it. Each modu
 `zookeeper`/`zookeeper-jute` 3.9.7 alone, with Netty still 4.1.137.Final (`netty-tcnative` moves to 2.0.84.Final with it;
 `beam-adapter` keeps its own 2.0.52.Final).
 
+## 7af. Eight alerts across `spark-adapter` and `beam-adapter`; Jetty removed rather than accepted
+
+Every module's test classpath (`export Test/managedClasspath`, all thirteen in `modules.json`) was searched for each
+alerted coordinate first, so a CVE is fixed in every module it appears in, not only the one the alert names. Each turned
+out to be in exactly one: `plugin`, `runner`, `spark-adapter` and `lineage-crosscheck` reach Hadoop only through Spark's
+shaded `hadoop-client-api`/`hadoop-client-runtime` 3.3.4, so none of Hadoop's Jetty, `commons-configuration2` or
+`nimbus-jose-jwt` resolves there as its own coordinate.
+
+| Artifact | Module | Before | After | How |
+|---|---|---|---|---|
+| `org.postgresql:postgresql` (affected `>= 42.2.0, < 42.7.11`) | `spark-adapter` | 42.7.3 | 42.7.15 | direct dependency, newest release |
+| `com.microsoft.sqlserver:mssql-jdbc` (affected `>= 12.8.0, < 12.8.2`) | `spark-adapter` | 12.8.1.jre11 | 13.6.3.jre11 | direct dependency, newest non-preview release, Java 11 build |
+| `com.nimbusds:nimbus-jose-jwt` (fixed 9.37.4) | `beam-adapter` | 9.37.2 | 10.11 | Hadoop 3.4.1 → 3.4.3 (brings 10.4), then pinned to the newest |
+| `org.apache.commons:commons-configuration2` (fixed 2.15.0) | `beam-adapter` | 2.10.1 | 2.15.1 | pinned: Hadoop 3.4.3 still declares 2.10.1 |
+| `org.json:json` (fixed 20260719) | `beam-adapter` | 20250517 | 20260814 | pinned: via Beam's GCP IO and SQL extension |
+| `io.opentelemetry:opentelemetry-api` (fixed 1.67.0) | `beam-adapter` | 1.62.0 | 1.68.0 | pinned with the stable 1.x family (api, common, context, sdk-*): Beam 2.78.0, the newest, still declares 1.62.0 |
+| `org.eclipse.jetty:jetty-security` (fix 9.4.63, not on Maven Central) | `beam-adapter` | 9.4.53 | removed | excluded |
+| `org.eclipse.jetty:jetty-http` (fixed only in 12.0.12) | `beam-adapter` | 9.4.53 | removed | excluded |
+
+**Direct dependencies first.** The JDBC drivers are `spark-adapter`'s own declarations; Hadoop is `beam-adapter`'s.
+Hadoop 3.4.3 is the newest release with Java 8 class files: 3.5.0's `javac.version` is 17, and `dev/build` builds and
+tests `beam-adapter` in every leg of CI's `test` matrix, Java 11 included. Every existing `beam-adapter` pin was checked
+against what Hadoop 3.4.3 declares (Guava, ZooKeeper, Kerby, Netty, Avro, snappy-java, commons-compress, ...): none is
+below it, so no pin downgrades anything. Upgrading Beam would not have fixed OpenTelemetry (2.78.0 declares the same
+1.62.0), and Beam versions move through `supported-beam-versions.properties`' matrix-first process, so those are pins.
+All new jars have Java 8 class files (`mssql-jdbc`'s `jre11` build: Java 11).
+
+**Jetty: removed, reversing §7u's accepted risk.** §7u accepted `jetty-security` because no fixed 9.4 release exists on
+Maven Central; that is still true (9.4.58.v20250814 is the newest, and Hadoop 3.5.0 ships it too), and the new
+`jetty-http` alert is fixed only on Jetty 12. What §7u did not try was whether anything here needs Jetty at all. Only
+Hadoop brings it, as the embedded server of its web UIs and its HTTP client; `beam-adapter`'s tests use Hadoop only
+through `FileSystem` for Parquet reads and writes. `excludeDependencies` now drops both `org.eclipse.jetty` and
+`org.eclipse.jetty.websocket` (hadoop-yarn-common's websocket jars, the same 9.4 family), leaving no Jetty jar on the
+classpath, and the full suite passing without them is the evidence: 412 passed, 0 failed, 26 canceled, the same as
+before the change (the cancellations are the scenarios its capability declaration marks unsupported or not applicable).
+
+**`commons-beanutils` left the classpath.** It came only through `commons-configuration2` 2.10.1; 2.15.1 does not
+depend on it. `beam-adapter`'s §7t override for it is now inert; kept, since a Beam release in the version matrix could
+bring it back by another path.
+
+**Verified.** `spark-adapter`: `JdbcDatabasesSpec` with the new drivers against real PostgreSQL 16 and SQL Server 2022
+containers (the images CI's `jdbc-databases` job uses), every PostgreSQL and SQL Server case passing (15 passed, 10
+canceled: the MySQL and Oracle cases, with no server here; CI runs all four), plus `JdbcConnectorSpec`. `beam-adapter`:
+the full suite, above. Each module's classpath resolves exactly the versions in the table.
+
+**Reachability:** test scope (and Beam's `provided` scope for OpenTelemetry) in both modules; nothing here reaches a
+published jar.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2509,6 +2558,9 @@ jar bundles Spark's tree, so the demo job's `spark-submit` runs on it. Each modu
       copies `spark-adapter`'s pins; Spark 3.5's `KafkaTestUtils` cannot run on Kafka 3.9, so both modules use their own
       `KafkaTestBroker`; new tests for Kafka's record compression codecs and Spark's zstd codec; ZooKeeper 3.9.7 in every
       module that pins it (not 3.10.0, which needs Java 17).
+- [x] Eight alerts across `spark-adapter` (PostgreSQL and SQL Server drivers) and `beam-adapter` (Hadoop 3.4.3,
+      `commons-configuration2`, `nimbus-jose-jwt`, `org.json`, OpenTelemetry, Jetty) — see §7af: every module searched
+      for each coordinate first; Jetty excluded, superseding §7u's accepted risk.
 - [ ] Walk the rest of the Scala/Maven bucket per §4's manual workflow,
       batched per §5 — one coordinate (or tightly-related group, per §7a's
       Netty→Arrow→Jackson chain) at a time, real test suite run after
