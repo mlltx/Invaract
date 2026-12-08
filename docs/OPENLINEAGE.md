@@ -269,7 +269,14 @@ What turning it on costs the job:
   queue. No mapping, no JSON, no I/O. Measured in section 8.
 - Off the job's thread: column lineage (`Lineage.trace`, already trampolined for deep plans), JSON, delivery. One daemon
   thread per sink.
-- Memory: at most `queue.capacity` events, each one a reference to data the job already built.
+- Memory: at most `queue.capacity` events, each one a reference to data the job already built; and per open run, each
+  dataset it reported once with its column lineage edges, for the terminal event (section 2.1).
+- The driver as a whole is measured beside the same driver with no lineage tool, openlineage-spark, Spline and DataHub's
+  agent, on a small job, a hundred writes and a 300-step `withColumn` job (lineage-crosscheck's `DriverMemorySpec`,
+  docs-site's generated "Driver Memory" page): CI holds Invaract's live heap after each job within 32 MB of the driver's
+  with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs. It found the checkpoint
+  registry keeping every analyzed plan's translation (docs/SPARK_ADAPTER.md, "`CheckpointRegistry`"), now fixed, and
+  that Spline's agent scans the whole classpath as it starts (`spark.spline.scanClasspath=false` turns that off).
 - At the job's end: at most `shutdownTimeoutMs` (default five seconds) waiting for delivery - only when there is still
   something to deliver.
 

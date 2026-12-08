@@ -227,6 +227,20 @@ class CheckpointRegistrySpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(result.diagnostics.exists(_.nodeType == CheckpointRegistry.ResolutionDiagnosticType), result.diagnostics.toString)
   }
 
+  test("the registry keeps no plan's translation alive: a step-by-step job does not hold every step's IR") {
+    val registry = new CheckpointRegistry
+    // a translation recorded, then nothing else holding it: the registry keeps only its reads and hash
+    def recorded(): java.lang.ref.WeakReference[ir.Plan] = {
+      val plan = spark.range(3).toDF("id").withColumn("v", col("id") * 2).queryExecution.analyzed
+      val translated = SparkPlanAdapter.translate(plan).plan
+      registry.record(plan, translated)
+      new java.lang.ref.WeakReference(translated)
+    }
+    val ref = recorded()
+    (1 to 10).takeWhile(_ => ref.get != null).foreach { _ => System.gc(); Thread.sleep(50) }
+    assert(ref.get == null, "the registry held the recorded translation")
+  }
+
   test("seeing the identical plan twice is not ambiguity") {
     val registry = new CheckpointRegistry
     val df = read(ordersPath)

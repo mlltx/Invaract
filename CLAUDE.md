@@ -97,7 +97,10 @@ don't present it as something external consumers would bind to.
   `PySparkCrossCheckSpec`, CI's `lineage-crosscheck-pyspark` job) does the same for real PySpark jobs, into
   `crosscheck-baseline-pyspark.txt` and the "PySpark Column Lineage Coverage" page; locally it needs
   `INVARACT_CROSSCHECK_PYTHON` (a Python with `python/requirements.txt`) and `INVARACT_CROSSCHECK_JAVA_HOME` (Java 17). A change to how Spark plans are translated or traced shows up there:
-  explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). The run also pins every job's
+  explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). `DriverMemorySpec` (same module)
+  measures the driver's memory with each tool attached, in a JVM of its own per run: CI holds Invaract's live heap and the
+  heap a 300-step `withColumn` job needs to the driver with no lineage tool's, and `CROSSCHECK_UPDATE=true` regenerates
+  docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). The run also pins every job's
   fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
   needs `FingerprintHasher.CurrentVersion` bumped
 - **Optional extension**: `notification-kafka` (a `NotificationSink`
