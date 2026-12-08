@@ -84,7 +84,7 @@ contract that declares `value` as `long` (the job produces a `double`):
 How to correct it:
   1. Cast 'value' to 'long' in the transformation, or update the contract to declare 'double' if the new type is intentional.
 
-Fingerprints (v5, SHA-256):
+Fingerprints (v6, SHA-256):
   overall: 7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b
   logic: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
   configuration: 26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d (evalMode=LEGACY)
@@ -101,7 +101,7 @@ Only each output's combined hash is printed, to keep the message readable — se
 a passing check's fingerprint is exactly the baseline a later comparison needs:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 5, "overall": {"version": 5, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 5, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "configuration": {"version": 5, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 5, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 5, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
+{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 6, "overall": {"version": 6, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "configuration": {"version": 6, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 6, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 6, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
 ```
 
 **Programmatically**, on the `VerificationResult` itself — useful if you're calling
@@ -140,10 +140,14 @@ captured from is worked through in full in the design document's own §13.
 
 Every hash carries the `version` of the rules that produced it, and two fingerprints with the
 same version were computed by the same rules: how Invaract translates a Spark job included.
-Compare only fingerprints with the same version. Version 5 is the current one; it fingerprints
-what earlier versions missed (see "What this can and cannot detect"), so a job that uses any
-of those (a cast, a window, a union, a function's parameters, a sample) has a different
-fingerprint under version 5 than under version 4, though it did not change.
+Compare only fingerprints with the same version. Version 6 is the current one. Version 5
+fingerprints what earlier versions missed (see "What this can and cannot detect"), so a job that
+uses any of those (a cast, a window, a union, a function's parameters, a sample) has a different
+fingerprint under version 5 than under version 4, though it did not change. Version 6 makes a
+query whose `HAVING` or `ORDER BY` uses an aggregate it does not select
+(`HAVING max(status) = 'paid'`) fingerprint the same on every run: under version 5 its
+fingerprint could differ between two runs of the same job, depending on what else the driver had
+run first. Only such a job's fingerprint differs between versions 5 and 6.
 
 A read's hash is built from its location, so a job reading from a different place (another
 environment's bucket, a renamed folder) has a different `overall` and `inputs`, while its

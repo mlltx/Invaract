@@ -36,8 +36,11 @@ object FingerprintHasher {
     * it used to drop (a cast's full target type and TRY mode, a window frame, a function's written parameters, a
     * sample). Any change to what spark-adapter translates a job into that moves a fingerprint bumps this too (the
     * lineage cross-check's fingerprint baseline holds it).
+    * 6: spark-adapter names an alias Spark's analyzer generates (an aggregate `HAVING` or `ORDER BY` uses but the query
+    * does not select, `max(status#431)`) without Spark's expression ids, which depend on what else the JVM analyzed:
+    * such a job's fingerprint was not the same from run to run (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, §15.1).
     */
-  val CurrentVersion: Int = 5
+  val CurrentVersion: Int = 6
 
   val Algorithm: String = "SHA-256"
 

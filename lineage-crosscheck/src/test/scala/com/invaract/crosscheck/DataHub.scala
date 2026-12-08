@@ -87,7 +87,12 @@ object DataHub {
 
   /** The write to `output` as one DataHub file (the agent's, or Invaract's events ingested) describes it: the
     * `dataJobInputOutput` aspects naming that output, their input datasets, and each fine-grained lineage entry as one
-    * edge per (output column, upstream column), carrying that column's transformation types. */
+    * edge per (output column, upstream column), carrying that column's transformation types.
+    *
+    * Every aspect naming the output is taken, together. The agent writes one per run (it merges the run's events);
+    * Invaract's events give one each, and only the event that reports the write has its lineage: a run's last event
+    * (`COMPLETE`) names no dataset, as OpenLineage allows, and converts to an aspect with none. A store that keeps only a
+    * job's latest `dataJobInputOutput` (an UPSERT replaces it) would keep that one: docs/OPENLINEAGE.md, section 11. */
   def read(file: Path, output: Ds => Boolean): Captured = {
     val mcps: List[JsonNode] = if (!Files.exists(file) || Files.size(file) == 0) Nil else json.readTree(file.toFile).elements().asScala.toList
     val aspects = mcps.filter(_.path("aspectName").asText() == "dataJobInputOutput").map { m =>

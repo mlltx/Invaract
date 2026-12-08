@@ -489,6 +489,20 @@ The agent keeps its OpenLineage context factory in a static field, set by the fi
 every listener built is inert and publishes nothing; the Scala corpus, one application per job in one JVM, clears it
 before each job (`DataHub.reset`).
 
+The comparison takes all of a run's events together, as the agent does: it merges a run's events into one DataHub job
+before it emits anything. Invaract's events are not merged. A run publishes `START` (no datasets), a `RUNNING` event
+per write with its datasets and column lineage, `RUNNING` events with row counts, and `COMPLETE` (no datasets, as
+OpenLineage allows a later event to leave out what an earlier one reported). DataHub's converter, with the agent's
+defaults, makes each event an UPSERT of the job's whole `dataJobInputOutput` aspect, so a store that keeps the latest
+version of an aspect keeps `COMPLETE`'s: the job with no datasets and no column lineage. Whether DataHub's OpenLineage
+endpoint ingests with UPSERT or with patches has not been checked (its documentation could not be reached). Open: the
+final event of a run could carry every dataset and column lineage the run published, which makes the result the same
+whichever way a consumer reads it.
+
+Measured with the agent's defaults as well as with the harness's settings (the agent reads `spark.openlineage.*`,
+which the harness sets for openlineage-spark, `columnLineage.datasetLineageEnabled=true` among them): the `filter`,
+`inner-join`, `group-by`, `sort-limit` and `case-when` jobs give the same DataHub lineage either way.
+
 ## 12. Production-readiness review
 
 A review of the whole feature as something a platform team would run on every job, against the questions that decide

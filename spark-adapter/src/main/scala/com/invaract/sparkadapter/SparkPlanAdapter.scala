@@ -187,6 +187,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     */
   def translate(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
     val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
+    translator.generatedNames = generatedAliasNames(plan)
     val irPlan = translator.translatePlan(plan)
     TranslationResult(irPlan, translator.diagnostics)
   }
@@ -197,6 +198,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     * `ContractEnforcementRule.lineagePlanOf` builds a write's lineage-only plan with it. */
   private[sparkadapter] def translateForLineage(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
     val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
+    translator.generatedNames = generatedAliasNames(plan)
     translator.forLineage = true
     TranslationResult(translator.translatePlan(plan), translator.diagnostics)
   }
@@ -413,12 +415,20 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     */
   private[sparkadapter] def translateExprStandalone(expr: Expression): ir.Expr = new Translator(Map.empty).translateExpr(expr)
 
+  /** The names to give the aliases Spark's analyzer adds of its own (`GeneratedAliasNames`). */
+  private[sparkadapter] def generatedAliasNames(plan: LogicalPlan): Map[Long, String] = GeneratedAliasNames.of(plan)
+
   private class Translator(initialAliases: Map[Long, String], declaredInputs: Seq[String]) {
     // Replaced, for the attributes of an inlined CTE, by the map of the inlined plan (see the WithCTE case).
     private var aliasDisambiguation: Map[Long, String] = initialAliases
 
     // Set by `translateForLineage`: the plan is translated for column lineage, not for a check.
     var forLineage: Boolean = false
+
+    // The names of the aliases Spark's analyzer added, by expression id (`generatedAliasNames`): an alias and every
+    // reference to it are named so, never with Spark's expression ids.
+    var generatedNames: Map[Long, String] = Map.empty
+    private def nameOf(ne: NamedExpression): String = generatedNames.getOrElse(ne.exprId.id, ne.name)
 
     // A secondary, no-arg constructor kept purely for binary compatibility:
     // MiMa flags the loss of the old `Translator()` constructor as a real
@@ -500,7 +510,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       * outer query's `id` and give it a second, wrong source.
       */
     private def translateSubquery(n: Int, subquery: LogicalPlan): ir.Plan =
-      ir.Project(translatePlan(subquery), subquery.output.map(a => ir.NamedExpr(subqueryColumn(n, a.name), translateExpr(a))).toList)
+      ir.Project(translatePlan(subquery), subquery.output.map(a => ir.NamedExpr(subqueryColumn(n, nameOf(a)), translateExpr(a))).toList)
 
     private def subqueryScope(n: Int): String = s"subquery#$n"
     private def subqueryColumn(n: Int, name: String): String = s"${subqueryScope(n)}.$name"
@@ -751,6 +761,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
         scala.util.Try(InlineCTE(alwaysInline = true).apply(w)).toOption.filterNot(_.isInstanceOf[WithCTE]) match {
           case Some(inlined) =>
             aliasDisambiguation = aliasDisambiguation ++ computeAliasDisambiguation(inlined, declaredInputs)
+            generatedNames = generatedNames ++ generatedAliasNames(inlined)
             translatePlan(inlined)
           case None => opaque(w)
         }
@@ -1031,7 +1042,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       ir.Aggregate(
         child,
         columns.collect { case (a, e) if keys(a.exprId) => e },
-        columns.map { case (a, e) => ir.NamedExpr(a.name, if (keys(a.exprId)) e else ir.AggregateCall("FIRST", e)) }
+        columns.map { case (a, e) => ir.NamedExpr(nameOf(a), if (keys(a.exprId)) e else ir.AggregateCall("FIRST", e)) }
       )
     }
 
@@ -1063,8 +1074,8 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     // ---- Expression translation ----------------------------------------
 
     private def translateNamed(ne: NamedExpression): ir.NamedExpr = ne match {
-      case a: Alias => ir.NamedExpr(a.name, translateExpr(a.child))
-      case other     => ir.NamedExpr(other.name, translateExpr(other))
+      case a: Alias => ir.NamedExpr(nameOf(a), translateExpr(a.child))
+      case other     => ir.NamedExpr(nameOf(other), translateExpr(other))
     }
 
     /** The alias `sa`'s own `ir.Read` occurrence should carry - looked up by
@@ -1105,7 +1116,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     private def translateExprBare(expr: Expression): ir.Expr = expr match {
       case a: AttributeReference =>
         val qualifier = aliasDisambiguation.get(a.exprId.id).orElse(a.qualifier.lastOption)
-        ir.ColumnReference(ir.ColumnRef(a.name, qualifier, Some(a.exprId.id)))
+        ir.ColumnReference(ir.ColumnRef(nameOf(a), qualifier, Some(a.exprId.id)))
 
       // A nested Alias (not at the top of a Project/Aggregate/Window output
       // list, where translateNamed already unwraps it) — e.g. a struct
@@ -1114,7 +1125,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // mid-expression is never silently dropped — see Expr.scala's `Alias`
       // doc for why this differs from the plan-boundary `NamedExpr`.
       case a: Alias =>
-        ir.Alias(a.name, translateExpr(a.child))
+        ir.Alias(nameOf(a), translateExpr(a.child))
 
       case l: CatalystLiteral =>
         ir.Literal(convertLiteralValue(l.value), typeNameOf(l.dataType))

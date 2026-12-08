@@ -181,7 +181,7 @@ object Flavor {
       |filter, join, grouping or sort reads), for which upstream column each type belongs to, or for masking. So against
       |DataHub, Invaract's own OpenLineage events are put through the same converter, the way DataHub ingests OpenLineage
       |from any producer, and compared in that model: what a DataHub user sees from Invaract's events beside what they see
-      |from DataHub's agent.
+      |from DataHub's agent. A run's events are taken together, as DataHub's agent takes its own.
       |
       |Invaract agrees with openlineage-spark on ${agreeing(Reference.OpenLineageSpark)} of $n jobs, with Spline on
       |${agreeing(Reference.Spline)} of $n, and with DataHub on ${agreeing(Reference.DataHub)} of $n. A job agrees only when

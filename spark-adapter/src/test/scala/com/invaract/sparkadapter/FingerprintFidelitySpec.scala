@@ -145,4 +145,37 @@ class FingerprintFidelitySpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(rendered.contains("decimal(18,2)"), rendered)
     assert(rendered.contains("TRY_CAST"), rendered)
   }
+
+  /** Analyzes `n` small queries, each taking expression ids from Spark's one counter for the JVM, as other jobs do. */
+  private def otherQueries(n: Int): Unit = (1 to n).foreach(_ => spark.range(1).selectExpr("id + 1 AS x").queryExecution.analyzed)
+
+  /** `sql` over a fresh `having_t`, as a new run of the job reads its input: its columns get new expression ids. */
+  private def run(sql: String): DataFrame = { base().createOrReplaceTempView("having_t"); spark.sql(sql) }
+
+  test("a HAVING aggregate the query does not select is named without Spark's expression ids: the same query fingerprints alike however many ran before it") {
+    val query = "SELECT name, sum(qty) AS v FROM having_t GROUP BY name HAVING count(*) > 1 AND max(id) > 1"
+    val first = fp(run(query))
+    otherQueries(7)
+    val second = fp(run(query))
+    assert(first.logic.isDefined && first.logic == second.logic, "logic moved with the expression counter")
+    assert(first == second)
+    val rendered = com.invaract.ir.PlanPrinter.render(SparkPlanAdapter.translate(run(query).queryExecution.analyzed).plan)
+    assert(rendered.contains("max(id) = MAX("), rendered)
+    assert(rendered.contains("max(id) > CAST(1 AS bigint)"), s"the reference to the alias is named as the alias is: $rendered")
+    assert(!rendered.contains("max(id#"), rendered)
+  }
+
+  test("an ORDER BY aggregate the query does not select, and one inside a CTE, fingerprint alike however many ran before") {
+    val ordered = "SELECT name, sum(qty) AS v FROM having_t GROUP BY name ORDER BY max(id)"
+    val withCte = "WITH c AS (SELECT name, sum(qty) AS v FROM having_t GROUP BY name HAVING max(id) > 1) SELECT * FROM c"
+    val usedTwice = "WITH c AS (SELECT name, sum(qty) AS v FROM having_t GROUP BY name HAVING max(id) > 1) " +
+      "SELECT a.name, a.v + b.v AS v FROM c a JOIN c b ON a.name = b.name"
+    val (o1, c1, t1) = (fp(run(ordered)), fp(run(withCte)), fp(run(usedTwice)))
+    otherQueries(5)
+    assert(fp(run(ordered)) == o1)
+    assert(fp(run(withCte)) == c1)
+    assert(fp(run(usedTwice)) == t1)
+    val rendered = com.invaract.ir.PlanPrinter.render(SparkPlanAdapter.translate(run(usedTwice).queryExecution.analyzed).plan)
+    assert(!rendered.contains("max(id#"), rendered)
+  }
 }
