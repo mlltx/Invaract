@@ -292,14 +292,15 @@ Invaract publishes OpenLineage events to http://marquez:5000/api/v1/lineage (nam
 
 ## How complete the column lineage is
 
-Invaract's Spark column lineage is held up against `openlineage-spark` and [Spline](https://absaoss.github.io/spline/) on a
-corpus of real Spark jobs, on every build of Invaract. [Spark Column Lineage Coverage](/reference/spark-column-lineage/)
-lists each construct (projections, conditions, joins, aggregates, windows, rollups, nested data, SQL subqueries and CTEs,
-UDFs, catalog tables, Delta Lake `MERGE`, Iceberg, Hive, JDBC, RDDs, streaming), whether the three agree, and why not where
-they differ. For each job it shows the code and the lineage Invaract publishes for it, so you can check it, and the steps
+Invaract's Spark column lineage is held up against `openlineage-spark`, [Spline](https://absaoss.github.io/spline/) and
+DataHub's Spark agent (`io.acryl:acryl-spark-lineage`) on a corpus of real Spark jobs, on every build of Invaract.
+[Spark Column Lineage Coverage](/reference/spark-column-lineage/) lists each construct (projections, conditions, joins,
+aggregates, windows, rollups, nested data, SQL subqueries and CTEs, UDFs, catalog tables, Delta Lake `MERGE`, Iceberg,
+Hive, JDBC, RDDs, streaming), whether the tools agree, and why not where they differ. If you use DataHub, the DataHub
+column shows how the lineage DataHub builds from Invaract's events compares with what DataHub's own agent gives it. For each job it shows the code and the lineage Invaract publishes for it, so you can check it, and the steps
 to run the comparison yourself. It also lists what Invaract captures that the other tools miss, and its known limits.
 [PySpark Column Lineage Coverage](/reference/pyspark-column-lineage/) does the same for PySpark jobs, which run Python
-code that neither reference tool traces: Python UDFs, pandas UDFs, `mapInPandas`, `applyInPandas` and pandas-on-Spark.
+code that none of the reference tools traces: Python UDFs, pandas UDFs, `mapInPandas`, `applyInPandas` and pandas-on-Spark.
 
 ## Alongside openlineage-spark
 

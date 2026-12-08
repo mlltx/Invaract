@@ -13,14 +13,16 @@ object Comparison {
     val theirs = reference match {
       case Reference.OpenLineageSpark => observed.openLineageSpark
       case Reference.Spline           => observed.spline
+      case Reference.DataHub          => observed.dataHub
     }
     val name = reference.name
     def stable(s: String) = Stable(s, out, in)
     def sides[A](what: String, a: Set[A], b: Set[A]): List[String] =
       (a -- b).toList.map(x => s"$what: only invaract: ${stable(x.toString)}") ++
         (b -- a).toList.map(x => s"$what: only $name: ${stable(x.toString)}")
-    val datasets =
-      sides("output", ours.output.toSet, theirs.output.toSet) ++ sides("input", ours.inputs, theirs.inputs)
+    def datasetsOf(a: Captured, b: Captured) =
+      sides("output", a.output.toSet, b.output.toSet) ++ sides("input", a.inputs, b.inputs)
+    val datasets = datasetsOf(ours, theirs)
     val lines = reference match {
       case Reference.OpenLineageSpark =>
         def subtypes[K](what: String, a: Map[K, Set[String]], b: Map[K, Set[String]]) =
@@ -39,6 +41,19 @@ object Comparison {
         datasets ++
           sides("dependency", ourDependencies, theirs.direct.keySet) ++
           sides("indirect", ours.indirect.keySet.filter(_.field.isEmpty), theirs.indirect.keySet)
+      case Reference.DataHub =>
+        // in DataHub's model (DataHub.scala): Invaract's events as DataHub ingests them against the agent's. Each output
+        // column has its upstream columns and the transformation types of all of them together, compared per column.
+        val mine = observed.invaractInDataHub
+        def operations(c: Captured): Map[String, Set[String]] =
+          c.direct.toList.groupBy(_._1.field).map { case (f, es) => f -> es.flatMap(_._2).toSet }
+        val (a, b) = (operations(mine), operations(theirs))
+        datasetsOf(mine, theirs) ++
+          sides("dependency", mine.direct.keySet, theirs.direct.keySet) ++
+          (a.keySet intersect b.keySet).toList.filter(f => a(f) != b(f)).map { f =>
+            def list(s: Set[String]) = if (s.isEmpty) "none" else s.toList.sorted.mkString(",")
+            s"operations: $f: invaract ${list(a(f))}, $name ${list(b(f))}"
+          }
     }
     lines.distinct.sorted
   }

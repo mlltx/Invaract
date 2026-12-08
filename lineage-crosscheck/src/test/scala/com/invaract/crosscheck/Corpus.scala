@@ -10,12 +10,14 @@ import org.apache.spark.sql.functions._
 import java.nio.file.{Files, Path}
 import scala.collection.JavaConverters._
 
-/** The two tools Invaract's lineage is held up against. */
+/** The tools Invaract's lineage is held up against. */
 sealed abstract class Reference(val name: String)
 object Reference {
   case object OpenLineageSpark extends Reference("openlineage-spark")
   case object Spline extends Reference("spline")
-  val all: List[Reference] = List(OpenLineageSpark, Spline)
+  /** DataHub's Spark agent, compared in DataHub's model (DataHub.scala). */
+  case object DataHub extends Reference("datahub")
+  val all: List[Reference] = List(OpenLineageSpark, Spline, DataHub)
 }
 
 /** Why Invaract's lineage of a job differs from a reference's. */

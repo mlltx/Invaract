@@ -88,8 +88,9 @@ don't present it as something external consumers would bind to.
   — `DemoJobHarness`), `demo` (fixtures + generated output), `web` (report
   viewer)
 - **Lineage cross-check**: `lineage-crosscheck` (not published, built by its own CI job on every pull request and push)
-  runs a corpus of real Spark jobs with Invaract, `openlineage-spark` and Spline's agent all capturing each, and holds
-  Invaract's column lineage to them: every difference is fixed or explained in its `Corpus.scala` (as an Invaract gap,
+  runs a corpus of real Spark jobs with Invaract, `openlineage-spark`, Spline's agent and DataHub's agent
+  (`io.acryl:acryl-spark-lineage`, compared in DataHub's model, Invaract's events put through DataHub's own converter;
+  `DataHub.scala`) all capturing each, and holds Invaract's column lineage to them: every difference is fixed or explained in its `Corpus.scala` (as an Invaract gap,
   the other tool's limit, or a convention), Invaract's complete lineage of every job and the exact differences are
   checked in (`crosscheck-baseline.txt`), and docs-site's "Spark Column Lineage Coverage" page (each job's code, its
   lineage, and why the tools differ) is generated from the run. A PySpark corpus (`python/corpus.py`,
@@ -683,10 +684,11 @@ would be.
 │   ├── next.config.js
 │   └── .eslintrc.json
 │
-├── lineage-crosscheck/           # Invaract's Spark lineage vs openlineage-spark and Spline, on real jobs (test-only)
+├── lineage-crosscheck/           # Invaract's Spark lineage vs openlineage-spark, Spline and DataHub, on real jobs (test-only)
 │   └── src/test/scala/com/invaract/crosscheck/
 │       ├── Corpus.scala                       # the jobs, and why each differs where it does
-│       ├── Harness.scala, Captured.scala      # run a job under all three; read each tool's output
+│       ├── Harness.scala, Captured.scala      # run a job under all four; read each tool's output
+│       ├── DataHub.scala                      # DataHub's agent, and Invaract's events as DataHub ingests them
 │       └── Comparison.scala, Report.scala     # the differences, the baseline, the docs-site page
 │
 ├── modules.json                  # The one list of the repository's sbt modules (checked by check_modules.py)

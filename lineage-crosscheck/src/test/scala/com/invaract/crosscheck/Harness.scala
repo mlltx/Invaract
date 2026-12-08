@@ -9,9 +9,10 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 import scala.collection.JavaConverters._
 
-/** What the three tools reported about one job's write. */
+/** What the tools reported about one job's write. `dataHub` is DataHub's agent's; `invaractInDataHub` Invaract's events
+  * as DataHub ingests them (DataHub.scala), what the agent's is compared with. */
 final case class Observed(invaract: Captured, openLineageSpark: Captured, spline: Captured, refused: Option[String], dir: String,
-    fingerprints: List[Fingerprints] = Nil)
+    fingerprints: List[Fingerprints] = Nil, dataHub: Captured = Captured.empty, invaractInDataHub: Captured = Captured.empty)
 
 /** The fingerprints of one write Invaract checked: its version, its `logic` (the code, whatever datasets it is run
   * against), each output column's `combined`, and the settings its results depend on (`configuration`, in a session
@@ -78,7 +79,8 @@ object FingerprintBaseline {
   }
 }
 
-/** Runs one corpus job in a fresh SparkSession with Invaract, openlineage-spark and Spline's agent all capturing it,
+/** Runs one corpus job in a fresh SparkSession with Invaract, openlineage-spark, Spline's agent and DataHub's agent all
+  * capturing it,
   * each attached the way a platform would attach it (configuration only), and reads back what each reported. */
 object Harness {
 
@@ -102,7 +104,7 @@ object Harness {
       .config("spark.invaract.openLineageConfig", olConfig.toString)
       .config("spark.invaract.computeFingerprint", "true")
       .config("spark.invaract.notifyConfig", notify.toString)
-      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener")
+      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener," + DataHub.listener)
       .config("spark.openlineage.transport.type", "file")
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
       .config("spark.openlineage.namespace", "crosscheck")
@@ -111,7 +113,9 @@ object Harness {
       .config("spark.spline.lineageDispatcher", "capture")
       .config("spark.spline.lineageDispatcher.capture.className", classOf[SplineCapture].getName)
       .config("spark.spline.lineageDispatcher.capture.path", dir.resolve("spline.jsonl").toString)
-    val withConf = job.conf(out).foldLeft(builder) { case (b, (k, v)) => b.config(k, v) }
+    val withDataHub = DataHub.settings(dir.resolve("datahub.json")).foldLeft(builder) { case (b, (k, v)) => b.config(k, v) }
+    val withConf = job.conf(out).foldLeft(withDataHub) { case (b, (k, v)) => b.config(k, v) }
+    DataHub.reset()
     val spark = withConf.getOrCreate()
     val refused =
       try { job.run(spark, fixture, out); None }
@@ -127,13 +131,21 @@ object Harness {
     // find). openlineage-spark also reports a CREATE TABLE over existing files as an output of that location.
     val inputs = slashes(fixture.root.resolve("inputs"))
     def isOutput(d: Ds) = !Option(d.name).exists(_.startsWith(inputs))
+    observe(dir, invaract, isOutput, refused, job.id)
+  }
+
+  /** What each tool wrote to `dir` about the job's write, Invaract's events also ingested as DataHub would. */
+  private[crosscheck] def observe(dir: Path, invaract: Path, isOutput: Ds => Boolean, refused: Option[String], appName: String): Observed = {
+    DataHub.ingest(invaract, dir.resolve("invaract-datahub.json"), appName)
     Observed(
       Captured.fromOpenLineage(invaract, isOutput),
       Captured.fromOpenLineage(dir.resolve("openlineage-spark.jsonl"), isOutput),
       Captured.fromSpline(dir.resolve("spline.jsonl"), isOutput),
       refused,
       slashes(dir),
-      Fingerprints.read(dir.resolve("events.jsonl"))
+      Fingerprints.read(dir.resolve("events.jsonl")),
+      DataHub.read(dir.resolve("datahub.json"), isOutput),
+      DataHub.read(dir.resolve("invaract-datahub.json"), isOutput)
     )
   }
 

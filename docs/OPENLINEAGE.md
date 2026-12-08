@@ -374,13 +374,14 @@ column names that differ in case or hold a dot, SQL with temporary and permanent
 Dataset API, caching and checkpoints, inputs read from several paths, a glob, one file or a partitioned directory,
 partitioned, bucketed and appending writes, catalog tables, Delta Lake MERGE/UPDATE/DELETE/replaceWhere and time travel,
 Iceberg MERGE/UPDATE/DELETE, Hive, JDBC in and out, RDDs and streaming, `foreachBatch` included) runs once in a session
-with all three capturing it:
+with all four capturing it:
 
 | Tool | What it is held to |
 |---|---|
 | Invaract | the job's contract declares its output; Invaract publishes OpenLineage to a file |
 | openlineage-spark 1.55.0 | the reference for dataset naming and for the transformation types of the column lineage facet |
 | Spline agent 2.4.0 | an independent model of the analyzed plan: every written attribute traced back to the read attributes it comes from |
+| DataHub agent 1.9.0 (`io.acryl:acryl-spark-lineage_2.12`) | what a DataHub user sees: openlineage-spark 1.55.0 (shaded inside it) converted into DataHub's model, compared with Invaract's own events put through the same converter (`DataHub.scala`) |
 
 Each tool's report of the write is reduced to one model (`Captured`: inputs, output, direct edges with their subtypes,
 indirect edges per field or for the whole output) and compared (`Comparison`). Every difference is either fixed or

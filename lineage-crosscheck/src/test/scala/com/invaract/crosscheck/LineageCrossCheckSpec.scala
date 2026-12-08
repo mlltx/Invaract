@@ -8,7 +8,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths => JPaths}
 
-/** Runs the corpus (Corpus.jobs), each job with Invaract, openlineage-spark and Spline capturing it, and holds the
+/** Runs the corpus (Corpus.jobs), each job with Invaract, openlineage-spark, Spline and DataHub's agent capturing it, and holds the
   * result to what is checked in:
   *
   *   - each job's differences from each reference are explained (`Job.notes`), and a job that now agrees has no note left;
@@ -30,7 +30,7 @@ class LineageCrossCheckSpec extends AnyFunSuite {
   private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline.txt")
   private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/spark-column-lineage.md")
-  private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, Spark " + org.apache.spark.SPARK_VERSION
+  private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, DataHub agent 1.9.0, Spark " + org.apache.spark.SPARK_VERSION
 
   for (job <- Corpus.jobs) test(s"${job.id}: ${job.description}") {
     val observed = Harness.run(job, fixture)
