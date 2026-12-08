@@ -10,6 +10,8 @@
   direct: only invaract: next <- file:<in>/orders.amount
 [python-udf vs spline]
 agree
+[python-udf vs datahub]
+  dependency: only invaract: next <- file:<in>/orders.amount
 
 [pandas-scalar-udf invaract]
   input:  file:<in>/orders
@@ -20,6 +22,8 @@ agree
   direct: only invaract: doubled <- file:<in>/orders.amount
 [pandas-scalar-udf vs spline]
 agree
+[pandas-scalar-udf vs datahub]
+  dependency: only invaract: doubled <- file:<in>/orders.amount
 
 [pandas-grouped-agg-udf invaract]
   input:  file:<in>/orders
@@ -30,6 +34,8 @@ agree
 [pandas-grouped-agg-udf vs openlineage-spark]
 agree
 [pandas-grouped-agg-udf vs spline]
+agree
+[pandas-grouped-agg-udf vs datahub]
 agree
 
 [map-in-pandas invaract]
@@ -61,6 +67,15 @@ agree
   dependency: only invaract: id <- file:<in>/orders.customer_id
   dependency: only invaract: id <- file:<in>/orders.id
   dependency: only invaract: id <- file:<in>/orders.status
+[map-in-pandas vs datahub]
+  dependency: only invaract: amount <- file:<in>/orders.amount
+  dependency: only invaract: amount <- file:<in>/orders.customer_id
+  dependency: only invaract: amount <- file:<in>/orders.id
+  dependency: only invaract: amount <- file:<in>/orders.status
+  dependency: only invaract: id <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.customer_id
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: id <- file:<in>/orders.status
 
 [map-in-arrow invaract]
   input:  file:<in>/orders
@@ -75,6 +90,11 @@ agree
   direct: only invaract: id <- file:<in>/orders.id
   direct: only invaract: id <- file:<in>/orders.status
 [map-in-arrow vs spline]
+  dependency: only invaract: id <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.customer_id
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: id <- file:<in>/orders.status
+[map-in-arrow vs datahub]
   dependency: only invaract: id <- file:<in>/orders.amount
   dependency: only invaract: id <- file:<in>/orders.customer_id
   dependency: only invaract: id <- file:<in>/orders.id
@@ -112,6 +132,15 @@ agree
   dependency: only invaract: total <- file:<in>/orders.id
   dependency: only invaract: total <- file:<in>/orders.status
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+[apply-in-pandas vs datahub]
+  dependency: only invaract: customer_id <- file:<in>/orders.amount
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: customer_id <- file:<in>/orders.id
+  dependency: only invaract: customer_id <- file:<in>/orders.status
+  dependency: only invaract: total <- file:<in>/orders.amount
+  dependency: only invaract: total <- file:<in>/orders.customer_id
+  dependency: only invaract: total <- file:<in>/orders.id
+  dependency: only invaract: total <- file:<in>/orders.status
 
 [cogroup-apply-in-pandas invaract]
   input:  file:<in>/customers
@@ -173,6 +202,23 @@ agree
   dependency: only invaract: name <- file:<in>/orders.status
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+[cogroup-apply-in-pandas vs datahub]
+  dependency: only invaract: customer_id <- file:<in>/customers.country
+  dependency: only invaract: customer_id <- file:<in>/customers.customer_id
+  dependency: only invaract: customer_id <- file:<in>/customers.email
+  dependency: only invaract: customer_id <- file:<in>/customers.name
+  dependency: only invaract: customer_id <- file:<in>/orders.amount
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: customer_id <- file:<in>/orders.id
+  dependency: only invaract: customer_id <- file:<in>/orders.status
+  dependency: only invaract: name <- file:<in>/customers.country
+  dependency: only invaract: name <- file:<in>/customers.customer_id
+  dependency: only invaract: name <- file:<in>/customers.email
+  dependency: only invaract: name <- file:<in>/customers.name
+  dependency: only invaract: name <- file:<in>/orders.amount
+  dependency: only invaract: name <- file:<in>/orders.customer_id
+  dependency: only invaract: name <- file:<in>/orders.id
+  dependency: only invaract: name <- file:<in>/orders.status
 
 [pandas-on-spark invaract]
   input:  file:<in>/orders
@@ -186,6 +232,8 @@ agree
 agree
 [pandas-on-spark vs spline]
 agree
+[pandas-on-spark vs datahub]
+agree
 
 [pandas-on-spark-sequence-index invaract]
   input:  file:<in>/orders
@@ -196,6 +244,8 @@ agree
 [pandas-on-spark-sequence-index vs openlineage-spark]
 agree
 [pandas-on-spark-sequence-index vs spline]
+agree
+[pandas-on-spark-sequence-index vs datahub]
 agree
 
 [sql-from-python invaract]
@@ -209,6 +259,8 @@ agree
 agree
 [sql-from-python vs spline]
 agree
+[sql-from-python vs datahub]
+agree
 
 [from-pandas invaract]
   output: file:<out>/out
@@ -216,3 +268,5 @@ agree
 agree
 [from-pandas vs spline]
 agree
+[from-pandas vs datahub]
+  input: only datahub: file:<in>/orders

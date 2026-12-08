@@ -475,7 +475,7 @@ agent runs with, as DataHub ingests OpenLineage from any producer, and the resul
 file emitter, `spark.datahub.emitter=file`). The comparison says whether a DataHub user sees the same lineage from
 Invaract's events as from DataHub's own agent.
 
-Invaract agrees with it on DATAHUB_SCALA of the 133 Scala jobs and DATAHUB_PYSPARK of the 11 PySpark jobs. Its differences are
+Invaract agrees with it on 94 of the 133 Scala jobs and 4 of the 11 PySpark jobs. Its differences are
 openlineage-spark's, as DataHub's model shows them (the jobs in `dataHubAsOpenLineageSpark`, whose openlineage-spark note
 gives the reason), but for two of the agent's own, each noted per job:
 

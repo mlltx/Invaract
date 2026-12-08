@@ -10,6 +10,8 @@
 agree
 [select vs spline]
 agree
+[select vs datahub]
+agree
 
 [rename invaract]
   input:  file:<in>/orders
@@ -18,6 +20,8 @@ agree
 [rename vs openlineage-spark]
 agree
 [rename vs spline]
+agree
+[rename vs datahub]
 agree
 
 [arithmetic invaract]
@@ -29,6 +33,8 @@ agree
 [arithmetic vs openlineage-spark]
 agree
 [arithmetic vs spline]
+agree
+[arithmetic vs datahub]
 agree
 
 [with-column-replace invaract]
@@ -42,6 +48,8 @@ agree
 agree
 [with-column-replace vs spline]
 agree
+[with-column-replace vs datahub]
+agree
 
 [functions invaract]
   input:  file:<in>/orders
@@ -53,6 +61,8 @@ agree
   indirect: only openlineage-spark: s <~ file:<in>/orders.status
 [functions vs spline]
 agree
+[functions vs datahub]
+  operations: s: invaract DIRECT:TRANSFORMATION, datahub DIRECT:TRANSFORMATION,INDIRECT:CONDITIONAL
 
 [literal invaract]
   input:  file:<in>/orders
@@ -61,6 +71,8 @@ agree
 [literal vs openlineage-spark]
 agree
 [literal vs spline]
+agree
+[literal vs datahub]
 agree
 
 [case-when invaract]
@@ -72,6 +84,8 @@ agree
 agree
 [case-when vs spline]
 agree
+[case-when vs datahub]
+agree
 
 [masking invaract]
   input:  file:<in>/customers
@@ -81,6 +95,8 @@ agree
 [masking vs openlineage-spark]
 agree
 [masking vs spline]
+agree
+[masking vs datahub]
 agree
 
 [filter invaract]
@@ -92,6 +108,8 @@ agree
 agree
 [filter vs spline]
 agree
+[filter vs datahub]
+agree
 
 [sort-limit invaract]
   input:  file:<in>/orders
@@ -101,6 +119,8 @@ agree
 [sort-limit vs openlineage-spark]
 agree
 [sort-limit vs spline]
+agree
+[sort-limit vs datahub]
 agree
 
 [distinct invaract]
@@ -112,6 +132,8 @@ agree
 agree
 [distinct vs spline]
   indirect: only invaract: * <~ file:<in>/orders.status
+[distinct vs datahub]
+agree
 
 [drop-duplicates invaract]
   input:  file:<in>/orders
@@ -125,6 +147,8 @@ agree
 agree
 [drop-duplicates vs spline]
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+[drop-duplicates vs datahub]
+agree
 
 [inner-join invaract]
   input:  file:<in>/customers
@@ -139,6 +163,8 @@ agree
   indirect subtype: * <~ file:<in>/customers.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [inner-join vs spline]
+agree
+[inner-join vs datahub]
 agree
 
 [left-join invaract]
@@ -156,6 +182,8 @@ agree
   indirect subtype: * <~ file:<in>/customers.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [left-join vs spline]
 agree
+[left-join vs datahub]
+agree
 
 [self-join invaract]
   input:  file:<in>/orders
@@ -166,6 +194,8 @@ agree
 [self-join vs openlineage-spark]
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [self-join vs spline]
+agree
+[self-join vs datahub]
 agree
 
 [group-by invaract]
@@ -180,6 +210,8 @@ agree
 agree
 [group-by vs spline]
 agree
+[group-by vs datahub]
+agree
 
 [global-aggregate invaract]
   input:  file:<in>/orders
@@ -187,6 +219,8 @@ agree
 [global-aggregate vs openlineage-spark]
 agree
 [global-aggregate vs spline]
+agree
+[global-aggregate vs datahub]
 agree
 
 [join-aggregate invaract]
@@ -204,6 +238,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [join-aggregate vs spline]
 agree
+[join-aggregate vs datahub]
+agree
 
 [window invaract]
   input:  file:<in>/orders
@@ -214,6 +250,8 @@ agree
 [window vs openlineage-spark]
 agree
 [window vs spline]
+agree
+[window vs datahub]
 agree
 
 [window-aggregate invaract]
@@ -226,6 +264,8 @@ agree
 [window-aggregate vs openlineage-spark]
 agree
 [window-aggregate vs spline]
+agree
+[window-aggregate vs datahub]
 agree
 
 [pivot invaract]
@@ -241,6 +281,8 @@ agree
 [pivot vs openlineage-spark]
 agree
 [pivot vs spline]
+agree
+[pivot vs datahub]
 agree
 
 [rollup invaract]
@@ -261,6 +303,9 @@ agree
   dependency: only invaract: status <- file:<in>/orders.status
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   indirect: only invaract: * <~ file:<in>/orders.status
+[rollup vs datahub]
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: status <- file:<in>/orders.status
 
 [union invaract]
   input:  file:<in>/customers
@@ -272,6 +317,8 @@ agree
 agree
 [union vs spline]
 agree
+[union vs datahub]
+agree
 
 [nested-field invaract]
   input:  file:<in>/events
@@ -281,6 +328,8 @@ agree
 [nested-field vs openlineage-spark]
 agree
 [nested-field vs spline]
+agree
+[nested-field vs datahub]
 agree
 
 [struct-build invaract]
@@ -293,6 +342,8 @@ agree
 agree
 [struct-build vs spline]
 agree
+[struct-build vs datahub]
+agree
 
 [explode invaract]
   input:  file:<in>/events
@@ -302,6 +353,8 @@ agree
 [explode vs openlineage-spark]
   indirect: only openlineage-spark: * <~ file:<in>/events.tags
 [explode vs spline]
+agree
+[explode vs datahub]
 agree
 
 [sql-view invaract]
@@ -313,6 +366,8 @@ agree
 [sql-view vs openlineage-spark]
 agree
 [sql-view vs spline]
+agree
+[sql-view vs datahub]
 agree
 
 [sql-cte invaract]
@@ -328,6 +383,8 @@ agree
   dependency: only invaract: customer_id <- file:<in>/orders.customer_id
   dependency: only invaract: id <- file:<in>/orders.id
   indirect: only invaract: * <~ file:<in>/orders.id
+[sql-cte vs datahub]
+agree
 
 [in-subquery invaract]
   input:  file:<in>/customers
@@ -344,6 +401,8 @@ agree
   indirect: only invaract: * <~ file:<in>/customers.country
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   input: only invaract: file:<in>/customers
+[in-subquery vs datahub]
+agree
 
 [exists-subquery invaract]
   input:  file:<in>/customers
@@ -358,6 +417,8 @@ agree
 [exists-subquery vs spline]
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   input: only invaract: file:<in>/customers
+[exists-subquery vs datahub]
+agree
 
 [scalar-subquery invaract]
   input:  file:<in>/customers
@@ -371,6 +432,8 @@ agree
 [scalar-subquery vs spline]
   dependency: only invaract: top_customer <- file:<in>/customers.customer_id
   input: only invaract: file:<in>/customers
+[scalar-subquery vs datahub]
+  dependency: only invaract: top_customer <- file:<in>/customers.customer_id
 
 [scala-udf invaract]
   input:  file:<in>/orders
@@ -382,6 +445,8 @@ agree
 [scala-udf vs openlineage-spark]
 agree
 [scala-udf vs spline]
+agree
+[scala-udf vs datahub]
 agree
 
 [typed-map invaract]
@@ -413,6 +478,15 @@ agree
   dependency: only invaract: id <- file:<in>/orders.customer_id
   dependency: only invaract: id <- file:<in>/orders.id
   dependency: only invaract: id <- file:<in>/orders.status
+[typed-map vs datahub]
+  dependency: only invaract: doubled <- file:<in>/orders.amount
+  dependency: only invaract: doubled <- file:<in>/orders.customer_id
+  dependency: only invaract: doubled <- file:<in>/orders.id
+  dependency: only invaract: doubled <- file:<in>/orders.status
+  dependency: only invaract: id <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.customer_id
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: id <- file:<in>/orders.status
 
 [rdd invaract]
   input:  file:<in>/orders
@@ -432,6 +506,11 @@ agree
   dependency: only invaract: id <- file:<in>/orders.id
   dependency: only invaract: id <- file:<in>/orders.status
   input: only invaract: file:<in>/orders
+[rdd vs datahub]
+  dependency: only invaract: id <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.customer_id
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: id <- file:<in>/orders.status
 
 [cache invaract]
   input:  file:<in>/orders
@@ -442,6 +521,8 @@ agree
 [cache vs openlineage-spark]
 agree
 [cache vs spline]
+agree
+[cache vs datahub]
 agree
 
 [local-checkpoint invaract]
@@ -457,6 +538,9 @@ agree
   dependency: only invaract: amount <- file:<in>/orders.amount
   dependency: only invaract: id <- file:<in>/orders.id
   input: only invaract: file:<in>/orders
+[local-checkpoint vs datahub]
+  dependency: only invaract: amount <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.id
 
 [repartition invaract]
   input:  file:<in>/orders
@@ -466,6 +550,8 @@ agree
 [repartition vs openlineage-spark]
 agree
 [repartition vs spline]
+agree
+[repartition vs datahub]
 agree
 
 [csv-input invaract]
@@ -477,6 +563,8 @@ agree
 agree
 [csv-input vs spline]
 agree
+[csv-input vs datahub]
+  input: only datahub: file:<in>/sales.csv/part-00000-<uuid>-c000.csv
 
 [multiple-inputs invaract]
   input:  file:<in>/events
@@ -492,6 +580,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [multiple-inputs vs spline]
 agree
+[multiple-inputs vs datahub]
+agree
 
 [using-right-join invaract]
   input:  file:<in>/customers
@@ -506,6 +596,8 @@ agree
   indirect subtype: * <~ file:<in>/customers.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [using-right-join vs spline]
 agree
+[using-right-join vs datahub]
+agree
 
 [sql-distinct invaract]
   input:  file:<in>/orders
@@ -519,6 +611,8 @@ agree
 [sql-distinct vs spline]
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   indirect: only invaract: * <~ file:<in>/orders.status
+[sql-distinct vs datahub]
+agree
 
 [partitioned invaract]
   input:  file:<in>/orders
@@ -531,6 +625,8 @@ agree
   indirect: only openlineage-spark: * <~ file:<in>/orders.status
 [partitioned vs spline]
 agree
+[partitioned vs datahub]
+  operations: status: invaract DIRECT:IDENTITY, datahub DIRECT:TRANSFORMATION
 
 [append invaract]
   input:  file:<in>/orders
@@ -540,6 +636,8 @@ agree
 [append vs openlineage-spark]
 agree
 [append vs spline]
+agree
+[append vs datahub]
 agree
 
 [save-as-table invaract]
@@ -552,6 +650,8 @@ agree
 agree
 [save-as-table vs spline]
 agree
+[save-as-table vs datahub]
+agree
 
 [insert-into invaract]
   input:  file:<in>/orders
@@ -563,6 +663,8 @@ agree
 [insert-into vs openlineage-spark]
 agree
 [insert-into vs spline]
+agree
+[insert-into vs datahub]
 agree
 
 [sql-insert-select invaract]
@@ -579,6 +681,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [sql-insert-select vs spline]
 agree
+[sql-insert-select vs datahub]
+agree
 
 [ctas invaract]
   input:  file:<in>/orders
@@ -591,6 +695,8 @@ agree
 agree
 [ctas vs spline]
 agree
+[ctas vs datahub]
+agree
 
 [delta-write invaract]
   input:  file:<in>/orders
@@ -600,6 +706,8 @@ agree
 [delta-write vs openlineage-spark]
 agree
 [delta-write vs spline]
+agree
+[delta-write vs datahub]
 agree
 
 [delta-merge invaract]
@@ -619,6 +727,8 @@ agree
 [delta-merge vs spline]
   indirect: only invaract: * <~ file:<in>/orders.id
   indirect: only invaract: * <~ file:<out>/out.id
+[delta-merge vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
 
 [delta-merge-clauses invaract]
   input:  file:<in>/orders
@@ -649,6 +759,10 @@ agree
   indirect: only invaract: * <~ file:<in>/orders.status
   indirect: only invaract: * <~ file:<out>/out.amount
   indirect: only invaract: * <~ file:<out>/out.id
+[delta-merge-clauses vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
+  dependency: only invaract: status <- file:<in>/orders.status
+  operations: amount: invaract DIRECT:IDENTITY,DIRECT:TRANSFORMATION, datahub DIRECT:IDENTITY
 
 [delta-merge-schema-evolution invaract]
   input:  file:<in>/orders
@@ -671,6 +785,10 @@ agree
   dependency: only invaract: status <- file:<in>/orders.status
   indirect: only invaract: * <~ file:<in>/orders.id
   indirect: only invaract: * <~ file:<out>/out.id
+[delta-merge-schema-evolution vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
+  dependency: only invaract: id <- file:<out>/out.id
+  dependency: only invaract: status <- file:<in>/orders.status
 
 [delta-generated-column invaract]
   input:  file:<in>/orders
@@ -681,6 +799,8 @@ agree
 [delta-generated-column vs openlineage-spark]
   direct: only invaract: doubled <- file:<in>/orders.amount
 [delta-generated-column vs spline]
+  dependency: only invaract: doubled <- file:<in>/orders.amount
+[delta-generated-column vs datahub]
   dependency: only invaract: doubled <- file:<in>/orders.amount
 
 [kafka-read invaract]
@@ -698,6 +818,9 @@ agree
   dependency: only spline: key <- kafka://:null.key
   input: only invaract: kafka://<broker>:orders
   input: only spline: kafka://:null
+[kafka-read vs datahub]
+  dependency: only invaract: amount <- kafka:orders.value
+  dependency: only invaract: key <- kafka:orders.key
 
 [kafka-read-two-topics invaract]
   input:  kafka://<broker>:orders
@@ -725,6 +848,14 @@ agree
   input: only invaract: kafka://<broker>:orders
   input: only invaract: kafka://<broker>:returns
   input: only spline: kafka://:null
+[kafka-read-two-topics vs datahub]
+  dependency: only invaract: topic <- kafka:orders.topic
+  dependency: only invaract: topic <- kafka:returns.topic
+  dependency: only invaract: value <- kafka:orders.value
+  dependency: only invaract: value <- kafka:returns.value
+  input: only datahub: kafka:orders,returns
+  input: only invaract: kafka:orders
+  input: only invaract: kafka:returns
 
 [kafka-write invaract]
   input:  file:<in>/orders
@@ -739,6 +870,10 @@ agree
 [kafka-write vs spline]
   output: only invaract: kafka://<broker>:orders_json
   output: only spline: kafka://:null
+[kafka-write vs datahub]
+  dependency: only invaract: key <- file:<in>/orders.id
+  dependency: only invaract: value <- file:<in>/orders.amount
+  dependency: only invaract: value <- file:<in>/orders.id
 
 [kafka-stream invaract]
   input:  kafka://<broker>:orders
@@ -753,6 +888,9 @@ agree
   dependency: only invaract: value <- kafka://<broker>:orders.value
   input: only invaract: kafka://<broker>:orders
   output: only invaract: kafka://<broker>:orders_upper
+[kafka-stream vs datahub]
+  dependency: only invaract: key <- kafka:orders.key
+  dependency: only invaract: value <- kafka:orders.value
 
 [iceberg-write invaract]
   input:  file:<in>/orders
@@ -764,6 +902,8 @@ agree
 agree
 [iceberg-write vs spline]
 agree
+[iceberg-write vs datahub]
+agree
 
 [iceberg-append invaract]
   input:  file:<in>/orders
@@ -774,6 +914,8 @@ agree
 [iceberg-append vs openlineage-spark]
 agree
 [iceberg-append vs spline]
+agree
+[iceberg-append vs datahub]
 agree
 
 [streaming invaract]
@@ -791,6 +933,11 @@ agree
   dependency: only invaract: tripled <- file:<in>/orders.amount
   input: only invaract: file:<in>/orders
   output: only invaract: file:<out>/out
+[streaming vs datahub]
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: tripled <- file:<in>/orders.amount
+  input: only invaract: file:<in>/orders
+  output: only invaract: file:<out>/out
 
 [hive-insert invaract]
   input:  file:<in>/orders
@@ -803,6 +950,8 @@ agree
 agree
 [hive-insert vs spline]
 agree
+[hive-insert vs datahub]
+agree
 
 [hive-ctas invaract]
   input:  file:<in>/orders
@@ -813,6 +962,8 @@ agree
 [hive-ctas vs openlineage-spark]
 agree
 [hive-ctas vs spline]
+agree
+[hive-ctas vs datahub]
 agree
 
 [jdbc-input invaract]
@@ -829,6 +980,8 @@ agree
   dependency: only spline: id <- jdbc://:null.ID
   input: only invaract: h2:<in>/bank;DB_CLOSE_DELAY=-1:ACCOUNTS
   input: only spline: jdbc://:null
+[jdbc-input vs datahub]
+agree
 
 [swap-names invaract]
   input:  file:<in>/orders
@@ -839,6 +992,8 @@ agree
 agree
 [swap-names vs spline]
 agree
+[swap-names vs datahub]
+agree
 
 [rename-chain invaract]
   input:  file:<in>/orders
@@ -848,6 +1003,8 @@ agree
 [rename-chain vs openlineage-spark]
 agree
 [rename-chain vs spline]
+agree
+[rename-chain vs datahub]
 agree
 
 [case-insensitive invaract]
@@ -860,6 +1017,8 @@ agree
 [case-insensitive vs spline]
   dependency: only invaract: AMOUNT <- file:<in>/orders.amount
   dependency: only spline: amount <- file:<in>/orders.amount
+[case-insensitive vs datahub]
+agree
 
 [case-sensitive invaract]
   input:  file:<in>/orders
@@ -871,6 +1030,10 @@ agree
   direct: only openlineage-spark: Amount <- file:<in>/orders.amount
 [case-sensitive vs spline]
 agree
+[case-sensitive vs datahub]
+  dependency: only datahub: Amount <- file:<in>/orders.amount
+  dependency: only invaract: Amount <- file:<in>/orders.id
+  operations: Amount: invaract DIRECT:TRANSFORMATION, datahub DIRECT:IDENTITY
 
 [dotted-name invaract]
   input:  file:<in>/orders
@@ -880,6 +1043,8 @@ agree
 [dotted-name vs openlineage-spark]
 agree
 [dotted-name vs spline]
+agree
+[dotted-name vs datahub]
 agree
 
 [struct-star invaract]
@@ -891,6 +1056,8 @@ agree
 [struct-star vs openlineage-spark]
 agree
 [struct-star vs spline]
+agree
+[struct-star vs datahub]
 agree
 
 [with-field invaract]
@@ -907,6 +1074,8 @@ agree
   dependency: only invaract: payload <- file:<in>/events.payload
   input: only invaract: file:<in>/events
   output: only invaract: file:<out>/out
+[with-field vs datahub]
+  operations: payload: invaract DIRECT:TRANSFORMATION, datahub DIRECT:TRANSFORMATION,INDIRECT:CONDITIONAL
 
 [higher-order invaract]
   input:  file:<in>/events
@@ -918,6 +1087,8 @@ agree
 agree
 [higher-order vs spline]
 agree
+[higher-order vs datahub]
+agree
 
 [array-access invaract]
   input:  file:<in>/events
@@ -928,6 +1099,8 @@ agree
 [array-access vs openlineage-spark]
 agree
 [array-access vs spline]
+agree
+[array-access vs datahub]
 agree
 
 [broadcast-hint invaract]
@@ -943,6 +1116,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [broadcast-hint vs spline]
 agree
+[broadcast-hint vs datahub]
+agree
 
 [sql-hints invaract]
   input:  file:<in>/customers
@@ -956,6 +1131,8 @@ agree
   indirect subtype: * <~ file:<in>/customers.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [sql-hints vs spline]
+agree
+[sql-hints vs datahub]
 agree
 
 [semi-join invaract]
@@ -972,6 +1149,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [semi-join vs spline]
 agree
+[semi-join vs datahub]
+agree
 
 [anti-join invaract]
   input:  file:<in>/customers
@@ -984,6 +1163,8 @@ agree
 [anti-join vs openlineage-spark]
   indirect subtype: * <~ file:<in>/customers.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [anti-join vs spline]
+agree
+[anti-join vs datahub]
 agree
 
 [full-outer-using invaract]
@@ -1001,6 +1182,8 @@ agree
   indirect: only openlineage-spark: customer_id <~ file:<in>/orders.customer_id
 [full-outer-using vs spline]
 agree
+[full-outer-using vs datahub]
+  operations: customer_id: invaract DIRECT:TRANSFORMATION, datahub DIRECT:TRANSFORMATION,INDIRECT:CONDITIONAL
 
 [non-equi-join invaract]
   input:  file:<in>/customers
@@ -1015,6 +1198,8 @@ agree
   indirect subtype: * <~ file:<in>/orders.amount: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [non-equi-join vs spline]
 agree
+[non-equi-join vs datahub]
+agree
 
 [cross-join invaract]
   input:  file:<in>/customers
@@ -1025,6 +1210,8 @@ agree
 [cross-join vs openlineage-spark]
 agree
 [cross-join vs spline]
+agree
+[cross-join vs datahub]
 agree
 
 [self-join-same-frame invaract]
@@ -1037,6 +1224,8 @@ agree
 [self-join-same-frame vs openlineage-spark]
   indirect subtype: * <~ file:<in>/orders.customer_id: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [self-join-same-frame vs spline]
+agree
+[self-join-same-frame vs datahub]
 agree
 
 [lateral-join invaract]
@@ -1055,6 +1244,8 @@ agree
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   input: only invaract: file:<in>/customers
+[lateral-join vs datahub]
+agree
 
 [join-with invaract]
   input:  file:<in>/customers
@@ -1074,6 +1265,8 @@ agree
   dependency: only spline: name <- file:<in>/customers.country
   dependency: only spline: name <- file:<in>/customers.customer_id
   dependency: only spline: name <- file:<in>/customers.email
+[join-with vs datahub]
+agree
 
 [having invaract]
   input:  file:<in>/orders
@@ -1085,6 +1278,8 @@ agree
 [having vs openlineage-spark]
   indirect subtype: * <~ file:<in>/orders.status: invaract INDIRECT/FILTER, openlineage-spark DIRECT/AGGREGATION
 [having vs spline]
+agree
+[having vs datahub]
 agree
 
 [aggregate-filter invaract]
@@ -1098,6 +1293,9 @@ agree
   indirect: only invaract: paid <~ file:<in>/orders.status
 [aggregate-filter vs spline]
 agree
+[aggregate-filter vs datahub]
+  dependency: only invaract: paid <- file:<in>/orders.status
+  operations: paid: invaract DIRECT:AGGREGATION,INDIRECT:CONDITIONAL, datahub DIRECT:AGGREGATION
 
 [distinct-collect invaract]
   input:  file:<in>/orders
@@ -1110,6 +1308,8 @@ agree
 agree
 [distinct-collect vs spline]
 agree
+[distinct-collect vs datahub]
+agree
 
 [group-by-expression invaract]
   input:  file:<in>/orders
@@ -1120,6 +1320,8 @@ agree
 [group-by-expression vs openlineage-spark]
   indirect subtype: * <~ file:<in>/orders.status: invaract INDIRECT/GROUP_BY, openlineage-spark DIRECT/TRANSFORMATION
 [group-by-expression vs spline]
+agree
+[group-by-expression vs datahub]
 agree
 
 [cube-grouping-id invaract]
@@ -1140,6 +1342,9 @@ agree
   dependency: only invaract: status <- file:<in>/orders.status
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   indirect: only invaract: * <~ file:<in>/orders.status
+[cube-grouping-id vs datahub]
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: status <- file:<in>/orders.status
 
 [lag invaract]
   input:  file:<in>/orders
@@ -1152,6 +1357,8 @@ agree
 agree
 [lag vs spline]
 agree
+[lag vs datahub]
+agree
 
 [window-frame invaract]
   input:  file:<in>/orders
@@ -1162,6 +1369,8 @@ agree
 [window-frame vs openlineage-spark]
 agree
 [window-frame vs spline]
+agree
+[window-frame vs datahub]
 agree
 
 [unpivot invaract]
@@ -1174,6 +1383,9 @@ agree
   direct: only invaract: value <- file:<in>/orders.amount
   direct: only invaract: value <- file:<in>/orders.customer_id
 [unpivot vs spline]
+  dependency: only invaract: value <- file:<in>/orders.amount
+  dependency: only invaract: value <- file:<in>/orders.customer_id
+[unpivot vs datahub]
   dependency: only invaract: value <- file:<in>/orders.amount
   dependency: only invaract: value <- file:<in>/orders.customer_id
 
@@ -1189,6 +1401,8 @@ agree
 agree
 [sql-stack vs spline]
 agree
+[sql-stack vs datahub]
+agree
 
 [posexplode-outer invaract]
   input:  file:<in>/events
@@ -1200,6 +1414,8 @@ agree
 agree
 [posexplode-outer vs spline]
 agree
+[posexplode-outer vs datahub]
+agree
 
 [lateral-view invaract]
   input:  file:<in>/events
@@ -1209,6 +1425,8 @@ agree
 [lateral-view vs openlineage-spark]
   indirect: only openlineage-spark: * <~ file:<in>/events.tags
 [lateral-view vs spline]
+agree
+[lateral-view vs datahub]
 agree
 
 [typed-filter invaract]
@@ -1229,6 +1447,8 @@ agree
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   indirect: only invaract: * <~ file:<in>/orders.id
   indirect: only invaract: * <~ file:<in>/orders.status
+[typed-filter vs datahub]
+agree
 
 [group-by-key invaract]
   input:  file:<in>/orders
@@ -1271,6 +1491,15 @@ agree
   indirect: only invaract: * <~ file:<in>/orders.customer_id
   indirect: only invaract: * <~ file:<in>/orders.id
   indirect: only invaract: * <~ file:<in>/orders.status
+[group-by-key vs datahub]
+  dependency: only invaract: customer_id <- file:<in>/orders.amount
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: customer_id <- file:<in>/orders.id
+  dependency: only invaract: customer_id <- file:<in>/orders.status
+  dependency: only invaract: total <- file:<in>/orders.amount
+  dependency: only invaract: total <- file:<in>/orders.customer_id
+  dependency: only invaract: total <- file:<in>/orders.id
+  dependency: only invaract: total <- file:<in>/orders.status
 
 [flat-map invaract]
   input:  file:<in>/orders
@@ -1289,6 +1518,11 @@ agree
   dependency: only invaract: value <- file:<in>/orders.customer_id
   dependency: only invaract: value <- file:<in>/orders.id
   dependency: only invaract: value <- file:<in>/orders.status
+[flat-map vs datahub]
+  dependency: only invaract: value <- file:<in>/orders.amount
+  dependency: only invaract: value <- file:<in>/orders.customer_id
+  dependency: only invaract: value <- file:<in>/orders.id
+  dependency: only invaract: value <- file:<in>/orders.status
 
 [union-positional invaract]
   input:  file:<in>/orders
@@ -1301,6 +1535,8 @@ agree
 agree
 [union-positional vs spline]
 agree
+[union-positional vs datahub]
+agree
 
 [union-by-name invaract]
   input:  file:<in>/orders
@@ -1311,6 +1547,8 @@ agree
 [union-by-name vs openlineage-spark]
 agree
 [union-by-name vs spline]
+agree
+[union-by-name vs datahub]
 agree
 
 [union-missing invaract]
@@ -1323,6 +1561,8 @@ agree
 [union-missing vs openlineage-spark]
 agree
 [union-missing vs spline]
+agree
+[union-missing vs datahub]
 agree
 
 [intersect invaract]
@@ -1337,6 +1577,8 @@ agree
 [intersect vs spline]
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+[intersect vs datahub]
+agree
 
 [except-all invaract]
   input:  file:<in>/customers
@@ -1352,6 +1594,8 @@ agree
 [except-all vs spline]
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+[except-all vs datahub]
+  dependency: only datahub: customer_id <- file:<in>/customers.customer_id
 
 [nested-views invaract]
   input:  file:<in>/orders
@@ -1362,6 +1606,8 @@ agree
 [nested-views vs openlineage-spark]
 agree
 [nested-views vs spline]
+agree
+[nested-views vs datahub]
 agree
 
 [catalog-table-read invaract]
@@ -1374,6 +1620,8 @@ agree
   symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 [catalog-table-read vs spline]
 agree
+[catalog-table-read vs datahub]
+agree
 
 [permanent-view invaract]
   input:  file:<in>/orders
@@ -1385,6 +1633,8 @@ agree
 [permanent-view vs openlineage-spark]
   symlink: only invaract: file:<in>/orders is table file:<out>/warehouse:default.orders_t
 [permanent-view vs spline]
+agree
+[permanent-view vs datahub]
 agree
 
 [correlated-scalar invaract]
@@ -1403,6 +1653,9 @@ agree
   dependency: only invaract: name <- file:<in>/customers.name
   indirect: only invaract: * <~ file:<in>/customers.customer_id
   input: only invaract: file:<in>/customers
+[correlated-scalar vs datahub]
+  dependency: only invaract: name <- file:<in>/orders.customer_id
+  operations: name: invaract DIRECT:AGGREGATION,INDIRECT:CONDITIONAL, datahub DIRECT:AGGREGATION
 
 [cache-table invaract]
   input:  file:<in>/orders
@@ -1415,6 +1668,9 @@ agree
   direct subtype: id <- file:<in>/orders.id: invaract DIRECT/IDENTITY, openlineage-spark DIRECT/TRANSFORMATION
 [cache-table vs spline]
 agree
+[cache-table vs datahub]
+  operations: amount: invaract DIRECT:IDENTITY, datahub DIRECT:TRANSFORMATION
+  operations: id: invaract DIRECT:IDENTITY, datahub DIRECT:TRANSFORMATION
 
 [partition-column-input invaract]
   input:  file:<in>/orders_by_status
@@ -1425,6 +1681,8 @@ agree
 agree
 [partition-column-input vs spline]
 agree
+[partition-column-input vs datahub]
+agree
 
 [file-metadata invaract]
   input:  file:<in>/orders
@@ -1434,6 +1692,8 @@ agree
 [file-metadata vs openlineage-spark]
 agree
 [file-metadata vs spline]
+agree
+[file-metadata vs datahub]
 agree
 
 [multiple-paths invaract]
@@ -1450,6 +1710,8 @@ agree
   dependency: only invaract: amount <- file:<in>/orders_archive.amount
   dependency: only invaract: id <- file:<in>/orders_archive.id
   input: only invaract: file:<in>/orders_archive
+[multiple-paths vs datahub]
+agree
 
 [glob-path invaract]
   input:  file:<in>/orders/part-00000-<uuid>-c000.snappy.parquet
@@ -1460,6 +1722,8 @@ agree
 agree
 [glob-path vs spline]
 agree
+[glob-path vs datahub]
+  input: only datahub: file:<in>/orders
 
 [local-data invaract]
   input:  file:<in>/orders
@@ -1469,6 +1733,8 @@ agree
 [local-data vs openlineage-spark]
   indirect subtype: * <~ file:<in>/orders.status: invaract INDIRECT/JOIN, openlineage-spark INDIRECT/FILTER,INDIRECT/JOIN
 [local-data vs spline]
+agree
+[local-data vs datahub]
 agree
 
 [delta-time-travel invaract]
@@ -1480,6 +1746,8 @@ agree
 agree
 [delta-time-travel vs spline]
 agree
+[delta-time-travel vs datahub]
+agree
 
 [single-file invaract]
   input:  file:<in>/orders/part-00000-<uuid>-c000.snappy.parquet
@@ -1490,6 +1758,8 @@ agree
 agree
 [single-file vs spline]
 agree
+[single-file vs datahub]
+  input: only datahub: file:<in>/orders
 
 [checkpoint invaract]
   input:  file:<in>/orders
@@ -1504,6 +1774,9 @@ agree
   dependency: only invaract: amount <- file:<in>/orders.amount
   dependency: only invaract: id <- file:<in>/orders.id
   input: only invaract: file:<in>/orders
+[checkpoint vs datahub]
+  dependency: only invaract: amount <- file:<in>/orders.amount
+  dependency: only invaract: id <- file:<in>/orders.id
 
 [observe invaract]
   input:  file:<in>/orders
@@ -1514,6 +1787,8 @@ agree
 agree
 [observe vs spline]
 agree
+[observe vs datahub]
+agree
 
 [sample invaract]
   input:  file:<in>/orders
@@ -1522,6 +1797,8 @@ agree
 [sample vs openlineage-spark]
 agree
 [sample vs spline]
+agree
+[sample vs datahub]
 agree
 
 [offset invaract]
@@ -1533,6 +1810,8 @@ agree
 agree
 [offset vs spline]
 agree
+[offset vs datahub]
+agree
 
 [insert-column-list invaract]
   input:  file:<in>/orders
@@ -1543,6 +1822,8 @@ agree
 [insert-column-list vs openlineage-spark]
 agree
 [insert-column-list vs spline]
+agree
+[insert-column-list vs datahub]
 agree
 
 [insert-static-partition invaract]
@@ -1556,6 +1837,8 @@ agree
 agree
 [insert-static-partition vs spline]
 agree
+[insert-static-partition vs datahub]
+agree
 
 [insert-directory invaract]
   input:  file:<in>/orders
@@ -1565,6 +1848,8 @@ agree
 [insert-directory vs openlineage-spark]
 agree
 [insert-directory vs spline]
+agree
+[insert-directory vs datahub]
 agree
 
 [bucketed-table invaract]
@@ -1578,6 +1863,8 @@ agree
   indirect: only openlineage-spark: * <~ file:<in>/orders.id
 [bucketed-table vs spline]
 agree
+[bucketed-table vs datahub]
+agree
 
 [json-output invaract]
   input:  file:<in>/orders
@@ -1587,6 +1874,8 @@ agree
 [json-output vs openlineage-spark]
 agree
 [json-output vs spline]
+agree
+[json-output vs datahub]
 agree
 
 [jdbc-output invaract]
@@ -1599,6 +1888,8 @@ agree
 [jdbc-output vs spline]
   output: only invaract: h2:<out>/db:TOTALS
   output: only spline: jdbc://:null
+[jdbc-output vs datahub]
+agree
 
 [delta-update invaract]
   input:  file:<out>/out
@@ -1615,6 +1906,12 @@ agree
   input: only invaract: file:<out>/out
 [delta-update vs spline]
   dependency: only invaract: amount <- file:<out>/out.status
+[delta-update vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
+  dependency: only invaract: amount <- file:<out>/out.status
+  dependency: only invaract: id <- file:<out>/out.id
+  dependency: only invaract: status <- file:<out>/out.status
+  input: only invaract: file:<out>/out
 
 [delta-delete invaract]
   input:  file:<out>/out
@@ -1631,6 +1928,11 @@ agree
   input: only invaract: file:<out>/out
 [delta-delete vs spline]
   indirect: only invaract: * <~ file:<out>/out.status
+[delta-delete vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
+  dependency: only invaract: id <- file:<out>/out.id
+  dependency: only invaract: status <- file:<out>/out.status
+  input: only invaract: file:<out>/out
 
 [delta-replace-where invaract]
   input:  file:<in>/orders
@@ -1655,6 +1957,11 @@ agree
   dependency: only invaract: id <- file:<out>/out.id
   dependency: only invaract: status <- file:<out>/out.status
   indirect: only invaract: * <~ file:<out>/out.status
+  input: only invaract: file:<out>/out
+[delta-replace-where vs datahub]
+  dependency: only invaract: amount <- file:<out>/out.amount
+  dependency: only invaract: id <- file:<out>/out.id
+  dependency: only invaract: status <- file:<out>/out.status
   input: only invaract: file:<out>/out
 
 [iceberg-merge invaract]
@@ -1682,6 +1989,8 @@ agree
   input: only invaract: file:<in>/orders
   input: only invaract: file:<out>/ice/db/acct
   output: only invaract: file:<out>/ice/db/acct
+[iceberg-merge vs datahub]
+agree
 
 [iceberg-update invaract]
   input:  file:<out>/ice/db/upd
@@ -1701,6 +2010,8 @@ agree
   dependency: only invaract: status <- file:<out>/ice/db/upd.status
   input: only invaract: file:<out>/ice/db/upd
   output: only invaract: file:<out>/ice/db/upd
+[iceberg-update vs datahub]
+  operations: amount: invaract DIRECT:TRANSFORMATION,INDIRECT:CONDITIONAL, datahub DIRECT:IDENTITY,DIRECT:TRANSFORMATION,INDIRECT:CONDITIONAL
 
 [iceberg-delete invaract]
   input:  file:<out>/ice/db/del
@@ -1723,6 +2034,11 @@ agree
   indirect: only invaract: * <~ file:<out>/ice/db/del.status
   input: only invaract: file:<out>/ice/db/del
   output: only invaract: file:<out>/ice/db/del
+[iceberg-delete vs datahub]
+  dependency: only invaract: amount <- hive:db.del.amount
+  dependency: only invaract: id <- hive:db.del.id
+  dependency: only invaract: status <- hive:db.del.status
+  input: only invaract: hive:db.del
 
 [iceberg-overwrite-partitions invaract]
   input:  file:<in>/orders
@@ -1735,6 +2051,8 @@ agree
 agree
 [iceberg-overwrite-partitions vs spline]
 agree
+[iceberg-overwrite-partitions vs datahub]
+agree
 
 [iceberg-rtas invaract]
   input:  file:<in>/orders
@@ -1746,6 +2064,8 @@ agree
 [iceberg-rtas vs openlineage-spark]
 agree
 [iceberg-rtas vs spline]
+agree
+[iceberg-rtas vs datahub]
 agree
 
 [foreach-batch invaract]
@@ -1760,6 +2080,10 @@ agree
   dependency: only invaract: id <- file:<in>/orders.id
   dependency: only invaract: tripled <- file:<in>/orders.amount
   input: only invaract: file:<in>/orders
+[foreach-batch vs datahub]
+  dependency: only invaract: id <- file:<in>/orders.id
+  dependency: only invaract: tripled <- file:<in>/orders.amount
+  input: only datahub: file:<in>/orders/part-00000-<uuid>-c000.snappy.parquet
 
 [stream-watermark invaract]
   input:  file:<in>/orders
@@ -1787,6 +2111,12 @@ agree
   indirect: only invaract: * <~ file:<in>/orders.status
   input: only invaract: file:<in>/orders
   output: only invaract: file:<out>/out
+[stream-watermark vs datahub]
+  dependency: only invaract: status <- file:<in>/orders.status
+  dependency: only invaract: total <- file:<in>/orders.amount
+  dependency: only invaract: window_start <- file:<in>/orders.id
+  input: only invaract: file:<in>/orders
+  output: only invaract: file:<out>/out
 
 [stream-dedup-watermark invaract]
   input:  file:<in>/orders
@@ -1807,5 +2137,11 @@ agree
   dependency: only invaract: customer_id <- file:<in>/orders.customer_id
   dependency: only invaract: id <- file:<in>/orders.id
   indirect: only invaract: * <~ file:<in>/orders.customer_id
+  input: only invaract: file:<in>/orders
+  output: only invaract: file:<out>/out
+[stream-dedup-watermark vs datahub]
+  dependency: only invaract: amount <- file:<in>/orders.amount
+  dependency: only invaract: customer_id <- file:<in>/orders.customer_id
+  dependency: only invaract: id <- file:<in>/orders.id
   input: only invaract: file:<in>/orders
   output: only invaract: file:<out>/out
