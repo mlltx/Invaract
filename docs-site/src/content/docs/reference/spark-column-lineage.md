@@ -26,7 +26,7 @@ and the transformation types of all of them together. It has no place for lineag
 filter, join, grouping or sort reads), for which upstream column each type belongs to, or for masking. So against
 DataHub, Invaract's own OpenLineage events are put through the same converter, the way DataHub ingests OpenLineage
 from any producer, and compared in that model: what a DataHub user sees from Invaract's events beside what they see
-from DataHub's agent.
+from DataHub's agent. A run's events are taken together, as DataHub's agent takes its own.
 
 Invaract agrees with openlineage-spark on 69 of 133 jobs, with Spline on
 88 of 133, and with DataHub on 94 of 133. A job agrees only when
