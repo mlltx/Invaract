@@ -89,6 +89,7 @@ settings of their own:
 | `spark.openlineage.appName` | `jobName` |
 | `spark.openlineage.parentJobNamespace`, `parentJobName`, `parentRunId` and the `rootParent*` settings | read as they are: nothing to change |
 | `spark.openlineage.facets.disabled` | `facets.disabled`, with Invaract's facet names |
+| `spark.openlineage.columnLineage.datasetLineageEnabled` | `columnLineage.datasetLineageEnabled`, the same values with the same meaning |
 
 Invaract has no Kafka or Kinesis transport of its own. To send to Kafka, use the
 [Kafka notification sink](/guides/notification-sinks/) for Invaract's events, or an OpenLineage HTTP endpoint that

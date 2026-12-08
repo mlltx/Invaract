@@ -84,7 +84,10 @@ object FingerprintBaseline {
   * each attached the way a platform would attach it (configuration only), and reads back what each reported. */
 object Harness {
 
-  def run(job: Job, fixture: Fixture): Observed = {
+  /** `perColumnIndirect`: Invaract and openlineage-spark (and so DataHub's agent, which reads the same key) give the
+    * sources that shape the whole output to every output column (`columnLineage.datasetLineageEnabled=false`, each tool's
+    * setting of that name), as DataHubIndirectSpec runs them. */
+  def run(job: Job, fixture: Fixture, perColumnIndirect: Boolean = false): Observed = {
     val dir = Files.createTempDirectory(fixture.root, job.id)
     val out = Out(dir)
     val contract = dir.resolve("contract.yaml")
@@ -92,7 +95,8 @@ object Harness {
     val notify = dir.resolve("notify.properties")
     Files.write(notify, FingerprintBaseline.notifyConfig(dir.resolve("events.jsonl")).getBytes(StandardCharsets.UTF_8))
     val olConfig = dir.resolve("openlineage.properties")
-    Files.write(olConfig, s"transport=file\npath=${slashes(dir.resolve("invaract.jsonl"))}\nnamespace=crosscheck\n".getBytes(StandardCharsets.UTF_8))
+    val perColumn = if (perColumnIndirect) "columnLineage.datasetLineageEnabled=false\n" else ""
+    Files.write(olConfig, (s"transport=file\npath=${slashes(dir.resolve("invaract.jsonl"))}\nnamespace=crosscheck\n" + perColumn).getBytes(StandardCharsets.UTF_8))
     val builder = SparkSession.builder().master("local[1]").appName(job.id)
       .config("spark.ui.enabled", "false")
       .config("spark.sql.shuffle.partitions", "1")
@@ -108,7 +112,7 @@ object Harness {
       .config("spark.openlineage.transport.type", "file")
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
       .config("spark.openlineage.namespace", "crosscheck")
-      .config("spark.openlineage.columnLineage.datasetLineageEnabled", "true")
+      .config("spark.openlineage.columnLineage.datasetLineageEnabled", (!perColumnIndirect).toString)
       .config("spark.sql.queryExecutionListeners", "za.co.absa.spline.harvester.listener.SplineQueryExecutionListener")
       .config("spark.spline.lineageDispatcher", "capture")
       .config("spark.spline.lineageDispatcher.capture.className", classOf[SplineCapture].getName)

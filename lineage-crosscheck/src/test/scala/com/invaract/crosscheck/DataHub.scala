@@ -89,13 +89,15 @@ object DataHub {
     * `dataJobInputOutput` aspects naming that output, their input datasets, and each fine-grained lineage entry as one
     * edge per (output column, upstream column), carrying that column's transformation types.
     *
-    * Every aspect naming the output is taken, together. The agent writes one per run (it merges the run's events);
-    * Invaract's events give one each, and only the event that reports the write has its lineage: a run's last event
-    * (`COMPLETE`) names no dataset, as OpenLineage allows, and converts to an aspect with none. A store that keeps only a
-    * job's latest `dataJobInputOutput` (an UPSERT replaces it) would keep that one: docs/OPENLINEAGE.md, section 11. */
+    * Each job's latest aspect is taken, as a store that keeps the latest version of an aspect has it: each event converts
+    * to an UPSERT of the job's whole `dataJobInputOutput`. The agent writes one per run (it merges the run's events);
+    * Invaract's events give one each, so a run's lineage counts only if its last event carries it, which Invaract's
+    * terminal event does (docs/OPENLINEAGE.md, sections 2.1 and 11). */
   def read(file: Path, output: Ds => Boolean): Captured = {
     val mcps: List[JsonNode] = if (!Files.exists(file) || Files.size(file) == 0) Nil else json.readTree(file.toFile).elements().asScala.toList
-    val aspects = mcps.filter(_.path("aspectName").asText() == "dataJobInputOutput").map { m =>
+    val latest = mcps.filter(_.path("aspectName").asText() == "dataJobInputOutput")
+      .groupBy(_.path("entityUrn").asText()).values.map(_.last).toList
+    val aspects = latest.map { m =>
       val a = m.path("aspect")
       if (a.has("value")) json.readTree(a.path("value").asText()) else a.path("json")
     }

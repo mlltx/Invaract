@@ -67,7 +67,8 @@ final case class OpenLineageSettings(
     columnLineageMaxFields: Int = 1000,
     columnLineageNestedFields: Boolean = false,
     failuresOnly: Boolean = false,
-    emission: Emission = Emission.PerCheck
+    emission: Emission = Emission.PerCheck,
+    columnLineageDatasetLineage: Boolean = true
 ) {
   def enabled(facet: String): Boolean = !disabledFacets.contains(facet)
 }
@@ -86,7 +87,7 @@ object OpenLineageSettings {
     "parent.runId", "parent.job.namespace", "parent.job.name", "queue.capacity", "retry.maxAttempts",
     "retry.initialBackoffMs", "retry.maxBackoffMs", "circuit.failures", "circuit.cooldownMs", "deadLetter.path",
     "maxEventBytes", "shutdownTimeoutMs", "facets.disabled", "schema.maxFields", "columnLineage.maxFields", "columnLineage.nestedFields",
-    "failuresOnly", "emission"
+    "columnLineage.datasetLineageEnabled", "failuresOnly", "emission"
   )
 
   /** The settings `config` asks for, or `None` when OpenLineage is not asked for (neither `openLineageUrl` nor
@@ -125,7 +126,7 @@ object OpenLineageSettings {
       val n = long(key, default.toLong, min.toLong)
       if (n > Int.MaxValue) fail(s"'$key' must be at most ${Int.MaxValue}, not $n") else n.toInt
     }
-    def flag(key: String): Boolean = text(key).exists { v =>
+    def flag(key: String, default: Boolean = false): Boolean = text(key).fold(default) { v =>
       v.toLowerCase match {
         case "true"  => true
         case "false" => false
@@ -205,7 +206,8 @@ object OpenLineageSettings {
       columnLineageMaxFields = int("columnLineage.maxFields", 1000, 0),
       columnLineageNestedFields = flag("columnLineage.nestedFields"),
       failuresOnly = flag("failuresOnly"),
-      emission = emission
+      emission = emission,
+      columnLineageDatasetLineage = flag("columnLineage.datasetLineageEnabled", default = true)
     )
   }
 

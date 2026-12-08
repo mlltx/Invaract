@@ -43,6 +43,13 @@ class OpenLineageSettingsSpec extends AnyFunSuite {
     assert((s.queueCapacity, s.retryMaxAttempts, s.retryInitialBackoffMs, s.retryMaxBackoffMs) == ((1000, 3, 200L, 5000L)))
     assert((s.circuitFailures, s.circuitCooldownMs, s.maxEventBytes, s.shutdownTimeoutMs) == ((5, 30000L, 1048576, 5000L)))
     assert((s.schemaMaxFields, s.columnLineageMaxFields, s.deadLetterPath, s.disabledFacets, s.columnLineageNestedFields) == ((1000, 1000, None, Set.empty, false)))
+    assert(s.columnLineageDatasetLineage, "the whole output's lineage is the whole output's unless asked")
+  }
+
+  test("columnLineage.datasetLineageEnabled: true or false, anything else refused") {
+    assert(!parse("transport" -> "console", "columnLineage.datasetLineageEnabled" -> "false").columnLineageDatasetLineage)
+    assert(parse("transport" -> "console", "columnLineage.datasetLineageEnabled" -> "TRUE").columnLineageDatasetLineage)
+    assert(refused("transport" -> "console", "columnLineage.datasetLineageEnabled" -> "no").contains("'columnLineage.datasetLineageEnabled' must be true or false, not 'no'"))
   }
 
   test("the configuration file sets everything; openLineageUrl and openLineageNamespace win over its own") {
@@ -51,12 +58,13 @@ class OpenLineageSettingsSpec extends AnyFunSuite {
       "timeoutMs=250", "namespace=file-ns", "jobName=orders_daily", "queue.capacity=7", "retry.maxAttempts=4",
       "retry.initialBackoffMs=10", "retry.maxBackoffMs=40", "circuit.failures=2", "circuit.cooldownMs=99",
       "deadLetter.path=/tmp/dl.jsonl", "maxEventBytes=2048", "shutdownTimeoutMs=123", "facets.disabled=schema, columnLineage",
-      "schema.maxFields=3", "columnLineage.maxFields=2", "columnLineage.nestedFields=true", "failuresOnly=true", "emission=endOfRun"
+      "schema.maxFields=3", "columnLineage.maxFields=2", "columnLineage.nestedFields=true", "failuresOnly=true", "emission=endOfRun",
+      "columnLineage.datasetLineageEnabled=false"
     )
     val s = from(Map(InvaractConf.OpenLineageConfig -> path, InvaractConf.OpenLineageUrl -> "https://setting-url", InvaractConf.OpenLineageNamespace -> "setting-ns")).get
     assert(s.transport == TransportSettings.Http("https://setting-url", "custom/path", Map("X-Team" -> "orders"), None, gzip = true, 250L))
     assert(s == OpenLineageSettings(s.transport, "setting-ns", Some("orders_daily"), None, 7, 4, 10L, 40L, 2, 99L, Some("/tmp/dl.jsonl"), 2048, 123L,
-      Set("schema", "columnLineage"), 3, 2, true, failuresOnly = true, Emission.EndOfRun))
+      Set("schema", "columnLineage"), 3, 2, true, failuresOnly = true, Emission.EndOfRun, columnLineageDatasetLineage = false))
     val fileOnly = from(Map(InvaractConf.OpenLineageConfig -> path)).get
     assert(fileOnly.transport.asInstanceOf[TransportSettings.Http].url == "http://file-url:1" && fileOnly.namespace == "file-ns")
   }

@@ -16,7 +16,8 @@ import scala.collection.mutable
 
 /** Turns Invaract's events into OpenLineage run events (docs/OPENLINEAGE.md, section 2): one OpenLineage run per Invaract
   * run, `START` when its first event arrives, `RUNNING` for each check and each completed write, `COMPLETE` or `FAIL` when
-  * it ends. Holds each open run's state, so it is used by one thread at a time (`OpenLineageSink`'s worker).
+  * it ends, carrying every dataset the run reported, so a consumer that keeps only a run's latest event keeps the run's
+  * lineage. Holds each open run's state, so it is used by one thread at a time (`OpenLineageSink`'s worker).
   *
   * Every event it returns is a `JsonText.Obj`, ready to render; nothing here does I/O. `now` and `workingDirectory` are
   * parameters so tests control them.
@@ -123,19 +124,25 @@ private[openlineage] final class OpenLineageMapper(
   }
 
   /** The run's `RUNNING` event with these datasets, preceded by its `START` if this is its first event; accumulated
-    * instead when only the run's end is published (`endOfRun`, `failuresOnly`). */
+    * instead when only the run's end is published (`endOfRun`, `failuresOnly`). Either way the datasets are kept for the
+    * run's terminal event (`merged`). */
   private def progress(run: RunState, inputs: List[Obj], outputs: List[Obj], runFacets: List[(String, Any)]): List[Obj] = {
     val start = if (run.started) Nil else { run.started = true; List(event("START", run, Nil, Nil, Nil, terminal = false)) }
     val running = List(event("RUNNING", run, inputs, outputs, runFacets, terminal = false))
+    inputs.foreach(d => keep(run.inputs, d))
+    outputs.foreach(d => keep(run.outputs, d))
     if (settings.emission == Emission.EndOfRun || settings.failuresOnly) {
       run.held ++= start
-      if (settings.emission == Emission.EndOfRun) {
-        inputs.foreach(d => run.inputs.update(idOf(d), d))
-        outputs.foreach(d => run.outputs.update(idOf(d), d))
-        run.endFacets ++= runFacets
-      } else if (run.held.size < MaxHeldEvents) run.held ++= running
+      if (settings.emission == Emission.EndOfRun) run.endFacets ++= runFacets
+      else if (run.held.size < MaxHeldEvents) run.held ++= running
       Nil
     } else start ++ running
+  }
+
+  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`). */
+  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj): Unit = {
+    val id = idOf(d)
+    kept(id) = kept.get(id).fold(d)(merged(_, d, settings.columnLineageMaxFields))
   }
 
   private def end(run: RunState): List[Obj] = {
@@ -247,7 +254,7 @@ private[openlineage] final class OpenLineageMapper(
   }
 
   private def columnLineage(l: WriteLineage): Option[(String, Any)] = {
-    val edges = l.columnLineage(settings.columnLineageNestedFields)
+    val edges = perFieldIfAsked(l, l.columnLineage(settings.columnLineageNestedFields))
     if (edges.isEmpty) None
     else {
       // one input field per source, with every way it reaches the field: a column can be a CASE WHEN's value and its
@@ -266,6 +273,18 @@ private[openlineage] final class OpenLineageMapper(
         "fields" -> Obj(perField.map { case (field, es) => field -> obj("inputFields" -> inputFields(es)) }),
         "dataset" -> (if (dataset.isEmpty) None else Some(inputFields(dataset))))
     }
+  }
+
+  /** `edges`, with `columnLineage.datasetLineageEnabled=false` the sources that shape the whole output (a filter's, a
+    * join's, a grouping's, a sort's columns) given to every output column instead, as openlineage-spark gives them with
+    * that setting: for a consumer that reads only each column's lineage (DataHub keeps no lineage of the whole output).
+    * Every column of the output's schema gets them, and every column with lineage of its own; with neither known, they
+    * stay the whole output's. */
+  private def perFieldIfAsked(l: WriteLineage, edges: List[ColumnLineageEdge]): List[ColumnLineageEdge] = {
+    val (whole, own) = edges.partition(_.field.isEmpty)
+    val columns = (l.output.schema.toList.flatMap(_.fields.map(_.name)) ++ own.flatMap(_.field)).distinct
+    if (settings.columnLineageDatasetLineage || columns.isEmpty) edges
+    else (own ++ columns.flatMap(c => whole.map(_.copy(field = Some(c))))).distinct
   }
 
   private def lifecycle(saveMode: Option[String]): Option[(String, Any)] =
@@ -355,6 +374,64 @@ private[openlineage] object OpenLineageMapper {
   }
 
   def fileFormat(format: String): String = format.toLowerCase
+
+  /** Dataset `b`, a later report of the dataset `a` is, with `a`'s column lineage kept: what a run's terminal event
+    * carries for a dataset reported more than once (written twice, a check then its write's row counts). Column lineage
+    * is the union of both: each column's input fields and the whole output's, each input field with every way it reached
+    * the column (`maxFields` columns at most). Any other facet is `b`'s when `b` has it, else `a`'s. */
+  def merged(a: Obj, b: Obj, maxFields: Int): Obj = {
+    val (x, y) = (a.entries.toMap, b.entries.toMap)
+    Obj((a.entries ++ b.entries).map(_._1).distinct.map { key =>
+      key -> ((x.get(key), y.get(key)) match {
+        case (Some(f: Obj), Some(g: Obj)) if key == "facets" || key == "outputFacets" => mergedFacets(f, g, maxFields)
+        case (_, Some(v))                                                             => v
+        case (v, _)                                                                   => v.get
+      })
+    })
+  }
+
+  private def mergedFacets(a: Obj, b: Obj, maxFields: Int): Obj = {
+    val (x, y) = (a.entries.toMap, b.entries.toMap)
+    Obj((a.entries ++ b.entries).map(_._1).distinct.map { name =>
+      name -> ((x.get(name), y.get(name)) match {
+        case (Some(f: Obj), Some(g: Obj)) if name == "columnLineage" => mergedLineage(f, g, maxFields)
+        case (_, Some(v))                                            => v
+        case (v, _)                                                  => v.get
+      })
+    })
+  }
+
+  private def mergedLineage(a: Obj, b: Obj, maxFields: Int): Obj = {
+    val (x, y) = (a.entries.toMap, b.entries.toMap)
+    def fieldsOf(m: Map[String, Any]): Seq[(String, Any)] = m.get("fields").collect { case o: Obj => o.entries }.getOrElse(Nil)
+    def inputsOf(v: Any): List[Obj] = v match {
+      case Some(inner)               => inputsOf(inner)
+      case o: Obj                    => inputsOf(o.entries.toMap.getOrElse("inputFields", Nil))
+      case l: List[_]                => l.collect { case o: Obj => o }
+      case _                         => Nil
+    }
+    val (fx, fy) = (fieldsOf(x).toMap, fieldsOf(y).toMap)
+    val fields = (fieldsOf(x).map(_._1) ++ fieldsOf(y).map(_._1)).distinct.take(maxFields).map { name =>
+      name -> JsonText.obj("inputFields" -> mergedInputs(inputsOf(fx.getOrElse(name, Nil)), inputsOf(fy.getOrElse(name, Nil))))
+    }
+    val dataset = mergedInputs(inputsOf(x.getOrElse("dataset", Nil)), inputsOf(y.getOrElse("dataset", Nil)))
+    Obj(b.entries.filterNot { case (k, _) => k == "fields" || k == "dataset" } ++
+      Seq("fields" -> Obj(fields)) ++ (if (dataset.isEmpty) Nil else Seq("dataset" -> dataset)))
+  }
+
+  /** Input fields `a` and `b`, one per (dataset, field), each with every transformation either gives it. */
+  private def mergedInputs(a: List[Obj], b: List[Obj]): List[Obj] = {
+    def key(o: Obj) = { val m = o.entries.toMap; (m.get("namespace"), m.get("name"), m.get("field")) }
+    def transformations(o: Obj): List[Any] = o.entries.toMap.get("transformations").collect { case l: List[_] => l }.getOrElse(Nil)
+    val all = a ++ b
+    all.map(key).distinct.map { k =>
+      val same = all.filter(o => key(o) == k)
+      Obj(same.last.entries.map {
+        case ("transformations", _) => "transformations" -> same.flatMap(transformations).distinct
+        case other                  => other
+      })
+    }
+  }
 
   final class RunState(val uuid: String, val namespace: String, val name: String, val job: Option[JobInfo], val generation: Int = 0) {
     var started = false

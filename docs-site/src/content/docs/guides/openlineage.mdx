@@ -69,7 +69,9 @@ broken `notifyConfig` does. In [dry-run mode](/guides/dry-run-mode/) they cost o
 ## What a run looks like
 
 Each run of a job is one OpenLineage run: a `START` event, a `RUNNING` event for each write Invaract checks (and, on Spark
-attached through configuration, each write once it completes), and a terminal event, `COMPLETE`, or `FAIL` when Invaract refused a write.
+attached through configuration, each write once it completes), and a terminal event, `COMPLETE`, or `FAIL` when Invaract
+refused a write. The terminal event carries every dataset the run reported, with the column lineage of every write to each,
+so a lineage tool that keeps only a run's latest event, as DataHub does, still has the whole run.
 
 This is a real run: a Spark job that reads a Parquet folder, adds a column, and writes it, published with
 `transport=file`. Its first `RUNNING` event, trimmed (every facet also carries `_producer` and `_schemaURL`):
@@ -240,7 +242,8 @@ jobName=orders_daily
 | `schema.maxFields` | `1000` | at most this many columns in a `schema` facet |
 | `columnLineage.maxFields` | `1000` | at most this many output columns in a `columnLineage` facet |
 | `columnLineage.nestedFields` | `false` | `true`: a column read out of a struct (`payload.city`) has the struct's field as its source, named by its path (`field: "payload.city"`, an `IDENTITY` copy). With `false`, the source is the whole struct column (`payload`, a `TRANSFORMATION`), which is what `openlineage-spark` publishes. OpenLineage defines no form for a nested field yet, so check that your lineage backend joins on the path before turning it on |
-| `emission` | `perCheck` | `perCheck`: an event per write; `endOfRun`: only `START` and the terminal event, carrying every dataset the run saw |
+| `columnLineage.datasetLineageEnabled` | `true` | `false`: the columns that decide which rows the output has (a filter's, a join's, a grouping's, a sort's) are listed as `INDIRECT` sources of every output column, instead of once for the whole output. The same setting, with the same meaning, as `openlineage-spark`'s `spark.openlineage.columnLineage.datasetLineageEnabled`. Set it for a lineage tool that reads only each column's lineage: DataHub shows these columns only with it |
+| `emission` | `perCheck` | `perCheck`: an event per write; `endOfRun`: only `START` and the terminal event (which always carries every dataset the run saw) |
 | `failuresOnly` | `false` | `true`: publish a run only if a write in it was refused |
 | `queue.capacity` | `1000` | events waiting to be sent; beyond it the newest are dropped, counted and logged |
 | `retry.maxAttempts` | `3` | tries per event when the backend fails or cannot be reached (`408`, `429`, `5xx`); another `4xx` is not retried |
