@@ -153,12 +153,17 @@ object Corpus {
   private def tableLocation(name: String): Out => String = out => s"${out.warehouse}/$name"
 
   /** The corpus, with each job's notes on DataHub (`dataHubNotes`) added. */
-  lazy val jobs: List[Job] = {
-    val unknown = (dataHubAsOpenLineageSpark ++ dataHubNotes.keySet) -- listed.map(_.id).toSet
+  lazy val jobs: List[Job] = withDataHubNotes(listed, dataHubAsOpenLineageSpark, dataHubNotes)
+
+  /** `listed` with each job's note on DataHub added: its own (`notes`), or, for a job in `asOpenLineageSpark`, whose
+    * difference from DataHub is its difference from openlineage-spark in DataHub's model, openlineage-spark's note.
+    * Fails on a note for a job `listed` does not have. Corpus.scala's and PySparkCrossCheck.scala's corpora both. */
+  private[crosscheck] def withDataHubNotes(listed: List[Job], sameAsOpenLineageSpark: Set[String], notes: Map[String, Note]): List[Job] = {
+    val unknown = (sameAsOpenLineageSpark ++ notes.keySet) -- listed.map(_.id).toSet
     require(unknown.isEmpty, s"DataHub notes for jobs not in the corpus: $unknown")
     listed.map { job =>
-      val note = dataHubNotes.get(job.id).orElse(
-        if (dataHubAsOpenLineageSpark(job.id)) job.notes.get(OLS).map(asOpenLineageSpark) else None)
+      val note = notes.get(job.id).orElse(
+        if (sameAsOpenLineageSpark(job.id)) job.notes.get(OLS).map(asOpenLineageSpark) else None)
       note.fold(job)(n => job.copy(notes = job.notes + (DataHub -> n)))
     }
   }

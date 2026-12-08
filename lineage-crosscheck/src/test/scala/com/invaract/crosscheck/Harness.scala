@@ -108,7 +108,7 @@ object Harness {
       .config("spark.invaract.openLineageConfig", olConfig.toString)
       .config("spark.invaract.computeFingerprint", "true")
       .config("spark.invaract.notifyConfig", notify.toString)
-      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener" + (if (sys.env.contains("FP_NODH")) "" else "," + DataHub.listener))
+      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener," + DataHub.listener)
       .config("spark.openlineage.transport.type", "file")
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
       .config("spark.openlineage.namespace", "crosscheck")
@@ -130,16 +130,16 @@ object Harness {
     val deadline = System.nanoTime() + 30L * 1000000000L
     def ended = Files.exists(invaract) && Files.readAllLines(invaract).asScala.exists(l => l.contains("\"COMPLETE\"") || l.contains("\"FAIL\""))
     while (!ended && System.nanoTime() < deadline) Thread.sleep(50)
+    observe(dir, invaract, fixture, refused, job.id)
+  }
+
+  /** What each tool wrote to `dir` about the job's write, Invaract's events also ingested as DataHub would. */
+  private[crosscheck] def observe(dir: Path, invaract: Path, fixture: Fixture, refused: Option[String], appName: String): Observed = {
     // every job writes one dataset, never one of the shared inputs: each tool's outputs are that write, however it
     // names it (a difference in naming is then a difference the comparison reports, not a write the harness fails to
     // find). openlineage-spark also reports a CREATE TABLE over existing files as an output of that location.
     val inputs = slashes(fixture.root.resolve("inputs"))
     def isOutput(d: Ds) = !Option(d.name).exists(_.startsWith(inputs))
-    observe(dir, invaract, isOutput, refused, job.id)
-  }
-
-  /** What each tool wrote to `dir` about the job's write, Invaract's events also ingested as DataHub would. */
-  private[crosscheck] def observe(dir: Path, invaract: Path, isOutput: Ds => Boolean, refused: Option[String], appName: String): Observed = {
     DataHub.ingest(invaract, dir.resolve("invaract-datahub.json"), appName)
     Observed(
       Captured.fromOpenLineage(invaract, isOutput),

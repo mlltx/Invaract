@@ -54,9 +54,10 @@ specification requires each run to have one `START` and one terminal event (`COM
 inputs and outputs of every event of a run, and the terminal event also carries every dataset the run reported, so a
 consumer that keeps only a run's latest event has the whole run too (DataHub's converter replaces a job's lineage with
 each event's: section 11). A dataset reported more than once (written twice, or checked and then counted) is one entry:
-its column lineage is the union of every report's, each input field with every way it reached the column, and any other
-facet the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only `START` and
-the terminal event.
+its column lineage is rendered, as any event's is, from the lineage of every report (`OpenLineageMapper.Traced`: each
+input field with every way it reached the column, the columns sorted by name and cut to `columnLineage.maxFields`), and
+any other facet is the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only
+`START` and the terminal event.
 
 The run ends when the adapter says so - `NotificationSink.endRun(job)`, a neutral signal every wrapping sink passes on and
 every other sink ignores (a `JobSummaryEvent` or `DryRunSummaryEvent` ends it too) - or, failing that, when the process

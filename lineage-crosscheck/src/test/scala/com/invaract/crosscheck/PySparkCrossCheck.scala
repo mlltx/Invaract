@@ -22,15 +22,8 @@ object PySparkCorpus {
   private def job(id: String, construct: String, description: String, notes: (Reference, Note)*): Job =
     Job(id, construct, description, (_, _, _) => sys.error("a PySpark job runs in Python (PySparkHarness)"), notes.toMap)
 
-  /** The corpus, with each job's notes on DataHub added, as Corpus.scala adds them: DataHub's agent is openlineage-spark
-    * converted into DataHub's model, so where its difference is openlineage-spark's, the reason is that note's. */
-  lazy val jobs: List[Job] = listed.map { job =>
-    val note = dataHubNotes.get(job.id).orElse(
-      if (dataHubAsOpenLineageSpark(job.id)) job.notes.get(OLS).map(n => Note(n.cause,
-        "DataHub's agent is openlineage-spark, its events converted into DataHub's model, and differs for the same reason: " + n.text))
-      else None)
-    note.fold(job)(n => job.copy(notes = job.notes + (DataHub -> n)))
-  }
+  /** The corpus, with each job's notes on DataHub added, as Corpus.scala adds them. */
+  lazy val jobs: List[Job] = Corpus.withDataHubNotes(listed, dataHubAsOpenLineageSpark, dataHubNotes)
 
   private val dataHubAsOpenLineageSpark: Set[String] =
     Set("python-udf", "pandas-scalar-udf", "map-in-pandas", "map-in-arrow", "apply-in-pandas", "cogroup-apply-in-pandas")
@@ -140,9 +133,7 @@ object PySparkHarness {
     val output = new String(Files.readAllBytes(log.toPath), StandardCharsets.UTF_8)
     val refused = output.linesIterator.collectFirst { case l if l.startsWith("INVARACT-REFUSED ") => l.stripPrefix("INVARACT-REFUSED ") }
     if (process.exitValue() != 0 && refused.isEmpty) sys.error(s"${job.id} failed (exit ${process.exitValue()}):\n" + output.linesIterator.toList.takeRight(40).mkString("\n"))
-    val inputs = Harness.slashes(fixture.root.resolve("inputs"))
-    def isOutput(d: Ds) = !Option(d.name).exists(_.startsWith(inputs))
-    Harness.observe(dir, dir.resolve("invaract.jsonl"), isOutput, refused, job.id)
+    Harness.observe(dir, dir.resolve("invaract.jsonl"), fixture, refused, job.id)
   }
 
   private def quote(s: String): String =

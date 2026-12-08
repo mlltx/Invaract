@@ -186,8 +186,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     * that input's location, and every root path of a multi-path read reported (`ReadLocations`).
     */
   def translate(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
-    val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
-    translator.generatedNames = generatedAliasNames(plan)
+    val translator = translatorFor(plan, declaredInputs)
     val irPlan = translator.translatePlan(plan)
     TranslationResult(irPlan, translator.diagnostics)
   }
@@ -197,8 +196,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     * opaque source of its own it is (`RddRelationSourceType`: what it computes cannot be checked). Never verified:
     * `ContractEnforcementRule.lineagePlanOf` builds a write's lineage-only plan with it. */
   private[sparkadapter] def translateForLineage(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
-    val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
-    translator.generatedNames = generatedAliasNames(plan)
+    val translator = translatorFor(plan, declaredInputs)
     translator.forLineage = true
     TranslationResult(translator.translatePlan(plan), translator.diagnostics)
   }
@@ -327,20 +325,23 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     * covered read - this is what actually fixes the false negative above,
     * not merely relabels it.
     */
+  /** Each occurrence's name, keyed by its expression ids: a name that occurs more than once numbered by its order among
+    * them (`key#0`, `key#1`), a name that occurs once as it is. */
+  private[sparkadapter] def disambiguateByKey(occurrences: Seq[(String, Seq[Long])]): Map[Long, String] = {
+    val countByKey: Map[String, Int] = occurrences.groupBy(_._1).map { case (key, group) => key -> group.size }
+    val nextIndex = scala.collection.mutable.HashMap.empty[String, Int].withDefaultValue(0)
+    occurrences.flatMap { case (key, exprIds) =>
+      val disambiguated =
+        if (countByKey(key) > 1) {
+          val index = nextIndex(key)
+          nextIndex(key) = index + 1
+          s"$key#$index"
+        } else key
+      exprIds.map(_ -> disambiguated)
+    }.toMap
+  }
+
   private def computeAliasDisambiguation(plan: LogicalPlan, declaredInputs: Seq[String]): Map[Long, String] = {
-    def disambiguateByKey(occurrences: Seq[(String, Seq[Long])]): Map[Long, String] = {
-      val countByKey: Map[String, Int] = occurrences.groupBy(_._1).map { case (key, group) => key -> group.size }
-      val nextIndex = scala.collection.mutable.HashMap.empty[String, Int].withDefaultValue(0)
-      occurrences.flatMap { case (key, exprIds) =>
-        val disambiguated =
-          if (countByKey(key) > 1) {
-            val index = nextIndex(key)
-            nextIndex(key) = index + 1
-            s"$key#$index"
-          } else key
-        exprIds.map(_ -> disambiguated)
-      }.toMap
-    }
 
     val subqueryAliases: Seq[SubqueryAlias] = plan.collectWithSubqueries { case sa: SubqueryAlias => sa }
     val fromSubqueryAlias: Map[Long, String] =
@@ -392,7 +393,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     * is ignored.
     */
   def translateAsWrite(plan: LogicalPlan, dataset: ir.DatasetRef): TranslationResult = {
-    val translator = new Translator(computeAliasDisambiguation(plan, Nil), Nil)
+    val translator = translatorFor(plan, Nil)
     translator.translatePlan(plan) match {
       case w: ir.Write => TranslationResult(w, translator.diagnostics)
       case other        => TranslationResult(ir.Write(dataset, translator.withOutputProjection(plan, other)), translator.diagnostics)
@@ -415,8 +416,13 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     */
   private[sparkadapter] def translateExprStandalone(expr: Expression): ir.Expr = new Translator(Map.empty).translateExpr(expr)
 
-  /** The names to give the aliases Spark's analyzer adds of its own (`GeneratedAliasNames`). */
-  private[sparkadapter] def generatedAliasNames(plan: LogicalPlan): Map[Long, String] = GeneratedAliasNames.of(plan)
+  /** The translator of `plan`: its reads' aliases told apart, and the aliases Spark's analyzer added named
+    * (`GeneratedAliasNames`). */
+  private def translatorFor(plan: LogicalPlan, declaredInputs: Seq[String]): Translator = {
+    val translator = new Translator(computeAliasDisambiguation(plan, declaredInputs), declaredInputs)
+    translator.generatedNames = GeneratedAliasNames.of(plan)
+    translator
+  }
 
   private class Translator(initialAliases: Map[Long, String], declaredInputs: Seq[String]) {
     // Replaced, for the attributes of an inlined CTE, by the map of the inlined plan (see the WithCTE case).
@@ -425,7 +431,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     // Set by `translateForLineage`: the plan is translated for column lineage, not for a check.
     var forLineage: Boolean = false
 
-    // The names of the aliases Spark's analyzer added, by expression id (`generatedAliasNames`): an alias and every
+    // The names of the aliases Spark's analyzer added, by expression id (`GeneratedAliasNames`): an alias and every
     // reference to it are named so, never with Spark's expression ids.
     var generatedNames: Map[Long, String] = Map.empty
     private def nameOf(ne: NamedExpression): String = generatedNames.getOrElse(ne.exprId.id, ne.name)
@@ -761,7 +767,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
         scala.util.Try(InlineCTE(alwaysInline = true).apply(w)).toOption.filterNot(_.isInstanceOf[WithCTE]) match {
           case Some(inlined) =>
             aliasDisambiguation = aliasDisambiguation ++ computeAliasDisambiguation(inlined, declaredInputs)
-            generatedNames = generatedNames ++ generatedAliasNames(inlined)
+            generatedNames = generatedNames ++ GeneratedAliasNames.of(inlined)
             translatePlan(inlined)
           case None => opaque(w)
         }
@@ -1234,7 +1240,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       case s: ScalarSubquery if subqueryNumbers.contains(s.exprId.id) && s.plan.output.nonEmpty =>
         val n = subqueryNumbers(s.exprId.id)
         val out = s.plan.output.head
-        val value = ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, out.name), Some(subqueryScope(n)), Some(out.exprId.id)))
+        val value = ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, nameOf(out)), Some(subqueryScope(n)), Some(out.exprId.id)))
         if (s.outerAttrs.isEmpty) value
         else ir.Conditional(List((ir.Function("outer", s.outerAttrs.map(translateExpr).toList), value)), None)
 
@@ -1244,7 +1250,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // outer column. Correlated columns, its children, stay arguments.
       case l: ListQuery if subqueryNumbers.contains(l.exprId.id) =>
         val n = subqueryNumbers(l.exprId.id)
-        val columns = l.plan.output.map(a => ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, a.name), Some(subqueryScope(n)), Some(a.exprId.id))))
+        val columns = l.plan.output.map(a => ir.ColumnReference(ir.ColumnRef(subqueryColumn(n, nameOf(a)), Some(subqueryScope(n)), Some(a.exprId.id))))
         ir.Function(SparkFunctionAliases.canonicalName(l.prettyName), (columns ++ l.children.map(translateExpr)).toList)
 
       case udf: Expression if isOpaqueUdf(udf) =>

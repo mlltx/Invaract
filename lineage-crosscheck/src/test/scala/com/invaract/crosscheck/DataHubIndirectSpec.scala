@@ -29,40 +29,31 @@ class DataHubIndirectSpec extends AnyFunSuite {
   private val agreeWithOpenLineageSpark = Set("filter", "group-by", "sort-limit")
 
   for ((id, columns, shaping) <- expected) test(s"$id: every output column has the columns that shape the output, in DataHub as in Invaract's events") {
-    val job = Corpus.jobs.find(_.id == id).get
-    val observed = Harness.run(job, fixture, perColumnIndirect = true)
+    val observed = Harness.run(Corpus.jobs.find(_.id == id).get, fixture, perColumnIndirect = true)
     assert(observed.refused.isEmpty)
-    val in = Harness.slashes(fixture.root.resolve("inputs"))
-    def ds(input: String) = Ds("file", s"$in/$input")
-
     // Invaract's own events: on each column, none for the whole output
     assert(observed.invaract.indirect.keySet.forall(_.field.isDefined), s"no whole-output lineage: ${observed.invaract.indirect.keySet}")
     for (c <- columns; (input, source, kind) <- shaping) {
-      val edge = Indirect(Some(c), ds(input), source)
-      assert(observed.invaract.indirect.get(edge).exists(_.contains(s"INDIRECT/$kind")), s"$edge in ${observed.invaract.indirect}")
-    }
-
-    // as DataHub ingests them: an upstream of each column, with its type among the column's operations
-    val inDataHub = observed.invaractInDataHub
-    for (c <- columns; (input, source, kind) <- shaping) {
-      val edge = Direct(c, Ds("file", s"$in/$input"), source)
-      assert(inDataHub.direct.get(edge).exists(_.contains(s"INDIRECT:$kind")), s"$edge in ${inDataHub.direct}")
+      val ds = Ds("file", fixture.at(input))
+      val indirect = Indirect(Some(c), ds, source)
+      assert(observed.invaract.indirect.get(indirect).exists(_.contains(s"INDIRECT/$kind")), s"$indirect in ${observed.invaract.indirect}")
+      // as DataHub ingests them: an upstream of each column, its type among the column's operations
+      val upstream = Direct(c, ds, source)
+      assert(observed.invaractInDataHub.direct.get(upstream).exists(_.contains(s"INDIRECT:$kind")), s"$upstream in ${observed.invaractInDataHub.direct}")
     }
 
     // the same in DataHub as DataHub's own agent with openlineage-spark's setting of the same name, and the same as
     // openlineage-spark; on a join, but for the isnotnull filter Spark's optimizer adds on its keys, which
     // openlineage-spark, and so the agent, also report (the corpus's note on inner-join)
-    val dataHub = Comparison.against(Reference.DataHub, observed, in)
-    val openLineageSpark = Comparison.against(Reference.OpenLineageSpark, observed, in)
+    val in = Harness.slashes(fixture.root.resolve("inputs"))
     if (agreeWithOpenLineageSpark(id)) {
-      assert(dataHub.isEmpty, dataHub.mkString("\n"))
-      assert(openLineageSpark.isEmpty, openLineageSpark.mkString("\n"))
+      assert(Comparison.against(Reference.DataHub, observed, in).isEmpty, Comparison.against(Reference.DataHub, observed, in).mkString("\n"))
+      assert(Comparison.against(Reference.OpenLineageSpark, observed, in).isEmpty, Comparison.against(Reference.OpenLineageSpark, observed, in).mkString("\n"))
     } else {
-      val Operations = "operations: (\\S+): invaract (\\S+), datahub (\\S+)".r
-      assert(dataHub.nonEmpty && dataHub.forall {
-        case Operations(_, ours, theirs) => theirs.split(',').toSet -- ours.split(',').toSet == Set("INDIRECT:FILTER") && ours.split(',').toSet.subsetOf(theirs.split(',').toSet)
-        case _                           => false
-      }, dataHub.mkString("\n"))
+      val (ours, theirs) = (observed.invaractInDataHub, observed.dataHub)
+      assert((ours.inputs, ours.output, ours.direct.keySet) == ((theirs.inputs, theirs.output, theirs.direct.keySet)))
+      assert(ours.direct.forall { case (edge, ops) => theirs.direct(edge) -- ops == Set("INDIRECT:FILTER") && ops.subsetOf(theirs.direct(edge)) },
+        s"Invaract ${ours.direct}, the agent ${theirs.direct}")
     }
   }
 }

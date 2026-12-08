@@ -49,9 +49,9 @@ final case class Captured(
 object Captured {
   val empty: Captured = Captured(Set.empty, None, Map.empty, Map.empty)
 
-  private val json = new ObjectMapper()
+  private[crosscheck] val json = new ObjectMapper()
 
-  private def lines(file: Path): List[JsonNode] =
+  private[crosscheck] def lines(file: Path): List[JsonNode] =
     if (!Files.exists(file)) Nil
     else Files.readAllLines(file).asScala.toList.filter(_.trim.nonEmpty).map(json.readTree)
 
@@ -97,7 +97,7 @@ object Captured {
     Captured(inputs, outputs.headOption.map(ds), merge(direct), merge(indirect ++ indirectPerField), symlinks.toSet)
   }
 
-  private def merge[K](pairs: List[(K, Set[String])]): Map[K, Set[String]] =
+  private[crosscheck] def merge[K](pairs: List[(K, Set[String])]): Map[K, Set[String]] =
     pairs.groupBy(_._1).map { case (k, vs) => k -> vs.flatMap(_._2).toSet }
 
   /** The write to `output` as Spline's agent recorded it (producer API 1.2 execution plans, one per line, as

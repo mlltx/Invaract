@@ -569,7 +569,7 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     published(m, checkOf(Arithmetic("*", List(amount, Literal(2, "int")))),
       checkOf(amount, Some(positive), List("note" -> ColumnReference(ColumnRef("id", Some(orders))))))
     val lineage = terminal(m).get("outputs").get(0).path("facets").get("columnLineage")
-    assert(names(lineage.get("fields")) == List("id", "total", "note"), "the first write's columns, then the second's new one")
+    assert(names(lineage.get("fields")) == List("id", "note", "total"), "both writes' columns, by name as on every event")
     assert(subtypes(inputField(lineage.get("fields"), "total", "amount")) == Set("DIRECT/TRANSFORMATION", "DIRECT/IDENTITY"))
     assert(lineage.get("fields").get("total").get("inputFields").size == 1, "one input field per source")
     assert(subtypes(inputField(lineage.get("fields"), "note", "id")) == Set("DIRECT/IDENTITY"))
@@ -587,33 +587,35 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(lineage.get("_producer").asText() == OpenLineageMapper.Producer)
   }
 
-  test("the terminal event's merged lineage is held to columnLineage.maxFields") {
+  test("the terminal event's merged lineage is held to columnLineage.maxFields, as every event's is") {
     val m = mapper(settings.copy(columnLineageMaxFields = 2))
-    published(m, check(), checkOf(amount, extra = List("note" -> ColumnReference(ColumnRef("id", Some(orders))))))
+    published(m, check(), checkOf(amount, extra = List("zone" -> ColumnReference(ColumnRef("id", Some(orders))))))
     assert(names(terminal(m).get("outputs").get(0).path("facets").path("columnLineage").get("fields")) == List("id", "total"))
   }
 
-  test("merged: a later report's facets win, an earlier one's are kept, and column lineage is the union") {
-    def lineage(fields: (String, List[Obj])*): Obj =
-      JsonText.obj("_producer" -> "p", "fields" -> Obj(fields.map { case (f, in) => f -> JsonText.obj("inputFields" -> in) }))
-    def input(field: String, subtype: String) =
-      JsonText.obj("namespace" -> "file", "name" -> "/in", "field" -> field, "transformations" -> List(JsonText.obj("type" -> "DIRECT", "subtype" -> subtype)))
-    val a = JsonText.obj("namespace" -> "file", "name" -> "/out", "facets" -> JsonText.obj("columnLineage" -> lineage("x" -> List(input("a", "IDENTITY"))), "schema" -> "old"),
+  test("with column lineage switched off, the terminal event has none either") {
+    val m = mapper(settings.copy(disabledFacets = Set("columnLineage")))
+    published(m, check(), check())
+    assert(!terminal(m).get("outputs").get(0).path("facets").has("columnLineage"))
+  }
+
+  test("merged: a later report's entries and facets win, an earlier one's are kept, in the earlier one's order") {
+    val a = JsonText.obj("namespace" -> "file", "name" -> "/out", "facets" -> JsonText.obj("schema" -> "old", "storage" -> "s"),
       "outputFacets" -> JsonText.obj("stats" -> 1))
-    val b = JsonText.obj("namespace" -> "file", "name" -> "/out", "facets" -> JsonText.obj("columnLineage" -> lineage("x" -> List(input("a", "TRANSFORMATION"), input("b", "IDENTITY"))), "schema" -> "new"))
-    val merged = OpenLineageMapper.merged(a, b, maxFields = 10)
-    val m = merged.entries.toMap
-    assert(m.keySet == Set("namespace", "name", "facets", "outputFacets"))
-    assert(m("outputFacets") == JsonText.obj("stats" -> 1), "an entry only the earlier report has")
-    val facets = m("facets").asInstanceOf[Obj].entries.toMap
-    assert(facets("schema") == "new")
-    def at(o: Any, key: String): Any = o.asInstanceOf[Obj].entries.toMap.apply(key)
-    val x = at(at(at(facets("columnLineage"), "fields"), "x"), "inputFields").asInstanceOf[List[Obj]]
-    assert(x.map(at(_, "field")) == List("a", "b"))
-    assert(at(x.head, "transformations") == List(JsonText.obj("type" -> "DIRECT", "subtype" -> "IDENTITY"), JsonText.obj("type" -> "DIRECT", "subtype" -> "TRANSFORMATION")))
-    val notLineage = OpenLineageMapper.merged(a, JsonText.obj("namespace" -> "file", "name" -> "/out", "facets" -> JsonText.obj("columnLineage" -> "opaque")), 10)
-    assert(at(at(notLineage, "facets"), "columnLineage") == "opaque", "only two column lineage facets are merged")
-    assert(at(OpenLineageMapper.merged(a, JsonText.obj("facets" -> "x"), 10), "facets") == "x", "only two facet sets are merged")
+    val b = JsonText.obj("namespace" -> "file", "name" -> "/new", "facets" -> JsonText.obj("version" -> "7", "schema" -> "new"))
+    val merged = OpenLineageMapper.merged(a, b)
+    assert(merged.entries.map(_._1) == List("namespace", "name", "facets", "outputFacets"))
+    assert(merged.entries.toMap.apply("name") == "/new")
+    assert(merged.entries.toMap.apply("outputFacets") == JsonText.obj("stats" -> 1), "an entry only the earlier report has")
+    assert(merged.entries.toMap.apply("facets") == JsonText.obj("schema" -> "new", "storage" -> "s", "version" -> "7"))
+    assert(OpenLineageMapper.merged(a, JsonText.obj("facets" -> "x")).entries.toMap.apply("facets") == "x", "only two facet sets are merged")
+  }
+
+  test("withFacet sets a facet, replaces it, or removes it") {
+    val o = JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1, "columnLineage" -> 2))
+    assert(OpenLineageMapper.withFacet(o, "columnLineage", Some("columnLineage" -> 3)) == JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1, "columnLineage" -> 3)))
+    assert(OpenLineageMapper.withFacet(o, "columnLineage", None) == JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1)))
+    assert(OpenLineageMapper.withFacet(o, "storage", Some("storage" -> 4)).entries.toMap.apply("facets") == JsonText.obj("schema" -> 1, "columnLineage" -> 2, "storage" -> 4))
   }
 
   // --- columnLineage.datasetLineageEnabled --------------------------------------------------------------------------

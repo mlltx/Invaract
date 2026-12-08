@@ -8,7 +8,7 @@ import org.apache.spark.sql.catalyst.plans.logical.{LocalRelation, LogicalPlan, 
 import org.apache.spark.sql.types.{LongType, StringType}
 import org.scalatest.funsuite.AnyFunSuite
 
-/** `SparkPlanAdapter.generatedAliasNames`: which aliases are the analyzer's own (named by their expression's `toString`,
+/** `GeneratedAliasNames.of`: which aliases are the analyzer's own (named by their expression's `toString`,
   * Spark's expression ids in it), and the name each is given instead. Built from Catalyst nodes directly, so each name
   * is exactly the one under test. */
 class GeneratedAliasNamesSpec extends AnyFunSuite {
@@ -18,7 +18,7 @@ class GeneratedAliasNamesSpec extends AnyFunSuite {
 
   /** An alias as the analyzer adds one: named by its expression's `toString`. */
   private def analyzers(e: Expression): Alias = Alias(e, e.toString)()
-  private def names(aliases: Alias*): Map[Long, String] = SparkPlanAdapter.generatedAliasNames(Project(aliases, relation))
+  private def names(aliases: Alias*): Map[Long, String] = GeneratedAliasNames.of(Project(aliases, relation))
 
   test("an analyzer's alias is named as its expression reads, without Spark's expression id") {
     val a = analyzers(Upper(status))
@@ -57,18 +57,18 @@ class GeneratedAliasNamesSpec extends AnyFunSuite {
     val other = AttributeReference("status", StringType)()
     val (first, second, third) = (analyzers(Upper(status)), analyzers(Upper(other)), analyzers(Add(amount, Literal(1L))))
     val plan: LogicalPlan = Project(Seq(first, second, third), LocalRelation(status, other, amount))
-    assert(SparkPlanAdapter.generatedAliasNames(plan) == Map(
-      first.exprId.id -> "upper(status)#1", second.exprId.id -> "upper(status)#2", third.exprId.id -> "(amount + 1)"))
+    assert(GeneratedAliasNames.of(plan) == Map(
+      first.exprId.id -> "upper(status)#0", second.exprId.id -> "upper(status)#1", third.exprId.id -> "(amount + 1)"))
   }
 
   test("an analyzer's alias inside a subquery is named too") {
     val inner = analyzers(Upper(status))
     val plan = Project(Seq(Alias(ScalarSubquery(Project(Seq(inner), LocalRelation(status))), "top")()), relation)
-    assert(SparkPlanAdapter.generatedAliasNames(plan) == Map(inner.exprId.id -> "upper(status)"))
+    assert(GeneratedAliasNames.of(plan) == Map(inner.exprId.id -> "upper(status)"))
   }
 
   test("a plan with no alias names nothing") {
-    assert(SparkPlanAdapter.generatedAliasNames(relation).isEmpty)
-    assert(SparkPlanAdapter.generatedAliasNames(Project(Seq(status), relation)).isEmpty)
+    assert(GeneratedAliasNames.of(relation).isEmpty)
+    assert(GeneratedAliasNames.of(Project(Seq(status), relation)).isEmpty)
   }
 }

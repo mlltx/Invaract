@@ -20,20 +20,16 @@ private[sparkadapter] object GeneratedAliasNames {
     * which Spark numbers from one counter for the whole JVM, so the same query gets another name each time it is
     * analyzed after other queries; a fingerprint, which hashes column names, was then never the same twice. Each such
     * alias is named as its expression reads without the ids (`max(status)`); when two of one plan would have the same
-    * name (two `status` columns of a join), they are told apart by their order in the plan (`max(status)#1`,
-    * `max(status)#2`), which is the same for the same query. An alias is the analyzer's when every id in its name is
+    * name (two `status` columns of a join), they are told apart by their order in the plan (`max(status)#0`,
+    * `max(status)#1`, as `SparkPlanAdapter.disambiguateByKey` numbers reads), which is the same for the same query. An alias is the analyzer's when every id in its name is
     * the id of a column its own expression reads: a name a job chose does not carry Spark's ids of its own columns. */
   def of(plan: LogicalPlan): Map[Long, String] = {
     val named = scala.collection.mutable.LinkedHashMap.empty[Long, String]
     plan.collectWithSubqueries { case node => node }.foreach(_.expressions.foreach(_.foreach {
-      case a: Alias if isGeneratedName(a) && !named.contains(a.exprId.id) => named(a.exprId.id) = ExprIdMarker.replaceAllIn(a.name, "")
+      case a: Alias if !named.contains(a.exprId.id) && isGeneratedName(a) => named(a.exprId.id) = ExprIdMarker.replaceAllIn(a.name, "")
       case _ =>
     }))
-    val repeated = named.values.groupBy(identity).collect { case (name, all) if all.size > 1 => name }.toSet
-    val seen = scala.collection.mutable.Map.empty[String, Int]
-    named.map { case (id, name) =>
-      if (repeated(name)) { seen(name) = seen.getOrElse(name, 0) + 1; id -> s"$name#${seen(name)}" } else id -> name
-    }.toMap
+    SparkPlanAdapter.disambiguateByKey(named.toSeq.map { case (id, name) => name -> Seq(id) })
   }
 
   private def isGeneratedName(a: Alias): Boolean = {

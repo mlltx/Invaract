@@ -1630,7 +1630,7 @@ it only because it ran its jobs in a fixed order; the DataHub listener analyzes 
 counter. A real driver that runs several queries before the one checked would have seen the same.
 
 spark-adapter now names each alias the analyzer generates without the ids (`GeneratedAliasNames`): `max(status)`,
-and, when two of one plan would read alike (two `status` columns of a join), `max(status)#1` and `max(status)#2` in
+and, when two of one plan would read alike (two `status` columns of a join), `max(status)#0` and `max(status)#1` in
 the order the plan has them. An alias is the analyzer's when every id in its name is the id of a column its own
 expression reads, which a name a job chose never is. `FingerprintFidelitySpec` holds a `HAVING`, an `ORDER BY` and a
 CTE query (used once and twice) to the same fingerprint after other queries ran; `GeneratedAliasNamesSpec` holds the

@@ -3,7 +3,7 @@
 
 package com.invaract.crosscheck
 
-import com.fasterxml.jackson.databind.{JsonNode, ObjectMapper}
+import com.fasterxml.jackson.databind.JsonNode
 import datahub.client.file.{FileEmitter, FileEmitterConfig}
 import datahub.spark.conf.{SparkAppContext, SparkConfigParser}
 import io.acryl.shaded.io.datahubproject.openlineage.converter.OpenLineageToDataHub
@@ -49,15 +49,12 @@ object DataHub {
     val config = SparkConfigParser.sparkConfigToDatahubOpenlineageConf(SparkConfigParser.parsePropertiesToConfig(new java.util.Properties()), context)
     val emitter = new FileEmitter(FileEmitterConfig.builder().fileName(file.toString).build())
     try {
-      val lines = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.filter(_.trim.nonEmpty) else Nil
-      for (line <- lines if json.readTree(line).has("run")) {
-        val job = OpenLineageToDataHub.convertRunEventToJob(OpenLineageClientUtils.runEventFromJson(line), config)
+      for (event <- Captured.lines(events) if event.has("run")) {
+        val job = OpenLineageToDataHub.convertRunEventToJob(OpenLineageClientUtils.runEventFromJson(event.toString), config)
         job.toMcps(config).asScala.foreach(mcp => emitter.emit(mcp, null).get())
       }
     } finally emitter.close()
   }
-
-  private val json = new ObjectMapper()
 
   /** A dataset URN, `urn:li:dataset:(urn:li:dataPlatform:<platform>,<name>,<env>)`, as (platform, name); an environment
     * other than PROD (the agent's default, which the harness keeps) is kept in the name. */
@@ -94,6 +91,7 @@ object DataHub {
     * Invaract's events give one each, so a run's lineage counts only if its last event carries it, which Invaract's
     * terminal event does (docs/OPENLINEAGE.md, sections 2.1 and 11). */
   def read(file: Path, output: Ds => Boolean): Captured = {
+    val json = Captured.json
     val mcps: List[JsonNode] = if (!Files.exists(file) || Files.size(file) == 0) Nil else json.readTree(file.toFile).elements().asScala.toList
     val latest = mcps.filter(_.path("aspectName").asText() == "dataJobInputOutput")
       .groupBy(_.path("entityUrn").asText()).values.map(_.last).toList
@@ -103,17 +101,17 @@ object DataHub {
     }
     def urns(a: JsonNode, edges: String, plain: String): List[Ds] =
       (a.path(edges).elements().asScala.map(_.path("destinationUrn").asText()) ++ a.path(plain).elements().asScala.map(_.asText())).map(dataset).toList
-    val writes = aspects.filter(a => urns(a, "outputDatasetEdges", "outputDatasets").exists(output))
-    val outputs = writes.flatMap(urns(_, "outputDatasetEdges", "outputDatasets")).filter(output)
-    val inputs = writes.flatMap(urns(_, "inputDatasetEdges", "inputDatasets")).toSet
+    val writes = aspects.map(a => a -> urns(a, "outputDatasetEdges", "outputDatasets").filter(output)).filter(_._2.nonEmpty)
+    val outputs = writes.flatMap(_._2)
+    val inputs = writes.flatMap(w => urns(w._1, "inputDatasetEdges", "inputDatasets")).toSet
     val edges = for {
-      a <- writes
+      (a, _) <- writes
       g <- a.path("fineGrainedLineages").elements().asScala.toList
       ops = operations(g.path("transformOperation").asText(""))
       down <- g.path("downstreams").elements().asScala.toList.map(n => field(n.asText()))
       if output(down._1)
       up <- g.path("upstreams").elements().asScala.toList.map(n => field(n.asText()))
     } yield Direct(down._2, up._1, up._2) -> ops
-    Captured(inputs, outputs.headOption, edges.groupBy(_._1).map { case (k, vs) => k -> vs.flatMap(_._2).toSet }, Map.empty)
+    Captured(inputs, outputs.headOption, Captured.merge(edges), Map.empty)
   }
 }
