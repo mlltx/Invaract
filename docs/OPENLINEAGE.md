@@ -513,7 +513,9 @@ What the comparison found, and what was done:
   column's `INDIRECT` inputs (a `CASE WHEN`'s condition and a window's partitioning reach DataHub). Added:
   `columnLineage.datasetLineageEnabled=false` (section 2.4) lists them on every output column; `DataHubIndirectSpec`
   holds that they then reach DataHub, on the corpus's `filter`, `inner-join`, `group-by` and `sort-limit` jobs. DataHub's
-  agent does not report them either, with its defaults or with the harness's settings.
+  agent reports them only with openlineage-spark's setting of the same name off (it reads `spark.openlineage.*`); with
+  its defaults it reports none. With both off, Invaract's events give DataHub the same lineage as the agent does, but
+  for a join's keys, which the agent also reports as `FILTER` (openlineage-spark reads the optimizer's `isnotnull` on them).
 
 Measured with the agent's defaults as well as with the harness's settings (the agent reads `spark.openlineage.*`,
 which the harness sets for openlineage-spark, `columnLineage.datasetLineageEnabled=true` among them): the `filter`,

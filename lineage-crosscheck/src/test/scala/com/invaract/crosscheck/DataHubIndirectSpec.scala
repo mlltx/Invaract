@@ -49,9 +49,20 @@ class DataHubIndirectSpec extends AnyFunSuite {
       assert(inDataHub.direct.get(edge).exists(_.contains(s"INDIRECT:$kind")), s"$edge in ${inDataHub.direct}")
     }
 
-    // the same in DataHub as DataHub's own agent with openlineage-spark's setting of the same name
-    assert(Comparison.against(Reference.DataHub, observed, in).isEmpty, Comparison.against(Reference.DataHub, observed, in).mkString("\n"))
-    if (agreeWithOpenLineageSpark(id))
-      assert(Comparison.against(Reference.OpenLineageSpark, observed, in).isEmpty, Comparison.against(Reference.OpenLineageSpark, observed, in).mkString("\n"))
+    // the same in DataHub as DataHub's own agent with openlineage-spark's setting of the same name, and the same as
+    // openlineage-spark; on a join, but for the isnotnull filter Spark's optimizer adds on its keys, which
+    // openlineage-spark, and so the agent, also report (the corpus's note on inner-join)
+    val dataHub = Comparison.against(Reference.DataHub, observed, in)
+    val openLineageSpark = Comparison.against(Reference.OpenLineageSpark, observed, in)
+    if (agreeWithOpenLineageSpark(id)) {
+      assert(dataHub.isEmpty, dataHub.mkString("\n"))
+      assert(openLineageSpark.isEmpty, openLineageSpark.mkString("\n"))
+    } else {
+      val Operations = "operations: (\\S+): invaract (\\S+), datahub (\\S+)".r
+      assert(dataHub.nonEmpty && dataHub.forall {
+        case Operations(_, ours, theirs) => theirs.split(',').toSet -- ours.split(',').toSet == Set("INDIRECT:FILTER") && ours.split(',').toSet.subsetOf(theirs.split(',').toSet)
+        case _                           => false
+      }, dataHub.mkString("\n"))
+    }
   }
 }
