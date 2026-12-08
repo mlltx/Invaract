@@ -462,6 +462,33 @@ a Delta or Iceberg UPDATE's and DELETE's rows and conditions, a typed filter's c
 columns, a Delta MERGE's untouched rows, a `foreachBatch` micro-batch's lineage) and where it is more precise (with `spark.sql.caseSensitive` on, a column differing only in case; `HAVING`, a
 grouping expression and an aggregate's `FILTER` typed as indirect lineage).
 
+### DataHub's Spark agent
+
+DataHub's Spark agent (`io.acryl:acryl-spark-lineage_2.12` 1.9.0) is the third reference (`DataHub.scala`). Inside it is
+openlineage-spark 1.55.0, the release the first reference is, whose events DataHub's `OpenLineageToDataHub` converts into
+DataHub's model: each dataset a DataHub URN (a catalog table by its table name, on the `hive` platform), and for each
+output column one fine-grained lineage entry with its upstream columns and the transformation types of all of them
+together. That model has no place for lineage of the whole output (`columnLineage.dataset`: the columns a filter, join,
+grouping or sort reads), for which upstream column a type belongs to, or for masking. So the agent is not compared with
+Invaract's OpenLineage directly: Invaract's own events are put through the same converter, with the configuration the
+agent runs with, as DataHub ingests OpenLineage from any producer, and the result is held to what the agent writes (its
+file emitter, `spark.datahub.emitter=file`). The comparison says whether a DataHub user sees the same lineage from
+Invaract's events as from DataHub's own agent.
+
+Invaract agrees with it on DATAHUB_SCALA of the 133 Scala jobs and DATAHUB_PYSPARK of the 11 PySpark jobs. Its differences are
+openlineage-spark's, as DataHub's model shows them (the jobs in `dataHubAsOpenLineageSpark`, whose openlineage-spark note
+gives the reason), but for two of the agent's own, each noted per job:
+
+- It merges every query of a run into one DataHub job (its default), so a read Spark makes for itself is an input of the
+  write: the file a CSV's schema inference reads, the directory a Parquet schema read lists, the query that computes a
+  checkpoint, a `toPandas()`.
+- Merging, it keeps one query's lineage of each column: of a table a job creates and then MERGEs into
+  (`delta-merge-clauses`), only the MERGE's.
+
+The agent keeps its OpenLineage context factory in a static field, set by the first application a JVM runs, after which
+every listener built is inert and publishes nothing; the Scala corpus, one application per job in one JVM, clears it
+before each job (`DataHub.reset`).
+
 ## 12. Production-readiness review
 
 A review of the whole feature as something a platform team would run on every job, against the questions that decide

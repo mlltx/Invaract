@@ -17,11 +17,29 @@ object PySparkCorpus {
   private def theirs(text: String) = Note(Cause.Reference, text)
   private val OLS = Reference.OpenLineageSpark
   private val Spline = Reference.Spline
+  private val DataHub = Reference.DataHub
 
   private def job(id: String, construct: String, description: String, notes: (Reference, Note)*): Job =
     Job(id, construct, description, (_, _, _) => sys.error("a PySpark job runs in Python (PySparkHarness)"), notes.toMap)
 
-  val jobs: List[Job] = List(
+  /** The corpus, with each job's notes on DataHub added, as Corpus.scala adds them: DataHub's agent is openlineage-spark
+    * converted into DataHub's model, so where its difference is openlineage-spark's, the reason is that note's. */
+  lazy val jobs: List[Job] = listed.map { job =>
+    val note = dataHubNotes.get(job.id).orElse(
+      if (dataHubAsOpenLineageSpark(job.id)) job.notes.get(OLS).map(n => Note(n.cause,
+        "DataHub's agent is openlineage-spark, its events converted into DataHub's model, and differs for the same reason: " + n.text))
+      else None)
+    note.fold(job)(n => job.copy(notes = job.notes + (DataHub -> n)))
+  }
+
+  private val dataHubAsOpenLineageSpark: Set[String] =
+    Set("python-udf", "pandas-scalar-udf", "map-in-pandas", "map-in-arrow", "apply-in-pandas", "cogroup-apply-in-pandas")
+
+  private val dataHubNotes: Map[String, Note] = Map(
+    "from-pandas" -> Note(Cause.Choice, "toPandas() reads orders in a query of its own; the write reads only the rows the job made in Python, which Invaract and openlineage-spark report as no input. DataHub's agent merges every query of a run into one DataHub job, so it lists orders as an input of the write: the run did read it, though no column of it reaches the write in any plan.")
+  )
+
+  private val listed: List[Job] = List(
     job("python-udf", "Python UDF", "a Python UDF over a column",
       OLS -> theirs("openlineage-spark reports no lineage for a column a Python UDF computes. Invaract reports the UDF's input column, as an opaque TRANSFORMATION.")),
     job("pandas-scalar-udf", "pandas UDF", "a scalar pandas UDF over a column",

@@ -104,7 +104,7 @@ object Harness {
       .config("spark.invaract.openLineageConfig", olConfig.toString)
       .config("spark.invaract.computeFingerprint", "true")
       .config("spark.invaract.notifyConfig", notify.toString)
-      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener," + DataHub.listener)
+      .config("spark.extraListeners", "io.openlineage.spark.agent.OpenLineageSparkListener" + (if (sys.env.contains("FP_NODH")) "" else "," + DataHub.listener))
       .config("spark.openlineage.transport.type", "file")
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
       .config("spark.openlineage.namespace", "crosscheck")
