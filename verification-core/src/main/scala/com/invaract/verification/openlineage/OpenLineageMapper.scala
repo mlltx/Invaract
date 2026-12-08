@@ -415,7 +415,7 @@ private[openlineage] object OpenLineageMapper {
     * to one dataset. */
   final case class Traced(edges: List[ColumnLineageEdge], inputs: List[LineageDataset]) {
     def ++(other: Traced): Traced =
-      Traced((edges ++ other.edges).distinct, inputs ++ other.inputs.filterNot(i => inputs.exists(_.location == i.location)))
+      Traced((edges ++ other.edges).distinct, (inputs ++ other.inputs).distinct)
   }
 
   final class RunState(val uuid: String, val namespace: String, val name: String, val job: Option[JobInfo], val generation: Int = 0) {
