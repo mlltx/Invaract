@@ -1,0 +1,102 @@
+{
+  "eventType": "CONTRACT_INFERENCE",
+  "timestamp": 1796147085632,
+  "contractYaml": "id: inferred_contract\nversion: 0.1.0\nstatus: draft\ninputs:\n- name: input\n  location: /tmp/invaract-example/data\n  format: csv\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: value\n      type: integer\n      required: true\n      nullable: true\n  description: 'Observed: contributes to at least one produced output column.'\n  csv:\n    header: true\noutputs:\n- name: output\n  location: /tmp/invaract-example/out/orders_doubled\n  format: parquet\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: doubled\n      type: integer\n      required: true\n      nullable: true\n  saveMode: overwrite\n  derivedFrom:\n  - input\nextensions:\n  source_system: crm\n  owner: orders-team\n",
+  "job": {
+    "engineDetails": {
+      "master": "local[2]",
+      "deployMode": "client"
+    },
+    "name": "docs",
+    "startTimeMs": 1796147079755,
+    "attributes": {
+      "run_id": "orders_daily__2026-10-04T02:00",
+      "dag": "orders_daily"
+    },
+    "jobId": "orders_nightly",
+    "engineVersion": "3.5.9",
+    "runId": "local-1796147080453",
+    "user": "root",
+    "engine": "spark"
+  },
+  "contractDigest": "963aa65965cf4e3eb7fe052d618ca4c9c538c09f329e74cecc704b3e5423a4f5",
+  "selfCheckViolations": [],
+  "reason": null,
+  "eventId": "7836aaf34421ac89cd96f4baacbe9be0a8758a942907a82deae351e537389e66",
+  "fingerprints": {
+    "outputs": {
+      "id": {
+        "expression": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "e982422168898ab217602f9c8dde696ecd2d02fa68459cf564553a989c2804b3"
+        },
+        "lineage": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "149ab4a87e7255d5367060dcfd50006cce65bc659844a30314436728eb8f9654"
+        },
+        "combined": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d"
+        },
+        "nonDeterministic": false
+      },
+      "doubled": {
+        "expression": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "92be5bbec230866d0eddc862dab29b1463840ecf0a58155e09c4f61dceeb3427"
+        },
+        "lineage": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "ab2fc076f43cc9f94ae89da61993c00ed292397e8dbff980cd0baf876db1a819"
+        },
+        "combined": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "bbdaa4d3e4a6d0cc0ba6586c925b12d07bb75f745fbb0249e71e694411d95c0b"
+        },
+        "nonDeterministic": false
+      }
+    },
+    "rowMutation": null,
+    "logic": {
+      "version": 6,
+      "algorithm": "SHA-256",
+      "value": "d43f6093b49ce3cd32f010faa97c71f7b5fede20be9895833a8142b43ecbc955"
+    },
+    "version": 6,
+    "inputs": {
+      "/tmp/invaract-example/data#0": {
+        "version": 6,
+        "algorithm": "SHA-256",
+        "value": "d189604be236a36f539cfc207619b6cd3a8134337f4b82500f0a2391346998e3"
+      }
+    },
+    "configuration": {
+      "version": 6,
+      "algorithm": "SHA-256",
+      "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d",
+      "settings": [
+        "evalMode=LEGACY"
+      ]
+    },
+    "overall": {
+      "version": 6,
+      "algorithm": "SHA-256",
+      "value": "8ee749fada7d552686aff5e8f2862e29102dc82d1c52e6b190c311bc9ea44ed8"
+    }
+  },
+  "diagnostics": [],
+  "status": "INFERRED",
+  "selfCheck": "PASSED",
+  "writeLocation": "/tmp/invaract-example/out/orders_doubled",
+  "metadata": {
+    "source_system": "crm",
+    "owner": "orders-team"
+  },
+  "schemaVersion": 1
+}
