@@ -203,14 +203,16 @@ object DriverMemoryPage {
     sb ++= """## What the numbers show
       |
       |- **Invaract keeps little.** Its live heap after each job is within a few tens of MB of the driver's with no lineage
-      |  tool, and it does not grow with the number of writes or with how a plan was built. Invaract sees every plan Spark
+      |  tool, after one write, a hundred, or a plan built in 300 steps. Invaract sees every plan Spark
       |  analyzes, not only writes (it needs them to see through a `.checkpoint()`), and of each it keeps only its reads and
       |  a hash, so a job that builds a DataFrame step by step costs it no more than the final plan does.
-      |- **Spline's agent allocates gigabytes when it starts.** To discover its plugins it scans the driver's whole classpath,
-      |  reading every class of every jar, Spark's own included. That is why a driver with Spline grows toward its heap
-      |  limit even for the smallest job. Spline's own setting turns the scan off: `--conf spark.spline.scanClasspath=false`.
-      |  Spline's built-in plugins are listed in its default configuration, so they still load; a custom or third-party
-      |  plugin then has to be named in `spark.spline.plugins`. If you keep Spline beside Invaract, set it.
+      |- **Spline's agent needs the most heap, even for the smallest job.** When it starts, it scans the driver's whole
+      |  classpath to discover its plugins, reading every class of every jar, Spark's own included. That is its peak heap
+      |  close to the 1 GB limit and its smallest heap well above every other tool's, in every workload above. Spline's own
+      |  setting turns the scan off: `--conf spark.spline.scanClasspath=false`, and with it Spline's figures are close to
+      |  the driver's with no lineage tool. Spline's built-in plugins are listed in its default configuration, so they still
+      |  load; a custom or third-party plugin then has to be named in `spark.spline.plugins`. If you keep Spline beside
+      |  Invaract, set it.
       |- **Dry-run mode** drafts a contract for each write on top of tracing its lineage, so at that write it holds more at
       |  once than enforcing does; it keeps no more afterwards.
       |
