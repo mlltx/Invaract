@@ -22,7 +22,7 @@ import org.yaml.snakeyaml.{LoaderOptions, Yaml}
   * fingerprint-diff [--select TEXT] [--json] [--fail-on LEVEL] [--title NAME] BEFORE AFTER
   * }}}
   *
-  * Exit status: 0 when the report is below `--fail-on` (or no `--fail-on`), 1 when it reaches it - for a CI step - and 2
+  * Exit status: 0 when the report is below `--fail-on` (or no `--fail-on`: without it the command only reports), 1 when it reaches it - for a CI step - and 2
   * when the input cannot be read. `--fail-on` takes `any`, `value`, `rows`, `function`, `dependencies`,
   * `configuration`, `datasets` or `rewrite`: each fails on its own kind of change and every more serious one.
   */
@@ -35,7 +35,9 @@ object FingerprintDiffCommand {
     "function" -> Severity.FunctionEdited, "rows" -> Severity.RowsChanged, "value" -> Severity.ValueChanged
   )
 
-  final case class Arguments(before: String, after: String, select: Option[String], json: Boolean, failOn: Option[Severity], title: String)
+  /** @param title the report's name; without `--title`, the contract the AFTER run was checked against, else `--select`'s
+    *   text, else "the job" */
+  final case class Arguments(before: String, after: String, select: Option[String], json: Boolean, failOn: Option[Severity], title: Option[String])
 
   val Usage: String =
     "usage: fingerprint-diff [--select TEXT] [--json] [--fail-on any|value|rows|function|dependencies|configuration|datasets|rewrite] " +
@@ -60,7 +62,7 @@ object FingerprintDiffCommand {
         case flag :: _ if flag.startsWith("--") => Left(s"unknown option $flag")
         case file :: tail                       => go(tail, files :+ file, select, json, failOn, title)
         case Nil => files match {
-          case List(b, a) => Right(Arguments(b, a, select, json, failOn, title.getOrElse(select.getOrElse("the job"))))
+          case List(b, a) => Right(Arguments(b, a, select, json, failOn, title))
           case _          => Left(s"expected two files, BEFORE and AFTER; got ${files.size}")
         }
       }
@@ -75,7 +77,22 @@ object FingerprintDiffCommand {
 
   /** The fingerprint `text` holds: the last of its events (lines) that carries one and contains `select`, or the
     * fingerprint itself. */
-  def fingerprintIn(text: String, select: Option[String]): Either[String, TransformationFingerprint] = {
+  def fingerprintIn(text: String, select: Option[String]): Either[String, TransformationFingerprint] =
+    eventIn(text, select) match {
+      case Some(m) if m.get("fingerprints").exists(_ != null) => TransformationFingerprint.fromMap(m("fingerprints"))
+      case Some(m)                                            => TransformationFingerprint.fromMap(m)
+      case None =>
+        Left(s"no event${select.fold("")(s => s" containing '$s'")} carries a fingerprint (is computeFingerprint or fingerprintManifest on?)")
+    }
+
+  /** The id of the contract the run `text` holds was checked against (`orders_daily` of `orders_daily@1.0.0`), when the
+    * event names one. */
+  def contractIn(text: String, select: Option[String]): Option[String] =
+    eventIn(text, select).flatMap(_.get("contract")).collect { case c: String if c.nonEmpty => c.split('@').head }
+
+  /** The last of `text`'s events (lines) that carries a fingerprint and contains `select`, or `text` itself when it is
+    * a fingerprint. */
+  private def eventIn(text: String, select: Option[String]): Option[Map[String, Any]] = {
     val documents = text.split("\n").toList.map(_.trim).filter(_.nonEmpty) match {
       case lines if lines.size > 1 && lines.forall(l => l.startsWith("{")) => lines
       case _                                                              => List(text)
@@ -83,10 +100,7 @@ object FingerprintDiffCommand {
     val candidates = documents.filter(d => select.forall(d.contains)).reverse.flatMap { d =>
       Try(yaml.load[Any](d)).toOption.toList.collect { case m: java.util.Map[_, _] => m.asScala.map { case (k, v) => k.toString -> v }.toMap }
     }
-    candidates.collectFirst {
-      case m if m.get("fingerprints").exists(_ != null) => TransformationFingerprint.fromMap(m("fingerprints"))
-      case m if m.contains("overall") && m.contains("version") => TransformationFingerprint.fromMap(m)
-    }.getOrElse(Left(s"no event${select.fold("")(s => s" containing '$s'")} carries a fingerprint (is computeFingerprint or fingerprintManifest on?)"))
+    candidates.find(m => m.get("fingerprints").exists(_ != null) || (m.contains("overall") && m.contains("version")))
   }
 
   /** The report for two runs' files' contents, or why there is none. */
@@ -105,10 +119,11 @@ object FingerprintDiffCommand {
           before <- read(a.before)
           after <- read(a.after)
           r <- report(before, after, a.select)
-        } yield r) match {
+        } yield (r, after)) match {
           case Left(problem) => (problem, 2)
-          case Right(r) =>
-            val text = if (a.json) NotificationJson.anyToJson(r.toMap) else r.render(a.title)
+          case Right((r, after)) =>
+            val title = a.title.orElse(contractIn(after, a.select)).orElse(a.select).getOrElse("the job")
+            val text = if (a.json) NotificationJson.anyToJson(r.toMap) else r.render(title)
             (text, if (a.failOn.exists(f => r.severity.rank <= f.rank)) 1 else 0)
         }
     }
@@ -116,7 +131,9 @@ object FingerprintDiffCommand {
   def main(args: Array[String]): Unit = {
     val (text, status) = run(args.toList, path =>
       Try(new String(Files.readAllBytes(Paths.get(path)), UTF_8)).toEither.left.map(e => s"cannot read $path: ${e.getMessage}"))
-    if (status == 2) System.err.println(text) else println(text)
+    // UTF-8 whatever the platform's default: the report's text (an ellipsis, a name, a literal) is not only ASCII
+    val out = new java.io.PrintStream(new java.io.FileOutputStream(if (status == 2) java.io.FileDescriptor.err else java.io.FileDescriptor.out), true, "UTF-8")
+    out.println(text)
     sys.exit(status)
   }
 }

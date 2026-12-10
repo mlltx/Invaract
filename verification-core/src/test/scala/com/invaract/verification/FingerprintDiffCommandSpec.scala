@@ -43,6 +43,19 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     assert(other.contains("orders.amount * 0.7"))
   }
 
+  test("the title: --title, else the AFTER run's contract id, else --select's text, else 'the job'") {
+    val fp = NotificationJson.anyToJson(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None).toMap)
+    val read = files("b" -> event("0.9", "orders_daily@1.0.0"), "a" -> event("0.9", "orders_daily@2.0.0"), "v" -> event("0.9", "plain"),
+      "e" -> event("0.9", ""), "fp" -> fp)
+    assert(FingerprintDiffCommand.run(List("b", "a"), read)._1.startsWith("orders_daily: UNCHANGED"))
+    assert(FingerprintDiffCommand.run(List("--title", "nightly", "b", "a"), read)._1.startsWith("nightly: UNCHANGED"))
+    assert(FingerprintDiffCommand.run(List("a", "v"), read)._1.startsWith("plain: "), "a contract without a version is its own id")
+    assert(FingerprintDiffCommand.run(List("a", "e"), read)._1.startsWith("the job: "), "an empty contract names nothing")
+    assert(FingerprintDiffCommand.run(List("b", "fp"), read)._1.startsWith("the job: "), "a bare fingerprint names no contract")
+    assert(FingerprintDiffCommand.run(List("--select", "0", "b", "fp"), read)._1.startsWith("0: "))
+    assert(FingerprintDiffCommand.contractIn(event("0.9", "x@1"), Some("nothing-matches")).isEmpty)
+  }
+
   test("one event, or a fingerprint on its own, is read too") {
     val fp = TransformationFingerprinter.fingerprint(job("0.9"), None, None, Some(LiteralPolicy.Numeric))
     val (text, status) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9"), "a" -> NotificationJson.anyToJson(fp.toMap)))
@@ -82,7 +95,7 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     assert(FingerprintDiffCommand.parse(List("--frobnicate", "a", "b")).left.exists(_.contains("unknown option --frobnicate")))
     assert(FingerprintDiffCommand.parse(List("--fail-on", "sometimes", "a", "b")).left.exists(_.contains("unknown level 'sometimes'")))
     assert(FingerprintDiffCommand.parse(List("--fail-on", "ROWS", "a", "b")).map(_.failOn) == Right(Some(Severity.RowsChanged)))
-    assert(FingerprintDiffCommand.parse(List("a", "b")).map(_.title) == Right("the job"))
+    assert(FingerprintDiffCommand.parse(List("a", "b")).map(_.title) == Right(None))
     val (usage, status) = FingerprintDiffCommand.run(List("a"), _ => Right(""))
     assert(status == 2 && usage.contains("usage: fingerprint-diff"))
   }

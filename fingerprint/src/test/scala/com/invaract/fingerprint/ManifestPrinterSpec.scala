@@ -20,6 +20,24 @@ class ManifestPrinterSpec extends AnyFunSuite {
     new ManifestPrinter(m).render(m.roots(s"output/v/$level"))
   }
 
+  test("a column's dataset is named without its file's format suffix; a read or write keeps the file's full name") {
+    def named(location: String): String = {
+      val m = TransformationFingerprinter.fingerprint(Write(DatasetRef("out"), Project(Read(DatasetRef(location)),
+        List(NamedExpr("v", col("amount", location))))), None, None, Some(LiteralPolicy.All)).manifest.get
+      new ManifestPrinter(m).render(m.roots("output/v/expression")).stripSuffix(".amount")
+    }
+    assert(named("file:/data/orders.csv") == "orders")
+    assert(named("/data/orders.CSV") == "orders")
+    assert(named("/data/orders.json.gz") == "orders")
+    assert(named("/data/orders.parquet/") == "orders")
+    assert(named("/data/orders.v2") == "orders.v2", "only a format's suffix is left off")
+    assert(named("/data/orders.csv.old") == "orders.csv.old")
+    assert(named("/data/csv") == "csv")
+    val m = TransformationFingerprinter.fingerprint(Write(DatasetRef("out"), Read(DatasetRef("/data/orders.csv"))), None, None,
+      Some(LiteralPolicy.All)).manifest.get
+    assert(m.nodes.filter(_._2.tag.contains("Read")).keys.map(new ManifestPrinter(m).render).toSet == Set("read orders.csv"))
+  }
+
   test("expressions read as code") {
     assert(render(Arithmetic("*", List(col("amount"), lit(BigDecimal("1.20"), "decimal(3,2)")))) == "orders.amount * 1.20")
     assert(render(Arithmetic("+", List(Arithmetic("*", List(col("a"), lit(2, "integer"))), lit(1L, "bigint")))) == "(orders.a * 2) + 1")
@@ -61,6 +79,17 @@ class ManifestPrinterSpec extends AnyFunSuite {
       List(SortOrder(col("amount"), ascending = false))), List(NamedExpr("rn", ColumnReference(ColumnRef("rn", None))))))
     val w = TransformationFingerprinter.fingerprint(win, None, None, Some(LiteralPolicy.All)).manifest.get
     assert(new ManifestPrinter(w).render(w.roots("output/rn/expression")) == "ROW_NUMBER() OVER (PARTITION BY orders.id ORDER BY orders.amount DESC)")
+    // keys whose order means nothing print alphabetically; an ordering's keys keep their order
+    val keyed = Write(DatasetRef("out"), Project(Window(Read(DatasetRef(q)), List(NamedExpr("rn", Function("ROW_NUMBER", Nil))),
+      List(col("zone"), col("day")), List(SortOrder(col("z"), ascending = true), SortOrder(col("a"), ascending = true))),
+      List(NamedExpr("rn", ColumnReference(ColumnRef("rn", None))))))
+    val k = TransformationFingerprinter.fingerprint(keyed, None, None, Some(LiteralPolicy.All)).manifest.get
+    assert(new ManifestPrinter(k).render(k.roots("output/rn/expression")) ==
+      "ROW_NUMBER() OVER (PARTITION BY orders.day, orders.zone ORDER BY orders.z ASC, orders.a ASC)")
+    val grouped = Write(DatasetRef("out"), Aggregate(Read(DatasetRef(q)), List(col("zone"), col("day")),
+      List(NamedExpr("n", AggregateCall("COUNT", col("id"))))))
+    val g = TransformationFingerprinter.fingerprint(grouped, None, None, Some(LiteralPolicy.All)).manifest.get
+    assert(new ManifestPrinter(g).render(g.roots("output/n/expression")) == "COUNT(orders.id) per (orders.day, orders.zone)")
   }
 
   test("a plan node is one line: what it does, never its input") {

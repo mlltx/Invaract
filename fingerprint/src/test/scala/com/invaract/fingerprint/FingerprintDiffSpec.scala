@@ -112,6 +112,13 @@ class FingerprintDiffSpec extends AnyFunSuite {
     assert(text.contains("  - Function normalize_email (ScalaUDF): its code was edited\n      jvm:aaa\n        -> jvm:bbb\n      used by: email_norm\n"), text)
   }
 
+  test("names in words: one, two, several") {
+    assert(ChangeReport.inWords(Nil) == "")
+    assert(ChangeReport.inWords(List("a")) == "a")
+    assert(ChangeReport.inWords(List("a", "b")) == "a and b")
+    assert(ChangeReport.inWords(List("a", "b", "c", "d")) == "a, b, c and d")
+  }
+
   test("columns added, removed and renamed") {
     val extra = Arithmetic("+", List(col("qty"), Literal(1, "integer")))
     val r = diff(Job(columns = List("old_name" -> extra, "gone" -> col("x"))), Job(columns = List("new_name" -> extra, "fresh" -> col("y"))))
@@ -186,10 +193,28 @@ class FingerprintDiffSpec extends AnyFunSuite {
     val many = (1 to 30).map(i => s"c$i" -> (Arithmetic("+", List(col("a"), Literal(i, "integer"))): Expr)).toList
     val r = diff(Job(columns = many), Job(columns = many.map { case (n, _) => n -> (col("b"): Expr) }))
     assert(r.columns.size == 30)
-    def wide(k: Int) = (1 to 30).map(i => Arithmetic("+", List(col(s"x$i"), Literal(k, "integer"))): Expr).toList
-    val w = diff(Job(columns = List("v" -> Function("F", wide(1)))), Job(columns = List("v" -> Function("F", wide(2)))))
+    // thirty arguments added to a function: thirty separate changes in column v, twenty of them listed
+    def args(from: Int, to: Int) = (from to to).map(i => Arithmetic("+", List(col(s"x$i"), Literal(i, "integer"))): Expr).toList
+    val w = diff(Job(columns = List("v" -> Function("F", args(1, 30)))), Job(columns = List("v" -> Function("F", args(1, 60)))))
     assert(w.columns.head.edits.size == FingerprintDiff.MaxEdits)
-    assert(w.notes.contains("10 more changes in column v are not listed"))
+    assert(w.columns.head.edits.forall(_.before.isEmpty))
+    assert(w.notes.contains("10 more changes in column v are not listed"), w.notes)
+    val keys = diff(Job(groupKeys = List("k2", "k1")), Job(groupKeys = List("k3", "k1")))
+    assert(keys.columns.head.edits.map(_.after) == List(Some("(k1, k3)")), "a grouping's keys print in alphabetical order")
+    // an expression with many changed parts is one change, shown whole
+    def wide(k: Int) = (1 to 30).map(i => Arithmetic("+", List(col(s"x$i"), Literal(k, "integer"))): Expr).toList
+    val whole = diff(Job(columns = List("v" -> Function("F", wide(1)))), Job(columns = List("v" -> Function("F", wide(2)))))
+    assert(whole.columns.head.edits.size == 1 && whole.notes.isEmpty)
+  }
+
+  test("a reordered condition is one change, shown whole; one changed part of an expression is shown alone") {
+    val (a, b) = (Comparison("=", col("status"), Literal("paid", "string")), Comparison(">", col("amount"), dec("0")))
+    val r = diff(Job(columns = List("ok" -> BooleanExpr("AND", List(a, b)))), Job(columns = List("ok" -> BooleanExpr("AND", List(b, a)))))
+    assert(r.columns.head.edits.map(e => (e.before, e.after)) ==
+      List(Some("orders.status = <string> AND orders.amount > 0") -> Some("orders.amount > 0 AND orders.status = <string>")))
+    val one = diff(Job(columns = List("ok" -> BooleanExpr("AND", List(a, b)))),
+      Job(columns = List("ok" -> BooleanExpr("AND", List(a, Comparison(">", col("amount"), dec("1")))))))
+    assert(one.columns.head.edits.map(e => (e.before, e.after)) == List(Some("orders.amount > 0") -> Some("orders.amount > 1")))
   }
 
   test("only one side reports the configuration: a note") {
