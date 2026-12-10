@@ -167,7 +167,7 @@ class FingerprintManifestSpec extends AnyFunSuite {
   }
 }
 
-/** A fingerprint read back from what an event publishes (`TransformationFingerprint.fromMap`). */
+/** A fingerprint read back from what an event publishes (`TransformationFingerprinter.fromMap`). */
 class TransformationFingerprintFromMapSpec extends AnyFunSuite {
   private val q = "s3://lake/orders"
   private val plan = Write(DatasetRef("out"), Project(Read(DatasetRef(q)), List(
@@ -177,18 +177,18 @@ class TransformationFingerprintFromMapSpec extends AnyFunSuite {
   test("toMap and fromMap give the same fingerprint back, every level, with or without a manifest") {
     val mutation = Some(RowMutation(matchCondition = Some(Comparison("=", ColumnReference(ColumnRef("a", Some(q))), Literal(1, "integer")))))
     val full = TransformationFingerprinter.fingerprint(plan, mutation, Some(Set("evalMode=ANSI")), Some(LiteralPolicy.All))
-    assert(TransformationFingerprint.fromMap(full.toMap) == Right(full))
+    assert(TransformationFingerprinter.fromMap(full.toMap) == Right(full))
     val bare = TransformationFingerprinter.fingerprint(plan)
-    assert(TransformationFingerprint.fromMap(bare.toMap) == Right(bare))
+    assert(TransformationFingerprinter.fromMap(bare.toMap) == Right(bare))
   }
 
   test("a level an older Invaract did not publish reads as absent, null or missing alike") {
     val f = TransformationFingerprinter.fingerprint(plan)
     val old = f.toMap - "code" - "equivalent" + ("logic" -> null)
-    val read = TransformationFingerprint.fromMap(old).toOption.get
+    val read = TransformationFingerprinter.fromMap(old).toOption.get
     assert(read.code.isEmpty && read.equivalent.isEmpty && read.logic.isEmpty && read.overall == f.overall)
     val noColumnCode = f.toMap + ("outputs" -> f.outputs.map { case (k, o) => k -> (o.toMap - "code") })
-    assert(TransformationFingerprint.fromMap(noColumnCode).toOption.get.outputs.values.forall(_.code.isEmpty))
+    assert(TransformationFingerprinter.fromMap(noColumnCode).toOption.get.outputs.values.forall(_.code.isEmpty))
   }
 
   test("what is wrong, named") {
@@ -205,7 +205,7 @@ class TransformationFingerprintFromMapSpec extends AnyFunSuite {
       (good + ("outputs" -> Map("v" -> 3))) -> "column v is not an object",
       (good + ("code" -> 3)) -> "code is not an object"
     ).foreach { case (bad, message) =>
-      assert(TransformationFingerprint.fromMap(bad).left.exists(_.contains(message)), message)
+      assert(TransformationFingerprinter.fromMap(bad).left.exists(_.contains(message)), message)
     }
   }
 }

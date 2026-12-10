@@ -247,9 +247,6 @@ object TransformationFingerprinter {
       configurationFingerprint, Some(code), Some(equivalentFingerprint),
       builder.map(_.result(scopeInfo.reads.map(r => r.positionalId -> r.location).toMap)))
   }
-}
-
-object TransformationFingerprint {
 
   /** A fingerprint read back from `toMap`'s shape, as a JSON or YAML reader gives it (an event's `fingerprints`): maps
     * and lists, Scala's or Java's, numbers of any `Number` type, absent and null alike for an absent level. `Left` with

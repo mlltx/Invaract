@@ -263,6 +263,51 @@ class FingerprintDiffSpec extends AnyFunSuite {
       Edit(List("column v"), None, Some("orders.p")), Edit(List("column v"), None, Some("orders.s"))), ahead.columns)
   }
 
+  test("the report's text, exactly: unchanged; a rewrite's rows; the edges of the unchanged list") {
+    assert(diff(Job(), Job()).render() ==
+      """the job: UNCHANGED
+        |  fingerprint version 6 on both sides
+        |
+        |Unchanged: columns email_norm, id, revenue and score; the rows it keeps; configuration; the datasets read and written
+        |Not compared (their code is unknown, so an edit inside them would not show): score (PythonUDF)
+        |""".stripMargin)
+    val a = Comparison(">", col("amount"), Literal(1, "integer"))
+    val b = Comparison("<", col("qty"), Literal(5, "integer"))
+    val swapped = diff(Job(extraCondition = true), Job(extraCondition = true)).copy(rows = List(Edit(List("filter"), Some("x"), Some("y"))), rewritten = true)
+    assert(swapped.render().contains("  - Rows: rewritten, keeping the same rows\n"))
+    // five unchanged columns are named; a sixth makes them a count; none, no columns at all
+    def unchangedLine(n: Int) = diff(Job(columns = (1 to n).map(i => s"c$i" -> (col(s"x$i"): Expr)).toList.drop(4)), Job()).copy(
+      unchangedColumns = (1 to n).map(i => s"c$i").toList).render().split("\n").find(_.startsWith("Unchanged:")).get
+    assert(unchangedLine(5).startsWith("Unchanged: columns c1, c2, c3, c4 and c5;"))
+    assert(unchangedLine(6).startsWith("Unchanged: 6 columns;"))
+    assert(unchangedLine(0).startsWith("Unchanged: the rows it keeps;") || !unchangedLine(0).contains("column"), unchangedLine(0))
+    // without manifests, logic unchanged: the rows are the same all the same
+    val plain = FingerprintDiff.diff(Job().fp(manifest = false), Job().fp(settings = Set("evalMode=ANSI"), manifest = false))
+    assert(plain.render().contains("Unchanged: columns email_norm, id, revenue and score; the rows it keeps; the datasets read and written\n"), plain.render())
+    // a function whose callers are not known lists none
+    val noCallers = FingerprintDiff.diff(Job().fp(manifest = false), Job(code = "jvm:bbb").fp(manifest = false))
+    assert(!noCallers.render().contains("used by"), noCallers.render())
+  }
+
+  test("a column whose expression and sources both changed is computed differently, not merely reading other columns") {
+    val r = diff(Job(columns = List("v" -> Arithmetic("*", List(col("amount"), dec("0.9"))))), Job(columns = List("v" -> Arithmetic("*", List(col("qty"), dec("0.9"))))))
+    assert(r.columns.map(c => (c.column, c.kind)) == List("v" -> ColumnChangeKind.ValueChanged))
+  }
+
+  test("a key swapped for two: the one removed and the two added, each on its own") {
+    val r = FingerprintDiff.diff(Job(groupKeys = List("id")).fp(), Job(groupKeys = List("score", "revenue")).fp())
+    val keys = r.rows.filter(_.where == List("grouping", "grouping keys"))
+    assert(keys.map(e => (e.before, e.after)).toSet == Set((Some("id"), None), (None, Some("score")), (None, Some("revenue"))), r.rows)
+  }
+
+  test("the longest common run decides what is kept, and what is left over is paired in order") {
+    def job(names: String*) = Job(columns = List("v" -> Function("F", names.map(n => col(n): Expr).toList)))
+    // a b c (3) is longer than x y (2): x and y moved from the end to the front, and z is new
+    val r = diff(job("a", "b", "c", "x", "y"), job("x", "y", "a", "b", "c", "z"))
+    assert(r.columns.head.edits.map(e => (e.before, e.after)) == List(
+      (None, Some("orders.x")), (None, Some("orders.y")), (Some("orders.y"), None), (Some("orders.x"), Some("orders.z"))), r.columns.head.edits)
+  }
+
   test("a setting the results depend on: configuration, both values") {
     val r = FingerprintDiff.diff(Job().fp(), Job().fp(settings = Set("evalMode=ANSI")))
     assert(r.settingsRemoved == List("evalMode=LEGACY") && r.settingsAdded == List("evalMode=ANSI"))
@@ -333,6 +378,8 @@ class FingerprintDiffSpec extends AnyFunSuite {
     assert(r.unplaced.isEmpty, "across versions a moved hash proves nothing about the job")
     val text = r.render()
     assert(text.contains("fingerprint version 6 before, 7 after: Invaract was upgraded between the runs"))
+    assert(r.notes.contains("fingerprint versions 6 and 7 fingerprint some things differently; the changes the upgrade explains are listed apart"))
+    assert(!diff(Job(), Job(rate = "0.95")).notes.exists(_.startsWith("fingerprint versions")))
     assert(text.contains("Changed by the Invaract upgrade, not by the job"))
     // the same runs, the table as it is: version 7 declares nothing, so every change is the job's
     assert(FingerprintDiff.diff(before, after.copy(version = 7, manifest = after.manifest.map(_.copy(version = 7)))).columns.map(_.column) ==

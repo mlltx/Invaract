@@ -9,7 +9,7 @@ import java.nio.file.{Files, Paths}
 import scala.collection.JavaConverters._
 import scala.util.Try
 
-import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, Severity, TransformationFingerprint}
+import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, Severity, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.verification.notification.NotificationJson
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -99,7 +99,7 @@ object FingerprintDiffCommand {
         (event("fingerprints"), event.get("contract").collect { case c: String if c.nonEmpty => c.split('@').head })
       case fingerprint if fingerprint.contains("overall") && fingerprint.contains("version") => (fingerprint, None)
     } match {
-      case Some((fingerprint, contract)) => TransformationFingerprint.fromMap(fingerprint).map(Run(_, contract))
+      case Some((fingerprint, contract)) => TransformationFingerprinter.fromMap(fingerprint).map(Run(_, contract))
       case None =>
         Left(s"no event${select.fold("")(s => s" containing '$s'")} carries a fingerprint (is computeFingerprint or fingerprintManifest on?)")
     }

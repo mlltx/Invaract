@@ -120,6 +120,9 @@ class ManifestPrinterSpec extends AnyFunSuite {
     assert(renders("Sort") == Set("ORDER BY orders.amount DESC"))
     assert(renders("Limit") == Set("LIMIT 7"))
     assert(renders("Generate") == Set("GENERATE EXPLODE(orders.tags) AS (tag)"))
+    val projected = TransformationFingerprinter.fingerprint(Write(DatasetRef("out"), Project(Read(DatasetRef(q)), List(NamedExpr("b", col("x")),
+      NamedExpr("a", col("y"))))), None, None, Some(LiteralPolicy.All)).manifest.get
+    assert(projected.nodes.filter(_._2.tag.contains("Project")).keys.map(new ManifestPrinter(projected).render).toSet == Set("SELECT b, a"))
   }
 
   test("a column's lineage: its sources, how it is derived, and each aggregation, distinct or not") {
@@ -140,6 +143,16 @@ class ManifestPrinterSpec extends AnyFunSuite {
     val text = new ManifestPrinter(m).render("n60")
     assert(text.length == 160 && text.endsWith("…") && text.startsWith("((((("), text)
     assert(new ManifestPrinter(m).render("n2") == "(v + v) + (v + v)")
+  }
+
+  test("a chain deeper than forty is cut there, at any length") {
+    // NOT NOT ... NOT v, fifty deep: the forty-first node down is cut
+    val levels = (1 to 50).map(i => s"n$i" -> ManifestNode(Some("BooleanExpr"), List("not", s"n${i - 1}"), None)).toMap
+    val nodes = levels ++ Map("not" -> ManifestNode(None, Nil, Some("NOT")), "n0" -> ManifestNode(None, Nil, Some("v")))
+    val m = FingerprintManifest(FingerprintHasher.CurrentVersion, LiteralPolicy.All, Map.empty, nodes, Map.empty)
+    val text = new ManifestPrinter(m, maxLength = 100000).render("n50")
+    assert("NOT".r.findAllMatchIn(text).size == 41 && text.contains("…") && !text.contains("v"), text)
+    assert(new ManifestPrinter(m, maxLength = 100000).render("n3") == "NOT (NOT (NOT v))")
   }
 
   test("text is cut at the report's length: at it, nothing cut; one past it, an ellipsis") {
