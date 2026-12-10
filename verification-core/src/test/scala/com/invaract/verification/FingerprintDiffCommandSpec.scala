@@ -65,6 +65,14 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     assert(FingerprintDiffCommand.run(List("--select", "orders_daily@1", "b", "a"), read)._1.startsWith("orders_daily: CHANGED"))
   }
 
+  test("a file is lines of events only when every line is one; a map is a fingerprint only with both its version and overall") {
+    assert(FingerprintDiffCommand.runIn(Seq(event("0.9"), "and then some text").mkString("\n"), None).isLeft, "not a file of events")
+    assert(FingerprintDiffCommand.runIn("""{"overall": {"value": "x"}}""", None) ==
+      Left("no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)"))
+    assert(FingerprintDiffCommand.runIn("""{"version": 6}""", None) ==
+      Left("no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)"))
+  }
+
   test("events are read last first, and the first that matches is the run: earlier lines need not even be events") {
     val after = Seq("{not json at all", """{"eventType": "WRITE", "fingerprints": "nonsense"}""", event("0.95")).mkString("\n")
     assert(FingerprintDiffCommand.runIn(after, None).map(_.fingerprint.outputs.keySet) == Right(Set("id", "revenue")))
