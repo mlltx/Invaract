@@ -104,6 +104,10 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
 
   private def short(location: String): String = location.stripSuffix("/").split('/').lastOption.filter(_.nonEmpty).getOrElse(location)
 
+  /** A column's dataset as it reads in an expression: `orders.amount` for `s3://lake/orders` and `/data/orders.csv`
+    * alike (a file's format suffix says nothing about which dataset it is). */
+  private def qualifierName(location: String): String = short(location).replaceFirst(ManifestPrinter.FileSuffix, "")
+
   def render(hash: String): String = {
     val text = go(hash, 0)
     if (text.length > maxLength) text.take(maxLength - 1) + "…" else text
@@ -127,7 +131,7 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
         case "ColumnReference" => c(0)
         case "ColumnRef" =>
           val name = l(0)
-          opt(1).map(q => manifest.sources.get(q).map(short).getOrElse(q)).fold(name)(q => s"$q.$name")
+          opt(1).map(q => manifest.sources.get(q).map(qualifierName).getOrElse(q)).fold(name)(q => s"$q.$name")
         case "Alias" => s"${c(1)} AS ${l(0)}"
         case "Cast" => s"CAST(${c(0)} AS ${l(1)})"
         case "Arithmetic" => children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} ")
@@ -215,10 +219,12 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
     def a(i: Int) = args.lift(i).map(go(_, depth + 1)).getOrElse("?")
     name match {
       case "$GROUPED_BY"  => s"${a(0)} per ${a(1)}"
-      case "$GROUP_BY"    => s"(${args.map(go(_, depth + 1)).mkString(", ")})"
+      // a grouping's and a partitioning's keys are kept in hash order, which means nothing to a reader: alphabetical
+      case "$GROUP_BY"    => s"(${args.map(go(_, depth + 1)).sorted.mkString(", ")})"
       case "$WINDOWED"    => s"${a(0)} OVER (PARTITION BY ${a(1)} ORDER BY ${a(2)})"
-      case "$PARTITION_BY" | "$ORDER_BY" => args.map(go(_, depth + 1)).mkString(", ")
-      case "$SORT_KEY"    => s"${a(0)} ${if (a(1) == "true") "ASC" else "DESC"}"
+      case "$PARTITION_BY" => args.map(go(_, depth + 1)).sorted.mkString(", ")
+      case "$ORDER_BY"    => args.map(go(_, depth + 1)).mkString(", ")
+      case "$SORT_KEY"    => s"${a(0)} ${if (a(1).equalsIgnoreCase("true")) "ASC" else "DESC"}"
       case "$EITHER"      => s"one of (${args.map(go(_, depth + 1)).mkString(" | ")})"
       case other          => s"$other(${args.map(go(_, depth + 1)).mkString(", ")})"
     }
@@ -244,4 +250,10 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
       }
     }
   }
+}
+
+object ManifestPrinter {
+
+  /** The suffixes of a file's format, left off a dataset's name where a column's is written (`ManifestPrinter`). */
+  val FileSuffix: String = "\\.(?i)(csv|tsv|txt|json|jsonl|parquet|orc|avro|xml)(\\.(gz|bz2|snappy|zst))?$"
 }

@@ -190,7 +190,7 @@ final case class ChangeReport(
     }
     val same = List(
       if (unchangedColumns.isEmpty) None
-      else if (unchangedColumns.size <= 5) Some(s"${if (unchangedColumns.size == 1) "column" else "columns"} ${unchangedColumns.mkString(" and ")}")
+      else if (unchangedColumns.size <= 5) Some(s"${if (unchangedColumns.size == 1) "column" else "columns"} ${ChangeReport.inWords(unchangedColumns)}")
       else Some(plural(unchangedColumns.size, "column")),
       if (rows.isEmpty && !levels.exists { case (l, c) => l == "logic" && c } ) Some("the rows it keeps") else None,
       if (settingsRemoved.isEmpty && settingsAdded.isEmpty) Some("configuration") else None,
@@ -200,6 +200,16 @@ final case class ChangeReport(
     if (unidentified.nonEmpty) line(s"Not compared (their code is unknown, so an edit inside them would not show): ${unidentified.mkString(", ")}")
     notes.foreach(n => line(s"Note: $n"))
     sb.toString
+  }
+}
+
+object ChangeReport {
+
+  /** `a`, `a and b`, `a, b and c`: names as a sentence lists them. */
+  def inWords(names: List[String]): String = names match {
+    case Nil         => ""
+    case List(only)  => only
+    case _           => names.init.mkString(", ") + " and " + names.last
   }
 }
 
@@ -379,7 +389,10 @@ object FingerprintDiff {
                   }
                 } else if (nb.children.size == na.children.size) {
                   val differing = nb.children.zip(na.children).zipWithIndex.filter { case ((cb, ca), _) => cb != ca }
-                  if (!PlanTags(tag) && differing.forall { case ((cb, ca), _) => small(before, cb) && small(after, ca) })
+                  // An expression shown whole when its change is not one part of it: only small parts changed, or more
+                  // than one part did (`a AND b` -> `b AND a` reads as that, not as four edits of its operands)
+                  if (!PlanTags(tag) && !Transparent(tag) &&
+                      (differing.size > 1 || differing.forall { case ((cb, ca), _) => small(before, cb) && small(after, ca) }))
                     out += Edit(where, Some(printBefore.render(x)), Some(printAfter.render(y)))
                   else differing.reverse.foreach { case ((cb, ca), i) =>
                     work.push((Some(cb), Some(ca), if (Transparent(tag) || tag == "Transformation" && i == 0) here else here :+ schema.role(i)))

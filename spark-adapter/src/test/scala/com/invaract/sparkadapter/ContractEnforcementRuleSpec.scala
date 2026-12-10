@@ -1118,6 +1118,36 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     }
   }
 
+  test("forContract end-to-end: spark.invaract.fingerprintManifest alone publishes fingerprints with a manifest two runs can be compared by") {
+    val outputPath = scratchDir.resolve("conf_fingerprint_manifest.parquet").toString
+    val contract = parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath))
+    def eventFor(factor: Int, policy: String) = {
+      capturedPlans.clear()
+      spark.range(5).withColumn("doubled", col("id") * factor).write.mode("overwrite").parquet(outputPath)
+      val writePlan = capturedPlans.reverseIterator.find(WriteCommandSupport.combined.isDefinedAt).getOrElse(fail("no write plan captured"))
+      val sink = new TestNotificationSink
+      withConf("spark.invaract.fingerprintManifest", policy) {
+        ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(spark)(writePlan) // nothing in code turns fingerprints on
+      }
+      sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
+    }
+    def fingerprintsFor(factor: Int, policy: String) = eventFor(factor, policy).getOrElse(fail("the setting alone must turn fingerprinting on"))
+    val before = fingerprintsFor(2, "numeric")
+    val manifest = before.manifest.getOrElse(fail("no manifest published"))
+    assert(manifest.literals == com.invaract.fingerprint.LiteralPolicy.Numeric)
+    assert(manifest.roots("overall") == before.overall.value, "the manifest's root is the fingerprint itself")
+    val printer = new com.invaract.fingerprint.ManifestPrinter(manifest)
+    assert(printer.render(manifest.roots("output/doubled/expression")) == "id * CAST(2 AS bigint)")
+
+    val report = com.invaract.fingerprint.FingerprintDiff.diff(before, fingerprintsFor(3, "numeric"))
+    assert(report.columns.map(c => (c.column, c.kind)) == List("doubled" -> com.invaract.fingerprint.ColumnChangeKind.ValueChanged))
+    assert(report.columns.head.edits.map(e => (e.before, e.after)) == List(Some("CAST(2 AS bigint)") -> Some("CAST(3 AS bigint)")))
+    assert(report.unchangedColumns == List("id"))
+
+    assert(fingerprintsFor(2, "none").manifest.exists(_.literals == com.invaract.fingerprint.LiteralPolicy.NoLiterals))
+    assert(eventFor(2, "bogus").isEmpty, "an unrecognised value turns nothing on")
+  }
+
   test("forContract end-to-end: a real write against a ref:// output is resolved via spark.invaract.locationMap") {
     // Same "call the returned function directly, rather than a second
     // SparkSession" approach the "forContract builds a usable check-rule
