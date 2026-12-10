@@ -469,7 +469,7 @@ object Lineage {
           val combined = combineOperation(ps)
           if (MaskingFunctions(name.toLowerCase)) combined.copy(masked = combined.sources) else combined
         }
-      case UDF(_, args, _) =>
+      case UDF(_, args, _, _) =>
         // Opaque unconditionally, regardless of what its arguments resolve
         // to - a UDF's body is opaque to this IR by design (see UDF's own
         // doc in Expr.scala), never a function of its arguments' own

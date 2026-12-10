@@ -135,7 +135,7 @@ class EventSchemaSpec extends AnyFunSuite {
     // Make that explicit for every definition, including ones no sparse event reaches.
     val defs = EventSchema.schema.get("$defs").fieldNames().asScala.toList
     assert(defs.toSet == Set(
-      "Envelope", "Violation", "Fingerprint", "ConfigurationFingerprint", "OutputFingerprint", "TransformationFingerprint", "DataQualityCheckResult",
+      "Envelope", "Violation", "Fingerprint", "ConfigurationFingerprint", "CodeFingerprint", "OutputFingerprint", "TransformationFingerprint", "DataQualityCheckResult",
       "RoleConformanceCheckResult", "UnverifiableInput", "CatalogInfo", "JobInfo", "ContractValidationEvent", "WriteEvent",
       "JobSummaryEvent", "ContractInferenceEvent", "DryRunSummaryEvent", "CodeFinding", "CodeScanEvent"
     ))

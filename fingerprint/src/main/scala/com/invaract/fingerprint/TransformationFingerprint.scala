@@ -21,19 +21,41 @@ import com.invaract.ir.{Lineage, Plan, RowMutation}
   *
   * `nonDeterministic` is metadata only (see `NonDeterminism`'s own doc) —
   * never folded into `expression`/`lineage`/`combined`.
+  *
+  * `code` is `combined` with the code of every function the column's computation calls (`ir.UDF.code`): it moves
+  * when the column's computation moves, and when the body of a function it calls was edited, which `combined` cannot
+  * see (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18). Equal to `combined` when the column calls no function
+  * whose code was identified. Always `Some` from `TransformationFingerprinter`; `None` only in a value built by hand.
   */
 final case class OutputFingerprint(
   expression: Fingerprint,
   lineage: Fingerprint,
   combined: Fingerprint,
-  nonDeterministic: Option[Boolean]
+  nonDeterministic: Option[Boolean],
+  code: Option[Fingerprint] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "expression" -> expression.toMap,
     "lineage" -> lineage.toMap,
     "combined" -> combined.toMap,
+    "code" -> code.map(_.toMap),
     "nonDeterministic" -> nonDeterministic
   )
+}
+
+/** The code level (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18): `logic` with the code of every function the
+  * transformation calls - each UDF's, and each typed Dataset operation's or pandas function's - folded in, as the
+  * adapter identified it (`ir.UDF.code`). It moves when `logic` moves, and when a function's body was edited with
+  * nothing else changed, which `logic` cannot see: the same code fingerprints the same, whatever the session, machine
+  * or the line the function sits on. Equal to `logic` when no function was identified.
+  *
+  * `functions` lists the functions identified, `unidentified` those whose code the adapter could not identify (a
+  * Python function Spark broadcast because it was large, a database's pushed-down query, a function of an adapter that
+  * identifies none): a change inside one of those moves no fingerprint, and this is where that is said. Each is
+  * `name (engine type)` (`<anonymous>` when it has no name), and in `functions` its identity after it; sorted, each once.
+  */
+final case class CodeFingerprint(fingerprint: Fingerprint, functions: List[String], unidentified: List[String]) {
+  def toMap: Map[String, Any] = fingerprint.toMap + ("functions" -> functions) + ("unidentified" -> unidentified)
 }
 
 /** The configuration a transformation's results depend on (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 17): the
@@ -75,6 +97,15 @@ final case class ConfigurationFingerprint(fingerprint: Fingerprint, settings: Li
   *
   * `configuration` is the settings the results depend on (`ConfigurationFingerprint`), when the adapter reports them
   * (Spark does); `None` from an adapter that does not. It is not part of `overall` or `logic`: those describe the code.
+  *
+  * `code` is `logic` with the code of the functions it calls (`CodeFingerprint`). Always `Some` from
+  * `TransformationFingerprinter`; `None` only in a value built by hand.
+  *
+  * `equivalent` is `logic` with the rewrites Spark itself treats as the same expression undone
+  * (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 19): a condition's `AND`/`OR` operands in another order or grouping,
+  * a comparison written the other way round (`b < a` for `a > b`) or negated (`a <= b` for `NOT (a > b)`). Two jobs
+  * with the same `logic` have the same `equivalent`; a refactoring that only rewrote conditions so has another `logic`
+  * and the same `equivalent`. Always `Some` from `TransformationFingerprinter`; `None` only in a value built by hand.
   */
 final case class TransformationFingerprint(
   version: Int,
@@ -83,12 +114,16 @@ final case class TransformationFingerprint(
   outputs: Map[String, OutputFingerprint],
   rowMutation: Option[Fingerprint] = None,
   logic: Option[Fingerprint] = None,
-  configuration: Option[ConfigurationFingerprint] = None
+  configuration: Option[ConfigurationFingerprint] = None,
+  code: Option[CodeFingerprint] = None,
+  equivalent: Option[Fingerprint] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "version" -> version,
     "overall" -> overall.toMap,
     "logic" -> logic.map(_.toMap),
+    "equivalent" -> equivalent.map(_.toMap),
+    "code" -> code.map(_.toMap),
     "configuration" -> configuration.map(_.toMap),
     "inputs" -> inputs.map { case (k, v) => k -> v.toMap },
     "outputs" -> outputs.map { case (k, v) => k -> v.toMap },
@@ -124,7 +159,7 @@ object TransformationFingerprinter {
     val canon = new Canonicalizer.Canon(substitution)
     val hash = canon.digests.fingerprint _
     val planNode = canon.plan(plan)
-    val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutation(_, substitution))
+    val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, canon.expr))
     val overall = rowMutationNode match {
       case Some(rmNode) => hash(CTag("Transformation", List(planNode, rmNode)))
       case None         => hash(planNode)
@@ -133,6 +168,17 @@ object TransformationFingerprinter {
     val logical = new Canonicalizer.Canon(substitution, logical = true)
     val logicPlan = logical.plan(plan)
     val logic = logical.digests.fingerprint(rowMutationNode.fold(logicPlan)(rm => CTag("Transformation", List(logicPlan, rm))))
+
+    // The equivalent level: canonicalised again, with the rewrites Spark treats as the same expression undone.
+    val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true)
+    val equivalentPlan = equivalence.plan(plan)
+    val equivalentFingerprint = equivalence.digests.fingerprint(rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))
+      .fold(equivalentPlan)(rm => CTag("Transformation", List(equivalentPlan, rm))))
+
+    // The code level: canonicalised again, with each function's code, only when a function has any - otherwise it is
+    // the canonical form already hashed, and `code` is `logic` (and each column's `combined`).
+    val withCode = canon.functions.exists(_._3.isDefined)
+    lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true)
 
     val inputs = scopeInfo.reads
       .map(r => r.inputKey -> hash(CTag("Read", List(CanonicalNode.stringLeaf(r.location)))))
@@ -152,9 +198,28 @@ object TransformationFingerprinter {
       val lineageFingerprint = hash(lineageNode)
       val combinedFingerprint = hash(CTag("Combined", List(exprNode, lineageNode)))
       val nonDeterministic = resolvedExprOpt.flatMap(nonDeterminism.classify)
+      val codeFingerprint =
+        if (withCode) coded.digests.fingerprint(CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)))
+        else combinedFingerprint
 
-      name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic)
+      name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic, Some(codeFingerprint))
     }.toMap
+
+    val code = {
+      val fingerprint =
+        if (withCode) {
+          val codedPlan = coded.plan(plan)
+          coded.digests.fingerprint(rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, coded.expr))
+            .fold(codedPlan)(rm => CTag("Transformation", List(codedPlan, rm))))
+        } else logic
+      def label(name: Option[String], engineType: Option[String]) = name.getOrElse("<anonymous>") + engineType.fold("")(t => s" ($t)")
+      val functions = canon.functions
+      CodeFingerprint(
+        fingerprint,
+        functions.collect { case (name, engineType, Some(identity)) => s"${label(name, engineType)} $identity" }.distinct.sorted,
+        functions.collect { case (name, engineType, None) => label(name, engineType) }.distinct.sorted
+      )
+    }
 
     val configurationFingerprint = configuration.map { settings =>
       val sorted = settings.toList.sorted
@@ -162,6 +227,6 @@ object TransformationFingerprinter {
     }
 
     TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint, Some(logic),
-      configurationFingerprint)
+      configurationFingerprint, Some(code), Some(equivalentFingerprint))
   }
 }

@@ -610,6 +610,11 @@ object VerificationPipeline {
     sb.append(s"\nFingerprints (v${fingerprints.version}, ${fingerprints.overall.algorithm}):\n")
     sb.append(s"  overall: ${fingerprints.overall.value}\n")
     fingerprints.logic.foreach(l => sb.append(s"  logic: ${l.value}\n"))
+    fingerprints.equivalent.foreach(e => sb.append(s"  equivalent: ${e.value}\n"))
+    fingerprints.code.foreach { c =>
+      sb.append(s"  code: ${c.fingerprint.value}\n")
+      if (c.unidentified.nonEmpty) sb.append(s"    code not identified (a change inside moves no fingerprint): ${c.unidentified.mkString(", ")}\n")
+    }
     fingerprints.configuration.foreach { c =>
       sb.append(s"  configuration: ${c.fingerprint.value}" + (if (c.settings.isEmpty) " (no setting)" else c.settings.mkString(" (", ", ", ")")) + "\n")
     }

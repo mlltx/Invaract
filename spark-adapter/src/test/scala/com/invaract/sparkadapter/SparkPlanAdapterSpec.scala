@@ -194,7 +194,7 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
         columns.find(_.name == "tripled").get.expr match {
           case Conditional(
                 List((Function("ISNULL", List(ColumnReference(ColumnRef("value", _, _)))), Literal(null, _))),
-                Some(UDF(Some("triple"), List(Function("KNOWNNOTNULL", List(ColumnReference(ColumnRef("value", _, _))))), Some(engineType)))
+                Some(UDF(Some("triple"), List(Function("KNOWNNOTNULL", List(ColumnReference(ColumnRef("value", _, _))))), Some(engineType), _))
               ) =>
             assert(engineType.contains("UDF"), s"expected an engineType naming the UDF implementation, got $engineType")
           case other => fail(s"expected Spark's real null-check-wrapped UDF shape, got $other")
@@ -219,7 +219,7 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       case Project(_, columns) =>
         columns.find(_.name == "risk").get.expr match {
           // a cast carries Spark's own type name (DataType.catalogString): `int`, `decimal(18,2)`
-          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "int"), ColumnReference(ColumnRef("balance", _, _))), _) =>
+          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "int"), ColumnReference(ColumnRef("balance", _, _))), _, _) =>
           // expected: name and both dependencies preserved (one wrapped in
           // Spark's own real implicit Cast), even though the UDF's actual
           // risk-scoring logic is opaque to this IR
@@ -249,15 +249,15 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       ScalaUDF((x: Int) => x, IntegerType, Seq(arg), Nil, None, name, nullable = true, udfDeterministic = true)
 
     SparkPlanAdapter.translateExprStandalone(udfNamed(Some("UDF"))) match {
-      case UDF(None, _, _) => // expected: the generic placeholder is not a real name
+      case UDF(None, _, _, _) => // expected: the generic placeholder is not a real name
       case other             => fail(s"expected 'UDF' to be treated as no real name, got $other")
     }
     SparkPlanAdapter.translateExprStandalone(udfNamed(Some("<lambda>"))) match {
-      case UDF(None, _, _) => // expected
+      case UDF(None, _, _, _) => // expected
       case other             => fail(s"expected '<lambda>' to be treated as no real name, got $other")
     }
     SparkPlanAdapter.translateExprStandalone(udfNamed(Some("realName"))) match {
-      case UDF(Some("realName"), _, _) => // expected: a genuine name still passes through
+      case UDF(Some("realName"), _, _, _) => // expected: a genuine name still passes through
       case other                         => fail(s"expected a real name to pass through, got $other")
     }
   }

@@ -253,7 +253,7 @@ object PropertyAnalysis {
       case Function(name, args) =>
         traverseT(args)(a => tailcall(resolveExprT(a, input, axioms)).map(s => (a, s))).map(pairs => functionState(name, pairs))
 
-      case UDF(_, args, _) =>
+      case UDF(_, args, _, _) =>
         // Opaque unconditionally, regardless of what its arguments resolve
         // to — a UDF's body is opaque to this IR by design (see UDF's own
         // doc in Expr.scala), and per the design brief's own instruction,

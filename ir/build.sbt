@@ -181,5 +181,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.apply"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.this"),
-  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.CatalogIdentity$")
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.CatalogIdentity$"),
+  // Deliberate break: UDF gained `code` (an identity of the function's code, for the fingerprint's code level,
+  // docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18), the last parameter, defaulted, so source that builds one
+  // compiles unchanged; the generated apply/copy/constructor take one more argument and unapply returns four fields.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.UDF.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.UDF.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.UDF.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.ir.UDF.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.UDF$")
 )

@@ -450,10 +450,27 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(ex.getMessage.contains("Fingerprints (v"))
     val fp = ex.result.fingerprints.get
     assert(ex.getMessage.contains(s"  logic: ${fp.logic.get.value}\n"), "the code's fingerprint, whatever datasets it is run against")
+    assert(ex.getMessage.contains(s"  equivalent: ${fp.equivalent.get.value}\n"))
     assert(ex.getMessage.contains(s"  overall: ${fp.overall.value}\n"))
     assert(fp.outputs.nonEmpty)
     assert(ex.getMessage.contains("  outputs:\n"))
     fp.outputs.foreach { case (name, output) => assert(ex.getMessage.contains(s"    $name: ${output.combined.value}\n"), name) }
+  }
+
+  test("computeFingerprint: the code level is in the explanation, with the functions whose code is not identified") {
+    def message(total: com.invaract.ir.Expr) = {
+      val plan = Write(DatasetRef("out/report"), Project(Read(DatasetRef(orders)), List(NamedExpr("id", col("id")), NamedExpr("total", total))))
+      intercept[ContractViolationException] {
+        VerificationPipeline.verifyWrite(contract, checked(plan = plan, output = Cols()), VerificationOptions(computeFingerprint = true))
+      }
+    }
+    val identified = message(com.invaract.ir.UDF(Some("clean"), List(col("amount")), Some("ScalaUDF"), Some("jvm:abc")))
+    val code = identified.result.fingerprints.get.code.get
+    assert(identified.getMessage.contains(s"  code: ${code.fingerprint.value}\n"))
+    assert(!identified.getMessage.contains("code not identified"), "every function identified")
+    val unidentified = message(com.invaract.ir.UDF(Some("score"), List(col("amount")), Some("PythonUDF")))
+    assert(unidentified.getMessage.contains(
+      "    code not identified (a change inside moves no fingerprint): score (PythonUDF)\n"), unidentified.getMessage)
   }
 
   test("computeFingerprint: the configuration the adapter reports is fingerprinted, and named in the explanation") {

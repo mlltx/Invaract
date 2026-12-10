@@ -41,6 +41,11 @@
           "algorithm": "SHA-256",
           "value": "23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d"
         },
+        "code": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d"
+        },
         "nonDeterministic": false
       },
       "doubled": {
@@ -59,6 +64,11 @@
           "algorithm": "SHA-256",
           "value": "bbdaa4d3e4a6d0cc0ba6586c925b12d07bb75f745fbb0249e71e694411d95c0b"
         },
+        "code": {
+          "version": 6,
+          "algorithm": "SHA-256",
+          "value": "bbdaa4d3e4a6d0cc0ba6586c925b12d07bb75f745fbb0249e71e694411d95c0b"
+        },
         "nonDeterministic": false
       }
     },
@@ -67,6 +77,18 @@
       "version": 6,
       "algorithm": "SHA-256",
       "value": "d43f6093b49ce3cd32f010faa97c71f7b5fede20be9895833a8142b43ecbc955"
+    },
+    "equivalent": {
+      "version": 6,
+      "algorithm": "SHA-256",
+      "value": "d43f6093b49ce3cd32f010faa97c71f7b5fede20be9895833a8142b43ecbc955"
+    },
+    "code": {
+      "version": 6,
+      "algorithm": "SHA-256",
+      "value": "d43f6093b49ce3cd32f010faa97c71f7b5fede20be9895833a8142b43ecbc955",
+      "functions": [],
+      "unidentified": []
     },
     "version": 6,
     "inputs": {

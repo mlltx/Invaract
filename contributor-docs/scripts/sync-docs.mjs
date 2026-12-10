@@ -61,6 +61,13 @@ const PAGES = [
     order: 4,
   },
   {
+    src: 'docs/FINGERPRINT_CHANGE_REPORTS.md',
+    slug: 'design/fingerprint-change-reports',
+    section: 'Design Docs',
+    label: 'Fingerprint Change Reports (plan)',
+    order: 4,
+  },
+  {
     src: 'docs/OPENLINEAGE.md',
     slug: 'design/openlineage',
     section: 'Design Docs',

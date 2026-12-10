@@ -55,7 +55,7 @@ Concrete decisions that follow from that:
 2. **`UDF` is not `Function`.** A `Function` node is a claim that this IR
    understands what a named operation computes. A user-defined function's
    body is opaque — Scala/Java/Python/Hive UDFs alike — so it gets its own
-   node, `UDF(name, args, engineType)`, that never masquerades as a
+   node, `UDF(name, args, engineType, code)`, that never masquerades as a
    built-in. `name` is populated only when the source engine exposes a
    real, non-generic identifier (a `spark.udf.register(...)`-assigned name,
    for instance) — Spark's own generic placeholder (`"UDF"` for an
@@ -113,7 +113,7 @@ specifically):
 | `BooleanExpr(operator, operands)` | A boolean combinator: `AND`/`OR` (two operands) or `NOT` (one). |
 | `Conditional(branches, elseValue)` | `CASE WHEN ... THEN ... [ELSE ...] END`, or a two-way `IF` (a single-branch `Conditional` with an `elseValue`). |
 | `Function(name, args)` | The catch-all for any other scalar function: string/date/math functions, null checks, non-aggregate window functions (`RANK`, `ROW_NUMBER`, ...). |
-| `UDF(name, args, engineType)` | A user-defined function whose body is opaque to this IR — never conflated with `Function`. `name` is `None` when the engine exposes no real (non-generic) identifier. |
+| `UDF(name, args, engineType, code)` | A user-defined function whose body is opaque to this IR — never conflated with `Function`. `name` is `None` when the engine exposes no real (non-generic) identifier. `code` is an identity of its code the adapter computed (`jvm:`/`python:`/`spark:` and a hash), `None` when it computed none; read only by the fingerprint's code level (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18). |
 | `AggregateCall(function, arg, distinct)` | An aggregate function (SUM, COUNT, AVG, MIN, MAX, ...). The one expression that changes cardinality. |
 | `UnknownExpression(description, sourceType, children)` | A construct a front-end translator couldn't represent — always paired with a diagnostic, never silently dropped. |
 | `StructField(struct, fieldName)` | Accesses one named field of a struct-valued expression (`.getField(...)`, dotted struct access). Matched ahead of the generic `Function`/`UnknownExpression` fallback in `spark-adapter`, since Catalyst's own `GetStructField.prettyName` is a generic `"getstructfield"` that carries no trace of which field was accessed. |

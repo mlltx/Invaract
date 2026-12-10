@@ -61,7 +61,7 @@ object NonDeterminism {
       case Function(name, args) =>
         val own: Option[Boolean] = Some(FunctionCatalog.isNonDeterministic(name))
         combine(own :: args.map(classify))
-      case UDF(_, _, _) =>
+      case UDF(_, _, _, _) =>
         // Opaque unconditionally, regardless of its arguments' own
         // classification - an opaque body could do anything internally,
         // independent of what it's applied to. Mirrors ir.Lineage's own

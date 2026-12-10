@@ -119,6 +119,19 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     (sink, inferenceEvents(sink).head)
   }
 
+  test("a draft's fingerprint carries the code of the functions the write calls (the code level)") {
+    def codeOf(factor: Int) = {
+      val sink = new TestNotificationSink
+      val twice = udf((x: Long) => x * factor)
+      withReporter(reporterFor(sink))(writeTo(s"coded_$factor.parquet", spark.range(3).withColumn("v", twice(col("id")))))
+      inferenceEvents(sink).head.fingerprints.getOrElse(fail("no fingerprint"))
+    }
+    val (two, three) = (codeOf(2), codeOf(3))
+    assert(two.code.get.functions.exists(_.contains("(ScalaUDF) jvm:")), two.code.get.functions)
+    assert(two.code.get.fingerprint != three.code.get.fingerprint, "the captured factor")
+    assert(two.logic == three.logic)
+  }
+
   test("a plain write publishes one INFERRED event carrying the draft, its self-check, a fingerprint and the job") {
     val sink = new TestNotificationSink
     val reporter = reporterFor(sink, contractMetadata = contractMetadata)
