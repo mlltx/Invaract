@@ -86,6 +86,9 @@ object InvaractConf {
   val RejectUndeclaredInputs = "rejectUndeclaredInputs"
   val RejectUndeclaredFields = "rejectUndeclaredFields"
   val ComputeFingerprint = "computeFingerprint"
+  /** Publish the fingerprint's manifest with it, so two runs can be compared (`FingerprintDiff`): `numeric` (also `true`),
+    * `all` or `none`, the literal values the manifest shows (`LiteralPolicy`). Turns `computeFingerprint` on. */
+  val FingerprintManifest = "fingerprintManifest"
   val StaticDataQuality = "staticDataQuality"
   val RoleConsistency = "roleConsistency"
   /** `"true"` checks the values each write puts in an output against its fields' declared constraints (`RuntimeDataQuality`). */
@@ -137,7 +140,7 @@ object InvaractConf {
     * flags) checks its spelling against this list in its tests, so a setting added here cannot be left unreachable on one engine. */
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
-    RejectUndeclaredFields, ComputeFingerprint, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
+    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
     JobId, JobAttributes, ContractMetadata
   )
 }

@@ -461,6 +461,13 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * be on where the transformation is opaque. An adapter that cannot see the
   * data declares `check.runtimeDataQuality` unsupported, and a contract with
   * output constraints is then refused rather than passed unchecked.
+  *
+  * `fingerprintManifest` publishes the fingerprint's manifest with it
+  * (`TransformationFingerprint.manifest`, docs/FINGERPRINT_CHANGE_REPORTS.md), so two
+  * runs can be compared with `FingerprintDiff`; its value is the literal policy the
+  * manifest shows values under. `None` (the default) publishes none. Set, it needs a
+  * fingerprint: `VerificationSetup.resolveVerificationOptions` turns
+  * `computeFingerprint` on with it.
   */
 case class VerificationOptions(
   rejectUndeclaredInputs: Boolean = false,
@@ -468,7 +475,8 @@ case class VerificationOptions(
   computeFingerprint: Boolean = false,
   staticDataQuality: Boolean = false,
   roleConsistency: Boolean = false,
-  runtimeDataQuality: Boolean = false
+  runtimeDataQuality: Boolean = false,
+  fingerprintManifest: Option[com.invaract.fingerprint.LiteralPolicy] = None
 )
 
 /** `fingerprints` is `None` unless the check that produced this result ran

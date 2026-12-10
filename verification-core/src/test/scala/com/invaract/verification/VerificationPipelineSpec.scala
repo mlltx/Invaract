@@ -457,6 +457,23 @@ class VerificationPipelineSpec extends AnyFunSuite {
     fp.outputs.foreach { case (name, output) => assert(ex.getMessage.contains(s"    $name: ${output.combined.value}\n"), name) }
   }
 
+  test("fingerprintManifest: the manifest is published with the fingerprint, and the explanation says how to use it") {
+    val sink = new TestNotificationSink
+    val ex = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols()),
+        VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(com.invaract.fingerprint.LiteralPolicy.All)), Some(sink))
+    }
+    val manifest = ex.result.fingerprints.get.manifest.get
+    assert(manifest.literals == com.invaract.fingerprint.LiteralPolicy.All)
+    assert(ex.getMessage.contains(s"  manifest: published with the validation event (${manifest.nodes.size} nodes, literals shown: all); " +
+      "compare two runs with dev/fingerprint-diff\n"))
+    assert(validationEvents(sink).head.fingerprints.flatMap(_.manifest).contains(manifest))
+    val without = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols()), VerificationOptions(computeFingerprint = true))
+    }
+    assert(without.result.fingerprints.get.manifest.isEmpty && !without.getMessage.contains("manifest:"))
+  }
+
   test("computeFingerprint: the code level is in the explanation, with the functions whose code is not identified") {
     def message(total: com.invaract.ir.Expr) = {
       val plan = Write(DatasetRef("out/report"), Project(Read(DatasetRef(orders)), List(NamedExpr("id", col("id")), NamedExpr("total", total))))

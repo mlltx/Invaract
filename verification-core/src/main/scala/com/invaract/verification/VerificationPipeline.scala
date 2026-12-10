@@ -226,7 +226,7 @@ object VerificationPipeline {
         // happened upstream of the boundary - so it is logged once per check,
         // at WARN, rather than left for a reader of the hash alone to discover.
         fingerprintCaveat(unresolvedBoundaryTypes(planFacts.unknownPlans, checked.lineageBoundaryTypes), checked.resolutionNotes).foreach(logger.warn)
-        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration))
+        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, options.fingerprintManifest))
       } else None
 
     // See VerificationOptions.staticDataQuality's own doc and
@@ -611,6 +611,10 @@ object VerificationPipeline {
     sb.append(s"  overall: ${fingerprints.overall.value}\n")
     fingerprints.logic.foreach(l => sb.append(s"  logic: ${l.value}\n"))
     fingerprints.equivalent.foreach(e => sb.append(s"  equivalent: ${e.value}\n"))
+    fingerprints.manifest.foreach { m =>
+      sb.append(s"  manifest: published with the validation event (${m.nodes.size} nodes, literals shown: ${m.literals.name}); " +
+        "compare two runs with dev/fingerprint-diff\n")
+    }
     fingerprints.code.foreach { c =>
       sb.append(s"  code: ${c.fingerprint.value}\n")
       if (c.unidentified.nonEmpty) sb.append(s"    code not identified (a change inside moves no fingerprint): ${c.unidentified.mkString(", ")}\n")
