@@ -162,8 +162,16 @@ case class Function(name: String, args: List[Expr]) extends Expr {
   * @param engineType the concrete engine-side implementation kind, when
   *   knowable (e.g. `"ScalaUDF"`, `"PythonUDF"`), purely as diagnostic
   *   metadata — never a Catalyst/engine class reference.
+  * @param code an identity of the function's code, when the adapter could compute one: a hash of what the function
+  *   does (for a JVM function its bytecode, without debug information or the names a compiler numbers; for a Python
+  *   function its code objects, without file paths or line numbers), prefixed by its kind (`"jvm:"`, `"python:"`). Two
+  *   functions with the same `code` run the same code; a function whose body was edited has another. `None` when the
+  *   adapter did not identify it (it computes identities only when a fingerprint is asked for, and some functions
+  *   cannot be identified: one Spark broadcast because it was large, a database's pushed-down query). Read only by the
+  *   fingerprint's code level (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18): what a UDF computes stays opaque to
+  *   lineage, and nothing else in the IR reads it.
   */
-case class UDF(name: Option[String], args: List[Expr], engineType: Option[String] = None) extends Expr {
+case class UDF(name: Option[String], args: List[Expr], engineType: Option[String] = None, code: Option[String] = None) extends Expr {
   def references: Set[ColumnRef] = args.flatMap(_.references).toSet
 }
 

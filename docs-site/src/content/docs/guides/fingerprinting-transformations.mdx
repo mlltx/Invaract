@@ -87,6 +87,8 @@ How to correct it:
 Fingerprints (v6, SHA-256):
   overall: 7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b
   logic: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
+  equivalent: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
+  code: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
   configuration: 26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d (evalMode=LEGACY)
   outputs:
     customer_id: d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549
@@ -94,14 +96,17 @@ Fingerprints (v6, SHA-256):
 ```
 
 Only each output's combined hash is printed, to keep the message readable — see
-"Reading the hierarchy" below for the finer-grained values available programmatically.
+"Reading the hierarchy" below for the finer-grained values available programmatically. This
+job calls no function of its own and has no condition to rewrite, so its `code` and its
+`equivalent` are its `logic`; see
+"Tell an edit inside a function from a change to the job" below for one that does.
 
 **On a published `ContractValidationEvent`**, if you've also set up
 [a notification sink](/guides/notification-sinks/) — for *every* check, PASS or FAIL, since
 a passing check's fingerprint is exactly the baseline a later comparison needs:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 6, "overall": {"version": 6, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "configuration": {"version": 6, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 6, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 6, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
+{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 6, "overall": {"version": 6, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "equivalent": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "code": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8", "functions": [], "unidentified": []}, "configuration": {"version": 6, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 6, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 6, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "code": {"...": "..."}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
 ```
 
 **Programmatically**, on the `VerificationResult` itself — useful if you're calling
@@ -125,11 +130,14 @@ can be localized to a specific column, not just detected somewhere in the whole 
 | --- | --- |
 | `overall` | Did *anything* about this transformation change — including which datasets it reads and writes, and things that don't belong to any single output, like the write's format or save mode? |
 | `logic` | Did the transformation's *code* change? `overall` without the datasets: each read is its place among the job's reads, and the write names no location. The same job run against a development and a production environment, or against each day's partition, has the same `logic` and a different `overall`. |
+| `equivalent` | Did the code change in a way that matters? `logic` with the rewrites Spark itself treats as the same expression undone: a condition's `AND`/`OR` operands in another order or grouping, `b < a` for `a > b`, `a <= b` for `NOT (a > b)`, the two sides of `=` swapped. A refactoring that only rewrote conditions like that moves `logic`, not `equivalent`. |
+| `code` | Did the *code of a function it calls* change? `logic` with the code of every function the job calls folded in: each UDF's (Scala, Java, Python, Hive), and the function of each typed Dataset operation (`map`, `filter`, `mapGroups`, ...) and pandas operation (`mapInPandas`, `applyInPandas`). It moves when a function's body is edited with nothing else changed, which `logic` cannot see. `functions` lists the functions identified, `unidentified` those whose code Invaract could not identify. Equal to `logic` when the job calls no function it identified. |
 | `configuration` | Did the *settings its results depend on* change? The settings Spark resolved into the job's expressions that change what they return, listed (`settings`) and hashed: `evalMode=ANSI` or `LEGACY` (ANSI mode), `timeZoneId=...` (the session time zone, only where an expression depends on it), `failOnError`, `legacySizeOfNull`. A job no setting affects has none. Not part of `overall` or `logic`, which describe the code. |
 | `inputs` | Which physical datasets does this transformation read, and how many times (keyed `"<location>#<occurrence>"`, so a self-join's two reads of the same table never collapse into one entry)? |
 | `outputs(name).expression` | Did this column's own computation change, syntactically — including what its value depends on besides its own expression: an aggregate's `GROUP BY` keys, a window function's `PARTITION BY`, `ORDER BY` and frame, every branch of a `UNION` it comes from? |
 | `outputs(name).lineage` | Did this column's *resolved* dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)? |
 | `outputs(name).combined` | The practical "did this column change" signal — moves whenever either of the two above does. |
+| `outputs(name).code` | `combined` with the code of the functions this column's computation calls: it moves when one of their bodies is edited. Equal to `combined` for a column that calls none. |
 | `outputs(name).nonDeterministic` | `true`/`false`/absent (unknown) — does this column's definition contain a call Invaract recognizes as producing a different result every run (`rand()`, `uuid()`, `current_timestamp()`, ...)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine's own spelling — Spark's `random()`, BigQuery's `GENERATE_UUID()` — is mapped onto it)? Metadata only; it never affects any hash above. |
 | `rowMutation` | Present only for a MERGE/UPDATE/DELETE: did the row-matching logic itself change — a MERGE's `ON` condition, a conditional DELETE/UPDATE's predicate, or which columns an UPDATE assigns? Absent (and `overall` unaffected by its absence) for an ordinary INSERT/overwrite write. |
 
@@ -187,6 +195,91 @@ same `logic`, another `configuration`. `configuration` is computed with the rest
 fingerprint (`spark.invaract.computeFingerprint=true`), and published with it: in the
 exception message, the validation event and the [OpenLineage facet](/guides/openlineage/).
 
+## Tell an edit inside a function from a change to the job
+
+A UDF is opaque to the rest of the fingerprint: `logic` sees that a column calls
+`normalize_email(email)`, not what `normalize_email` does. When someone edits the function's
+body and nothing else, `logic` and every column's `combined` stay the same. `code` does not:
+Invaract reads the code of each function the job calls and folds an identity of it in.
+
+Here are two runs of a job that reads `raw/customers`, cleans the `email` column with a UDF
+and writes `gold/customer_emails`. Between them, the UDF's body changed from
+`s.trim.toLowerCase` to `s.trim.toLowerCase(java.util.Locale.ROOT)`, and nothing else did.
+These are the `Fingerprints` sections of the two real exception messages (the contract declared
+`email` as an `integer`, so both writes were rejected and printed them):
+
+```
+Fingerprints (v6, SHA-256):
+  overall: 86954885f7da4bc272a893b38fe1c253da6f3133a4e47020bf2ee75a03dd1574
+  logic: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
+  equivalent: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
+  code: 53ad99afdbce65ae626ee8bbdeca3c5badbc3faa30a215ccd82e257753e120d6
+  configuration: 5eac2613c582239d10d2cfb61e01a30e464610ed3a6caf7c0f1497c0c9c037d4 (no setting)
+  outputs:
+    email: cafa8d855591aa608efabb66d0e013706fa42fe69adf5c8ea28c1d6ed1da7c65
+    id: 23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d
+```
+
+```
+Fingerprints (v6, SHA-256):
+  overall: 86954885f7da4bc272a893b38fe1c253da6f3133a4e47020bf2ee75a03dd1574
+  logic: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
+  equivalent: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
+  code: 9480e35e98a632f02c272194e8d094d6b57af4651731c656f0bb16ffbee1e987
+  configuration: 5eac2613c582239d10d2cfb61e01a30e464610ed3a6caf7c0f1497c0c9c037d4 (no setting)
+  outputs:
+    email: cafa8d855591aa608efabb66d0e013706fa42fe69adf5c8ea28c1d6ed1da7c65
+    id: 23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d
+```
+
+Only `code` moved. On the validation event, `outputs.email.code` moves too, and
+`outputs.id.code` doesn't, because `id` calls no function.
+
+So when a job's output changes:
+
+- `code` the same: no function the job calls was edited (among those listed in `functions`).
+- `code` different, `logic` the same: a function's body was edited. Each column's `code`
+  says which columns call it.
+- `logic` different: the job itself changed (and `code` moves with it).
+
+**What is identified.** A Scala or Java UDF, by its bytecode: the method that implements it,
+the methods of your own code it calls (an edit inside a helper counts), and the values it
+captured (a captured rate of `1.2` and one of `1.3` are different code). A Java `UDF1`
+registered with `spark.udf().register(...)`, a Hive UDF, and the function of every typed
+Dataset operation (`map`, `flatMap`, `filter`, `mapPartitions`, `groupByKey`, `mapGroups`,
+`flatMapGroupsWithState`) the same way. A Python UDF, pandas UDF, `mapInPandas` or
+`applyInPandas` function, by the code PySpark sends to its workers: its bytecode, constants,
+the globals it uses and their values, its defaults, the helpers it calls when they are
+defined in your driver script, the Python version and whether it is a pandas function.
+
+**What does not move it.** Running the same job again, in another session or on another
+machine. Moving a function to another line or file, or the driver script to another path
+(on YARN or Kubernetes, a new directory every run). A notebook or `spark-shell` re-running
+the same cell under a new cell number. Upgrading Spark, for a Scala or Java function (the code
+Spark wraps around it doesn't count).
+
+**What moves it with nothing changed:** compiling with another Scala or Java version
+(which can produce other bytecode for the same source), running under another Python
+version, upgrading PySpark to a release that pickles functions differently (each release
+ships its own copy of cloudpickle), and, in Python, renaming a local variable or editing a
+docstring. Each is reported as
+a change; none can hide one.
+
+**What is listed in `unidentified` instead,** because its code is not in what Spark gives
+Invaract: a Python function defined in a module your job imports (shipped with
+`--py-files`), which PySpark sends by name; a Python function PySpark broadcast because it
+was large; a function used in a `MERGE`'s `ON` condition or a `DELETE`'s predicate; the code
+of an RDD a DataFrame was built from; a JDBC source's query. An edit inside one of these
+moves no fingerprint, and the exception message names them:
+
+```
+  code: <hash>
+    code not identified (a change inside moves no fingerprint): score (PythonUDF)
+```
+
+To have a Python function identified, define it in the driver script (or a function the
+driver script defines) rather than import it.
+
 ## What this can and cannot detect
 
 This hashes the transformation's *definition* as Invaract's translation layer represents
@@ -208,16 +301,20 @@ it — never a runtime value, and never anything outside that representation:
   A filter, a join's type, a sample or a de-duplication changes `overall` and `logic`, not the
   `combined` of a column it does not compute. To tell whether a column's values could have
   changed, compare `logic` as well.
-- A `UDF`'s registered name or its declared arguments changing — detected. Its
-  **implementation** changing, with the same name and arguments — **not detected**: the
-  translated plan carries no version or hash of a UDF's actual body, so this is an honest
-  limitation, not a bug. `nonDeterministic` is `null`/absent for any output touching a UDF,
-  for the same reason — its body could do anything.
+- A `UDF`'s registered name or its declared arguments changing — detected, in every level.
+  Its **implementation** changing, with the same name and arguments — detected by `code`
+  (and each column's `code`), not by `logic`, `overall` or `combined`: see "Tell an edit
+  inside a function from a change to the job" below for exactly what is and is not seen.
+  `nonDeterministic` is `null`/absent for any output touching a UDF — its body could do
+  anything.
 - A pure relabeling — renaming a self-join's aliases consistently, for instance — does
   **not** move the fingerprint. Reordering two genuinely different things (which side of a
-  join a table sits on, two arguments to a non-commutative operator) **does**, even in
-  cases where the reorder happens to be logically equivalent — Invaract does not attempt to
-  prove operand reordering safe, since getting that wrong would silently hide a real change.
+  join a table sits on, two arguments to a non-commutative operator) **does** move `logic`,
+  even where the reorder happens to be logically equivalent. `equivalent` undoes exactly the
+  reorderings Spark itself treats as the same expression (conditions' operands, comparisons
+  written the other way round or negated) and no other, so `a + b` and `b + a` stay apart
+  there too. Invaract checks those rewrites against real Spark: random conditions over
+  columns with nulls, rewritten so, give the same value on every row.
 - An *unaliased* self-join of the same table — whether both sides are read via
   `spark.table(...)`/SQL, or via a bare `spark.read.format(...).load(...)` — is handled
   correctly: even though Spark itself either assigns both physical occurrences the same
@@ -277,5 +374,11 @@ real Spark 3.5.9 writes (the medians of nine runs on a 4-core machine):
 About 1% of the write's own time for an ordinary job, and about 10% for a table of a thousand
 columns: the cost grows with the number of output columns (about 0.12 ms each), as does the
 validation event (about 430 bytes each, for the three fingerprints of every column). The
-[OpenLineage facet](/guides/openlineage/) carries only the job's `overall` and `logic`
-fingerprints, so its size does not grow with the table.
+[OpenLineage facet](/guides/openlineage/) carries only the job's own fingerprints (`overall`,
+`logic`, `code` and `configuration`), not its columns', so its size does not grow with the
+table.
+
+Identifying the functions a job calls (the `code` level) adds about a millisecond for each one,
+measured on a real Scala UDF: Invaract reads its bytecode from the job's class path. A function
+that calls much of your own code costs more, since that code is read too (at most 400 methods per
+function). Nothing is read when fingerprinting is off.

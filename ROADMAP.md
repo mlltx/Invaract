@@ -2603,6 +2603,24 @@ is detected even when the output schema stays identical.
       module Stryker **96.27%**, same accepted survivor categories plus one
       new documented equivalent mutant in the stack-safety fix); `ir`'s 70
       tests and `spark-adapter`'s full suite (414 tests) both still pass.
+- [x] **The code level: what a function's body does** (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md
+      section 18). `ir.UDF` gained `code`, an identity of the function's code the adapter
+      computes when a fingerprint is asked for; `TransformationFingerprint.code` is `logic`
+      with each function's identity folded in, and `OutputFingerprint.code` is `combined`
+      with the identities of the functions that column calls, so an edit inside a UDF's body
+      with nothing else changed - invisible before - moves `code` while every existing
+      fingerprint stays (no version bump). spark-adapter identifies Scala/Java/Hive UDFs and
+      typed Dataset functions by their bytecode (`CodeIdentity`: debug information and
+      compiler-numbered names left out, the application's own calls followed, captured data
+      by value, other captured objects by their class) and Python UDFs and pandas functions
+      by the structure of cloudpickle's pickle (`PythonPickles`: file paths, line numbers,
+      qualified names and tracking ids left out). What cannot be identified is listed
+      (`unidentified`) rather than guessed: Python functions pickled by reference or
+      broadcast, functions in a MERGE's `ON` condition, an RDD's code, a JDBC query.
+- [ ] Code identities for the functions in a row mutation's conditions (`RowMutationSupport`
+      translates them standalone, without identities), and for Beam's steps (the reason Beam
+      declares `analysis.fingerprint` unsupported is the same blind spot the code level
+      closes for Spark).
 - [ ] Per-output/per-column fingerprint hierarchy wired into a
       human-readable change report (out of scope for this sub-phase's
       design — see the design doc's explicit non-goals).

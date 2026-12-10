@@ -771,6 +771,33 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(warnings.isEmpty, warnings.toString)
   }
 
+  test("computeFingerprint = true: a UDF's body edited moves the published code fingerprint, and nothing else") {
+    val outputPath = scratchDir.resolve("code_fp_out").toString
+    val yaml =
+      s"""id: enforcement_demo
+         |version: "1.0.0"
+         |outputs:
+         |  - name: out
+         |    location: $outputPath
+         |    schema: {fields: [{name: id, type: long, required: true}, {name: v, type: long, required: false}]}
+         |""".stripMargin
+    def fingerprintOf(f: org.apache.spark.sql.expressions.UserDefinedFunction, computeFingerprint: Boolean = true) = {
+      val sink = new TestNotificationSink
+      withContract(yaml, options = VerificationOptions(computeFingerprint = computeFingerprint), sink = Some(sink)) {
+        spark.range(3).withColumn("v", f(col("id"))).write.mode("overwrite").parquet(outputPath)
+      }
+      sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
+    }
+    val twice = fingerprintOf(udf((x: Long) => x * 2)).getOrElse(fail("computeFingerprint = true must populate a fingerprint"))
+    val thrice = fingerprintOf(udf((x: Long) => x * 3)).get
+    val twiceAgain = fingerprintOf(udf((x: Long) => x * 2)).get
+    assert(twice.logic == thrice.logic && twice.overall == thrice.overall && twice.outputs.mapValues(_.combined) == thrice.outputs.mapValues(_.combined))
+    assert(twice.code.get.fingerprint != thrice.code.get.fingerprint)
+    assert(twice.outputs("v").code != thrice.outputs("v").code && twice.outputs("id").code == thrice.outputs("id").code)
+    assert(twice.code == twiceAgain.code)
+    assert(fingerprintOf(udf((x: Long) => x * 2), computeFingerprint = false).isEmpty)
+  }
+
   test("MISSING_INPUT: a DataFrame built directly from a plain RDD is NOT a lineage boundary - an unread declared input still blocks") {
     val missingPath = scratchDir.resolve("rdd_never_read.csv").toString
     val outputPath = scratchDir.resolve("rdd_sourced_output.parquet").toString

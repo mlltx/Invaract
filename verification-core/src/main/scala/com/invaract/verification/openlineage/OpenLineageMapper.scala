@@ -317,9 +317,12 @@ private[openlineage] final class OpenLineageMapper(
       "violations" -> e.violations.map(violation),
       "unverifiableInputs" -> e.unverifiableInputs.map(u => obj("name" -> u.inputName, "location" -> u.inputLocation)),
       // value: the overall fingerprint (the datasets included); logic: the same code's whatever datasets it is run
-      // against (a development and a production environment alike); configuration: the settings its results depend on
+      // against (a development and a production environment alike); equivalent: logic with the rewrites Spark treats as
+      // the same expression undone; code: logic with the code of the functions it calls; configuration: the settings
+      // its results depend on
       "fingerprint" -> e.fingerprints.map(f => obj("algorithm" -> f.overall.algorithm, "value" -> f.overall.value,
-        "version" -> f.version, "logic" -> f.logic.map(_.value),
+        "version" -> f.version, "logic" -> f.logic.map(_.value), "equivalent" -> f.equivalent.map(_.value),
+        "code" -> f.code.map(c => obj("value" -> c.fingerprint.value, "functions" -> c.functions, "unidentified" -> c.unidentified)),
         "configuration" -> f.configuration.map(c => obj("value" -> c.fingerprint.value, "settings" -> c.settings)))))
 
   private def violation(v: Violation): Obj =

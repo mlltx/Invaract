@@ -73,6 +73,18 @@ class GoldenFingerprintSpec extends AnyFunSuite {
     assert(fp.outputs("rn").expression.value == "e664fa643c995e892b71616dca08ebc10ab4a965c57ff3a9c5f193c93e5d6542", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " + fp.outputs("rn").expression.value)
   }
 
+  test("a code fingerprint, the job's and a column's, is the pinned one") {
+    val coded = Write(DatasetRef("s3://lake/out"), Project(Read(DatasetRef("s3://lake/orders")), List(
+      NamedExpr("name", UDF(Some("clean"), List(ColumnReference(ColumnRef("name", Some("s3://lake/orders")))), Some("ScalaUDF"), Some("jvm:0123abcd"))))))
+    val fp = TransformationFingerprinter.fingerprint(coded)
+    val actual = (fp.code.get.fingerprint.value, fp.outputs("name").code.get.value)
+    assert(actual == ("376649eb161cddfb28359e736d9f416f04acc882eb17b50bf073277ce3df7a3a", "2792282af12cb89144cea92dc882ccb2a739ac96abaddf6c066acc83e4d9102c"), "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " + actual)
+    val withMutation = TransformationFingerprinter.fingerprint(coded, Some(RowMutation(matchCondition = Some(Comparison("=",
+      ColumnReference(ColumnRef("id", Some("s3://lake/orders"))), Literal(1, "integer"))))))
+    assert(withMutation.code.get.fingerprint.value == "216834a60d59ee1c8cce8015c700985505f19b5d2a91ff612b935976fa939ece", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " +
+      withMutation.code.get.fingerprint.value)
+  }
+
   test("a configuration's fingerprint is the pinned one") {
     val fp = TransformationFingerprinter.fingerprint(plan, Some(mutation), Some(Set("timeZoneId=UTC", "evalMode=ANSI", "failOnError=true")))
     assert(fp.configuration.get.fingerprint.value == "72016a019dcf9cd843f16479f64221a81c4b6f165a13382eecb32206531d2444", "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin " +
