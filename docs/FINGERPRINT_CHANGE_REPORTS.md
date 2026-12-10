@@ -1,6 +1,8 @@
 # Fingerprint Manifests and Change Reports — Plan
 
-**Status:** Proposed. Nothing here is built yet. It builds on the fingerprint as it stands
+**Status:** Built: phases 0 to 4 (section 4); phase 5, gating, is not, and needs its own design.
+Section 7 records where the build departs from this plan and why. The user guide is docs-site's
+*Find Out What Changed Between Two Runs*. It builds on the fingerprint as it stands
 (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, sections 1-19), and it lifts two of that document's non-goals
 on purpose and narrowly: comparing two fingerprints, and publishing what a comparison needs. Both happen
 offline, through channels that already exist. Storing a history of fingerprints stays out of scope:
@@ -254,3 +256,69 @@ Each phase meets the repository's own bar before the next starts: tests, scoped 
 5. **A history.** "Compare with the last good run" needs to know which run that was. This plan reads it
    from whatever the user points it at (two events). Choosing it automatically belongs with the
    registry work (docs/CONTRACT_REGISTRY.md), not here.
+
+---
+
+## 7. As built
+
+Where the build follows the plan, the plan above is the description. Where it does not:
+
+- **One setting, not two.** The literal policy is the value of `fingerprintManifest` itself, not a
+  separate `fingerprintManifest.literals` key: `numeric` (also `true`), `all`, `hidden`, or `false` (off).
+  Any other value stops the job when it starts, naming the setting, as an on/off setting's does
+  (`ConfigSource.flag`): read as off, `fingerprintManifest=yes` would silently publish nothing. The plan's
+  `none` is spelled `hidden`, since `fingerprintManifest=none` reads as "no manifest". A policy set in
+  code (`VerificationOptions.fingerprintManifest`) wins over the setting, and either turns
+  `computeFingerprint` on. **The default is `numeric`** (open question 1): a decision for the project
+  to confirm, taken because numbers are what a reviewer needs to see and strings are where personal
+  data sits in a job's code. A hidden value that changed is still reported, without its values.
+- **Node ids are 64 bits.** A node is named by the first 16 hexadecimal digits of its SHA-256
+  (`FingerprintManifest.id`); roots keep the full hash, so a root still equals the fingerprint it
+  belongs to, and `node` takes either. A node is only ever compared with one other manifest's nodes,
+  where a collision between two manifests of a million nodes each has odds of about one in ten
+  billion. It halved the size, which is mostly ids.
+- **Size (phase 0), measured** by `FingerprintPerformanceSpec` (`INVARACT_MEASURE_PERFORMANCE=true`) on
+  real Spark 3.5.9 writes, medians of nine runs:
+
+  | Job | Columns | Nodes | Fingerprint | With manifest | Event grows by | With manifest |
+  |---|---|---|---|---|---|---|
+  | filter, join, aggregate | 5 | 139 | 1.7 ms | 3.4 ms | 3.9 KB | 17 KB |
+  | join and project | 100 | 2,060 | 11 ms | 29 ms | 56 KB | 267 KB |
+  | join and project | 1,000 | 20,060 | 149 ms | 436 ms | 553 KB | 2.7 MB |
+  | 200 chained `withColumn` | 4 | 666 | 10 ms | 31 ms | 3.1 KB | 89 KB |
+  | union of 50 branches | 2 | 839 | 3.5 ms | 9.8 ms | 10 KB | 90 KB |
+  | star join of 20 tables | 21 | 744 | 3.7 ms | 8.4 ms | 16 KB | 88 KB |
+
+  About 130 bytes and 0.02 ms a node. The manifest is inline in the event, uncompressed (open
+  question 2): it is opt-in, the typical job's is small, and a compressed one would make the event
+  unreadable to every consumer that is not Invaract. The user guide says what a thousand-column job
+  costs, for sinks with a size limit. Writing large manifests as a record of their own stays the next
+  step if a deployment needs it.
+- **The OpenLineage facet carries neither the manifest nor its hash.** Its consumers have no use for a
+  hash they cannot resolve, and the manifest travels on the validation event.
+- **The command** is `com.invaract.verification.FingerprintDiffCommand`, in `verification-core` rather
+  than `fingerprint`: reading events needs the event JSON and YAML readers that live there.
+  `dev/fingerprint-diff` runs it with plain Java from `verification-core`'s jar, or any jar that bundles
+  it (`INVARACT_JAR`, such as `spark-adapter`'s); it needs no Spark. Without `--fail-on` it only
+  reports (status 0); `--fail-on LEVEL` exits 1 at that severity or a more serious one; 2 when a file
+  cannot be read. Its title is the contract the AFTER run was checked against.
+- **Readable reports.** A column is named after its dataset without a file's format suffix
+  (`orders.amount` for `/data/orders.csv`); keys whose order means nothing (grouping, partitioning)
+  print alphabetically; an expression with more than one changed part is reported whole (`a AND b ->
+  b AND a` is one change, not four), and one with a single changed part at that part.
+- **Upgrades (phase 4).** No version so far changed only how the tree is hashed, so nothing is
+  re-hashed. `VersionChanges` records, for each version, the kinds of text its change shows up as
+  (version 5: casts, `try_cast`, samples, parameters, keys and windows in a column's own fingerprint;
+  version 6: analyzer-generated alias names), and the diff lists the edits they explain under "changed
+  by the Invaract upgrade". A test fails when the current version has no entry.
+- **Known limit.** The equivalent level undoes the rewrites Spark treats as the same *expression*.
+  Splitting `.where(a && b)` into `.where(a).where(b)` is equivalent, but it is two plan nodes instead
+  of one, and is reported as a change to the rows. The user guide says so.
+- **Tests.** `FingerprintManifestSpec` (roots equal the fingerprint, every child present, ids, the
+  literal policies, the JSON round trip), `ManifestPrinterSpec` (every tag named, every node rendered),
+  `FingerprintDiffSpec` (each kind of change, the golden worked example of section 1, renames, rows,
+  rewrites, upgrades, a random single edit found at its column and only there, symmetry, a 3,000-node
+  plan walked without recursion), `FingerprintDiffCommandSpec`, and a `ContractEnforcementRuleSpec` test
+  that attaches the manifest through `spark.invaract.fingerprintManifest` alone on a real session and
+  diffs two real writes. The guide's reports come from real `spark-submit` runs of a PySpark job.
+

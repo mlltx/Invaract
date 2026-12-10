@@ -2621,14 +2621,19 @@ is detected even when the output schema stays identical.
       translates them standalone, without identities), and for Beam's steps (the reason Beam
       declares `analysis.fingerprint` unsupported is the same blind spot the code level
       closes for Spark).
-- [ ] Per-output/per-column fingerprint hierarchy wired into a
-      human-readable change report (out of scope for this sub-phase's
-      design — see the design doc's explicit non-goals).
-- [ ] Persistence, publication (beyond §14's channels, now shipped),
-      remote comparison, and CI/CD wiring around comparing two
-      fingerprints over time — explicitly out of scope for both this
-      sub-phase and its design document; a separate, later sub-phase once
-      the fingerprint itself exists.
+- [x] **Per-output/per-column fingerprint hierarchy wired into a
+      human-readable change report** (docs/FINGERPRINT_CHANGE_REPORTS.md, built):
+      `spark.invaract.fingerprintManifest` publishes the fingerprint's Merkle manifest
+      on the validation event (literal policy `numeric` by default, `all` or `hidden`),
+      and `dev/fingerprint-diff` compares two runs' events: which columns are computed
+      differently, which rows, which functions were edited, which settings and datasets
+      changed, with the code before and after, a pure rewrite told apart, and changes an
+      Invaract upgrade explains listed apart. `--fail-on` makes it a CI step. docs-site:
+      "Find Out What Changed Between Two Runs".
+- [ ] Persistence of a fingerprint history and choosing "the last good run"
+      automatically (belongs with the registry work), and gating a write on a
+      change (docs/FINGERPRINT_CHANGE_REPORTS.md, phase 5) — out of scope so far:
+      the comparison reads whatever two runs' events it is pointed at.
 - [x] **Every existing CI job that builds `spark-adapter` updated to
       publish `fingerprint` locally first**, since `spark-adapter`'s
       `build.sbt` now resolves it as a real `libraryDependency`: the 5

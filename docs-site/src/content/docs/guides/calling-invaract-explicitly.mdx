@@ -177,7 +177,12 @@ overriding it: a flag ends up on if *either* side turns it on, so a platform att
 `--conf` can never be silently overridden by code that left it at its default, and code
 that deliberately opted in can never be silently turned off by a missing conf key.
 
-See [Fingerprint a Transformation's Business Logic](/guides/fingerprinting-transformations/)
+`fingerprintManifest = Some(LiteralPolicy.Numeric)` (from `com.invaract.fingerprint`, or
+`LiteralPolicy.All`/`LiteralPolicy.NoLiterals`) also publishes the fingerprint's manifest, which
+[`./dev/fingerprint-diff`](/guides/finding-what-changed/) compares two runs with, and turns
+`computeFingerprint` on with it. A policy set in code wins over `spark.invaract.fingerprintManifest`.
+
+See [Fingerprint a Transformation](/guides/fingerprinting-transformations/)
 and [Reference → Violation Types](/reference/violation-types/) for what each flag changes.
 
 ## Derive a Spark schema from the contract

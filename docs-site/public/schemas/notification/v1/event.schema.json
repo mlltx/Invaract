@@ -78,7 +78,7 @@
       "required": ["version", "literals", "roots", "nodes"],
       "properties": {
         "version": { "type": "integer" },
-        "literals": { "description": "Which literal values the leaves show: numeric (numbers, booleans, nulls, dates and times), all, or none.", "enum": ["numeric", "all", "none"] },
+        "literals": { "description": "Which literal values the leaves show: numeric (numbers, booleans, nulls, dates and times), all, or hidden (none).", "enum": ["numeric", "all", "hidden"] },
         "roots": { "description": "Each level's root hash: logic, overall, equivalent, code, configuration, rowMutation, input/<key>, output/<column>/expression|lineage|combined|code.", "type": "object", "additionalProperties": { "type": "string" } },
         "sources": { "description": "The dataset each place logic reads by (src0, src1, ...) stands for.", "type": "object", "additionalProperties": { "type": "string" } },
         "nodes": {

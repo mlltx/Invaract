@@ -125,7 +125,7 @@ class FingerprintDiffSpec extends AnyFunSuite {
     assert(r.columns.map(c => (c.column, c.kind, c.renamedFrom)).toSet == Set(
       ("new_name", ColumnChangeKind.Renamed, Some("old_name")), ("fresh", ColumnChangeKind.Added, None), ("gone", ColumnChangeKind.Removed, None)))
     val text = r.render()
-    assert(text.contains("Column new_name: it was renamed (it was old_name)") && text.contains("Column fresh: it is new") && text.contains("Column gone: it is gone"))
+    assert(text.contains("Column new_name: it was renamed from old_name\n") && text.contains("Column fresh: it is new") && text.contains("Column gone: it is gone"))
   }
 
   test("a grouping key changed: one key for another is shown as that key") {

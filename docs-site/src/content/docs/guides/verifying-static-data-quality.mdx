@@ -90,7 +90,7 @@ spark-submit \
 As long as the job already installs Invaract the ordinary way, that `--conf` is enough —
 `ContractEnforcementRule.resolveVerificationOptions` reads `spark.invaract.staticDataQuality`
 off the real `SparkSession`, the identical mechanism
-[`spark.invaract.computeFingerprint`](/guides/fingerprinting-transformations/#enable-it)
+[`spark.invaract.computeFingerprint`](/guides/fingerprinting-transformations/#turn-it-on)
 already uses. A platform team can turn this on for a job whose source they don't control.
 
 Setting it explicitly in code works the same way too:

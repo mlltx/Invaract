@@ -65,19 +65,20 @@ In dry-run mode the same message is a warning and the job carries on.
 | Runtime data quality | `spark.invaract.runtimeDataQuality` | `--invaractRuntimeDataQuality` | `--invaract_runtime_data_quality` | `INVARACT_RUNTIME_DATA_QUALITY` | `true`: check every row a job writes against its outputs' declared value constraints before publishing (Python jobs; Spark and Beam refuse constrained outputs). | [Check data values at run time](/guides/checking-data-values-at-run-time/) |
 | Role consistency | `spark.invaract.roleConsistency` | `--invaractRoleConsistency` | `--invaract_role_consistency` | `INVARACT_ROLE_CONSISTENCY` | `true`: check that each dataset is used the way its declared role says. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
 | Fingerprint | `spark.invaract.computeFingerprint` | `--invaractComputeFingerprint` | `--invaract_compute_fingerprint` | `INVARACT_COMPUTE_FINGERPRINT` | `true`: add a fingerprint of the transformation's logic to each validation event. | [Fingerprint a transformation](/guides/fingerprinting-transformations/) |
+| Fingerprint manifest | `spark.invaract.fingerprintManifest` | `--invaractFingerprintManifest` | `--invaract_fingerprint_manifest` | `INVARACT_FINGERPRINT_MANIFEST` | `true` (or `numeric`), `all` or `hidden`: add the fingerprint and its manifest to each validation event, so `./dev/fingerprint-diff` can say what changed between two runs. The value chooses which values from the job's code the manifest shows: numbers, booleans, nulls, dates and times (`numeric`), every value (`all`), or none (`hidden`). `false` is off; any other value stops the job. Turns `computeFingerprint` on. | [Find out what changed](/guides/finding-what-changed/) |
 | Trusted steps | — | `--invaractTrustedSteps` | `--invaract_trusted_steps` | — | Comma-separated names of steps that end the pipeline without writing governed data, such as a metrics step. `*` matches any run of characters. Such a step is let through instead of refused. | [Beam Java](/guides/using-invaract-with-apache-beam/) |
 | Fail on missing output | `spark.invaract.failOnMissingOutput` | — | — | — | `true`: a job that ends without writing an output its contract declares exits with a failure status. | [Install on Spark](/guides/installing-the-enforcement-rule/#every-declared-output-must-be-written) |
 
 On Beam, static data quality and role consistency are not supported yet. If you turn one on,
 the pipeline is refused before it runs; it is never run with the check silently skipped.
 Fingerprints aren't supported on Beam either, but a fingerprint is a report, not a check: with
-`computeFingerprint` on, the pipeline runs and publishes no fingerprint, and a warning in the
-log says why. Beam doesn't need `failOnMissingOutput`, because it sees the whole pipeline
+`computeFingerprint` or `fingerprintManifest` on, the pipeline runs and publishes no
+fingerprint, and a warning in the log says why. Beam doesn't need `failOnMissingOutput`, because it sees the whole pipeline
 before it runs: a missing output refuses the pipeline up front (`MISSING_OUTPUT`). See
 [What Each Engine Checks](/reference/what-each-engine-checks/) for what each engine can do.
 
 Python jobs are the same as Beam here: with static data quality or role consistency on, the run is refused when it
-starts (`UNSUPPORTED_CONTRACT_FEATURE`), before the job reads anything; with `INVARACT_COMPUTE_FINGERPRINT=true` the job runs and a
+starts (`UNSUPPORTED_CONTRACT_FEATURE`), before the job reads anything; with `INVARACT_COMPUTE_FINGERPRINT=true` (or `INVARACT_FINGERPRINT_MANIFEST`) the job runs and a
 warning says no fingerprint is published. A read of an input the contract doesn't declare is always refused there, since
 every read names the input it reads. A declared output the job never wrote is refused when the job returns
 (`MISSING_OUTPUT`), and then nothing is published.

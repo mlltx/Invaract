@@ -87,7 +87,8 @@ object InvaractConf {
   val RejectUndeclaredFields = "rejectUndeclaredFields"
   val ComputeFingerprint = "computeFingerprint"
   /** Publish the fingerprint's manifest with it, so two runs can be compared (`FingerprintDiff`): `numeric` (also `true`),
-    * `all` or `none`, the literal values the manifest shows (`LiteralPolicy`). Turns `computeFingerprint` on. */
+    * `all` or `hidden`, the literal values the manifest shows (`LiteralPolicy`); `false` is off, and any other value is
+    * refused. Turns `computeFingerprint` on. */
   val FingerprintManifest = "fingerprintManifest"
   val StaticDataQuality = "staticDataQuality"
   val RoleConsistency = "roleConsistency"

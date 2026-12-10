@@ -1,0 +1,292 @@
+---
+title: Find Out What Changed Between Two Runs
+description: Compare two runs of a Spark job and get a plain report of which columns, rows, functions, settings and datasets changed between them, even when the schema did not.
+sidebar:
+  order: 9
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A job's numbers moved, and nobody remembers changing anything. Or a pull request says
+"refactor only" and you want to be sure. This guide shows you how to compare two runs of a
+Spark job and get a short report of what is different between them: which output columns
+are computed differently, whether the job keeps different rows, which of its functions were
+edited, which settings changed, and which datasets it reads and writes.
+
+You don't need the job's source code, its git history, or the data. Invaract records what
+each run computed while it checks the run's write, and the comparison works from that record
+alone.
+
+<Aside type="note" title="Before you start">
+The job must already have Invaract installed (see
+[Install the Enforcement Rule](/guides/installing-the-enforcement-rule/)). This works on
+Spark, including PySpark. Beam pipelines and plain Python jobs don't produce the record it
+needs; see [Fingerprint a Transformation](/guides/fingerprinting-transformations/#which-engines).
+</Aside>
+
+## Compare two runs
+
+<Steps>
+
+1. **Keep each run's events in a file.** Point Invaract at a
+   [notification sink](/guides/notification-sinks/) that writes one JSON event per line:
+
+   ```properties
+   # notify.properties
+   sink.enabled=true
+   sink.class=com.invaract.verification.notification.FileNotificationSink
+   sink.property.path=/var/log/invaract/orders_daily.jsonl
+   ```
+
+   Any sink works, as long as you can get the events back into a file later (an HTTP
+   endpoint that stores them, a Kafka topic you can dump).
+
+2. **Turn on the record with one setting.** Add `spark.invaract.fingerprintManifest=true`
+   to how the job is submitted. Nothing in the job's code changes:
+
+   ```bash
+   spark-submit \
+     --jars invaract-spark-adapter-0.11.0.jar \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \
+     --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \
+     --conf spark.invaract.fingerprintManifest=true \
+     orders_daily.py
+   ```
+
+   Each run's validation event now carries the job's
+   [fingerprint](/guides/fingerprinting-transformations/) and the *manifest* it was computed
+   from: a compact description of every expression in the job, from which the comparison
+   can say what changed and where.
+
+3. **Run the job before and after the change,** keeping each run's events file. (For a
+   job that runs every day, yesterday's events and today's are the two runs.)
+
+4. **Compare them:**
+
+   ```bash
+   ./dev/fingerprint-diff before.jsonl after.jsonl
+   ```
+
+   The comparison runs in plain Java from Invaract's own jar: it does not need Spark, the
+   job, or its data, so you can run it on your laptop with two files copied from the
+   cluster. It builds this repository the first time it runs; set `INVARACT_JAR` to an
+   Invaract jar you already have (`invaract-spark-adapter-*.jar` works) to skip that.
+
+</Steps>
+
+## What the report looks like
+
+Here is a real report. The job reads `orders.csv`, keeps the completed orders, normalizes
+the customer's email with a Python UDF, and computes `revenue` at a 10% discount. The second
+version changed three things at once: the discount (`* 0.9` became `* 0.95`), the filter
+(it now also drops orders with a negative amount), and the body of `normalize_email` (it now
+strips `+tags` from addresses).
+
+```
+orders_daily: CHANGED - 2 columns, the rows it keeps, 1 function
+  fingerprint version 6 on both sides
+
+What changed
+  - Column email_norm: a function it calls was edited
+      normalize_email(orders.email) [code python:722661fc7cf1…]
+        -> normalize_email(orders.email) [code python:c96499c4d3fa…]
+  - Column revenue: its values are computed differently
+      orders.amount * 0.9
+        -> orders.amount * 0.95
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = <string>
+        -> orders.status = <string> AND orders.amount > CAST(0 AS double)
+      (in filter > condition)
+  - Function normalize_email (PythonUDF): its code was edited
+      python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94
+        -> python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014
+      used by: email_norm
+
+Unchanged: columns created and order_id; configuration; the datasets read and written
+```
+
+How to read it:
+
+- **The first line is the verdict**: `CHANGED`, `UNCHANGED`, or `REWRITTEN, SAME MEANING`
+  (see below), with a summary of what moved. It is named after the contract the run was
+  checked against; `--title` names it yourself.
+- **Each change shows the code before and after, written like SQL.** Columns are named
+  after their dataset (`orders.amount`), and the place a change is in follows in brackets
+  when it isn't obvious: `(in filter > condition)` is the condition of the job's filter.
+- **`Rows` means the job keeps or drops different rows.** That affects every column, even
+  the ones listed as unchanged: `order_id` is computed the same way, but there may be fewer
+  of them.
+- **A function's body can't be shown,** only that it changed: each version of its code gets
+  an identity, and the report lists the columns that call it.
+- **`<string>` is a value the report doesn't show.** By default the record keeps numbers,
+  booleans, dates and times, but not strings, since those are where customer names, email
+  domains and other sensitive values tend to sit in a job's code. See
+  [Show or hide values](#show-or-hide-values) below.
+- **`Unchanged`** lists what the comparison checked and found the same. Anything that isn't
+  in "What changed" or "Unchanged" couldn't be compared, and a line at the end says why.
+
+## Common situations
+
+| You changed | The report says |
+| --- | --- |
+| A number, an operator or a function call in one column | `Column x: its values are computed differently`, with the expression before and after |
+| A filter, a join's type or condition, a `limit` | `Rows: the job keeps different rows` |
+| The body of a UDF, and nothing else | `Column x: a function it calls was edited`, and a `Function` entry listing every column that calls it |
+| Which columns a column is computed from | `Column x: it reads other columns` |
+| A column's name only | `Column net_revenue: it was renamed from revenue` |
+| A setting such as ANSI mode or the session time zone | `Configuration: a setting the results depend on changed`, with `was: evalMode=LEGACY` and `now: evalMode=ANSI` |
+| The dataset read or written, the write's format or save mode | `Datasets: what it reads or writes changed (the code may be the same)` |
+| Only the order of conditions, or `b < a` for `a > b` | `REWRITTEN, SAME MEANING` |
+| Nothing (a re-run, another machine, the script at another path) | `UNCHANGED` |
+
+A pure rewrite looks like this. The only change was writing a filter's two conditions the
+other way round, and Spark treats the two as the same expression:
+
+```
+orders_daily: REWRITTEN, SAME MEANING
+  fingerprint version 6 on both sides
+  Every change is a rewrite Spark treats as the same expression (conditions reordered, comparisons flipped).
+
+What changed
+  - Rows: rewritten, keeping the same rows
+      orders.status = <string> AND orders.amount > CAST(0 AS double)
+        -> orders.amount > CAST(0 AS double) AND orders.status = <string>
+      (in filter > condition)
+
+Unchanged: columns created, email_norm, order_id and revenue; configuration; the datasets read and written
+```
+
+<Aside type="caution" title="Rewrites the comparison doesn't recognize">
+"Same meaning" covers the rewrites Spark itself treats as the same expression: conditions
+reordered or regrouped, comparisons written the other way round or negated, the two sides
+of `=` swapped. Splitting one `.where(a & b)` into `.where(a).where(b)` is equivalent too,
+but it is reported as a change to the rows, because it is two filtering steps instead of
+one. When the report says something changed, look at the before and after before you
+conclude the result is different.
+</Aside>
+
+## Show or hide values
+
+The record only holds the values your setting allows, and the report can only show what the
+record holds:
+
+| Setting | What the report shows |
+| --- | --- |
+| `spark.invaract.fingerprintManifest=true` (the same as `numeric`) | numbers, booleans, nulls, dates and times; strings and binary values as `<string>`, `<binary>` |
+| `spark.invaract.fingerprintManifest=all` | every value, strings included |
+| `spark.invaract.fingerprintManifest=hidden` | no values at all, only their types: `<integer>`, `<double>`, `<string>` |
+| `spark.invaract.fingerprintManifest=false` (or not set) | no record; the report can say which columns changed, not how |
+
+A hidden value that changed is still found: the report says so without showing it. Here the
+filter's status changed from `'complete'` to `'shipped'`, under the default setting:
+
+```
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = <string>
+        a value here changed; the manifest does not show it (literal policy: numeric, fingerprintManifest=all shows every value)
+      (in filter > condition)
+```
+
+and with `fingerprintManifest=all` on both runs:
+
+```
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = 'complete'
+        -> orders.status = 'shipped'
+      (in filter > condition)
+```
+
+Any other value (`yes`, `none`, a typo) stops the job when it starts, naming the setting,
+rather than being read as off:
+
+```
+'spark.invaract.fingerprintManifest' must be numeric, all, hidden, true or false, not 'yes'.
+```
+
+<Aside type="tip">
+Events go wherever your notification sink sends them, so decide what may be shown there
+before choosing `all`. The default keeps a job's string constants, such as a customer
+segment's name, out of your event store.
+</Aside>
+
+## Without the record
+
+With only `spark.invaract.computeFingerprint=true`, each run carries a fingerprint but no
+record. The comparison then says which columns and functions changed, but not where or how,
+and a note says so:
+
+```
+orders_daily: CHANGED - 2 columns, 1 function
+  fingerprint version 6 on both sides
+
+What changed
+  - Column email_norm: a function it calls was edited
+  - Column revenue: its values are computed differently
+  - Function normalize_email (PythonUDF): its code was edited
+      python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94
+        -> python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014
+
+Unchanged: columns created and order_id; configuration
+Note: a fingerprint without a manifest (spark.invaract.fingerprintManifest) can say which levels and columns changed, not where or how
+```
+
+Notice that it can't tell whether the rows changed: the change to the filter isn't in any
+column's own fingerprint. Turn the record on when you want the full report.
+
+## Use it in CI
+
+`./dev/fingerprint-diff` only reports by default: it exits `0` whatever it finds, and `2`
+when a file can't be read. Add `--fail-on` to make a pipeline step fail on a change:
+
+```bash
+# fail on anything but a pure rewrite
+./dev/fingerprint-diff --fail-on any baseline.jsonl candidate.jsonl
+
+# fail only when the rows or a column's values could be different
+./dev/fingerprint-diff --fail-on rows baseline.jsonl candidate.jsonl
+```
+
+`--fail-on` names the least serious kind of change that should fail the step; anything more
+serious fails it too. From least to most serious:
+
+| `--fail-on` | Fails when |
+| --- | --- |
+| `any` | anything differs, even a pure rewrite (`REWRITTEN, SAME MEANING`) |
+| `datasets` | ... or the datasets read or written changed |
+| `configuration` | ... or a setting the results depend on changed |
+| `dependencies` | ... or a column reads other columns than before |
+| `function` | ... or a function the job calls was edited |
+| `rows` | ... or the job keeps different rows |
+| `value` | a column's values are computed differently |
+
+So `--fail-on value` fails only when a column is computed differently, and `--fail-on rows`
+also when the rows change. Two runs fingerprinted by different Invaract releases fail on
+every level when their changes can't be told apart from the upgrade's.
+
+The other options:
+
+| Option | What it does |
+| --- | --- |
+| `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event whose line contains `TEXT` (a contract id, an output path) instead of the file's last event. |
+| `--json` | Print the report as JSON, for a dashboard or a review bot. |
+| `--title NAME` | Name the report yourself. |
+
+Each file can be an events file, one event, or a fingerprint saved on its own.
+
+## When the two runs used different Invaract releases
+
+A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on
+both sides`). An Invaract release that learns to see more of a job can change the version
+and the fingerprints of jobs that didn't change. The report then separates the two: changes
+the upgrade explains are listed under "Changed by the Invaract upgrade, not by the job", and
+everything else under "What changed".
+
+## Where to go next
+
+- [Fingerprint a Transformation](/guides/fingerprinting-transformations/) explains what a
+  fingerprint covers, its levels, and what it can and can't detect.
+- [Configure a Notification Sink](/guides/notification-sinks/) covers where the events can
+  go.
+- [Reference → Configuration](/reference/configuration/) lists the setting's name on every
+  engine.

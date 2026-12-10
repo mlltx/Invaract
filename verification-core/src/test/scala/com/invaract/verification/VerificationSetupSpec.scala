@@ -195,7 +195,15 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
       VerificationSetup.resolveVerificationOptions(options, ConfigSource.fromMap(Map(InvaractConf.FingerprintManifest -> value)))
     assert(resolve(VerificationOptions(), "true") == VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(LiteralPolicy.Numeric)))
     assert(resolve(VerificationOptions(), "all").fingerprintManifest.contains(LiteralPolicy.All))
-    assert(resolve(VerificationOptions(), "none").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
+    assert(resolve(VerificationOptions(), " Hidden ").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
+    assert(resolve(VerificationOptions(), "FALSE") == VerificationOptions())
+    // a value that names nothing is refused, naming the setting, never read as off (nor as on)
+    Seq("none", "yes", "", "numerical").foreach { v =>
+      val refused = intercept[IllegalArgumentException](resolve(VerificationOptions(), v))
+      assert(refused.getMessage == s"'fingerprintManifest' must be numeric, all, hidden, true or false, not '$v'.")
+    }
+    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "yes").fingerprintManifest.contains(LiteralPolicy.All),
+      "the caller's own choice wins; the setting is not read")
     assert(resolve(VerificationOptions(), "false") == VerificationOptions(), "off: no manifest, and no fingerprint because of it")
     assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.NoLiterals)), "all").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
     assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").computeFingerprint, "asked for in code: fingerprinting on")
