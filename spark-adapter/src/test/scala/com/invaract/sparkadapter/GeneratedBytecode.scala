@@ -13,9 +13,35 @@ object GeneratedBytecode {
 
   /** A loader that serves `classes`' bytes as resources (`internal/Name` -> bytes) and loads nothing: what
     * `CodeIdentity` reads. */
-  final class Serving(classes: Map[String, Array[Byte]]) extends ClassLoader(null) {
+  final class Serving(classes: Map[String, Array[Byte]], served: Boolean = true) extends ClassLoader(null) {
     override def getResourceAsStream(name: String): InputStream =
-      classes.get(name.stripSuffix(".class")).map(new ByteArrayInputStream(_)).orNull
+      if (served) classes.get(name.stripSuffix(".class")).map(new ByteArrayInputStream(_)).orNull else null
+    override def findClass(name: String): Class[_] = classes.get(name.replace('.', '/')) match {
+      case Some(bytes) => defineClass(name, bytes, 0, bytes.length)
+      case None        => throw new ClassNotFoundException(name)
+    }
+  }
+
+  /** `class <name> { public <name>() {} ; int value() { return <value>; } }`: an object that is not a function. */
+  def plain(name: String, value: Int): Array[Byte] = {
+    val cw = writer(name)
+    val init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null)
+    init.visitCode(); init.visitVarInsn(Opcodes.ALOAD, 0)
+    init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
+    init.visitInsn(Opcodes.RETURN); init.visitMaxs(0, 0); init.visitEnd()
+    val m = cw.visitMethod(Opcodes.ACC_PUBLIC, "value", "()I", null, null)
+    m.visitCode(); m.visitIntInsn(Opcodes.BIPUSH, value); m.visitInsn(Opcodes.IRETURN); m.visitMaxs(0, 0); m.visitEnd()
+    cw.visitEnd()
+    cw.toByteArray
+  }
+
+  /** A class with two static methods, `alpha` and `lambda$x$0`: the order a class's methods are read in. */
+  def twoMethods(name: String): Array[Byte] = {
+    val cw = writer(name)
+    staticIntMethod(cw, "alpha") { mv => mv.visitVarInsn(Opcodes.ILOAD, 0) }
+    staticIntMethod(cw, "lambda$x$0") { mv => mv.visitVarInsn(Opcodes.ILOAD, 0); mv.visitInsn(Opcodes.ICONST_1); mv.visitInsn(Opcodes.IADD) }
+    cw.visitEnd()
+    cw.toByteArray
   }
 
   private def writer(name: String, superName: String = "java/lang/Object", interfaces: Array[String] = null): ClassWriter = {
@@ -40,10 +66,13 @@ object GeneratedBytecode {
   def helper(name: String, factor: Int, line: Int = 1, method: String = "f", field: Boolean = false): Array[Byte] = {
     val cw = writer(name)
     if (field) cw.visitField(Opcodes.ACC_PRIVATE, "unused", "I", null, null).visitEnd()
+    cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "K", "I", null, null).visitEnd()
     staticIntMethod(cw, method) { mv =>
       val start = new Label
       mv.visitLabel(start)
       mv.visitLineNumber(line, start)
+      mv.visitFieldInsn(Opcodes.GETSTATIC, name, "K", "I")
+      mv.visitInsn(Opcodes.POP)
       mv.visitVarInsn(Opcodes.ILOAD, 0)
       mv.visitIntInsn(Opcodes.BIPUSH, factor)
       mv.visitInsn(Opcodes.IMUL)
@@ -89,6 +118,8 @@ object GeneratedBytecode {
     else {
       val mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "f", "(I)I", null, null)
       mv.visitCode()
+      mv.visitFieldInsn(Opcodes.GETSTATIC, name, "K", "I")
+      mv.visitInsn(Opcodes.POP)
       mv.visitVarInsn(Opcodes.ILOAD, 1)
       mv.visitIntInsn(Opcodes.BIPUSH, add)
       mv.visitInsn(Opcodes.IADD)

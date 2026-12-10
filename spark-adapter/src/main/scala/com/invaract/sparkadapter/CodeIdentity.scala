@@ -76,8 +76,7 @@ private[sparkadapter] object CodeIdentity {
 
   /** A JVM function object's identity, `jvm:<sha-256>`. */
   def ofJvmFunction(f: AnyRef): Option[String] =
-    if (f == null) None
-    else Try(new JvmWalk(f.getClass.getClassLoader).identity(f)).toOption.flatten.map(bytes => "jvm:" + sha256Hex(bytes))
+    Try(new JvmWalk(f.getClass.getClassLoader).identity(f)).toOption.flatten.map(bytes => "jvm:" + sha256Hex(bytes))
 
   /** A Python function's identity, `python:<sha-256>`, from the pickled command PySpark sends its workers. */
   def ofPython(udf: PythonUDF): Option[String] = Try {
@@ -122,6 +121,14 @@ private[sparkadapter] object CodeIdentity {
   private final class JvmWalk(loader: ClassLoader) {
     private var out = new Tokens
     private val classes = mutable.HashMap.empty[String, Option[ClassNode]]
+    // The loader of each class whose object the walk met: its bytes are read through it, not the walk's (an object
+    // captured from a plugin's or a notebook's loader).
+    private val loaders = mutable.HashMap.empty[String, ClassLoader]
+    private def met(c: Class[_]): String = {
+      val internalName = c.getName.replace('.', '/')
+      Option(c.getClassLoader).foreach(l => loaders.getOrElseUpdate(internalName, l))
+      internalName
+    }
     private val emitted = mutable.HashMap.empty[(String, String, String), Int]
     // Methods given an index and not yet written, in that order: written after what referred to them, so a long chain
     // of calls is a loop, not a recursion as deep as the chain.
@@ -151,21 +158,23 @@ private[sparkadapter] object CodeIdentity {
       findMethod(owner, name, desc) match {
         case None =>
           if (required) failed = true
-          out.token("no-code")
-        case Some((declaringOwner, m)) =>
+          out.token("not-found")
+        case Some((_, None)) => out.token("no-code") // abstract or native: declared, with no code to read
+        case Some((declaringOwner, Some(m))) =>
           out.int(m.access & (org.apache.xbean.asm9.Opcodes.ACC_STATIC | org.apache.xbean.asm9.Opcodes.ACC_SYNCHRONIZED))
           instructions(m, if (declaringOwner == owner) self else declaringOwner)
       }
     }
 
     private def classNode(internalName: String): Option[ClassNode] = classes.getOrElseUpdate(internalName, Try {
-      val stream = Option(loader).getOrElse(ClassLoader.getSystemClassLoader).getResourceAsStream(internalName + ".class")
-      if (stream == null) None
-      else try {
-        val node = new ClassNode
-        new ClassReader(stream).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES)
-        Some(node)
-      } finally stream.close()
+      val from = loaders.getOrElse(internalName, Option(loader).getOrElse(ClassLoader.getSystemClassLoader))
+      Option(from.getResourceAsStream(internalName + ".class")).map { stream =>
+        try {
+          val node = new ClassNode
+          new ClassReader(stream).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES)
+          node
+        } finally stream.close()
+      }
     }.toOption.flatten)
 
     /** A REPL's or notebook's line class (`$line14/$read$$iw`) without its number, which counts the session's cells. */
@@ -214,7 +223,7 @@ private[sparkadapter] object CodeIdentity {
           out.int(sl.getCapturedArgCount)
           (0 until sl.getCapturedArgCount).foreach(i => value(sl.getCapturedArg(i), depth = 1))
         case None =>
-          val internalName = f.getClass.getName.replace('.', '/')
+          val internalName = met(f.getClass)
           if (isLibrary(internalName)) {
             out.token("library-function")
             out.token(stable(internalName))
@@ -279,7 +288,7 @@ private[sparkadapter] object CodeIdentity {
       case o: AnyRef =>
         // Not data and not a function: what its class is and how it is built, never its state (a session, a logger, a
         // start time). The methods of it a function calls are followed from the function's own code.
-        val internalName = o.getClass.getName.replace('.', '/')
+        val internalName = met(o.getClass)
         out.token("object")
         if (isLibrary(internalName)) out.token(stable(internalName))
         else if (!backReference(o)) classCode(internalName, required = false, constructorsOnly = true)
@@ -343,15 +352,15 @@ private[sparkadapter] object CodeIdentity {
     private def signature(owner: String, name: String, desc: String, self: String): String =
       s"${stableOwner(owner, self)}.${if (isAnonymous(name)) "<anon>" else name}${normalizeDescriptor(desc, self)}"
 
-    /** The method `owner` declares, or inherits from its nearest superclass that declares it; with that class. */
-    private def findMethod(owner: String, name: String, desc: String): Option[(String, MethodNode)] = {
+    /** The method `owner` declares, or inherits from its nearest superclass that declares it; with that class, and its
+      * code (`None` for an abstract or native method). `None` when no class read declares it. */
+    private def findMethod(owner: String, name: String, desc: String): Option[(String, Option[MethodNode])] = {
       var current = owner
       var depth = 0
       while (current != null && depth < 16) {
         val node = classNode(current)
         node.flatMap(_.methods.asScala.find(m => m.name == name && m.desc == desc)) match {
-          case Some(m) if m.instructions != null && m.instructions.size > 0 => return Some((current, m))
-          case Some(_) => return None // abstract or native: no code
+          case Some(m) => return Some((current, Option(m).filter(_.instructions.size > 0)))
           case None    => current = node.map(_.superName).orNull
         }
         depth += 1

@@ -181,6 +181,39 @@ class PythonPicklesSpec extends AnyFunSuite {
     assert(PythonPickles.read(new Bytes().op('I').line("01").op('.').result) == PBool(true))
   }
 
+  test("a value that holds itself is read and searched once") {
+    // EMPTY_LIST, BINPUT 0, MARK, BINGET 0, APPENDS: a list that contains itself
+    val cyclic = new Bytes().op(']').op('q').op(0).op('(').op('h').op(0).op('e').op('.').result
+    val list = PythonPickles.read(cyclic).asInstanceOf[PList]
+    assert(list.items.head eq list)
+    assert(PythonPickles.canonical(cyclic).isRight)
+  }
+
+  test("a negative length is a truncated pickle") {
+    val reason = PythonPickles.canonical(new Bytes().op(0x8e).u64(-1L).op('.').result).left.getOrElse(fail("read"))
+    assert(reason.contains("truncated"), reason)
+  }
+
+  test("booleans and frozen sets are written apart from their opposites") {
+    assert(written(PBool(true)) != written(PBool(false)))
+    val set = new PSet(frozen = false); set.items += PInt(1)
+    val frozen = new PSet(frozen = true); frozen.items += PInt(1)
+    assert(written(set) != written(frozen))
+  }
+
+  test("only cloudpickle's own builtin type CodeType, called with its name, is a code object") {
+    val args = (0 until 16).map(i => PInt(i): Value)
+    val moved = (0 until 16).map(i => if (i == 12) PInt(99) else PInt(i): Value)
+    def same(callable: Value) = written(codeCall(callable, args)) == written(codeCall(callable, moved))
+    assert(!same(new PCall(PGlobal("cloudpickle", "_builtin_type"), PStr("CodeType"))), "its name not in a tuple")
+    assert(!same(codeCall(PGlobal("cloudpickle", "other"), Seq(PStr("CodeType")))), "another callable")
+    assert(same(codeCall(PGlobal("cloudpickle", "_builtin_type"), Seq(PStr("CodeType")))))
+    val tracked = Seq(PStr("0123456789abcdef0123456789abcdef"))
+    val other = Seq(PStr("fedcba9876543210fedcba9876543210"))
+    val nested = codeCall(PGlobal("m", "_make_skeleton_class"), Nil)
+    assert(written(codeCall(nested, tracked)) != written(codeCall(nested, other)), "a call whose callable is not a global is not tracked")
+  }
+
   test("a broadcast is found wherever it is held: in a list, a dict, a set, a call's state") {
     val broadcast = new PCall(PGlobal("pyspark.broadcast", "_from_id"), new PTuple(Vector(PInt(1))))
     def tuple(v: Value) = new PTuple(Vector(new PCall(PGlobal("m", "f"), new PTuple(Vector.empty)), v))
