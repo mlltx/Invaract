@@ -21,9 +21,12 @@ object TagSchema {
   private def r(repeated: String, fixed: String*): TagSchema = TagSchema(fixed.toList, Some(repeated))
 
   /** Every tag `Canonicalizer`, `LiteralEncoding` and `TransformationFingerprinter` write. `ManifestPrinterSpec` fails
-    * when one is missing, so a new tag cannot reach a report unnamed. */
-  val All: Map[String, TagSchema] = Map(
-    // plans
+    * when one is missing, so a new tag cannot reach a report unnamed. In parts, each in an object of its own: one
+    * table is a constructor too large for the JVM once mutation testing has instrumented it. */
+  lazy val All: Map[String, TagSchema] = Plans.All ++ Expressions.All ++ Others.All
+
+  private object Plans {
+    val All: Map[String, TagSchema] = Map(
     "Read" -> s("dataset", "catalog"),
     "Write" -> s("dataset", "input", "format", "save mode", "catalog"),
     "Project" -> r("column", "input"),
@@ -50,8 +53,12 @@ object TagSchema {
     "NotApplicable" -> s(),
     "Unconditional" -> s(),
     "Conditional" -> r("branch"),
-    "UpdatedColumns" -> r("column"),
-    // expressions
+    "UpdatedColumns" -> r("column")
+    )
+  }
+
+  private object Expressions {
+    val All: Map[String, TagSchema] = Map(
     "NamedExpr" -> s("name", "value"),
     "ColumnReference" -> s("column"),
     "ColumnRef" -> s("name", "dataset"),
@@ -74,7 +81,12 @@ object TagSchema {
     "Field" -> s("name", "value"),
     "SortOrder" -> s("value", "ascending", "nulls first"),
     "Option" -> s("value"),
-    "NoExpression" -> s(),
+    "NoExpression" -> s()
+    )
+  }
+
+  private object Others {
+    val All: Map[String, TagSchema] = Map(
     // literals
     "Literal" -> s("value", "type"),
     "Int" -> s("digits"), "Decimal" -> s("unscaled", "scale"), "Double" -> s("bits"), "Float" -> s("bits"),
@@ -87,7 +99,8 @@ object TagSchema {
     "AggregationDetail" -> s("function", "distinct"),
     "Combined" -> s("expression", "lineage"),
     "Configuration" -> r("setting")
-  )
+    )
+  }
 
   def of(tag: String): TagSchema = All.getOrElse(tag, TagSchema(Nil, Some("field")))
 
@@ -122,76 +135,106 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
     case Some(n) if depth > MaxDepth => "…"
     case Some(ManifestNode(None, _, display)) => display.getOrElse("<hidden>")
     case Some(ManifestNode(Some(tag), children, _)) =>
-      def c(i: Int): String = children.lift(i).map(go(_, depth + 1)).getOrElse("?")
-      def all(from: Int, sep: String = ", "): String = children.drop(from).map(go(_, depth + 1)).mkString(sep)
-      def opt(i: Int): Option[String] = children.lift(i).flatMap(manifest.node).flatMap(o => o.children.headOption.map(go(_, depth + 1)))
-      def l(i: Int): String = children.lift(i).map(leaf).getOrElse("?")
-      tag match {
-        case "Literal" => literal(children)
-        case "ColumnReference" => c(0)
+      // three dispatchers rather than one: a single match over every tag is a method too large for the JVM once
+      // mutation testing has instrumented it
+      expression(tag, children, depth).orElse(part(tag, children, depth)).orElse(plan(tag, children, depth))
+        .getOrElse(s"$tag(${new At(children, depth).all(0)})")
+  }
+
+  /** A node's children, rendered one level down. */
+  private final class At(children: List[String], depth: Int) {
+    def c(i: Int): String = children.lift(i).map(go(_, depth + 1)).getOrElse("?")
+    def all(from: Int, sep: String = ", "): String = children.drop(from).map(go(_, depth + 1)).mkString(sep)
+    def opt(i: Int): Option[String] = children.lift(i).flatMap(manifest.node).flatMap(o => o.children.headOption.map(go(_, depth + 1)))
+    def l(i: Int): String = children.lift(i).map(leaf).getOrElse("?")
+  }
+
+  private def expression(tag: String, children: List[String], depth: Int): Option[String] = {
+    val at = new At(children, depth)
+    import at._
+    tag match {
+        case "Literal" => Some(literal(children))
+        case "ColumnReference" => Some(c(0))
         case "ColumnRef" =>
           val name = l(0)
-          opt(1).map(q => manifest.sources.get(q).map(qualifierName).getOrElse(q)).fold(name)(q => s"$q.$name")
-        case "Alias" => s"${c(1)} AS ${l(0)}"
-        case "Cast" => s"CAST(${c(0)} AS ${l(1)})"
-        case "Arithmetic" => children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} ")
-        case "Comparison" => s"${grouped(children(1), depth)} ${l(0)} ${grouped(children(2), depth)}"
+          Some(opt(1).map(q => manifest.sources.get(q).map(qualifierName).getOrElse(q)).fold(name)(q => s"$q.$name"))
+        case "Alias" => Some(s"${c(1)} AS ${l(0)}")
+        case "Cast" => Some(s"CAST(${c(0)} AS ${l(1)})")
+        case "Arithmetic" => Some(children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} "))
+        case "Comparison" => Some(s"${grouped(children(1), depth)} ${l(0)} ${grouped(children(2), depth)}")
         case "BooleanExpr" if l(0) == "NOT" =>
           val inner = c(1)
-          if (manifest.node(children(1)).flatMap(_.tag).exists(t => t == "Comparison" || t == "BooleanExpr")) s"NOT ($inner)" else s"NOT $inner"
-        case "BooleanExpr" => children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} ")
-        case "Branch" => s"WHEN ${c(0)} THEN ${c(1)}"
-        case "Else" => opt(0).fold("")(e => s"ELSE $e")
+          Some(if (manifest.node(children(1)).flatMap(_.tag).exists(t => t == "Comparison" || t == "BooleanExpr")) s"NOT ($inner)" else s"NOT $inner")
+        case "BooleanExpr" => Some(children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} "))
+        case "Branch" => Some(s"WHEN ${c(0)} THEN ${c(1)}")
+        case "Else" => Some(opt(0).fold("")(e => s"ELSE $e"))
         case "Conditional" if children.lastOption.flatMap(manifest.node).exists(_.tag.contains("Else")) =>
-          ("CASE" :: children.map(go(_, depth + 1)).filter(_.nonEmpty) ::: List("END")).mkString(" ")
-        case "Conditional" => s"DELETE WHERE ${c(0)}"
-        case "Function" => function(l(0), children.drop(1), depth)
+          Some(("CASE" :: children.map(go(_, depth + 1)).filter(_.nonEmpty) ::: List("END")).mkString(" "))
+        case "Conditional" => Some(s"DELETE WHERE ${c(0)}")
+        case "Function" => Some(function(l(0), children.drop(1), depth))
         case "UDF" =>
           val name = opt(0).getOrElse("<anonymous>")
           val code = children.lift(2).flatMap(manifest.node).flatMap(_.children.headOption).map(h => s" [code ${abbreviate(leaf(h))}]").getOrElse("")
-          s"$name(${children.lift(1).map(go(_, depth + 1)).getOrElse("")})$code"
+          Some(s"$name(${children.lift(1).map(go(_, depth + 1)).getOrElse("")})$code")
         // a set's members are stored in hash order; a person reads them in alphabetical order
-        case t if TagSchema.SetLike(t) => children.map(go(_, depth + 1)).sorted.mkString(", ")
+        case t if TagSchema.SetLike(t) => Some(children.map(go(_, depth + 1)).sorted.mkString(", "))
         case "Args" | "Children" | "Projection" | "Namespace" | "Outputs" | "OrderBy" =>
-          all(0)
-        case "Code" => abbreviate(l(0))
-        case "AggregateCall" => s"${l(0)}(${if (l(1) == "true") "DISTINCT " else ""}${c(2)})"
-        case "UnknownExpression" => s"${l(0)}(${c(1)})"
-        case "StructField" => s"${c(0)}.${l(1)}"
-        case "StructConstruct" => s"STRUCT(${all(0)})"
-        case "Field" => s"${l(0)}: ${c(1)}"
-        case "SortOrder" => s"${c(0)} ${if (l(1) == "true") "ASC" else "DESC"}${if (l(2) == "true") " NULLS FIRST" else ""}"
-        case "Option" => children.headOption.map(go(_, depth + 1)).getOrElse("none")
-        case "NamedExpr" => s"${l(0)} = ${c(1)}"
-        case "NoExpression" => "(no expression)"
-        case "Combined" => c(0)
+          Some(all(0))
+        case "Code" => Some(abbreviate(l(0)))
+        case "AggregateCall" => Some(s"${l(0)}(${if (l(1) == "true") "DISTINCT " else ""}${c(2)})")
+        case "UnknownExpression" => Some(s"${l(0)}(${c(1)})")
+        case "StructField" => Some(s"${c(0)}.${l(1)}")
+        case "StructConstruct" => Some(s"STRUCT(${all(0)})")
+        case "Field" => Some(s"${l(0)}: ${c(1)}")
+        case _ => None
+    }
+  }
+
+  /** What a column is made of besides its expression: its lineage, an ordering, a named value. */
+  private def part(tag: String, children: List[String], depth: Int): Option[String] = {
+    val at = new At(children, depth)
+    import at._
+    tag match {
+        case "SortOrder" => Some(s"${c(0)} ${if (l(1) == "true") "ASC" else "DESC"}${if (l(2) == "true") " NULLS FIRST" else ""}")
+        case "Option" => Some(children.headOption.map(go(_, depth + 1)).getOrElse("none"))
+        case "NamedExpr" => Some(s"${l(0)} = ${c(1)}")
+        case "NoExpression" => Some("(no expression)")
+        case "Combined" => Some(c(0))
         case "ColumnLineage" =>
           val aggregated = children.lift(2).map(go(_, depth + 1)).filter(_.nonEmpty).fold("")(a => s", aggregated by $a")
-          s"from ${children.lift(0).map(go(_, depth + 1)).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase}$aggregated)"
-        case "AggregationDetail" => s"${l(0)}${if (l(1) == "true") " DISTINCT" else ""}"
-        case "Read" => s"read ${short(readName(children.headOption))}"
+          Some(s"from ${children.lift(0).map(go(_, depth + 1)).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase}$aggregated)")
+        case "AggregationDetail" => Some(s"${l(0)}${if (l(1) == "true") " DISTINCT" else ""}")
+        case _ => None
+    }
+  }
+
+  private def plan(tag: String, children: List[String], depth: Int): Option[String] = {
+    val at = new At(children, depth)
+    import at._
+    tag match {
+        case "Read" => Some(s"read ${short(readName(children.headOption))}")
         case "Write" =>
           val location = l(0)
-          List(Some(if (location.isEmpty) "write" else s"write ${short(location)}"), opt(2).map(f => s"as $f"), opt(3).map(m => s"($m)")).flatten.mkString(" ")
-        case "Project" => s"SELECT ${names(children.drop(1))}"
-        case "Filter" => s"WHERE ${c(1)}"
-        case "Join" => s"${l(2).toUpperCase.replace("LEFTOUTER", "LEFT OUTER").replace("RIGHTOUTER", "RIGHT OUTER").replace("FULLOUTER", "FULL OUTER")} JOIN${opt(3).fold("")(cond => s" ON $cond")}"
-        case "Aggregate" => s"GROUP BY ${c(1)}"
-        case "Union" => s"UNION of ${children.size} inputs"
-        case "Sort" => s"ORDER BY ${all(1)}"
-        case "Limit" => s"LIMIT ${l(1)}${if (l(2) != "0") s" OFFSET ${l(2)}" else ""}"
-        case "Window" => s"WINDOW PARTITION BY ${c(1)} ORDER BY ${c(2)}"
-        case "Generate" => s"${if (l(3) == "true") "OUTER " else ""}GENERATE ${c(1)} AS (${c(2)})"
-        case "Expand" => s"EXPAND into (${c(2)})"
-        case "UnknownPlan" => s"${l(0)} (not translated)"
-        case "Transformation" => c(0)
+          Some(List(Some(if (location.isEmpty) "write" else s"write ${short(location)}"), opt(2).map(f => s"as $f"), opt(3).map(m => s"($m)")).flatten.mkString(" "))
+        case "Project" => Some(s"SELECT ${names(children.drop(1))}")
+        case "Filter" => Some(s"WHERE ${c(1)}")
+        case "Join" => Some(s"${l(2).toUpperCase.replace("LEFTOUTER", "LEFT OUTER").replace("RIGHTOUTER", "RIGHT OUTER").replace("FULLOUTER", "FULL OUTER")} JOIN${opt(3).fold("")(cond => s" ON $cond")}")
+        case "Aggregate" => Some(s"GROUP BY ${c(1)}")
+        case "Union" => Some(s"UNION of ${children.size} inputs")
+        case "Sort" => Some(s"ORDER BY ${all(1)}")
+        case "Limit" => Some(s"LIMIT ${l(1)}${if (l(2) != "0") s" OFFSET ${l(2)}" else ""}")
+        case "Window" => Some(s"WINDOW PARTITION BY ${c(1)} ORDER BY ${c(2)}")
+        case "Generate" => Some(s"${if (l(3) == "true") "OUTER " else ""}GENERATE ${c(1)} AS (${c(2)})")
+        case "Expand" => Some(s"EXPAND into (${c(2)})")
+        case "UnknownPlan" => Some(s"${l(0)} (not translated)")
+        case "Transformation" => Some(c(0))
         case "RowMutation" =>
-          List(opt(0).map(m => s"MERGE ON $m"), children.lift(1).map(go(_, depth + 1)).filter(_.nonEmpty), children.lift(2).map(go(_, depth + 1)).filter(_.nonEmpty).map(u => s"UPDATE $u")).flatten.mkString("; ")
-        case "NotApplicable" => ""
-        case "Unconditional" => "DELETE every row"
-        case "CatalogIdentity" => children.flatMap(h => manifest.node(h).flatMap(_.children.headOption.map(go(_, depth + 1)))).mkString(".")
-        case other => s"$other(${all(0)})"
-      }
+          Some(List(opt(0).map(m => s"MERGE ON $m"), children.lift(1).map(go(_, depth + 1)).filter(_.nonEmpty), children.lift(2).map(go(_, depth + 1)).filter(_.nonEmpty).map(u => s"UPDATE $u")).flatten.mkString("; "))
+        case "NotApplicable" => Some("")
+        case "Unconditional" => Some("DELETE every row")
+        case "CatalogIdentity" => Some(children.flatMap(h => manifest.node(h).flatMap(_.children.headOption.map(go(_, depth + 1)))).mkString("."))
+        case _ => None
+    }
   }
 
   /** A sub-expression, in parentheses when it is itself an operator expression. */
