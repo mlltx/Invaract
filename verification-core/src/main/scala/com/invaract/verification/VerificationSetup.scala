@@ -150,10 +150,13 @@ object VerificationSetup {
     */
   def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions = {
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
+    // The caller's own choice of literal policy wins; a manifest asked for either way turns fingerprinting on.
+    val manifest = options.fingerprintManifest.orElse(config.get(InvaractConf.FingerprintManifest).flatMap(com.invaract.fingerprint.LiteralPolicy.parse))
     options.copy(
       rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
       rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
-      computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
+      computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint) || manifest.isDefined,
+      fingerprintManifest = manifest,
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality)

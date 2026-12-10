@@ -189,6 +189,18 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     InvaractConf.RuntimeDataQuality -> ((o: VerificationOptions) => o.runtimeDataQuality)
   )
 
+  test("resolveVerificationOptions: fingerprintManifest names the literal policy and turns fingerprinting on; the caller's own choice wins") {
+    import com.invaract.fingerprint.LiteralPolicy
+    def resolve(options: VerificationOptions, value: String) =
+      VerificationSetup.resolveVerificationOptions(options, ConfigSource.fromMap(Map(InvaractConf.FingerprintManifest -> value)))
+    assert(resolve(VerificationOptions(), "true") == VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(LiteralPolicy.Numeric)))
+    assert(resolve(VerificationOptions(), "all").fingerprintManifest.contains(LiteralPolicy.All))
+    assert(resolve(VerificationOptions(), "none").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
+    assert(resolve(VerificationOptions(), "false") == VerificationOptions(), "off: no manifest, and no fingerprint because of it")
+    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.NoLiterals)), "all").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
+    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").computeFingerprint, "asked for in code: fingerprinting on")
+  }
+
   test("resolveVerificationOptions: nothing configured leaves the caller's options exactly as passed") {
     assert(VerificationSetup.resolveVerificationOptions(VerificationOptions(), ConfigSource.empty) == VerificationOptions())
     val custom = VerificationOptions(rejectUndeclaredFields = true, computeFingerprint = true)

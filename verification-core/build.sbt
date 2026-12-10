@@ -186,7 +186,8 @@ mimaBinaryIssueFilters ++= Seq(
   // Deliberate break, runtime data quality (capability check.runtimeDataQuality): VerificationOptions gained a trailing
   // `runtimeDataQuality` flag and CheckedWrite a trailing `dataChecks` (what the adapter found in the written data). A new
   // case class field changes `apply`/`copy`/the constructor and `unapply`'s tuple. Nothing has been released and no
-  // consumers exist outside this repository; these are the lines MiMa's output suggests for such a change.
+  // consumers exist outside this repository; these are the lines MiMa's output suggests for such a change. The same
+  // lines cover VerificationOptions' later trailing `fingerprintManifest` (docs/FINGERPRINT_CHANGE_REPORTS.md).
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.apply"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.this"),
