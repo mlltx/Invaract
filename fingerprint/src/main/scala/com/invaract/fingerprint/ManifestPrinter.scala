@@ -21,11 +21,13 @@ object TagSchema {
   private def r(repeated: String, fixed: String*): TagSchema = TagSchema(fixed.toList, Some(repeated))
 
   /** Every tag `Canonicalizer`, `LiteralEncoding` and `TransformationFingerprinter` write. `ManifestPrinterSpec` fails
-    * when one is missing, so a new tag cannot reach a report unnamed. In parts, each in an object of its own: one
-    * table is a constructor too large for the JVM once mutation testing has instrumented it. */
+    * when one is missing, so a new tag cannot reach a report unnamed. Its strings are labels for a person, the one
+    * kind of mutant (`StringLiteral`) the parts suppress: with each label a mutant, a table is a constructor too
+    * large for the JVM to load, even in parts, and the tag names in it are held by `ManifestPrinterSpec` instead. */
   lazy val All: Map[String, TagSchema] = Plans.All ++ Expressions.All ++ Others.All
 
   private object Plans {
+    @SuppressWarnings(Array("stryker4s.mutation.StringLiteral")) // see `All`
     val All: Map[String, TagSchema] = Map(
     "Read" -> s("dataset", "catalog"),
     "Write" -> s("dataset", "input", "format", "save mode", "catalog"),
@@ -58,6 +60,7 @@ object TagSchema {
   }
 
   private object Expressions {
+    @SuppressWarnings(Array("stryker4s.mutation.StringLiteral")) // see `All`
     val All: Map[String, TagSchema] = Map(
     "NamedExpr" -> s("name", "value"),
     "ColumnReference" -> s("column"),
@@ -86,6 +89,7 @@ object TagSchema {
   }
 
   private object Others {
+    @SuppressWarnings(Array("stryker4s.mutation.StringLiteral")) // see `All`
     val All: Map[String, TagSchema] = Map(
     // literals
     "Literal" -> s("value", "type"),
