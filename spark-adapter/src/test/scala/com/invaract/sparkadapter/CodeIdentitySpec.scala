@@ -246,16 +246,38 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(id(capturing(StructField("a", IntegerType))) != id(capturing(StructField("b", IntegerType))))
   }
 
-  test("the identities of generated classes are the pinned ones: how a function is read is part of the fingerprint's rules") {
+  // The real lambdas pinned here are this spec's own: their identities follow the Scala compiler the build pins, so a
+  // compiler upgrade that compiles them differently moves them (as section 18 says it can move any function's).
+  test("the identities of generated classes and of this spec's own functions are the pinned ones: how a function is read is part of the fingerprint's rules") {
+    val inc = (x: Int) => x + 1
+    val dec = (x: Int) => x - 1
+    val holder = new CodeIdentityHolder(1)
     val actual = Map(
       "caller" -> classId(new Serving(Map("gen/Udf" -> caller("gen/Udf", "gen/Helper"), "gen/Helper" -> helper("gen/Helper", 2))), "gen/Udf"),
       "recursive" -> classId(new Serving(Map("gen/R" -> recursive("gen/R", "a"))), "gen/R"),
-      "inherited" -> classId(new Serving(Map("gen/Child" -> subclass("gen/Child", "gen/Base"), "gen/Base" -> GeneratedBytecode.base("gen/Base", 1))), "gen/Child")
+      "inherited" -> classId(new Serving(Map("gen/Child" -> subclass("gen/Child", "gen/Base"), "gen/Base" -> GeneratedBytecode.base("gen/Base", 1))), "gen/Child"),
+      "inherited-abstract" -> classId(new Serving(Map("gen/Child" -> subclass("gen/Child", "gen/Base"),
+        "gen/Base" -> GeneratedBytecode.base("gen/Base", 1, abstractF = true))), "gen/Child"),
+      "method-order" -> classId(new Serving(Map("gen/Two" -> twoMethods("gen/Two"))), "gen/Two"),
+      "wrapper" -> CodeIdentity.ofJvmFunction(inc.andThen(dec)),
+      "library-object" -> CodeIdentity.ofJvmFunction(implicitly[Int =:= Int]),
+      "nested-lambda" -> CodeIdentity.ofJvmFunction((xs: Seq[Int]) => xs.map(_ + 1)),
+      "seen-twice" -> CodeIdentity.ofJvmFunction(capturing((inc, inc))),
+      "options" -> CodeIdentity.ofJvmFunction(capturing((None, Some(1)))),
+      "objects" -> CodeIdentity.ofJvmFunction(capturing((holder, holder, new java.util.Random(1))))
     ).map { case (k, v) => k -> v.getOrElse("none") }
     assert(actual == Map(
-      "caller" -> "jvm:120b9bee420076b08e925dca1e67ded17c658c629d089e9db43cc47c8f98b34c",
+      "caller" -> "jvm:bd72406ca1bcd6ffa853d835a66de7c88b0f1ec2353f3bc0b8798de304cefab4",
       "recursive" -> "jvm:3a4cbe66226f2085c209359cf7ff594c57b0f4e849a6b5722b99652f494a9e47",
-      "inherited" -> "jvm:85d0f25e3c5a3adfcd1f09c668ffeb4be5a79f27267e1f8a7e8314058785e545"),
+      "inherited" -> "jvm:954a2be1b2b62c3a0740e78a35e94837033e6a639dc8c47eea6d2adb3b54141f",
+      "inherited-abstract" -> "jvm:1b8b61d81b5cc8dfe8c15c6b116b7b60499504f699f35f5a4dd2b2b74f9a4ce9",
+      "method-order" -> "jvm:5b49472516f0d2f52178e610c018919d6f75bbededef40723a6d9eb217f64efe",
+      "wrapper" -> "jvm:f225f17989580e4dfc6abe0544dcaa6826ccc36025a6cffe122996608705f58d",
+      "library-object" -> "jvm:6aa2260bdda2bed5328f4e06514fbf98e448db7643fcf6824ae0fd397ba77f30",
+      "nested-lambda" -> "jvm:394cf37d3bea5874df8e3d95f885b7e77df1f3e3e9e2bd586b48f5fdda533678",
+      "seen-twice" -> "jvm:8cabc6f606200e1e80de381c0fdcbf1092842b706fd67227c611e5b8e890f27e",
+      "options" -> "jvm:2d617de4ad7726b6bc3a30334aad5eaff224bdbaa6ccf646b6cf6df6f803c88f",
+      "objects" -> "jvm:d58cb1ae4ac9d7e2ff09fb6c0efad8be15a7cfb8039e223e8f90e0eed2b16d3e"),
       "how a function is read changed: bump FingerprintHasher.CurrentVersion and pin " + actual)
   }
 
@@ -265,6 +287,38 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
       CodeIdentity.ofUdf(HiveTestUdf(CodeIdentityHiveWrapper("com.invaract.sparkadapter.CodeIdentityTransient"))))
     assert(CodeIdentity.ofUdf(HiveTestUdf(CodeIdentityHiveWrapper("com.acme.NoSuchUdf"))).isEmpty)
     assert(CodeIdentity.ofClass("com/invaract/sparkadapter/CodeIdentityHolder", null).isDefined, "no loader: the system's")
+  }
+
+  test("a function whose own code cannot be read has no identity: a lambda that is not serializable") {
+    val notSerializable: java.util.function.IntUnaryOperator = (x: Int) => x + 1
+    assert(CodeIdentity.ofJvmFunction(notSerializable).isEmpty)
+    assert(CodeIdentity.ofJvmFunction(capturing(notSerializable)).isEmpty, "captured, it is a function whose code is unknown")
+  }
+
+  test("a captured Java function object counts by its code, not as a mere object") {
+    val twice = new UDF1[Int, Int] { override def call(x: Int): Int = x * 2 }
+    val thrice = new UDF1[Int, Int] { override def call(x: Int): Int = x * 3 }
+    assert(id(capturing(twice)) != id(capturing(thrice)))
+  }
+
+  test("a captured value's containers are read to depth six; a number counts at any depth it is reached") {
+    def nestWith(n: Int, leaf: Int): Any = if (n == 0) leaf else Seq(nestWith(n - 1, leaf))
+    assert(id(capturing(nestWith(6, 1))) != id(capturing(nestWith(6, 2))), "six sequences deep, the number is reached")
+    assert(id(capturing(nestWith(7, 1))) == id(capturing(nestWith(7, 2))), "the seventh sequence is past the bound")
+  }
+
+  test("a captured object no loader serves the code of still counts, by its name; only its constructors count") {
+    def instance(value: Int, served: Boolean) =
+      new Serving(Map("gen/Plain" -> plain("gen/Plain", value)), served).loadClass("gen.Plain").getConstructor().newInstance().asInstanceOf[AnyRef]
+    assert(CodeIdentity.ofJvmFunction(capturing(instance(1, served = false))).isDefined)
+    assert(id(capturing(instance(1, served = true))) == id(capturing(instance(2, served = true))), "a method that is not a constructor")
+    assert(id(capturing(instance(1, served = true))) != id(capturing(instance(1, served = false))), "read, or named")
+  }
+
+  test("a library's own code is never read, even when a loader serves it") {
+    def loader(factor: Int) = new Serving(Map("gen/Udf" -> caller("gen/Udf", "kotlin/Helper"), "kotlin/Helper" -> helper("kotlin/Helper", factor)))
+    assert(classId(loader(2), "gen/Udf") == classId(loader(3), "gen/Udf"))
+    assert(CodeIdentity.ofClass("java/lang/Object", null).isDefined, "a class with no superclass")
   }
 
   test("which classes are a library's") {

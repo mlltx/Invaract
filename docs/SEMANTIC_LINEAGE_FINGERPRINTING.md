@@ -1862,7 +1862,14 @@ Dataset operations in real plans, classes generated with ASM for helper edits, i
 numbers, REPL line classes, the method bound), `PythonPicklesSpec` (every pickle protocol's opcodes, the canonical form's
 rules, real cloudpickle fixtures, a `PythonUDF` through translation), `CodeFingerprintSpec` and `GoldenFingerprintSpec`
 (the level itself), `ContractEnforcementRuleSpec` and `DryRunReporterSpec` (published end to end from real writes), and
-the explanation, schema and facet specs in verification-core. Also run once by hand on real PySpark 3.5.9 (Python 3.11):
+the explanation, schema and facet specs in verification-core. `CodeIdentitySpec` and `PythonPicklesSpec` pin real
+identities (generated classes, the spec's own functions, real pickles): how a function is read is part of the
+fingerprint's rules, so a change that moves one is a new `FingerprintHasher.CurrentVersion`. Scoped Stryker4s on
+`CodeIdentity` and `PythonPickles`, against those two specs alone (a lower bound for the whole suite): 91.18%. The
+survivors are equivalent or defensive: the method bound's `>=` written `==` (the count grows by one), the superclass
+walk's bounds, how an owner is written inside a method of another application class or a superclass (no assertion
+reads it but the pins, which none of them reach), a lambda whose implementing method its own loader does not declare
+(a loader that serves other bytes than it loaded), and pickle reads only a stream's last bytes reach. Also run once by hand on real PySpark 3.5.9 (Python 3.11):
 a job with a Python UDF and a pandas UDF, attached through `spark.plugins` in dry-run mode, run from one path, from a
 YARN-like container path with its script 25 lines further down, and again in a new process, published the same
 `code` and the same two identities each time; with the Python UDF's body edited, its identity and `code` moved, the
