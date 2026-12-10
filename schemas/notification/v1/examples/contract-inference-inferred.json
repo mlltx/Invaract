@@ -27,17 +27,17 @@
     "outputs": {
       "id": {
         "expression": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "e982422168898ab217602f9c8dde696ecd2d02fa68459cf564553a989c2804b3"
         },
         "lineage": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "149ab4a87e7255d5367060dcfd50006cce65bc659844a30314436728eb8f9654"
         },
         "combined": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "23971cc1afa110677761b3392dac26271c1e0ed10981e1bb17600e42da50408d"
         },
@@ -45,17 +45,17 @@
       },
       "doubled": {
         "expression": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "92be5bbec230866d0eddc862dab29b1463840ecf0a58155e09c4f61dceeb3427"
         },
         "lineage": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "ab2fc076f43cc9f94ae89da61993c00ed292397e8dbff980cd0baf876db1a819"
         },
         "combined": {
-          "version": 5,
+          "version": 6,
           "algorithm": "SHA-256",
           "value": "bbdaa4d3e4a6d0cc0ba6586c925b12d07bb75f745fbb0249e71e694411d95c0b"
         },
@@ -64,20 +64,20 @@
     },
     "rowMutation": null,
     "logic": {
-      "version": 5,
+      "version": 6,
       "algorithm": "SHA-256",
       "value": "d43f6093b49ce3cd32f010faa97c71f7b5fede20be9895833a8142b43ecbc955"
     },
-    "version": 5,
+    "version": 6,
     "inputs": {
       "/tmp/invaract-example/data#0": {
-        "version": 5,
+        "version": 6,
         "algorithm": "SHA-256",
         "value": "d189604be236a36f539cfc207619b6cd3a8134337f4b82500f0a2391346998e3"
       }
     },
     "configuration": {
-      "version": 5,
+      "version": 6,
       "algorithm": "SHA-256",
       "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d",
       "settings": [
@@ -85,7 +85,7 @@
       ]
     },
     "overall": {
-      "version": 5,
+      "version": 6,
       "algorithm": "SHA-256",
       "value": "8ee749fada7d552686aff5e8f2862e29102dc82d1c52e6b190c311bc9ea44ed8"
     }

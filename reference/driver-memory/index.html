@@ -1,0 +1,315 @@
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Driver Memory | Invaract</title><link rel="canonical" href="https://mlltx.github.io/Invaract/reference/driver-memory/"/><link rel="sitemap" href="/Invaract/sitemap-index.xml"/><link rel="shortcut icon" href="/Invaract/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.13"/><meta name="generator" content="Starlight v0.43.1"/><meta property="og:title" content="Driver Memory"/><meta property="og:type" content="article"/><meta property="og:url" content="https://mlltx.github.io/Invaract/reference/driver-memory/"/><meta property="og:locale" content="en"/><meta property="og:description" content="How much memory a Spark driver needs with Invaract attached, beside running with no lineage tool, openlineage-spark, Spline and DataHub's agent, measured on real Spark jobs."/><meta property="og:site_name" content="Invaract"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="How much memory a Spark driver needs with Invaract attached, beside running with no lineage tool, openlineage-spark, Spline and DataHub's agent, measured on real Spark jobs."/><script>
+	(() => {
+		const storedTheme =
+			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
+		const theme =
+			storedTheme ||
+			(window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script><link rel="stylesheet" href="/Invaract/_astro/print.C9eyqPGL.css" media="print"><link rel="stylesheet" href="/Invaract/_astro/common.D94KL_TM.css"><style>@layer starlight.components.icon{svg[data-astro-cid-hkc32dio]{color:var(--sl-icon-color);font-size:var(--sl-icon-size,1em);width:1em;height:1em;overflow:visible}}
+</style><script type="module" src="/Invaract/_astro/page.cNngjUgL.js"></script></head><body data-astro-cid-g5ptsecz><a class="sl-skip-link" href="#_top" data-astro-cid-qb7clj6f>Skip to content</a><div class="page sl-flex" data-astro-cid-yntsjkba><header class="header" data-astro-cid-yntsjkba><div class="header" data-astro-cid-by6fddyj><div class="title-wrapper sl-flex" data-astro-cid-by6fddyj><a href="/Invaract/" class="site-title sl-flex" data-astro-cid-6rvad3va><img class="light:sl-hidden print:hidden" alt="Invaract" src="/Invaract/_astro/invaract-mark-dark.CfNniTgz.svg" width="64" height="64" data-astro-cid-6rvad3va><img class="dark:sl-hidden print:block" alt="Invaract" src="/Invaract/_astro/invaract-mark-light.CEuTWweK.svg" width="64" height="64" data-astro-cid-6rvad3va><span translate="no" data-astro-cid-6rvad3va>Invaract</span></a></div><div class="sl-flex print:hidden" data-astro-cid-by6fddyj><site-search data-translations="{&quot;placeholder&quot;:&quot;Search&quot;}" data-astro-cid-b5kgnn7o="true"><button data-open-modal disabled aria-label="Search" aria-keyshortcuts="Control+K" data-astro-cid-b5kgnn7o><svg data-astro-cid-b5kgnn7o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z"/></svg><span class="sl-hidden md:sl-block" aria-hidden="true" data-astro-cid-b5kgnn7o>Search</span><kbd class="sl-hidden md:sl-flex" style="display: none" data-astro-cid-b5kgnn7o><kbd data-astro-cid-b5kgnn7o>Ctrl</kbd><kbd data-astro-cid-b5kgnn7o>K</kbd></kbd></button><dialog style="padding: 0" aria-label="Search" data-astro-cid-b5kgnn7o><div class="dialog-frame sl-flex" data-astro-cid-b5kgnn7o><button data-close-modal class="sl-flex md:sl-hidden" data-astro-cid-b5kgnn7o>Cancel</button><div class="search-container" data-astro-cid-b5kgnn7o><div id="starlight__search" data-astro-cid-b5kgnn7o></div></div></div></dialog></site-search><script>
+	(() => {
+		const openBtn = document.querySelector('button[data-open-modal]');
+		const shortcut = openBtn?.querySelector('kbd');
+		if (!openBtn || !(shortcut instanceof HTMLElement)) return;
+		const platformKey = shortcut.querySelector('kbd');
+		if (platformKey && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform)) {
+			platformKey.textContent = '⌘';
+			openBtn.setAttribute('aria-keyshortcuts', 'Meta+K');
+		}
+		shortcut.style.display = '';
+	})();
+</script><script type="module" src="/Invaract/_astro/Search.astro_astro_type_script_index_0_lang.jelyaufB.js"></script></div><div class="sl-hidden md:sl-flex print:hidden right-group" data-astro-cid-by6fddyj><div class="sl-flex social-icons" data-astro-cid-by6fddyj><a href="https://github.com/mlltx/Invaract" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script><script type="module">var e=`starlight-theme`,t=e=>e===`auto`||e===`dark`||e===`light`?e:`auto`,n=()=>t(typeof localStorage<`u`&&localStorage.getItem(e));function r(t){typeof localStorage<`u`&&localStorage.setItem(e,t===`light`||t===`dark`?t:``)}var i=()=>matchMedia(`(prefers-color-scheme: light)`).matches?`light`:`dark`;function a(e){document.querySelectorAll(`starlight-theme-select select`).forEach(t=>{t.value=e}),document.documentElement.dataset.theme=e===`auto`?i():e,r(e)}matchMedia(`(prefers-color-scheme: light)`).addEventListener(`change`,()=>{n()===`auto`&&a(`auto`)});var o=class extends HTMLElement{constructor(){super(),a(n()),this.querySelector(`select`)?.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&a(t(e.currentTarget.value))})}};customElements.define(`starlight-theme-select`,o);</script><script type="module">var e=class extends HTMLElement{constructor(){super();let e=this.querySelector(`select`);e&&(e.addEventListener(`change`,e=>{e.currentTarget instanceof HTMLSelectElement&&(window.location.pathname=e.currentTarget.value)}),window.addEventListener(`pageshow`,t=>{if(!t.persisted)return;let n=e.querySelector(`option[selected]`)?.index;n!==e.selectedIndex&&(e.selectedIndex=n??0)}))}};customElements.define(`starlight-lang-select`,e);</script></div></div></header><nav class="sidebar print:hidden" aria-label="Main" data-astro-cid-yntsjkba><button popovertarget="starlight__sidebar" class="sl-menu-button sl-flex md:sl-hidden print:hidden" data-astro-cid-r2osgdlg><svg class="open-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M3 8h18a1 1 0 1 0 0-2H3a1 1 0 0 0 0 2Zm18 8H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Zm0-5H3a1 1 0 0 0 0 2h18a1 1 0 0 0 0-2Z"/></svg><svg class="close-menu" data-astro-cid-r2osgdlg="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="m13.41 12 6.3-6.29a1.004 1.004 0 1 0-1.42-1.42L12 10.59l-6.29-6.3a1.004 1.004 0 0 0-1.42 1.42l6.3 6.29-6.3 6.29a1 1 0 0 0 0 1.42.998.998 0 0 0 1.42 0l6.29-6.3 6.29 6.3a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.42L13.41 12Z"/></svg><span class="sr-only" data-astro-cid-r2osgdlg>Menu</span></button><script type="module">var e=class extends HTMLElement{constructor(){super();let e=matchMedia(`(min-width: 50em)`),t=()=>{this.popover=e.matches?null:`auto`};t(),e.addEventListener(`change`,()=>t()),this.addEventListener(`toggle`,({newState:e})=>this.trapFocus(e===`open`))}trapFocus(e){document.querySelectorAll(`.main-frame, .sl-skip-link`).forEach(t=>{t.toggleAttribute(`inert`,e)})}};customElements.define(`sl-sidebar-pane`,e);</script><sl-sidebar-pane popover id="starlight__sidebar" class="sidebar-pane" data-astro-cid-yntsjkba="true"><div class="sidebar-content sl-flex" data-astro-cid-yntsjkba><sl-sidebar-state-persist data-hash="12d8xhe" data-astro-cid-ipdry5cl="true"><script aria-hidden="true">
+		(() => {
+			try {
+				if (!matchMedia('(min-width: 50em)').matches) return;
+				/** @type {HTMLElement | null} */
+				const target = document.querySelector('sl-sidebar-state-persist');
+				const state = JSON.parse(sessionStorage.getItem('sl-sidebar-state') || '0');
+				if (!target || !state || target.dataset.hash !== state.hash) return;
+				window._starlightScrollRestore = state.scroll;
+				customElements.define(
+					'sl-sidebar-restore',
+					class SidebarRestore extends HTMLElement {
+						connectedCallback() {
+							try {
+								const idx = parseInt(this.dataset.index || '');
+								const details = this.closest('details');
+								if (details && typeof state.open[idx] === 'boolean') details.open = state.open[idx];
+							} catch {}
+						}
+					}
+				);
+			} catch {}
+		})();
+	</script><ul class="top-level" data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Introduction</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="0"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/introduction/what-is-this/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>What is Invaract?</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/introduction/why-use-it/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Why use it?</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Getting Started</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="1"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/getting-started/installation/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Installation</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/getting-started/quick-start/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Quick Start</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/getting-started/first-contract/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Your First Contract</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Guides</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="2"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Install</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="3"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/installing-the-enforcement-rule/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Install on Spark</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/locking-settings-for-a-platform/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Lock Settings for a Platform</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/using-prebuilt-jars-without-sbt/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Use Prebuilt Jars Without sbt</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/calling-invaract-explicitly/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Install and Configure in Code</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/using-invaract-with-apache-beam/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Use with Apache Beam (Java)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/using-invaract-with-beam-python/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Use with Beam Python Pipelines</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/using-invaract-with-python/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Use with Python Jobs</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Write Contracts</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="4"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/dry-run-mode/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Infer a Starting Contract (Dry Run)</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/writing-a-contract/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Write a Contract</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/declaring-input-and-output-types/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Declare Input and Output Types</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/mapping-outputs-to-inputs/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Map Outputs to Their Inputs</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/enforcing-transformation-rules/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Enforce Transformation Shape Rules</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/enforcing-dml-rules/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Enforce Row-Level DML Rules</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/verifying-static-data-quality/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Verify Static Data Quality</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/requiring-catalog-registration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Require Catalog Registration</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/checking-contract-compatibility/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Check Contract Compatibility</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Run at Scale</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="5"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/resolving-dataset-locations/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Resolve Dataset Locations at Runtime</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/using-a-contract-registry/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Use a Contract Registry</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/enforcing-organizational-policy/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Enforce an Organizational Policy</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/notification-sinks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configure a Notification Sink</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/openlineage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Publish Lineage to OpenLineage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/move-from-openlineage-spark-or-spline/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Move from openlineage-spark or Spline</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/fingerprinting-transformations/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Fingerprint a Transformation</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>See It Work</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="6"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/viewing-results/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>View Verification Results</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/guides/running-the-regression-pack/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Prove Enforcement with the Regression Pack</span></a></li></ul></details></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Concepts</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="7"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/concepts/data-contracts/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Data Contracts</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/concepts/transformation-ir/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>The Transformation IR</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/concepts/verification-vs-enforcement/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Verification vs. Enforcement</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/concepts/fail-closed/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Fail-Closed by Default</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/concepts/what-invaract-cannot-see/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>What Invaract on Spark Cannot See</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Reference</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="8"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/what-each-engine-checks/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>What Each Engine Checks</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/contract-format/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Contract Format</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/configuration/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Configuration Settings</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/python-api/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Python Package API</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/connector-support/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Connector Support</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/spark-column-lineage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Spark Column Lineage Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/pyspark-column-lineage/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>PySpark Column Lineage Coverage</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/driver-memory/" aria-current="page" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Driver Memory</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/spark-version-support/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Engine Version Support</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/engine-capabilities/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Engine Capabilities</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/violation-types/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Violation Types</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/org-policy-format/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Organizational Policy Format</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/reference/dev-commands/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Dev Commands</span></a></li></ul></details></li><li data-astro-cid-rmhv4bp6><details open data-astro-cid-rmhv4bp6><summary data-astro-cid-rmhv4bp6><span class="group-label" data-astro-cid-rmhv4bp6><span class="large" data-astro-cid-rmhv4bp6>Troubleshooting</span></span><svg class="caret" data-astro-cid-rmhv4bp6="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.25rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></summary><sl-sidebar-restore data-index="9"></sl-sidebar-restore><ul data-astro-cid-rmhv4bp6><li data-astro-cid-rmhv4bp6><a href="/Invaract/troubleshooting/common-problems/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>Common Problems</span></a></li><li data-astro-cid-rmhv4bp6><a href="/Invaract/troubleshooting/faq/" data-astro-cid-rmhv4bp6><span data-astro-cid-rmhv4bp6>FAQ</span></a></li></ul></details></li></ul><script aria-hidden="true">
+		(() => {
+			const scroller = document.getElementById('starlight__sidebar');
+			if (!window._starlightScrollRestore || !scroller) return;
+			scroller.scrollTop = window._starlightScrollRestore;
+			delete window._starlightScrollRestore;
+		})();
+	</script></sl-sidebar-state-persist><div class="md:sl-hidden"><div class="mobile-preferences sl-flex" data-astro-cid-p4azlveh><div class="social-icons" data-astro-cid-p4azlveh><a href="https://github.com/mlltx/Invaract" rel="me" class="sl-flex" data-astro-cid-n2mnl6yq><span class="sr-only" data-astro-cid-n2mnl6yq>GitHub</span><svg data-astro-cid-n2mnl6yq="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 .3a12 12 0 0 0-3.8 23.38c.6.12.83-.26.83-.57L9 21.07c-3.34.72-4.04-1.61-4.04-1.61-.55-1.39-1.34-1.76-1.34-1.76-1.08-.74.09-.73.09-.73 1.2.09 1.83 1.24 1.83 1.24 1.08 1.83 2.81 1.3 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.14-.3-.54-1.52.1-3.18 0 0 1-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.28-1.55 3.29-1.23 3.29-1.23.64 1.66.24 2.88.12 3.18a4.65 4.65 0 0 1 1.23 3.22c0 4.61-2.8 5.63-5.48 5.92.42.36.81 1.1.81 2.22l-.01 3.29c0 .31.2.69.82.57A12 12 0 0 0 12 .3Z"/></svg></a></div><starlight-theme-select data-astro-cid-smhvfpqh="true"><label style="--sl-select-width: 6.25em" data-astro-cid-2z5xp7gb><span class="sr-only" data-astro-cid-2z5xp7gb>Select theme</span><span class="icon label-icon" data-astro-cid-2z5xp7gb><svg class="sl-theme-icon-dark" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21.64 13a1 1 0 0 0-1.05-.14 8.049 8.049 0 0 1-3.37.73 8.15 8.15 0 0 1-8.14-8.1 8.59 8.59 0 0 1 .25-2A1 1 0 0 0 8 2.36a10.14 10.14 0 1 0 14 11.69 1 1 0 0 0-.36-1.05Zm-9.5 6.69A8.14 8.14 0 0 1 7.08 5.22v.27a10.15 10.15 0 0 0 10.14 10.14 9.784 9.784 0 0 0 2.1-.22 8.11 8.11 0 0 1-7.18 4.32v-.04Z"/></svg><svg class="sl-theme-icon-light" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M5 12a1 1 0 0 0-1-1H3a1 1 0 0 0 0 2h1a1 1 0 0 0 1-1Zm.64 5-.71.71a1 1 0 0 0 0 1.41 1 1 0 0 0 1.41 0l.71-.71A1 1 0 0 0 5.64 17ZM12 5a1 1 0 0 0 1-1V3a1 1 0 0 0-2 0v1a1 1 0 0 0 1 1Zm5.66 2.34a1 1 0 0 0 .7-.29l.71-.71a1 1 0 1 0-1.41-1.41l-.66.71a1 1 0 0 0 0 1.41 1 1 0 0 0 .66.29Zm-12-.29a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.71-.71a1.004 1.004 0 1 0-1.43 1.41l.73.71ZM21 11h-1a1 1 0 0 0 0 2h1a1 1 0 0 0 0-2Zm-2.64 6A1 1 0 0 0 17 18.36l.71.71a1 1 0 0 0 1.41 0 1 1 0 0 0 0-1.41l-.76-.66ZM12 6.5a5.5 5.5 0 1 0 5.5 5.5A5.51 5.51 0 0 0 12 6.5Zm0 9a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Zm0 3.5a1 1 0 0 0-1 1v1a1 1 0 0 0 2 0v-1a1 1 0 0 0-1-1Z"/></svg><svg class="sl-theme-icon-auto" data-astro-cid-smhvfpqh="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M21 14h-1V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v7H3a1 1 0 0 0-1 1v2a3 3 0 0 0 3 3h14a3 3 0 0 0 3-3v-2a1 1 0 0 0-1-1ZM6 7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v7H6V7Zm14 10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1h16v1Z"/></svg></span><select autocomplete="off" data-astro-cid-2z5xp7gb><option value="dark" data-astro-cid-2z5xp7gb>Dark</option><option value="light" data-astro-cid-2z5xp7gb>Light</option><option value="auto" selected data-astro-cid-2z5xp7gb>Auto</option></select><svg class="icon caret" data-astro-cid-2z5xp7gb="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M17 9.17a1 1 0 0 0-1.41 0L12 12.71 8.46 9.17a1 1 0 1 0-1.41 1.42l4.24 4.24a1.002 1.002 0 0 0 1.42 0L17 10.59a1.002 1.002 0 0 0 0-1.42Z"/></svg></label></starlight-theme-select><script>(() => {
+		const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme'));
+		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
+	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-tiny-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The tiny workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-many-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The many workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-wide-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The wide workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-the-numbers-show" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What the numbers show</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#check-it-yourself" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Check it yourself</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/Invaract/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-tiny-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The tiny workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-many-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The many workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#the-wide-workload" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>The wide workload</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#what-the-numbers-show" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>What the numbers show</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#check-it-yourself" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Check it yourself</span></a></li></ul></nav></starlight-toc><script type="module" src="/Invaract/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Driver Memory</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><!-- Generated by lineage-crosscheck (DriverMemorySpec; run with CROSSCHECK_UPDATE=true to regenerate). Do not edit by hand. -->
+<p>A lineage tool runs inside your Spark driver, so the memory it uses is memory your job’s driver must have. This page
+measures it: each workload below runs once per tool, in a driver of its own, with one lineage tool attached by its
+settings alone, as a platform attaches it to a job it does not own. Invaract is measured enforcing a contract and in
+dry-run mode, both publishing <a href="/Invaract/guides/openlineage/">OpenLineage events</a> to a file; each other tool publishes to a
+file too, so no network is involved. Versions measured: Spark 3.5.9, Java 21.</p>
+<p>For each run:</p>
+<ul>
+<li><strong>Peak heap</strong>: the most heap the driver used, with a 1 GB heap (<code dir="auto">--driver-memory 1g</code>). A JVM lets its heap grow
+toward its limit when a lot is allocated in a short time, so this shows how much a tool allocates, not only what it
+keeps.</li>
+<li><strong>Live after the job</strong>: the heap still in use after the job’s writes and a full garbage collection: what the tool
+keeps.</li>
+<li><strong>Peak process memory</strong>: the driver process’s peak resident memory, the figure a container’s memory limit applies to.</li>
+<li><strong>Smallest heap</strong>: the smallest heap, in 16 MB steps, the driver runs the workload in (Spark’s own 450 MB minimum
+for local mode set aside, so that the JVM’s limit decides). This is what the tool <em>needs</em>.</li>
+</ul>
+<p>Times are the job’s own and vary with the machine; they are shown to compare tools, run one after another on one machine.</p>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-tiny-workload">The <code dir="auto">tiny</code> workload</h2><a class="sl-anchor-link" href="#the-tiny-workload"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The tiny workload”</span></a></div>
+<p>One small write: ten rows read from CSV, a computed column, written as Parquet.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Tool</th><th>Peak heap</th><th>Live after the job</th><th>Peak process memory</th><th>Smallest heap</th><th>Time</th></tr></thead><tbody><tr><td>No lineage tool</td><td>125 MB</td><td>44 MB</td><td>436 MB</td><td>47 MB</td><td>3.8 s</td></tr><tr><td>Invaract, enforcing a contract</td><td>157 MB</td><td>47 MB</td><td>482 MB</td><td>62 MB</td><td>4.3 s</td></tr><tr><td>Invaract, dry-run mode</td><td>120 MB</td><td>47 MB</td><td>442 MB</td><td>62 MB</td><td>4.5 s</td></tr><tr><td>Spline agent 2.4.0</td><td>851 MB</td><td>49 MB</td><td>1087 MB</td><td>317 MB</td><td>7.2 s</td></tr><tr><td>Spline agent 2.4.0, <code dir="auto">spark.spline.scanClasspath=false</code></td><td>142 MB</td><td>49 MB</td><td>455 MB</td><td>62 MB</td><td>4.1 s</td></tr><tr><td>openlineage-spark 1.55.0</td><td>154 MB</td><td>53 MB</td><td>475 MB</td><td>62 MB</td><td>4.3 s</td></tr><tr><td>DataHub agent 1.9.0</td><td>178 MB</td><td>60 MB</td><td>500 MB</td><td>77 MB</td><td>4.4 s</td></tr></tbody></table>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-many-workload">The <code dir="auto">many</code> workload</h2><a class="sl-anchor-link" href="#the-many-workload"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The many workload”</span></a></div>
+<p>A hundred small writes in one application, each a filter of the same input appended to one Parquet dataset.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Tool</th><th>Peak heap</th><th>Live after the job</th><th>Peak process memory</th><th>Smallest heap</th><th>Time</th></tr></thead><tbody><tr><td>No lineage tool</td><td>269 MB</td><td>50 MB</td><td>679 MB</td><td>62 MB</td><td>27.6 s</td></tr><tr><td>Invaract, enforcing a contract</td><td>322 MB</td><td>66 MB</td><td>849 MB</td><td>62 MB</td><td>27.0 s</td></tr><tr><td>Invaract, dry-run mode</td><td>362 MB</td><td>66 MB</td><td>868 MB</td><td>62 MB</td><td>27.5 s</td></tr><tr><td>Spline agent 2.4.0</td><td>869 MB</td><td>55 MB</td><td>1104 MB</td><td>137 MB</td><td>28.0 s</td></tr><tr><td>Spline agent 2.4.0, <code dir="auto">spark.spline.scanClasspath=false</code></td><td>245 MB</td><td>55 MB</td><td>685 MB</td><td>62 MB</td><td>28.9 s</td></tr><tr><td>openlineage-spark 1.55.0</td><td>292 MB</td><td>59 MB</td><td>784 MB</td><td>77 MB</td><td>26.7 s</td></tr><tr><td>DataHub agent 1.9.0</td><td>334 MB</td><td>82 MB</td><td>867 MB</td><td>92 MB</td><td>28.2 s</td></tr></tbody></table>
+<div class="sl-heading-wrapper level-h2"><h2 id="the-wide-workload">The <code dir="auto">wide</code> workload</h2><a class="sl-anchor-link" href="#the-wide-workload"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The wide workload”</span></a></div>
+<p>One write of a plan built by 300 <code dir="auto">withColumn</code> calls, as a job that adds its columns in a loop builds it. Spark analyzes a plan for every step.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<table><thead><tr><th>Tool</th><th>Peak heap</th><th>Live after the job</th><th>Peak process memory</th><th>Smallest heap</th><th>Time</th></tr></thead><tbody><tr><td>No lineage tool</td><td>204 MB</td><td>45 MB</td><td>517 MB</td><td>77 MB</td><td>13.1 s</td></tr><tr><td>Invaract, enforcing a contract</td><td>249 MB</td><td>61 MB</td><td>592 MB</td><td>77 MB</td><td>17.3 s</td></tr><tr><td>Invaract, dry-run mode</td><td>401 MB</td><td>55 MB</td><td>780 MB</td><td>77 MB</td><td>19.7 s</td></tr><tr><td>Spline agent 2.4.0</td><td>808 MB</td><td>50 MB</td><td>1106 MB</td><td>197 MB</td><td>17.5 s</td></tr><tr><td>Spline agent 2.4.0, <code dir="auto">spark.spline.scanClasspath=false</code></td><td>221 MB</td><td>50 MB</td><td>560 MB</td><td>77 MB</td><td>15.0 s</td></tr><tr><td>openlineage-spark 1.55.0</td><td>218 MB</td><td>54 MB</td><td>546 MB</td><td>77 MB</td><td>14.1 s</td></tr><tr><td>DataHub agent 1.9.0</td><td>224 MB</td><td>63 MB</td><td>594 MB</td><td>92 MB</td><td>15.1 s</td></tr></tbody></table>
+<div class="sl-heading-wrapper level-h2"><h2 id="what-the-numbers-show">What the numbers show</h2><a class="sl-anchor-link" href="#what-the-numbers-show"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What the numbers show”</span></a></div>
+<ul>
+<li><strong>Invaract keeps little.</strong> Its live heap after each job is within a few tens of MB of the driver’s with no lineage
+tool, after one write, a hundred, or a plan built in 300 steps. Invaract sees every plan Spark
+analyzes, not only writes (it needs them to see through a <code dir="auto">.checkpoint()</code>), and of each it keeps only its reads and
+a hash, so a job that builds a DataFrame step by step costs it no more than the final plan does.</li>
+<li><strong>Spline’s agent needs the most heap, even for the smallest job.</strong> When it starts, it scans the driver’s whole
+classpath to discover its plugins, reading every class of every jar, Spark’s own included. That is its peak heap
+close to the 1 GB limit and its smallest heap well above every other tool’s, in every workload above. Spline’s own
+setting turns the scan off: <code dir="auto">--conf spark.spline.scanClasspath=false</code>, and with it Spline’s figures are close to
+the driver’s with no lineage tool. Spline’s built-in plugins are listed in its default configuration, so they still
+load; a custom or third-party plugin then has to be named in <code dir="auto">spark.spline.plugins</code>. If you keep Spline beside
+Invaract, set it.</li>
+<li><strong>Dry-run mode</strong> drafts a contract for each write on top of tracing its lineage, so at that write it holds more at
+once than enforcing does; it keeps no more afterwards.</li>
+</ul>
+<div class="sl-heading-wrapper level-h2"><h2 id="check-it-yourself">Check it yourself</h2><a class="sl-anchor-link" href="#check-it-yourself"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Check it yourself”</span></a></div>
+<p>From a checkout of Invaract, with Java 11 or later and sbt:</p>
+<div class="expressive-code"><link rel="stylesheet" href="/Invaract/_astro/ec.w36nc.css"><script type="module" src="/Invaract/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">./dev/build</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">cd</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">lineage-crosscheck</span><span style="--0:#D6DEEB;--1:#403F53"> &#x26;&#x26; </span><span style="--0:#C5E478;--1:#3B61B0">CROSSCHECK_UPDATE</span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#ECC48D;--1:#3B61B0">true</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">sbt</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">testOnly com.invaract.crosscheck.DriverMemorySpec</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="./dev/buildcd lineage-crosscheck &#x26;&#x26; CROSSCHECK_UPDATE=true sbt &#x22;testOnly com.invaract.crosscheck.DriverMemorySpec&#x22;"><div></div></button></div></figure></div>
+<p>That runs every workload under every tool and rewrites this page. Without <code dir="auto">CROSSCHECK_UPDATE</code>, the same spec runs on
+every pull request and push, holding Invaract’s driver to the driver with no lineage tool: its live heap after each
+job, enforcing and in dry-run mode, within 32 MB of it, and the 300-column job, enforcing, running in no more than
+32 MB more heap.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/reference/driver-memory.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-10T02:56:26.000Z">Dec 10, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/reference/pyspark-column-lineage/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>PySpark Column Lineage Coverage</span></span></a><a href="/Invaract/reference/spark-version-support/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Engine Version Support</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
