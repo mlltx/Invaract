@@ -29,7 +29,7 @@ SETTINGS = {
     "rejectUndeclaredInputs": "true: a read of a dataset the contract does not declare is refused (it always is here).",
     "rejectUndeclaredFields": "true: a column the contract does not declare is refused.",
     "computeFingerprint": "true: compute a semantic fingerprint (not computed for Python jobs: a warning is logged, the run goes on).",
-    "fingerprintManifest": "numeric, all or none: publish the fingerprint's manifest (not computed for Python jobs: a warning is logged, the run goes on).",
+    "fingerprintManifest": "numeric, all or hidden: publish the fingerprint's manifest (not computed for Python jobs: a warning is logged, the run goes on).",
     "staticDataQuality": "true: prove the contract's value constraints (unsupported for Python jobs, so a run with it is refused).",
     "roleConsistency": "true: check each input's declared role (unsupported for Python jobs, so a run with it is refused).",
     "runtimeDataQuality": "true: check every row a job writes against its outputs' declared constraints before publishing.",

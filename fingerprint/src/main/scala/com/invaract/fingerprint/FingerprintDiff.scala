@@ -154,7 +154,7 @@ final case class ChangeReport(
     val changes = columns.nonEmpty || rows.nonEmpty || functions.nonEmpty || settingsRemoved.nonEmpty || settingsAdded.nonEmpty || datasets.nonEmpty
     if (changes) { line(); line("What changed") }
     columns.foreach { c =>
-      line(s"  - Column ${c.column}: ${c.kind.label}${c.renamedFrom.fold("")(f => s" (it was $f)")}")
+      line(s"  - Column ${c.column}: ${c.kind.label}${c.renamedFrom.fold("")(f => s" from $f")}") // only a rename has one
       c.edits.foreach { e => edit(e, "      "); where(e, "      ", Some(s"column ${c.column}")) }
     }
     if (rows.nonEmpty) {

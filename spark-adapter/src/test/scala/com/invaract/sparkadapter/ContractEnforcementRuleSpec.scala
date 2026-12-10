@@ -1144,8 +1144,10 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(report.columns.head.edits.map(e => (e.before, e.after)) == List(Some("CAST(2 AS bigint)") -> Some("CAST(3 AS bigint)")))
     assert(report.unchangedColumns == List("id"))
 
-    assert(fingerprintsFor(2, "none").manifest.exists(_.literals == com.invaract.fingerprint.LiteralPolicy.NoLiterals))
-    assert(eventFor(2, "bogus").isEmpty, "an unrecognised value turns nothing on")
+    assert(fingerprintsFor(2, "hidden").manifest.exists(_.literals == com.invaract.fingerprint.LiteralPolicy.NoLiterals))
+    assert(eventFor(2, "false").isEmpty, "false: off")
+    val refused = intercept[IllegalArgumentException](eventFor(2, "bogus"))
+    assert(refused.getMessage == "'spark.invaract.fingerprintManifest' must be numeric, all, hidden, true or false, not 'bogus'.")
   }
 
   test("forContract end-to-end: a real write against a ref:// output is resolved via spark.invaract.locationMap") {

@@ -21,12 +21,12 @@ sealed abstract class LiteralPolicy(val name: String)
 object LiteralPolicy {
   case object Numeric extends LiteralPolicy("numeric")
   case object All extends LiteralPolicy("all")
-  case object NoLiterals extends LiteralPolicy("none")
+  case object NoLiterals extends LiteralPolicy("hidden")
 
   val Values: List[LiteralPolicy] = List(Numeric, All, NoLiterals)
 
-  /** The policy a setting's value names: `numeric`, `all` or `none`, any case, surrounding space ignored; `true` is
-    * `numeric`. `None` for `false`, an empty value, or a value that names none (the manifest is off). */
+  /** The policy a setting's value names: `numeric`, `all` or `hidden`, any case, surrounding space ignored; `true` is
+    * `numeric`. `None` for any other value: `false` (the manifest is off), or one a caller refuses (`VerificationSetup`). */
   def parse(value: String): Option[LiteralPolicy] = value.trim.toLowerCase match {
     case "true"  => Some(Numeric)
     case other   => Values.find(_.name == other)
@@ -57,8 +57,8 @@ final case class ManifestNode(tag: Option[String], children: List[String], displ
   * @param roots each level's root hash, the very value the fingerprint publishes: `logic`, `overall`, `equivalent`,
   *   `code`, `configuration`, `rowMutation`, `input/<key>`, and per output column `output/<name>/expression`,
   *   `/lineage`, `/combined` and `/code`.
-  * @param nodes every node reachable from a root, once, by its hash: a subtree several levels or columns share is
-  *   stored once.
+  * @param nodes every node reachable from a root, once, by its id (`FingerprintManifest.id`: the first 16 hexadecimal
+  *   digits of its hash): a subtree several levels or columns share is stored once. A node lists its children by id.
   * @param sources the datasets the plan reads, by the place `logic` names them by (`src0` -> `s3://lake/orders`), so a
   *   report can say `orders.amount` rather than `src0.amount`.
   * @param literals the literal policy the leaves were shown under.
@@ -71,8 +71,8 @@ final case class FingerprintManifest(
   sources: Map[String, String]
 ) {
 
-  /** The node a hash names. */
-  def node(hash: String): Option[ManifestNode] = nodes.get(hash)
+  /** The node a hash or an id names (a root's full hash names its node too). */
+  def node(hash: String): Option[ManifestNode] = nodes.get(FingerprintManifest.id(hash))
 
   /** The roots of the output columns, by column name. */
   def outputColumns: List[String] =
@@ -135,6 +135,13 @@ object FingerprintManifest {
 
   /** Collects the nodes of each root as a fingerprint is computed: `add` is given each canonical tree with the `Digests`
     * that hashed it, so no node is hashed twice. */
+  /** A node's id: the first `IdLength` hexadecimal digits (64 bits) of its SHA-256. The full hash is needed where a
+    * fingerprint is compared with every other one ever published; a node is only ever compared with the nodes of one
+    * other manifest, where two of a million nodes share 64 bits about once in ten billion comparisons of two such
+    * manifests. A quarter of the size: a manifest is mostly its nodes' ids. */
+  val IdLength = 16
+  def id(hash: String): String = hash.take(IdLength)
+
   private[fingerprint] final class Builder(literals: LiteralPolicy) {
     private val roots = scala.collection.mutable.LinkedHashMap.empty[String, String]
     private val nodes = scala.collection.mutable.HashMap.empty[String, ManifestNode]
@@ -148,7 +155,7 @@ object FingerprintManifest {
         val node = stack.pop()
         if (seen.get(node).isEmpty) {
           seen.getOrElseUpdate(node, ())
-          val hash = digests.hex(node)
+          val hash = id(digests.hex(node))
           node match {
             case CLeaf(bytes) =>
               if (!hidden.contains(hash)) nodes(hash) = ManifestNode(None, Nil, Some(display(bytes)))
@@ -156,13 +163,13 @@ object FingerprintManifest {
                 if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) =>
               // The value is kept as one opaque node, its kind and no more: its hash tells a change apart, and nothing
               // below it can be looked up. A value hidden once is hidden wherever the same value appears.
-              val valueHash = digests.hex(value)
+              val valueHash = id(digests.hex(value))
               hidden += valueHash
-              nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, digests.hex(literalType)), None)
+              nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, id(digests.hex(literalType))), None)
               nodes(valueHash) = ManifestNode(Some(kind), Nil, None)
               stack.push(literalType)
             case CTag(tag, fields) =>
-              if (!hidden.contains(hash)) nodes(hash) = ManifestNode(Some(tag), fields.map(digests.hex), None)
+              if (!hidden.contains(hash)) nodes(hash) = ManifestNode(Some(tag), fields.map(f => id(digests.hex(f))), None)
               fields.foreach(stack.push)
           }
         }

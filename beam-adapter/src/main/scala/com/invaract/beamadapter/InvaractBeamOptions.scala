@@ -67,7 +67,7 @@ trait InvaractBeamOptions extends PipelineOptions {
   def getInvaractComputeFingerprint: String
   def setInvaractComputeFingerprint(value: String): Unit
 
-  @Description("numeric, all or none: publish the fingerprint's manifest, to compare two runs (the Beam adapter computes no fingerprint, so none is published and a warning says so).")
+  @Description("numeric, all or hidden: publish the fingerprint's manifest, to compare two runs (the Beam adapter computes no fingerprint, so none is published and a warning says so).")
   def getInvaractFingerprintManifest: String
   def setInvaractFingerprintManifest(value: String): Unit
 

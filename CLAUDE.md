@@ -65,7 +65,9 @@ don't present it as something external consumers would bind to.
   `ir` (engine-independent transformation IR + lineage), `spark-adapter`
   (Spark → IR translation, contract enforcement), `fingerprint`
   (canonicalisation + hashing of `ir.Plan`/`ir.Expr` — see
-  docs/SEMANTIC_LINEAGE_FINGERPRINTING.md), `verification-core`
+  docs/SEMANTIC_LINEAGE_FINGERPRINTING.md; its Merkle manifest and the change report
+  `dev/fingerprint-diff` prints from two runs' events are docs/FINGERPRINT_CHANGE_REPORTS.md),
+  `verification-core`
   (the engine-neutral verification code `spark-adapter` reuses — structural
   checkers, rule/data-quality/role verifiers, the result model, notification
   sinks, location resolution; no Spark dependency, so a second engine's
@@ -700,7 +702,8 @@ would be.
 │   ├── build                    # Builds every `built` module in modules.json, in dependency order
 │   ├── test                     # End-to-end harness run (7-step verification)
 │   ├── regression                # Docker-based pass/fail enforcement proof
-│   └── report                   # Launch web UI
+│   ├── report                   # Launch web UI
+│   └── fingerprint-diff         # What changed between two runs, from their events (plain Java)
 │
 ├── docs/                         # Module-level design docs (developer-facing)
 │   ├── CONTRACT_MODEL.md

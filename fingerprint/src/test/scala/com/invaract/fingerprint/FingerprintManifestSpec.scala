@@ -51,8 +51,12 @@ class FingerprintManifestSpec extends AnyFunSuite {
 
   test("every child a node names is in the manifest, and every root's node is") {
     val m = fp().manifest.get
-    m.roots.values.foreach(h => assert(m.nodes.contains(h), h))
+    m.roots.values.foreach(h => assert(h.length == 64 && m.node(h).isDefined && m.nodes.contains(h.take(16)), h))
     m.nodes.values.flatMap(_.children).foreach(h => assert(m.nodes.contains(h), h))
+    assert(m.nodes.keys.forall(_.length == FingerprintManifest.IdLength), "a node's id is the first 16 digits of its hash")
+    assert(FingerprintManifest.id("0123456789abcdef0123") == "0123456789abcdef")
+    assert(m.node(m.roots("overall")) == m.node(m.roots("overall").take(16)), "a root's full hash and its id name one node")
+    assert(m.node("f" * 64).isEmpty)
   }
 
   test("asking for a manifest moves no fingerprint") {
@@ -83,7 +87,7 @@ class FingerprintManifestSpec extends AnyFunSuite {
     assert(printed.render(fp().manifest.get.roots("output/revenue/expression")) == "orders.amount * 0.9")
   }
 
-  test("all: every value shown; none: no value shown, not even a number") {
+  test("all: every value shown; hidden: no value shown, not even a number") {
     assert(leaves(fp(policy = LiteralPolicy.All).manifest.get).values.flatten.toSet.contains("paid"))
     val none = leaves(fp(policy = LiteralPolicy.NoLiterals).manifest.get).values.flatten.toSet
     assert(!none.contains("9") && !none.contains("2026-01-02") && !none.contains("paid"))
@@ -139,7 +143,8 @@ class FingerprintManifestSpec extends AnyFunSuite {
     assert(LiteralPolicy.parse("true") == Some(LiteralPolicy.Numeric))
     assert(LiteralPolicy.parse(" Numeric ") == Some(LiteralPolicy.Numeric))
     assert(LiteralPolicy.parse("ALL") == Some(LiteralPolicy.All))
-    assert(LiteralPolicy.parse("none") == Some(LiteralPolicy.NoLiterals))
+    assert(LiteralPolicy.parse("hidden") == Some(LiteralPolicy.NoLiterals))
+    assert(LiteralPolicy.parse("none").isEmpty, "none would read as no manifest at all: not a policy")
     Seq("false", "", "yes").foreach(v => assert(LiteralPolicy.parse(v).isEmpty, v))
   }
 
