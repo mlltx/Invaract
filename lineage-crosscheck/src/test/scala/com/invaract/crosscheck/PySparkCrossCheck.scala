@@ -17,11 +17,22 @@ object PySparkCorpus {
   private def theirs(text: String) = Note(Cause.Reference, text)
   private val OLS = Reference.OpenLineageSpark
   private val Spline = Reference.Spline
+  private val DataHub = Reference.DataHub
 
   private def job(id: String, construct: String, description: String, notes: (Reference, Note)*): Job =
     Job(id, construct, description, (_, _, _) => sys.error("a PySpark job runs in Python (PySparkHarness)"), notes.toMap)
 
-  val jobs: List[Job] = List(
+  /** The corpus, with each job's notes on DataHub added, as Corpus.scala adds them. */
+  lazy val jobs: List[Job] = Corpus.withDataHubNotes(listed, dataHubAsOpenLineageSpark, dataHubNotes)
+
+  private val dataHubAsOpenLineageSpark: Set[String] =
+    Set("python-udf", "pandas-scalar-udf", "map-in-pandas", "map-in-arrow", "apply-in-pandas", "cogroup-apply-in-pandas")
+
+  private val dataHubNotes: Map[String, Note] = Map(
+    "from-pandas" -> Note(Cause.Choice, "toPandas() reads orders in a query of its own; the write reads only the rows the job made in Python, which Invaract and openlineage-spark report as no input. DataHub's agent merges every query of a run into one DataHub job, so it lists orders as an input of the write: the run did read it, though no column of it reaches the write in any plan.")
+  )
+
+  private val listed: List[Job] = List(
     job("python-udf", "Python UDF", "a Python UDF over a column",
       OLS -> theirs("openlineage-spark reports no lineage for a column a Python UDF computes. Invaract reports the UDF's input column, as an opaque TRANSFORMATION.")),
     job("pandas-scalar-udf", "pandas UDF", "a scalar pandas UDF over a column",
@@ -59,13 +70,14 @@ object PySparkHarness {
       .getOrElse(sys.error(s"no spark-adapter assembly in $target: run ./dev/build, or set INVARACT_SPARK_ADAPTER_JAR"))
   }
 
-  /** openlineage-spark's and Spline's agent jars (each self-contained), and this module's test classes (`SplineCapture`),
-    * from this test JVM's classpath. */
+  /** openlineage-spark's, Spline's and DataHub's agent jars (each self-contained), and this module's test classes
+    * (`SplineCapture`), from this test JVM's classpath. */
   private lazy val referenceJars: List[String] = {
     val entries = System.getProperty("java.class.path").split(java.io.File.pathSeparator).toList
     def one(part: String) = entries.find(_.replace('\\', '/').contains(part)).getOrElse(sys.error(s"no $part on the classpath"))
     // SplineCapture configures itself through Commons Configuration 1, which Spark does not ship
-    List(one("openlineage-spark_2.12"), one("spark-3.5-spline-agent-bundle"), one("lineage-crosscheck/target/scala-2.12/test-classes"),
+    List(one("openlineage-spark_2.12"), one("spark-3.5-spline-agent-bundle"), one("acryl-spark-lineage_2.12"),
+      one("lineage-crosscheck/target/scala-2.12/test-classes"),
       one("/commons-configuration/commons-configuration/"))
   }
 
@@ -94,7 +106,7 @@ object PySparkHarness {
       "spark.invaract.openLineageConfig" -> olConfig.toString,
       "spark.invaract.computeFingerprint" -> "true",
       "spark.invaract.notifyConfig" -> notify.toString,
-      "spark.extraListeners" -> "io.openlineage.spark.agent.OpenLineageSparkListener",
+      "spark.extraListeners" -> ("io.openlineage.spark.agent.OpenLineageSparkListener," + DataHub.listener),
       "spark.openlineage.transport.type" -> "file",
       "spark.openlineage.transport.location" -> dir.resolve("openlineage-spark.jsonl").toString,
       "spark.openlineage.namespace" -> "crosscheck",
@@ -103,7 +115,7 @@ object PySparkHarness {
       "spark.spline.lineageDispatcher" -> "capture",
       "spark.spline.lineageDispatcher.capture.className" -> classOf[SplineCapture].getName,
       "spark.spline.lineageDispatcher.capture.path" -> dir.resolve("spline.jsonl").toString
-    )
+    ) ++ DataHub.settings(dir.resolve("datahub.json"))
     val settingsFile = dir.resolve("settings.json")
     val json = settings.map { case (k, v) => s"${quote(k)}: ${quote(v)}" }.mkString("{", ",\n", "}")
     Files.write(settingsFile, json.getBytes(StandardCharsets.UTF_8))
@@ -121,16 +133,7 @@ object PySparkHarness {
     val output = new String(Files.readAllBytes(log.toPath), StandardCharsets.UTF_8)
     val refused = output.linesIterator.collectFirst { case l if l.startsWith("INVARACT-REFUSED ") => l.stripPrefix("INVARACT-REFUSED ") }
     if (process.exitValue() != 0 && refused.isEmpty) sys.error(s"${job.id} failed (exit ${process.exitValue()}):\n" + output.linesIterator.toList.takeRight(40).mkString("\n"))
-    val inputs = Harness.slashes(fixture.root.resolve("inputs"))
-    def isOutput(d: Ds) = !Option(d.name).exists(_.startsWith(inputs))
-    Observed(
-      Captured.fromOpenLineage(dir.resolve("invaract.jsonl"), isOutput),
-      Captured.fromOpenLineage(dir.resolve("openlineage-spark.jsonl"), isOutput),
-      Captured.fromSpline(dir.resolve("spline.jsonl"), isOutput),
-      refused,
-      Harness.slashes(dir),
-      Fingerprints.read(dir.resolve("events.jsonl"))
-    )
+    Harness.observe(dir, dir.resolve("invaract.jsonl"), fixture, refused, job.id)
   }
 
   private def quote(s: String): String =
@@ -151,10 +154,10 @@ object PySparkHarness {
 /** The PySpark corpus's page: docs-site's "PySpark Column Lineage Coverage". */
 object PySparkFlavor extends Flavor {
   def code(job: Job): String = "```python\n" + PySparkHarness.code(job.id) + "\n```\n"
-  def header(jobs: Int, versions: String, agreeOls: Int, agreeSpline: Int): String =
+  def header(jobs: Int, versions: String, agreeing: Reference => Int): String =
     s"""---
       |title: PySpark Column Lineage Coverage
-      |description: How the column lineage Invaract publishes for PySpark jobs compares with openlineage-spark and Spline, measured on real PySpark jobs.
+      |description: How the column lineage Invaract publishes for PySpark jobs compares with openlineage-spark, Spline and DataHub's Spark agent, measured on real PySpark jobs.
       |---
       |
       |<!-- Generated by lineage-crosscheck (PySparkCrossCheckSpec; run with CROSSCHECK_UPDATE=true to regenerate). Do not edit by hand. -->
@@ -162,11 +165,14 @@ object PySparkFlavor extends Flavor {
       |The [Spark Column Lineage Coverage](/reference/spark-column-lineage/) page measures Invaract's column lineage on
       |Spark jobs written in Scala. This page does the same for $jobs jobs written in Python: PySpark's own operators
       |(Python and pandas UDFs, `mapInPandas`, `applyInPandas`, `mapInArrow`), pandas-on-Spark, and plans the Python API
-      |builds. Each job runs once, as a PySpark job, with Invaract, [openlineage-spark](https://openlineage.io/docs/integrations/spark/)
-      |and the [Spline](https://absaoss.github.io/spline/) agent capturing it. Versions measured: $versions.
+      |builds. Each job runs once, as a PySpark job, with Invaract, [openlineage-spark](https://openlineage.io/docs/integrations/spark/),
+      |the [Spline](https://absaoss.github.io/spline/) agent and [DataHub's Spark agent](https://docs.datahub.com/docs/metadata-integration/java/acryl-spark-lineage) capturing it. Versions measured: $versions. DataHub is
+      |compared in its own model, with Invaract's events put through DataHub's converter, as the
+      |[Spark page](/reference/spark-column-lineage/) explains.
       |
-      |Invaract agrees with openlineage-spark on $agreeOls of $jobs jobs, and with Spline on $agreeSpline of $jobs. Each
-      |difference is listed below with its reason. What a Python function computes is not known to any of the three: Invaract
+      |Invaract agrees with openlineage-spark on ${agreeing(Reference.OpenLineageSpark)} of $jobs jobs, with Spline on
+      |${agreeing(Reference.Spline)} of $jobs, and with DataHub on ${agreeing(Reference.DataHub)} of $jobs. Each
+      |difference is listed below with its reason. What a Python function computes is not known to any of the four: Invaract
       |reports each column it produces as an opaque `TRANSFORMATION` of every column it is given.
       |
       |## Check it yourself
@@ -199,7 +205,7 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
   private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline-pyspark.txt")
   private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline-pyspark.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/pyspark-column-lineage.md")
-  private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, Spark " + org.apache.spark.SPARK_VERSION
+  private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, DataHub agent 1.9.0, Spark " + org.apache.spark.SPARK_VERSION
 
   for (job <- PySparkCorpus.jobs) test(s"${job.id}: ${job.description}") {
     assume(python.isDefined, "INVARACT_CROSSCHECK_PYTHON names no Python with PySpark")

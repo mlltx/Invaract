@@ -1,17 +1,19 @@
-// lineage-crosscheck: holds Invaract's Spark lineage up against two independent tools, on real Spark jobs.
+// lineage-crosscheck: holds Invaract's Spark lineage up against three independent tools, on real Spark jobs.
 //
-// Each job in the corpus (src/test/scala/.../Corpus.scala) runs once, in a fresh SparkSession that has all three
+// Each job in the corpus (src/test/scala/.../Corpus.scala) runs once, in a fresh SparkSession that has all four
 // capturing lineage at the same time:
 //   - Invaract (spark-adapter, attached by configuration, publishing OpenLineage to a file);
 //   - openlineage-spark, OpenLineage's own Spark integration (the reference for dataset naming and for the
 //     transformation types of the OpenLineage column lineage facet);
 //   - Spline's Spark agent (an independent model of the analyzed plan: every written attribute traced back to the
-//     attributes of the reads it comes from).
+//     attributes of the reads it comes from);
+//   - DataHub's Spark agent (acryl-spark-lineage: openlineage-spark's events in DataHub's model, compared with Invaract's
+//     own events put through DataHub's converter; DataHub.scala).
 // Their output is reduced to one edge model and compared; a difference is either fixed in Invaract or recorded,
 // with its reason, in crosscheck-baseline.txt. docs-site's "Spark Column Lineage Coverage" page is generated from
 // the result. See docs/OPENLINEAGE.md, "Cross-checking Spark lineage".
 //
-// Not published, not part of any runtime jar: the two other agents are test dependencies of this module only, so
+// Not published, not part of any runtime jar: the other agents are test dependencies of this module only, so
 // they never reach spark-adapter's classpath (or its mutation runs). Built by its own CI job, against the engine
 // modules published locally (like adapter-testkit's dependents).
 name := "invaract-lineage-crosscheck"
@@ -36,7 +38,9 @@ val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 val icebergVersion = supported("iceberg.primary")
 
 // openlineage-spark 1.55.0 is the release whose spec (2-0-2) verification-core's schema tests vendor; Spline's
-// agent bundle 2.4.0 is the newest release for Spark 3.5.
+// agent bundle 2.4.0 is the newest release for Spark 3.5. DataHub's agent 1.9.0 is the newest release, and the one built
+// on that same openlineage-spark 1.55.0 (shaded inside it, beside every other dependency it has, so it adds nothing to
+// this classpath but its own jar).
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql" % sparkVersion % "test",
   "org.apache.spark" %% "spark-hive" % sparkVersion % "test",
@@ -56,6 +60,7 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-spark-adapter" % "0.11.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test",
+  "io.acryl" %% "acryl-spark-lineage" % "1.9.0" % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
   // The maintained fork of the archived org.lz4:lz4-java (excluded below), as spark-adapter, notification-kafka and
   // beam-adapter pin it: same net.jpountz classes, which Spark's shuffle compression and Kafka's LZ4 codec use.
@@ -63,7 +68,7 @@ libraryDependencies ++= Seq(
 )
 
 // Dependency CVE fixes (docs/CVE_REMEDIATION.md 7ae). This module's test classpath is spark-adapter's (Spark, Hive,
-// Delta, Iceberg, Kafka) plus the two other agents, so it takes the versions spark-adapter/build.sbt already pins and
+// Delta, Iceberg, Kafka) plus the other agents, so it takes the versions spark-adapter/build.sbt already pins and
 // verifies, where each CVE, and why its version is the one chosen, is written down; keep the two in step. Test scope
 // only: nothing here is published. Leaves out spark-adapter's avro and ivy pins: this classpath already resolves
 // newer, fixed releases of both (avro 1.11.5, ivy 2.5.3).

@@ -16,7 +16,8 @@ import scala.collection.mutable
 
 /** Turns Invaract's events into OpenLineage run events (docs/OPENLINEAGE.md, section 2): one OpenLineage run per Invaract
   * run, `START` when its first event arrives, `RUNNING` for each check and each completed write, `COMPLETE` or `FAIL` when
-  * it ends. Holds each open run's state, so it is used by one thread at a time (`OpenLineageSink`'s worker).
+  * it ends, carrying every dataset the run reported, so a consumer that keeps only a run's latest event keeps the run's
+  * lineage. Holds each open run's state, so it is used by one thread at a time (`OpenLineageSink`'s worker).
   *
   * Every event it returns is a `JsonText.Obj`, ready to render; nothing here does I/O. `now` and `workingDirectory` are
   * parameters so tests control them.
@@ -60,14 +61,15 @@ private[openlineage] final class OpenLineageMapper(
   private def mapLive(event: NotificationEvent): List[Obj] = event match {
     case e: ContractValidationEvent =>
       // the datasets before the run, here and below: should naming one fail, no run is left begun without its START
-      val (inputs, outputs) = e.lineage.fold((List.empty[Obj], List.empty[Obj]))(l => (l.inputs.map(input), List(checkedOutput(l, e))))
+      val written = e.lineage.map(l => l -> traced(l))
+      val (inputs, outputs) = written.fold((List.empty[Obj], List.empty[Obj])) { case (l, t) => (l.inputs.map(input), List(checkedOutput(l, e, t))) }
       val run = runOf(e.job, e.runId, e.contract)
       val failed = e.status != "PASSED"
       run.checksPassed += (if (failed) 0 else 1)
       run.checksFailed += (if (failed) 1 else 0)
       run.violations += e.violations.size
       val runFacets = if (failed) errorMessage(e).toList else Nil
-      progress(run, inputs, outputs, runFacets)
+      progress(run, inputs, outputs, runFacets, written.flatMap(_._2))
     case e: WriteEvent =>
       val output = writtenOutput(e)
       val run = runOf(e.job, e.runId, e.contract.getOrElse("job"))
@@ -76,13 +78,14 @@ private[openlineage] final class OpenLineageMapper(
     case e: ContractInferenceEvent =>
       // a dry run's write publishes the lineage enforcement would: its inputs, and its output's schema and column
       // lineage, with the draft's status in place of a verdict
+      val lineage = e.lineage.flatMap(traced)
       val (inputs, outputs) = e.lineage match {
-        case Some(l) => (l.inputs.map(input), List(outputOf(l, inferredFacet(e).toList, Nil)))
+        case Some(l) => (l.inputs.map(input), List(outputOf(l, lineage, inferredFacet(e).toList, Nil)))
         case None    => (Nil, e.writeLocation.toList.map(inferredOutput(_, e)))
       }
       val run = runOf(Some(e.job), e.job.runId, "job")
       run.dryRun = true
-      progress(run, inputs, outputs, Nil)
+      progress(run, inputs, outputs, Nil, lineage)
     case e: JobSummaryEvent =>
       runs.get(keyOf(e.job, e.runId)).toList.flatMap { run =>
         run.checksFailed = run.checksFailed max e.checksFailed
@@ -123,19 +126,31 @@ private[openlineage] final class OpenLineageMapper(
   }
 
   /** The run's `RUNNING` event with these datasets, preceded by its `START` if this is its first event; accumulated
-    * instead when only the run's end is published (`endOfRun`, `failuresOnly`). */
-  private def progress(run: RunState, inputs: List[Obj], outputs: List[Obj], runFacets: List[(String, Any)]): List[Obj] = {
+    * instead when only the run's end is published (`endOfRun`, `failuresOnly`). Either way the datasets are kept for the
+    * run's terminal event (`merged`), and the output's column lineage (`lineage`, of the one output a check reports)
+    * with every other the run reported for that dataset. */
+  private def progress(run: RunState, inputs: List[Obj], outputs: List[Obj], runFacets: List[(String, Any)],
+                       lineage: Option[Traced] = None): List[Obj] = {
     val start = if (run.started) Nil else { run.started = true; List(event("START", run, Nil, Nil, Nil, terminal = false)) }
     val running = List(event("RUNNING", run, inputs, outputs, runFacets, terminal = false))
+    inputs.foreach(d => keep(run.inputs, d))
+    outputs.foreach(d => keep(run.outputs, d))
+    for (t <- lineage; output <- outputs.headOption) {
+      val id = idOf(output)
+      run.lineage(id) = run.lineage.get(id).fold(t)(_ ++ t)
+    }
     if (settings.emission == Emission.EndOfRun || settings.failuresOnly) {
       run.held ++= start
-      if (settings.emission == Emission.EndOfRun) {
-        inputs.foreach(d => run.inputs.update(idOf(d), d))
-        outputs.foreach(d => run.outputs.update(idOf(d), d))
-        run.endFacets ++= runFacets
-      } else if (run.held.size < MaxHeldEvents) run.held ++= running
+      if (settings.emission == Emission.EndOfRun) run.endFacets ++= runFacets
+      else if (run.held.size < MaxHeldEvents) run.held ++= running
       Nil
     } else start ++ running
+  }
+
+  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`). */
+  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj): Unit = {
+    val id = idOf(d)
+    kept(id) = kept.get(id).fold(d)(merged(_, d))
   }
 
   private def end(run: RunState): List[Obj] = {
@@ -145,7 +160,9 @@ private[openlineage] final class OpenLineageMapper(
       if (ended.size > maxOpenRuns * 4) ended -= ended.head._1
     }
     val failed = run.checksFailed > 0
-    val terminal = event(if (failed) "FAIL" else "COMPLETE", run, run.inputs.values.toList, run.outputs.values.toList, run.endFacets.toList, terminal = true)
+    // each output with the column lineage of every report of it, rendered as any one event's is
+    val outputs = run.outputs.toList.map { case (id, o) => run.lineage.get(id).fold(o)(t => withFacet(o, "columnLineage", columnLineage(t))) }
+    val terminal = event(if (failed) "FAIL" else "COMPLETE", run, run.inputs.values.toList, outputs, run.endFacets.toList, terminal = true)
     if (settings.failuresOnly && !failed) Nil else run.held.toList ++ List(terminal)
   }
 
@@ -193,15 +210,15 @@ private[openlineage] final class OpenLineageMapper(
     obj("namespace" -> id.namespace, "name" -> id.name, "facets" -> Obj(datasetFacets(d, id)))
   }
 
-  private def checkedOutput(l: WriteLineage, e: ContractValidationEvent): Obj =
-    outputOf(l, contractFacet(e, l.output).toList, assertions(e, l.output).toList)
+  private def checkedOutput(l: WriteLineage, e: ContractValidationEvent, lineage: Option[Traced]): Obj =
+    outputOf(l, lineage, contractFacet(e, l.output).toList, assertions(e, l.output).toList)
 
-  /** A write's output dataset: its own facets and column lineage, then `facets` and `outputFacets` of the event. */
-  private def outputOf(l: WriteLineage, facets: List[(String, Any)], outputFacets: List[(String, Any)]): Obj = {
+  /** A write's output dataset: its own facets and column lineage (`lineage`), then `facets` and `outputFacets` of the
+    * event. */
+  private def outputOf(l: WriteLineage, lineage: Option[Traced], facets: List[(String, Any)], outputFacets: List[(String, Any)]): Obj = {
     val d = l.output
     val id = OpenLineageNaming.dataset(d.location, d.catalog, workingDirectory, d.format)
-    val lineage = if (settings.enabled("columnLineage")) columnLineage(l) else None
-    val all = datasetFacets(d, id) ++ lineage.toList ++ lifecycle(l.saveMode).toList ++ facets
+    val all = datasetFacets(d, id) ++ lineage.flatMap(columnLineage).toList ++ lifecycle(l.saveMode).toList ++ facets
     obj("namespace" -> id.namespace, "name" -> id.name, "facets" -> Obj(all), "outputFacets" -> Obj(outputFacets))
   }
 
@@ -246,15 +263,20 @@ private[openlineage] final class OpenLineageMapper(
     obj("name" -> f.name, "type" -> f.dataType.catalogString, "ordinal_position" -> (i + 1), "fields" -> nested)
   }
 
-  private def columnLineage(l: WriteLineage): Option[(String, Any)] = {
-    val edges = l.columnLineage(settings.columnLineageNestedFields)
+  /** `l`'s column lineage as it is published, with the reads it names; none when the facet is switched off. */
+  private def traced(l: WriteLineage): Option[Traced] =
+    if (settings.enabled("columnLineage")) Some(Traced(perFieldIfAsked(l, l.columnLineage(settings.columnLineageNestedFields)), l.inputs))
+    else None
+
+  private def columnLineage(t: Traced): Option[(String, Any)] = {
+    val edges = t.edges
     if (edges.isEmpty) None
     else {
       // one input field per source, with every way it reaches the field: a column can be a CASE WHEN's value and its
       // test at once (DIRECT and INDIRECT/CONDITIONAL)
       def inputFields(es: List[ColumnLineageEdge]): List[Obj] =
         es.groupBy(_.source).toList.sortBy { case (s, _) => (s.location, s.field) }.map { case (source, bySource) =>
-          val known = l.inputs.find(_.location == source.location)
+          val known = t.inputs.find(_.location == source.location)
           val id = OpenLineageNaming.dataset(source.location, known.flatMap(_.catalog), workingDirectory, known.flatMap(_.format))
           obj("namespace" -> id.namespace, "name" -> id.name, "field" -> source.field,
             "transformations" -> bySource.map(_.transformation).distinct.map(t =>
@@ -267,6 +289,19 @@ private[openlineage] final class OpenLineageMapper(
         "dataset" -> (if (dataset.isEmpty) None else Some(inputFields(dataset))))
     }
   }
+
+  /** `edges`, with `columnLineage.datasetLineageEnabled=false` the sources that shape the whole output (a filter's, a
+    * join's, a grouping's, a sort's columns) given to every output column instead, as openlineage-spark gives them with
+    * that setting: for a consumer that reads only each column's lineage (DataHub keeps no lineage of the whole output).
+    * Every column of the output's schema gets them, and every column with lineage of its own; with neither known, they
+    * stay the whole output's. */
+  private def perFieldIfAsked(l: WriteLineage, edges: List[ColumnLineageEdge]): List[ColumnLineageEdge] =
+    if (settings.columnLineageDatasetLineage) edges
+    else {
+      val (whole, own) = edges.partition(_.field.isEmpty)
+      val columns = (l.output.schema.toList.flatMap(_.fields.map(_.name)) ++ own.flatMap(_.field)).distinct
+      if (columns.isEmpty) edges else (own ++ columns.flatMap(c => whole.map(_.copy(field = Some(c))))).distinct
+    }
 
   private def lifecycle(saveMode: Option[String]): Option[(String, Any)] =
     saveMode.map(_.toLowerCase).collect {
@@ -356,6 +391,33 @@ private[openlineage] object OpenLineageMapper {
 
   def fileFormat(format: String): String = format.toLowerCase
 
+  /** Dataset `b`, a later report of the dataset `a` is, with `a`'s facets kept where `b` has none of that name: what a
+    * run's terminal event carries for a dataset reported more than once (written twice, a check then its write's row
+    * counts). Its column lineage is not this merge's: the terminal event renders it from every report's (`Traced`). */
+  def merged(a: Obj, b: Obj): Obj = overlaid(a, b) {
+    case ("facets" | "outputFacets", f: Obj, g: Obj) => overlaid(f, g)(PartialFunction.empty)
+  }
+
+  /** `a`'s entries, each `b`'s value where `b` has one (or `inner`'s, for two values it merges), then `b`'s new ones. */
+  private def overlaid(a: Obj, b: Obj)(inner: PartialFunction[(String, Any, Any), Any]): Obj = {
+    val later = b.entries.toMap
+    Obj(a.entries.map { case (k, v) => k -> later.get(k).fold(v)(w => inner.applyOrElse((k, v, w), (_: (String, Any, Any)) => w)) } ++
+      b.entries.filterNot { case (k, _) => a.entries.exists(_._1 == k) })
+  }
+
+  /** `o` with its facet `name` set to `facet`, or without one when `facet` is none. */
+  def withFacet(o: Obj, name: String, facet: Option[(String, Any)]): Obj = Obj(o.entries.map {
+    case ("facets", f: Obj) => "facets" -> Obj(f.entries.filterNot(_._1 == name) ++ facet.toList)
+    case other              => other
+  })
+
+  /** A write's column lineage as published (its edges), with the reads they name, for rendering; `++` is every write's
+    * to one dataset. */
+  final case class Traced(edges: List[ColumnLineageEdge], inputs: List[LineageDataset]) {
+    def ++(other: Traced): Traced =
+      Traced((edges ++ other.edges).distinct, (inputs ++ other.inputs).distinct)
+  }
+
   final class RunState(val uuid: String, val namespace: String, val name: String, val job: Option[JobInfo], val generation: Int = 0) {
     var started = false
     var dryRun = false
@@ -365,6 +427,7 @@ private[openlineage] object OpenLineageMapper {
     var writes = 0L
     val inputs = mutable.LinkedHashMap.empty[(String, String), Obj]
     val outputs = mutable.LinkedHashMap.empty[(String, String), Obj]
+    val lineage = mutable.LinkedHashMap.empty[(String, String), Traced]
     val endFacets = mutable.ListBuffer.empty[(String, Any)]
     val held = mutable.ListBuffer.empty[Obj]
   }

@@ -101,6 +101,14 @@ import com.typesafe.tools.mima.core._
 // "all of it moved". Inert once the base branch carries the rename.
 mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[Problem]("com.invaract.sparkadapter.*"),
+  // Deliberate break, per-column indirect lineage for consumers that read only each column's (DataHub): OpenLineageSettings
+  // gained a trailing `columnLineageDatasetLineage` (`columnLineage.datasetLineageEnabled`, docs/OPENLINEAGE.md section 3).
+  // A new case class field changes `apply`/`copy`/the constructor; an overload of `copy` would stop Scala generating the
+  // case class's own. Nothing has been released and no consumers exist outside this repository; these are the lines
+  // MiMa's output gives.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.openlineage.OpenLineageSettings.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.openlineage.OpenLineageSettings.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.openlineage.OpenLineageSettings.this"),
   // Deliberate break, review pass 1 (docs/MULTI_ENGINE_ADAPTERS.md, "Conventions every adapter follows"):
   // the notification events went engine-neutral. `applicationId` is `runId` on every event, and
   // `JobInfo` lost its Spark fields (`appName`, `sparkVersion`, `master`, `deployMode`) for

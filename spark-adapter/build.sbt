@@ -1588,3 +1588,18 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.ContractEnforcementRule.forContract"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.sparkadapter.ContractEnforcementRule.forContract$default$2")
 )
+
+// Deliberate break: `CheckpointRegistry`'s `Entry` (a `private` case class of a
+// `private[sparkadapter]` class, so no caller outside this module can reach it, though
+// MiMa still sees it) keeps a hash of a plan's translation instead of the translation
+// itself (`translation: Int`, not `translated: ir.Plan`): holding every analyzed plan's
+// translation grew driver memory with the square of a step-by-step job's steps
+// (docs/SPARK_ADAPTER.md, "`CheckpointRegistry`"). Every line is MiMa's own suggested
+// filter for this change (`sbt mimaReportBinaryIssues` against 0.11.0), pasted verbatim.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.translated"),
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.copy"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.copy$default$2"),
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.this"),
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.apply")
+)

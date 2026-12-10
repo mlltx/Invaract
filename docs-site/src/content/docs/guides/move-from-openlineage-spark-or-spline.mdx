@@ -20,6 +20,7 @@ those tools. You can run it next to the tool you have now, compare the two, and 
 | Column lineage | from the optimized plan | from the analyzed plan | from the analyzed plan, with OpenLineage's `DIRECT`/`INDIRECT` types and masking |
 | Orchestrator parent | `spark.openlineage.parent*` settings | none | the same `spark.openlineage.parent*` settings, read as they are |
 | Contracts | none | none | each write checked against its contract, the verdict on the dataset (`invaract_contract`) |
+| Driver memory | close to a driver with no lineage tool | several times a driver with no lineage tool's heap, even for a tiny job, unless `spark.spline.scanClasspath=false` | close to a driver with no lineage tool: [measured](/reference/driver-memory/) |
 
 Because the datasets are named the same way, a lineage backend such as Marquez or DataHub joins Invaract's runs to the
 nodes openlineage-spark already created, including a table a write creates (`CREATE TABLE AS SELECT`,
@@ -89,6 +90,7 @@ settings of their own:
 | `spark.openlineage.appName` | `jobName` |
 | `spark.openlineage.parentJobNamespace`, `parentJobName`, `parentRunId` and the `rootParent*` settings | read as they are: nothing to change |
 | `spark.openlineage.facets.disabled` | `facets.disabled`, with Invaract's facet names |
+| `spark.openlineage.columnLineage.datasetLineageEnabled` | `columnLineage.datasetLineageEnabled`, the same values with the same meaning |
 
 Invaract has no Kafka or Kinesis transport of its own. To send to Kafka, use the
 [Kafka notification sink](/guides/notification-sinks/) for Invaract's events, or an OpenLineage HTTP endpoint that
@@ -100,3 +102,17 @@ Spline's agent publishes Spline's own model to a Spline server. Invaract publish
 read. To keep using Spline's UI, keep Spline's agent alongside Invaract. To move to an OpenLineage backend, follow the
 steps above, with Spline in place of openlineage-spark. On the coverage page, Invaract follows subqueries, CTEs, rollup
 keys, deduplication, the files behind an RDD, `localCheckpoint()` and streaming queries, which Spline's agent does not.
+
+If your drivers need more memory than their jobs seem to call for, Spline's agent may be why. When it starts, it scans
+the driver's whole classpath to discover its plugins, reading every class of every jar, Spark's own included. On a
+ten-row job, a driver with Spline's agent needed over 300 MB of heap where the same driver with no lineage tool needed
+under 50 MB, and its heap grew close to a 1 GB limit. While Spline's agent stays on a job, turn the scan off:
+
+```bash
+--conf spark.spline.scanClasspath=false
+```
+
+Spline's built-in plugins are listed in its default configuration, so they still load and the lineage is the same; a
+custom or third-party Spline plugin then has to be named in `spark.spline.plugins`. Invaract does not scan the classpath.
+[Driver Memory](/reference/driver-memory/) measures both, and openlineage-spark and DataHub's agent, on the same jobs:
+how much heap each driver needs, and what each tool keeps.

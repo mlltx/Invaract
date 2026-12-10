@@ -842,7 +842,8 @@ the same canonicalizer and hasher, just applied to different subtrees.
   Spark runs of the syntactically identical job always produce
   byte-identical `ir.Plan` values" — that is `spark-adapter`'s
   translation-determinism concern. Since version 5 it is measured: `FingerprintFidelitySpec` fingerprints the same
-  job in two sessions, and the lineage cross-check pins every corpus job's fingerprints run to run (§15).
+  job in two sessions, and the lineage cross-check pins every corpus job's fingerprints run to run (§15). It was
+  not complete: a name Spark's analyzer generates carried Spark's JVM-wide expression ids until version 6 (§15.1).
   `UDF.engineType`'s exclusion (above) is
   partly a hedge against exactly this dependency being imperfect.
 - **The non-deterministic-function allowlist (§9) is inherently
@@ -1616,6 +1617,25 @@ These moved `overall` but not the column whose values they decide:
 - **Which rows there are, in a column's own fingerprint.** A filter, a join's type, a sample or a de-duplication
   decides which rows a column's values are in, not how each value is computed: `overall` and `logic` move, the column's
   `combined` does not. A consumer asking "did this column's values change" compares `logic` too.
+
+### 15.1 Version 6: names Spark's analyzer generates
+
+Adding DataHub's Spark agent to the lineage cross-check (docs/OPENLINEAGE.md, section 11) moved the `having` job's
+`logic` fingerprint with nothing about the job changed. The cause was in the translation: for an aggregate that
+`HAVING` or `ORDER BY` uses but the query does not select, Spark's analyzer adds an alias named by the expression's
+`toString`, `max(status#431) AS max(status#431)`, and the filter or sort refers to that name. `#431` is the column's
+expression id, which Spark numbers from one counter for the whole JVM, and column names are hashed (§2), so the same
+query fingerprinted differently whenever other queries had been analyzed before it in the same JVM. The corpus held
+it only because it ran its jobs in a fixed order; the DataHub listener analyzes plans of its own and shifted the
+counter. A real driver that runs several queries before the one checked would have seen the same.
+
+spark-adapter now names each alias the analyzer generates without the ids (`GeneratedAliasNames`): `max(status)`,
+and, when two of one plan would read alike (two `status` columns of a join), `max(status)#0` and `max(status)#1` in
+the order the plan has them. An alias is the analyzer's when every id in its name is the id of a column its own
+expression reads, which a name a job chose never is. `FingerprintFidelitySpec` holds a `HAVING`, an `ORDER BY` and a
+CTE query (used once and twice) to the same fingerprint after other queries ran; `GeneratedAliasNamesSpec` holds the
+naming rule. Only a job with such an alias fingerprints differently under version 6; nothing else about how a plan
+is canonicalised or hashed changed, and no lineage changed (the alias is never an output column).
 
 ---
 

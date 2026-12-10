@@ -48,11 +48,16 @@ specification requires each run to have one `START` and one terminal event (`COM
 | The run's first Invaract event | `START` | job and run facets |
 | Each contract check of a write | `RUNNING` | that write's inputs and output, with their facets; on a refused write, the `errorMessage` run facet |
 | Each completed write (Spark, Python) | `RUNNING` | the output, with `outputStatistics`, `datasetVersion`, `lifecycleStateChange` |
-| The run ends | `COMPLETE`, or `FAIL` when a write was refused | the run's totals (`invaract_run` facet) |
+| The run ends | `COMPLETE`, or `FAIL` when a write was refused | the run's totals (`invaract_run` facet), and every dataset the run reported, each once |
 
-`RUNNING` events let a backend show a long Spark application's lineage while it runs, and a `RUNNING` event is never
-needed for correctness: OpenLineage backends merge the inputs and outputs of every event of a run. For fewer requests,
-`emission=endOfRun` sends only `START` and the terminal event, the terminal one carrying every dataset seen.
+`RUNNING` events let a backend show a long Spark application's lineage while it runs. OpenLineage backends merge the
+inputs and outputs of every event of a run, and the terminal event also carries every dataset the run reported, so a
+consumer that keeps only a run's latest event has the whole run too (DataHub's converter replaces a job's lineage with
+each event's: section 11). A dataset reported more than once (written twice, or checked and then counted) is one entry:
+its column lineage is rendered, as any event's is, from the lineage of every report (`OpenLineageMapper.Traced`: each
+input field with every way it reached the column, the columns sorted by name and cut to `columnLineage.maxFields`), and
+any other facet is the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only
+`START` and the terminal event.
 
 The run ends when the adapter says so - `NotificationSink.endRun(job)`, a neutral signal every wrapping sink passes on and
 every other sink ignores (a `JobSummaryEvent` or `DryRunSummaryEvent` ends it too) - or, failing that, when the process
@@ -144,7 +149,7 @@ Standard facets (OpenLineage 2-0-2, the versions pinned in `verification-core/sr
 | Facet | On | From |
 |---|---|---|
 | `schema` | inputs, outputs | the schemas the adapter reports (`CheckedWrite.inputSchemas`, `.outputSchema`; `WriteEvent.schema`), nested fields for structs |
-| `columnLineage` | outputs | `ir.Lineage.traceDetailed` over the write's plan (section 11), each source column resolved to its read (`PlanFacts.locationResolver`). `DIRECT` edges per output column (`IDENTITY`, `TRANSFORMATION`, `AGGREGATION`, `masking` for a hash, `mask` or a count); `INDIRECT` edges per output column (`CONDITIONAL`: a `CASE WHEN`'s tests; `WINDOW`: a window's partitioning and ordering) and for the whole output (`FILTER`, `JOIN`, `GROUP_BY`, `SORT`), every one resolved through the plan to the read columns it comes from. A read's reported columns bound what it can be a source of, and only the columns the write has get lineage |
+| `columnLineage` | outputs | `ir.Lineage.traceDetailed` over the write's plan (section 11), each source column resolved to its read (`PlanFacts.locationResolver`). `DIRECT` edges per output column (`IDENTITY`, `TRANSFORMATION`, `AGGREGATION`, `masking` for a hash, `mask` or a count); `INDIRECT` edges per output column (`CONDITIONAL`: a `CASE WHEN`'s tests; `WINDOW`: a window's partitioning and ordering) and for the whole output (`FILTER`, `JOIN`, `GROUP_BY`, `SORT`; with `columnLineage.datasetLineageEnabled=false`, on every output column instead), every one resolved through the plan to the read columns it comes from. A read's reported columns bound what it can be a source of, and only the columns the write has get lineage |
 | `dataQualityAssertions` | outputs | the contract check: one assertion for the contract as a whole, one per violation (its type, column, expected, actual), and the static data-quality results |
 | `outputStatistics` | outputs of completed writes | `WriteEvent`'s rows, bytes and files, where the engine reports them |
 | `datasetVersion` | outputs of completed writes | the Delta version or Iceberg snapshot the write committed |
@@ -171,8 +176,12 @@ What is published is configurable, for cost and for privacy: `facets.disabled` (
 for instance `columnLineage,schema`), `schema.maxFields` and `columnLineage.maxFields` (larger schemas and lineage are cut to
 that many fields), `columnLineage.nestedFields=true` (a source read out of a struct is the field, by its path,
 `payload.a`, not the struct: opt-in, as no OpenLineage convention for a nested field exists yet and openlineage-spark
-publishes the struct; `ir.Lineage.traceDetailed`'s `nestedFields`), `failuresOnly=true` (only runs with a refused write publish at
-all - for a team that wants lineage tools to show problems only), `emission=perCheck|endOfRun`.
+publishes the struct; `ir.Lineage.traceDetailed`'s `nestedFields`), `columnLineage.datasetLineageEnabled=false` (the sources
+that shape the whole output - a filter's, a join's, a grouping's, a sort's columns - are listed on every output column,
+in each column's `inputFields`, instead of in the facet's `dataset` list: openlineage-spark's setting of the same name,
+for a consumer that reads only each column's lineage, such as DataHub, whose converter ignores `dataset`; every column
+of the output's schema gets them, and with no column known they stay the whole output's), `failuresOnly=true` (only runs
+with a refused write publish at all - for a team that wants lineage tools to show problems only), `emission=perCheck|endOfRun`.
 
 ## 3. Settings
 
@@ -205,7 +214,7 @@ The configuration file (keys without a prefix):
 | `deadLetter.path` | | a file that keeps what could not be delivered, one event per line, for replay |
 | `maxEventBytes` | `1048576` | an event larger than this sheds `columnLineage`, then `schema`, before it is dropped |
 | `shutdownTimeoutMs` | `5000` | how long the process end waits to close runs and deliver what is queued |
-| `facets.disabled`, `schema.maxFields`, `columnLineage.maxFields`, `columnLineage.nestedFields`, `failuresOnly`, `emission` | | section 2.4 |
+| `facets.disabled`, `schema.maxFields`, `columnLineage.maxFields`, `columnLineage.nestedFields`, `columnLineage.datasetLineageEnabled`, `failuresOnly`, `emission` | | section 2.4 |
 
 A setting that cannot be used (an unknown `transport`, a number that is not one, an `apiKeyEnv` naming a variable that is
 not set when one was asked for explicitly) fails the job at start-up under enforcement, as a broken notification sink
@@ -260,7 +269,14 @@ What turning it on costs the job:
   queue. No mapping, no JSON, no I/O. Measured in section 8.
 - Off the job's thread: column lineage (`Lineage.trace`, already trampolined for deep plans), JSON, delivery. One daemon
   thread per sink.
-- Memory: at most `queue.capacity` events, each one a reference to data the job already built.
+- Memory: at most `queue.capacity` events, each one a reference to data the job already built; and per open run, each
+  dataset it reported once with its column lineage edges, for the terminal event (section 2.1).
+- The driver as a whole is measured beside the same driver with no lineage tool, openlineage-spark, Spline and DataHub's
+  agent, on a small job, a hundred writes and a 300-step `withColumn` job (lineage-crosscheck's `DriverMemorySpec`,
+  docs-site's generated "Driver Memory" page): CI holds Invaract's live heap after each job within 32 MB of the driver's
+  with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs. It found the checkpoint
+  registry keeping every analyzed plan's translation (docs/SPARK_ADAPTER.md, "`CheckpointRegistry`"), now fixed, and
+  that Spline's agent scans the whole classpath as it starts (`spark.spline.scanClasspath=false` turns that off).
 - At the job's end: at most `shutdownTimeoutMs` (default five seconds) waiting for delivery - only when there is still
   something to deliver.
 
@@ -374,13 +390,14 @@ column names that differ in case or hold a dot, SQL with temporary and permanent
 Dataset API, caching and checkpoints, inputs read from several paths, a glob, one file or a partitioned directory,
 partitioned, bucketed and appending writes, catalog tables, Delta Lake MERGE/UPDATE/DELETE/replaceWhere and time travel,
 Iceberg MERGE/UPDATE/DELETE, Hive, JDBC in and out, RDDs and streaming, `foreachBatch` included) runs once in a session
-with all three capturing it:
+with all four capturing it:
 
 | Tool | What it is held to |
 |---|---|
 | Invaract | the job's contract declares its output; Invaract publishes OpenLineage to a file |
 | openlineage-spark 1.55.0 | the reference for dataset naming and for the transformation types of the column lineage facet |
 | Spline agent 2.4.0 | an independent model of the analyzed plan: every written attribute traced back to the read attributes it comes from |
+| DataHub agent 1.9.0 (`io.acryl:acryl-spark-lineage_2.12`) | what a DataHub user sees: openlineage-spark 1.55.0 (shaded inside it) converted into DataHub's model, compared with Invaract's own events put through the same converter (`DataHub.scala`) |
 
 Each tool's report of the write is reduced to one model (`Captured`: inputs, output, direct edges with their subtypes,
 indirect edges per field or for the whole output) and compared (`Comparison`). Every difference is either fixed or
@@ -460,6 +477,57 @@ It also showed where Invaract reports more than both references (a reliable `che
 a Delta or Iceberg UPDATE's and DELETE's rows and conditions, a typed filter's columns, a typed `map`'s and an RDD's
 columns, a Delta MERGE's untouched rows, a `foreachBatch` micro-batch's lineage) and where it is more precise (with `spark.sql.caseSensitive` on, a column differing only in case; `HAVING`, a
 grouping expression and an aggregate's `FILTER` typed as indirect lineage).
+
+### DataHub's Spark agent
+
+DataHub's Spark agent (`io.acryl:acryl-spark-lineage_2.12` 1.9.0) is the third reference (`DataHub.scala`). Inside it is
+openlineage-spark 1.55.0, the release the first reference is, whose events DataHub's `OpenLineageToDataHub` converts into
+DataHub's model: each dataset a DataHub URN (a catalog table by its table name, on the `hive` platform), and for each
+output column one fine-grained lineage entry with its upstream columns and the transformation types of all of them
+together. That model has no place for lineage of the whole output (`columnLineage.dataset`: the columns a filter, join,
+grouping or sort reads), for which upstream column a type belongs to, or for masking. So the agent is not compared with
+Invaract's OpenLineage directly: Invaract's own events are put through the same converter, with the configuration the
+agent runs with, as DataHub ingests OpenLineage from any producer, and the result is held to what the agent writes (its
+file emitter, `spark.datahub.emitter=file`). The comparison says whether a DataHub user sees the same lineage from
+Invaract's events as from DataHub's own agent.
+
+Invaract agrees with it on 94 of the 133 Scala jobs and 4 of the 11 PySpark jobs. Its differences are
+openlineage-spark's, as DataHub's model shows them (the jobs in `dataHubAsOpenLineageSpark`, whose openlineage-spark note
+gives the reason), but for two of the agent's own, each noted per job:
+
+- It merges every query of a run into one DataHub job (its default), so a read Spark makes for itself is an input of the
+  write: the file a CSV's schema inference reads, the directory a Parquet schema read lists, the query that computes a
+  checkpoint, a `toPandas()`.
+- Merging, it keeps one query's lineage of each column: of a table a job creates and then MERGEs into
+  (`delta-merge-clauses`), only the MERGE's.
+
+The agent keeps its OpenLineage context factory in a static field, set by the first application a JVM runs, after which
+every listener built is inert and publishes nothing; the Scala corpus, one application per job in one JVM, clears it
+before each job (`DataHub.reset`).
+
+What the comparison found, and what was done:
+
+- **A run's lineage was lost in a store that keeps a job's latest lineage.** DataHub's converter, with the agent's
+  defaults, makes each OpenLineage event an UPSERT of the job's whole `dataJobInputOutput` aspect. Invaract's terminal
+  event named no dataset (OpenLineage lets a later event leave out what an earlier one reported), so a store keeping the
+  latest version of the aspect kept the job with no datasets and no column lineage. The agent never hits this: it merges
+  a run's events before it emits anything. Fixed: the terminal event carries every dataset the run reported, their
+  column lineage merged (section 2.1). The comparison now reads Invaract's events as such a store does, the latest
+  `dataJobInputOutput` of each job (`DataHub.read`), so the run's lineage has to be on its last event. Whether DataHub's
+  OpenLineage endpoint ingests with UPSERT or with patches has not been checked (its documentation could not be
+  reached); the terminal event is right either way.
+- **The whole output's lineage does not reach DataHub.** DataHub's converter reads each column's `inputFields` and
+  ignores the facet's `dataset` list, where Invaract puts the columns a filter, join, grouping or sort reads. It keeps a
+  column's `INDIRECT` inputs (a `CASE WHEN`'s condition and a window's partitioning reach DataHub). Added:
+  `columnLineage.datasetLineageEnabled=false` (section 2.4) lists them on every output column; `DataHubIndirectSpec`
+  holds that they then reach DataHub, on the corpus's `filter`, `inner-join`, `group-by` and `sort-limit` jobs. DataHub's
+  agent reports them only with openlineage-spark's setting of the same name off (it reads `spark.openlineage.*`); with
+  its defaults it reports none. With both off, Invaract's events give DataHub the same lineage as the agent does, but
+  for a join's keys, which the agent also reports as `FILTER` (openlineage-spark reads the optimizer's `isnotnull` on them).
+
+Measured with the agent's defaults as well as with the harness's settings (the agent reads `spark.openlineage.*`,
+which the harness sets for openlineage-spark, `columnLineage.datasetLineageEnabled=true` among them): the `filter`,
+`inner-join`, `group-by`, `sort-limit` and `case-when` jobs give the same DataHub lineage either way.
 
 ## 12. Production-readiness review
 

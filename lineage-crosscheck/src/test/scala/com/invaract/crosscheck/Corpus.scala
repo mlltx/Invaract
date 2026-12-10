@@ -10,12 +10,14 @@ import org.apache.spark.sql.functions._
 import java.nio.file.{Files, Path}
 import scala.collection.JavaConverters._
 
-/** The two tools Invaract's lineage is held up against. */
+/** The tools Invaract's lineage is held up against. */
 sealed abstract class Reference(val name: String)
 object Reference {
   case object OpenLineageSpark extends Reference("openlineage-spark")
   case object Spline extends Reference("spline")
-  val all: List[Reference] = List(OpenLineageSpark, Spline)
+  /** DataHub's Spark agent, compared in DataHub's model (DataHub.scala). */
+  case object DataHub extends Reference("datahub")
+  val all: List[Reference] = List(OpenLineageSpark, Spline, DataHub)
 }
 
 /** Why Invaract's lineage of a job differs from a reference's. */
@@ -150,7 +152,23 @@ object Corpus {
   )
   private def tableLocation(name: String): Out => String = out => s"${out.warehouse}/$name"
 
-  val jobs: List[Job] = List(
+  /** The corpus, with each job's notes on DataHub (`dataHubNotes`) added. */
+  lazy val jobs: List[Job] = withDataHubNotes(listed, dataHubAsOpenLineageSpark, dataHubNotes)
+
+  /** `listed` with each job's note on DataHub added: its own (`notes`), or, for a job in `asOpenLineageSpark`, whose
+    * difference from DataHub is its difference from openlineage-spark in DataHub's model, openlineage-spark's note.
+    * Fails on a note for a job `listed` does not have. Corpus.scala's and PySparkCrossCheck.scala's corpora both. */
+  private[crosscheck] def withDataHubNotes(listed: List[Job], sameAsOpenLineageSpark: Set[String], notes: Map[String, Note]): List[Job] = {
+    val unknown = (sameAsOpenLineageSpark ++ notes.keySet) -- listed.map(_.id).toSet
+    require(unknown.isEmpty, s"DataHub notes for jobs not in the corpus: $unknown")
+    listed.map { job =>
+      val note = notes.get(job.id).orElse(
+        if (sameAsOpenLineageSpark(job.id)) job.notes.get(OLS).map(asOpenLineageSpark) else None)
+      note.fold(job)(n => job.copy(notes = job.notes + (DataHub -> n)))
+    }
+  }
+
+  private val listed: List[Job] = List(
     // --- projections -------------------------------------------------------------------------------------------
     job("select", "Projection", "a subset of the input's columns")((s, f) => f.orders(s).select("id", "amount")),
     job("rename", "Projection", "a column renamed")((s, f) => f.orders(s).select(col("amount").as("total"))),
@@ -711,5 +729,41 @@ object Corpus {
         OLS -> theirs("openlineage-spark publishes no dataset for a file stream written to a file sink. Invaract reports the deduplication's key as grouping the rows."),
         Spline -> theirs("Spline's agent records no lineage for a Structured Streaming query.")))
 
+  )
+
+  // --- DataHub ---------------------------------------------------------------------------------------------------
+  // DataHub's agent is openlineage-spark (a copy inside it) whose events DataHub converts into its own model, and it is
+  // compared with Invaract's events converted alike (DataHub.scala). Most of its differences are openlineage-spark's,
+  // as that model shows them; the rest come from how the agent turns a run into one DataHub job.
+
+  private val DataHub = Reference.DataHub
+
+  /** A difference from DataHub that is the job's difference from openlineage-spark, in DataHub's model: the reason is
+    * openlineage-spark's note. Each listed job's DataHub differences were checked against its openlineage-spark ones. */
+  private def asOpenLineageSpark(note: Note): Note =
+    Note(note.cause, "DataHub's agent is openlineage-spark, its events converted into DataHub's model, and differs for the same reason: " + note.text)
+
+  private val dataHubAsOpenLineageSpark: Set[String] = Set(
+    "functions", "rollup", "typed-map", "rdd", "partitioned", "delta-merge", "delta-merge-schema-evolution",
+    "delta-generated-column", "kafka-read", "kafka-read-two-topics", "kafka-write", "kafka-stream", "streaming",
+    "case-sensitive", "with-field", "full-outer-using", "aggregate-filter", "cube-grouping-id", "unpivot", "group-by-key",
+    "flat-map", "except-all", "cache-table", "delta-update", "delta-delete", "delta-replace-where", "iceberg-update",
+    "iceberg-delete", "stream-watermark", "stream-dedup-watermark"
+  )
+
+  /** The agent merges every query a run makes into one DataHub job (its default), so the inputs of every query, the
+    * write's and those Spark runs for itself, are the write's inputs. */
+  private val merged = "DataHub's agent merges every query of a run into one DataHub job, so an input of any of them is an input of the write"
+
+  private val dataHubNotes: Map[String, Note] = Map(
+    "csv-input" -> theirs(s"$merged: here the CSV file itself, which the query Spark runs to infer the file's schema reads. The write reads sales.csv, the directory, as openlineage-spark and Invaract report it."),
+    "glob-path" -> theirs(s"$merged: here the orders directory, which the query Spark runs to read the Parquet files' schema reports. The write reads the files the glob matches."),
+    "single-file" -> theirs(s"$merged: here the orders directory, which the query Spark runs to read the Parquet file's schema reports. The write reads the one file the job names."),
+    "foreach-batch" -> theirs(s"$merged: here the Parquet file the job's batch read of orders (for the stream's schema) reads. And as openlineage-spark, which the agent is, it reports no column lineage for a foreachBatch micro-batch. Invaract checks each micro-batch and publishes its lineage."),
+    "scalar-subquery" -> theirs(s"DataHub's agent is openlineage-spark, which does not follow a scalar subquery in the select list: top_customer has no source in customers. DataHub does list customers as an input: $merged, and one of Spark's reads the customers files."),
+    "local-checkpoint" -> theirs(s"DataHub's agent is openlineage-spark, which does not see past a localCheckpoint(): id and amount have no source. DataHub does list orders as an input: $merged, and the query that computes the checkpoint reads it. Invaract resolves the checkpoint to the plan it was made from and traces through it."),
+    "checkpoint" -> theirs(s"DataHub's agent is openlineage-spark, which does not see past a checkpoint(): id and amount have no source. DataHub does list orders as an input: $merged, and the query that computes the checkpoint reads it. Invaract resolves the checkpoint to the plan it was made from and traces through it."),
+    "correlated-scalar" -> theirs("The correlated column decides which value the subquery gives each row: Invaract reports it as CONDITIONAL lineage of name. DataHub's agent is openlineage-spark, which reads the subquery rewritten as a join and an aggregate and reports the column for the whole output; DataHub's model has no place for lineage of the whole output, so it keeps none."),
+    "delta-merge-clauses" -> theirs("The job writes the table twice: it creates it from orders, then MERGEs into it. DataHub's agent merges the run's queries into one DataHub job and keeps, for each column, one query's lineage: status from the MERGE (the table's own status) and not from the create (orders' status), which Invaract and openlineage-spark both report. And as openlineage-spark, which the agent is, it does not follow the MERGE's clauses: the amount the INSERT computes is a copy, and the table's own amount in the rows no clause writes is not counted.")
   )
 }

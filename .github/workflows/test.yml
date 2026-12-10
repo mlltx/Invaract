@@ -1108,7 +1108,7 @@ jobs:
           - name: shard-6
             files: "src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala,src/main/scala/com/invaract/sparkadapter/FailClosedCommands.scala,src/main/scala/com/invaract/sparkadapter/SparkFunctionAliases.scala,src/main/scala/com/invaract/sparkadapter/notification/HadoopFsNotificationSink.scala,src/main/scala/com/invaract/sparkadapter/DeepPlans.scala,src/main/scala/com/invaract/sparkadapter/TableTargets.scala,src/main/scala/com/invaract/sparkadapter/SchemaDdlSupport.scala"
           - name: shard-8
-            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala,src/main/scala/com/invaract/sparkadapter/GeneratedAliasNames.scala"
           - name: shard-9
             files: "src/main/scala/com/invaract/sparkadapter/CheckpointRegistry.scala,src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
           - name: shard-10
@@ -2182,10 +2182,10 @@ jobs:
         shell: bash
 
   lineage-crosscheck:
-    name: Lineage cross-check (Invaract vs openlineage-spark and Spline)
+    name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
     runs-on: ubuntu-latest
-    # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark and Spline's agent all
-    # capturing each, and fails when Invaract's lineage of any job, or how it differs from either reference, is not
+    # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark, Spline's agent and
+    # DataHub's agent all capturing each, and fails when Invaract's lineage of any job, or how it differs from any reference, is not
     # what the checked-in baseline (lineage-crosscheck/src/test/resources/crosscheck-baseline.txt) records, when a
     # difference has no explanation, or when docs-site's generated "Spark Column Lineage Coverage" page is out of date.
     # On every pull request and push, whatever it changes: lineage verified there must never change unseen, and a run
@@ -2217,7 +2217,7 @@ jobs:
     # output column's) differ from the baseline under the same fingerprint version. Two fingerprints with the same
     # version must have been computed alike: a Spark release whose plans translate differently must not move one
     # unseen, or a consumer comparing a job's fingerprints across a Spark upgrade is told its logic changed when it
-    # did not. CROSSCHECK_ONLY=fingerprints: what openlineage-spark and Spline report on each release is no part of
+    # did not. CROSSCHECK_ONLY=fingerprints: what openlineage-spark, Spline and DataHub report on each release is no part of
     # that (lineage-crosscheck holds it, on the primary version). docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15.
     needs: changes
     if: needs.changes.outputs.crosscheck == 'true'
@@ -2321,11 +2321,11 @@ jobs:
         run: cd spark-adapter && sbt "testOnly com.invaract.sparkadapter.JdbcDatabasesSpec"
 
   lineage-crosscheck-pyspark:
-    name: Lineage cross-check, PySpark (Invaract vs openlineage-spark and Spline)
+    name: Lineage cross-check, PySpark (Invaract vs openlineage-spark, Spline and DataHub)
     runs-on: ubuntu-latest
     # The PySpark corpus (lineage-crosscheck/python/corpus.py, PySparkCrossCheckSpec): each job a real PySpark job, in a
     # Python process of its own, with Invaract (spark-adapter's assembled jar, as a PySpark job installs it),
-    # openlineage-spark and Spline's agent capturing it; held to crosscheck-baseline-pyspark.txt and docs-site's
+    # openlineage-spark, Spline's agent and DataHub's agent capturing it; held to crosscheck-baseline-pyspark.txt and docs-site's
     # generated "PySpark Column Lineage Coverage" page, as the Scala corpus is held to its own. The Scala cross-check job
     # runs this spec too, without a Python, where it cancels itself. Java 17 for the PySpark process: Spark 3.5's Arrow
     # (pandas UDFs, mapInPandas, mapInArrow) does not run on Java 21.

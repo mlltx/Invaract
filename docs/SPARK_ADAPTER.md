@@ -759,7 +759,14 @@ ever resolved, so one write's checkpoint can never excuse another write's missin
   above — so this is the same boundary on every side of it.)
 - An origin the registry evicted before the checkpoint was created (bounded LRU, 256 entries by
   default) or whose plan was reclaimed under memory pressure (plans are held by `SoftReference`,
-  because a Catalyst plan keeps its relations — and a file index's listing — alive).
+  because a Catalyst plan keeps its relations — and a file index's listing — alive). Of each plan's
+  translation an entry keeps only its reads and a hash (whether a later plan under the same ids is
+  the same one): the registry records every plan Spark analyzes, and a job that builds a DataFrame
+  step by step analyzes one per step, each a step larger, so keeping the translations themselves
+  kept driver memory growing with the square of the steps (620 MB live after a 300-step `withColumn`
+  job, against 48 MB with no lineage tool; `CheckpointRegistrySpec` holds that no translation is
+  kept, and lineage-crosscheck's `DriverMemorySpec` holds the driver's live heap and the heap the
+  300-step job needs to the driver's with no lineage tool).
 - Plans sharing output ids while reading *different* datasets (`join` then `select` back to one
   side's columns, alongside a plain read of that side): which was checkpointed is ambiguous, so it is
   refused rather than guessed. When they read the *same* datasets (a `.filter` of a dataset), the most

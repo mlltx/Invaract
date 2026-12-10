@@ -43,7 +43,7 @@ class SharedNodesSpec extends AnyFunSuite {
     val (x, y) = (CanonicalNode.stringLeaf("x"), CanonicalNode.stringLeaf("y"))
     val hashes = List(CTag("T", List(x, y)), CTag("T", List(y, x)), CTag("T", List(x)), CTag("T"), CTag("x"), x).map(FingerprintHasher.hash(_).value)
     assert(hashes.distinct.size == hashes.size)
-    assert(FingerprintHasher.hash(x).version == 5 && FingerprintHasher.CurrentVersion == 5)
+    assert(FingerprintHasher.hash(x).version == 6 && FingerprintHasher.CurrentVersion == 6)
   }
 
   test("a deep canonical tree is hashed without running out of stack") {

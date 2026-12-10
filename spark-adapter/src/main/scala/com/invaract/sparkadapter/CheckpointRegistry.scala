@@ -95,7 +95,12 @@ import scala.util.control.NonFatal
   *    recorded at all, since a checkpoint exists to cut a lineage too big to
   *    carry). The LRU holds plans by `SoftReference` (a Catalyst plan keeps its
   *    relations - and a file index's listing - alive, which must not be pinned
-  *    in a long-lived session); a checkpoint's own snapshot, taken when it is
+  *    in a long-lived session), and of each plan's translation only what it
+  *    needs: its reads and a hash. Every plan Spark analyzes is recorded, and a
+  *    job that builds a DataFrame step by step (a `withColumn` loop) analyzes a
+  *    plan per step, each a step larger: holding the translations themselves kept
+  *    memory growing with the square of the steps (hundreds of MB for 300
+  *    columns, docs-site's "Driver Memory" page). A checkpoint's own snapshot, taken when it is
   *    created, holds its origin strongly for exactly as long as the
   *    checkpointed Dataset lives. An evicted, collected, oversized or
   *    never-seen origin (a Dataset created before the rule was installed, or
@@ -146,7 +151,8 @@ private[sparkadapter] class CheckpointRegistry(
 
   /** Records `plan` - the analyzed plan *after* `substitute`, so it holds real
     * reads rather than resolvable checkpoints - under its output attribute
-    * ids; `translated` is its ir form.
+    * ids; `translated` is its ir form, of which only its reads and its hash are
+    * kept (whether a later plan under the same ids is the same one).
     */
   def record(plan: LogicalPlan, translated: ir.Plan): Unit = {
     val key = plan.output.map(_.exprId.id).toList
@@ -164,14 +170,15 @@ private[sparkadapter] class CheckpointRegistry(
     if (!derivedFromItself && withinNodeCap(plan)) {
       if (key.nonEmpty) {
         val reads = StructuralVerifier.collectReads(translated).map(_.dataset.location).toSet
+        val translation = translated.hashCode
         entries.synchronized {
           val merged = Option(entries.get(key)) match {
-            case None => Entry(new SoftReference(plan), translated, reads, readsAmbiguous = false, shapeAmbiguous = false)
-            case Some(existing) if existing.translated == translated => existing
+            case None => Entry(new SoftReference(plan), translation, reads, readsAmbiguous = false, shapeAmbiguous = false)
+            case Some(existing) if existing.translation == translation => existing
             case Some(existing) =>
               Entry(
                 new SoftReference(plan),
-                translated,
+                translation,
                 reads,
                 readsAmbiguous = existing.readsAmbiguous || existing.reads != reads,
                 shapeAmbiguous = true
@@ -274,9 +281,10 @@ private[sparkadapter] object CheckpointRegistry {
   /** A checkpointed Dataset's snapshot: its origin plan, held strongly. */
   private final case class Bound(plan: LogicalPlan, readsAmbiguous: Boolean, shapeAmbiguous: Boolean)
 
+  /** A recorded plan: the plan (softly), and of its translation its hash (`translation`) and its reads. */
   private final case class Entry(
     plan: SoftReference[LogicalPlan],
-    translated: ir.Plan,
+    translation: Int,
     reads: Set[String],
     readsAmbiguous: Boolean,
     shapeAmbiguous: Boolean

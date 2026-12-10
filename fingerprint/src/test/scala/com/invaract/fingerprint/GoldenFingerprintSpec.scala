@@ -59,7 +59,7 @@ class GoldenFingerprintSpec extends AnyFunSuite {
       "logic" -> fp.logic.get.value,
       "rowMutation" -> fp.rowMutation.get.value
     ) ++ fp.inputs.map { case (k, v) => s"input $k" -> v.value } ++ fp.outputs.map { case (k, v) => s"output $k" -> v.combined.value }
-    assert(fp.version == 5, "the pinned values are version 5's")
+    assert(fp.version == 6, "the pinned values are version 6's (unchanged from 5: version 6 changed spark-adapter's translation, not the canonical form)")
     assert(actual == golden, "a canonical form changed: bump FingerprintHasher.CurrentVersion and pin the new values:\n" +
       actual.toList.sorted.map { case (k, v) => s"""    "$k" -> "$v",""" }.mkString("\n"))
   }

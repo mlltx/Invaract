@@ -10,6 +10,7 @@ import com.invaract.contract.LogicalField
 import com.invaract.ir._
 import com.invaract.verification.{CheckedWrite, ContractViolationException, VerificationOptions, VerificationPipeline}
 import com.invaract.verification.notification._
+import com.invaract.verification.notification.JsonText.Obj
 
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -506,6 +507,155 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(end.get("inputs").size == 1 && end.get("outputs").size == 1, "the same dataset is one node")
     assert(end.path("run").path("facets").has("errorMessage"))
     assert(OpenLineageSchema.errors(json.writeValueAsString(end)).isEmpty)
+  }
+
+  // --- the run's terminal event carries the run's datasets ---------------------------------------------------------
+
+  /** The run's terminal event, held to the OpenLineage schema. */
+  private def terminal(m: OpenLineageMapper): JsonNode = {
+    val List(end) = m.closeAll()
+    val text = JsonText.render(end)
+    assert(OpenLineageSchema.errors(text).isEmpty, OpenLineageSchema.errors(text).mkString("\n") + "\n" + text)
+    json.readTree(text)
+  }
+
+  private def names(node: JsonNode): List[String] = node.fieldNames().asScala.toList
+  private def subtypes(inputField: JsonNode): Set[String] =
+    inputField.get("transformations").elements().asScala.map(t => s"${t.get("type").asText()}/${t.get("subtype").asText()}").toSet
+  private def inputField(fields: JsonNode, column: String, source: String): JsonNode =
+    fields.get(column).get("inputFields").elements().asScala.find(_.get("field").asText() == source).orNull
+
+  private val written = WriteEvent(Some("pipe@1.0.0"), "out/report", Some("parquet"), Some("overwrite"),
+    List(WriteFieldInfo("id", "bigint", nullable = false)), 3L, Map.empty, rowCount = Some(10), job = Some(job))
+
+  test("the terminal event carries every dataset the run reported, a check's lineage kept when its write's row counts follow") {
+    val m = mapper()
+    published(m, check(), written)
+    val end = terminal(m)
+    assert(end.get("eventType").asText() == "COMPLETE")
+    assert(end.get("inputs").size == 1 && end.get("inputs").get(0).get("name").asText() == "/work/in/orders")
+    assert(end.get("outputs").size == 1, "one dataset, reported twice, is one node")
+    val output = end.get("outputs").get(0)
+    assert(names(output.path("facets").path("columnLineage").get("fields")) == List("id", "total"), "the check's lineage, which the write's report lacks")
+    assert(output.path("facets").has("invaract_contract"), "a facet only the earlier report has is kept")
+    assert(output.path("facets").path("schema").get("fields").size == 1, "a facet both have is the later report's")
+    assert(output.path("outputFacets").path("outputStatistics").get("rowCount").asLong == 10L)
+    assert(output.path("outputFacets").has("dataQualityAssertions"))
+  }
+
+  test("a run with nothing reported ends with no datasets") {
+    val m = mapper()
+    published(m, JobSummaryEvent(0, 0, 0, 0, 0, 1L, Map.empty, job = Some(job)))
+    assert(m.closeAll().isEmpty, "no run was begun")
+    val begun = mapper()
+    published(begun, written.copy(location = "out/other"))
+    assert(terminal(begun).get("inputs").size == 0)
+  }
+
+  /** A write of `out/report` whose `total` is `value` and that keeps the rows `filter` holds, with `extra` columns. */
+  private def checkOf(value: Expr, filter: Option[Expr] = None, extra: List[(String, Expr)] = Nil): ContractValidationEvent = {
+    val read: Plan = Read(DatasetRef(orders))
+    val rows = filter.fold(read)(f => Filter(read, f))
+    val columns = List(NamedExpr("id", ColumnReference(ColumnRef("id", Some(orders)))), NamedExpr("total", value)) ++ extra.map { case (n, e) => NamedExpr(n, e) }
+    val schema = LogicalSchema(goodOutput.fields ++ extra.map { case (n, _) => LogicalField(n, LongType) })
+    check(plan = Write(DatasetRef("out/report"), Project(rows, columns), Some("parquet"), Some("overwrite")), outputSchema = schema)
+  }
+
+  private val amount: Expr = ColumnReference(ColumnRef("amount", Some(orders)))
+  private val positive: Expr = Comparison(">", amount, Literal(0, "int"))
+
+  test("the terminal event's column lineage is every write's to the dataset: each column, each source, each way") {
+    val m = mapper()
+    published(m, checkOf(Arithmetic("*", List(amount, Literal(2, "int")))),
+      checkOf(amount, Some(positive), List("note" -> ColumnReference(ColumnRef("id", Some(orders))))))
+    val lineage = terminal(m).get("outputs").get(0).path("facets").get("columnLineage")
+    assert(names(lineage.get("fields")) == List("id", "note", "total"), "both writes' columns, by name as on every event")
+    assert(subtypes(inputField(lineage.get("fields"), "total", "amount")) == Set("DIRECT/TRANSFORMATION", "DIRECT/IDENTITY"))
+    assert(lineage.get("fields").get("total").get("inputFields").size == 1, "one input field per source")
+    assert(subtypes(inputField(lineage.get("fields"), "note", "id")) == Set("DIRECT/IDENTITY"))
+    val dataset = lineage.get("dataset")
+    assert(dataset.size == 1 && dataset.get(0).get("field").asText() == "amount" && subtypes(dataset.get(0)) == Set("INDIRECT/FILTER"),
+      "the whole output's lineage of the one write that has it")
+  }
+
+  test("the same write twice is its lineage once; with no whole-output lineage, the terminal event has none") {
+    val m = mapper()
+    published(m, check(), check())
+    val lineage = terminal(m).get("outputs").get(0).path("facets").get("columnLineage")
+    assert(inputField(lineage.get("fields"), "total", "amount").get("transformations").size == 1, "a transformation once")
+    assert(!lineage.has("dataset"))
+    assert(lineage.get("_producer").asText() == OpenLineageMapper.Producer)
+  }
+
+  test("the terminal event's merged lineage is held to columnLineage.maxFields, as every event's is") {
+    val m = mapper(settings.copy(columnLineageMaxFields = 2))
+    published(m, check(), checkOf(amount, extra = List("zone" -> ColumnReference(ColumnRef("id", Some(orders))))))
+    assert(names(terminal(m).get("outputs").get(0).path("facets").path("columnLineage").get("fields")) == List("id", "total"))
+  }
+
+  test("with column lineage switched off, the terminal event has none either") {
+    val m = mapper(settings.copy(disabledFacets = Set("columnLineage")))
+    published(m, check(), check())
+    assert(!terminal(m).get("outputs").get(0).path("facets").has("columnLineage"))
+  }
+
+  test("merged: a later report's entries and facets win, an earlier one's are kept, in the earlier one's order") {
+    val a = JsonText.obj("namespace" -> "file", "name" -> "/out", "facets" -> JsonText.obj("schema" -> "old", "storage" -> "s"),
+      "outputFacets" -> JsonText.obj("stats" -> 1))
+    val b = JsonText.obj("namespace" -> "file", "name" -> "/new", "facets" -> JsonText.obj("version" -> "7", "schema" -> "new"))
+    val merged = OpenLineageMapper.merged(a, b)
+    assert(merged.entries.map(_._1) == List("namespace", "name", "facets", "outputFacets"))
+    assert(merged.entries.toMap.apply("name") == "/new")
+    assert(merged.entries.toMap.apply("outputFacets") == JsonText.obj("stats" -> 1), "an entry only the earlier report has")
+    assert(merged.entries.toMap.apply("facets") == JsonText.obj("schema" -> "new", "storage" -> "s", "version" -> "7"))
+    assert(OpenLineageMapper.merged(a, JsonText.obj("facets" -> "x")).entries.toMap.apply("facets") == "x", "only two facet sets are merged")
+  }
+
+  test("withFacet sets a facet, replaces it, or removes it") {
+    val o = JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1, "columnLineage" -> 2))
+    assert(OpenLineageMapper.withFacet(o, "columnLineage", Some("columnLineage" -> 3)) == JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1, "columnLineage" -> 3)))
+    assert(OpenLineageMapper.withFacet(o, "columnLineage", None) == JsonText.obj("name" -> "/out", "facets" -> JsonText.obj("schema" -> 1)))
+    assert(OpenLineageMapper.withFacet(o, "storage", Some("storage" -> 4)).entries.toMap.apply("facets") == JsonText.obj("schema" -> 1, "columnLineage" -> 2, "storage" -> 4))
+  }
+
+  // --- columnLineage.datasetLineageEnabled --------------------------------------------------------------------------
+
+  private val grouped: ContractValidationEvent = checkOf(amount, Some(positive), List("note" -> Literal(1, "int")))
+
+  test("by default the sources that shape the whole output are the whole output's, not each column's") {
+    val lineage = published(mapper(), grouped)(1).get("outputs").get(0).path("facets").get("columnLineage")
+    assert(lineage.get("dataset").size == 1)
+    assert(inputField(lineage.get("fields"), "id", "amount") == null)
+    assert(!lineage.get("fields").has("note"), "a literal column has no lineage of its own")
+  }
+
+  test("datasetLineageEnabled=false: every column of the output gets the sources that shape the whole output, and the whole output none") {
+    val lineage = published(mapper(settings.copy(columnLineageDatasetLineage = false)), grouped)(1).get("outputs").get(0).path("facets").get("columnLineage")
+    assert(!lineage.has("dataset"))
+    val fields = lineage.get("fields")
+    assert(names(fields) == List("id", "note", "total"))
+    assert(subtypes(inputField(fields, "id", "amount")) == Set("INDIRECT/FILTER"))
+    assert(subtypes(inputField(fields, "id", "id")) == Set("DIRECT/IDENTITY"), "a column's own lineage is kept")
+    assert(subtypes(inputField(fields, "total", "amount")) == Set("DIRECT/IDENTITY", "INDIRECT/FILTER"))
+    assert(subtypes(inputField(fields, "note", "amount")) == Set("INDIRECT/FILTER"), "a column of the schema with no lineage of its own")
+  }
+
+  test("datasetLineageEnabled=false, the output's columns unknown: each column with lineage gets them; with none, they stay the whole output's") {
+    val plan = Write(DatasetRef("out/x"), Project(Filter(Read(DatasetRef("in/a")), ColumnReference(ColumnRef("flag", Some("in/a")))),
+      List(NamedExpr("c", Literal(1, "int")), NamedExpr("v", ColumnReference(ColumnRef("v", Some("in/a")))))))
+    def lineageOf(p: Plan, schema: Option[LogicalSchema]) = {
+      val l = WriteLineage(LineageDataset("out/x", schema = schema), List(LineageDataset("in/a")), plan = Some(p))
+      val inferred = ContractInferenceEvent(InferenceStatus.Inferred, None, Some("out/x"), None, None, Nil, Nil, None, job, 1L, Map.empty, Some(l))
+      published(mapper(settings.copy(columnLineageDatasetLineage = false)), inferred)(1).get("outputs").get(0).path("facets").get("columnLineage")
+    }
+    val unknown = lineageOf(plan, None)
+    assert(names(unknown.get("fields")) == List("v") && !unknown.has("dataset"))
+    assert(subtypes(inputField(unknown.get("fields"), "v", "flag")) == Set("INDIRECT/FILTER"))
+    val onlyLiteral = Write(DatasetRef("out/x"), Project(Filter(Read(DatasetRef("in/a")), ColumnReference(ColumnRef("flag", Some("in/a")))), List(NamedExpr("c", Literal(1, "int")))))
+    val none = lineageOf(onlyLiteral, None)
+    assert(names(none.get("fields")).isEmpty && none.get("dataset").get(0).get("field").asText() == "flag", "no column to give them to")
+    val known = lineageOf(onlyLiteral, Some(Cols(("c", IntegerType, false))))
+    assert(names(known.get("fields")) == List("c") && !known.has("dataset"))
   }
 
   test("failuresOnly: a run with no refused write publishes nothing; one with a refusal publishes all of it") {
