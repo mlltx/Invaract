@@ -163,34 +163,31 @@ object TransformationFingerprinter {
   def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]],
                   manifest: Option[LiteralPolicy]): TransformationFingerprint = {
     val builder = manifest.map(new FingerprintManifest.Builder(_))
-    def keep(name: String, node: CanonicalNode, digests: Digests): Unit = builder.foreach(_.add(name, node, digests))
+    // by name: no root's name is built when no manifest is asked for
+    def keep(name: => String, node: CanonicalNode, digests: Digests): Unit = builder.foreach(_.add(name, node, digests))
+    /** `node`'s fingerprint, its tree kept in the manifest as `name`. */
+    def kept(name: String, node: CanonicalNode, digests: Digests): Fingerprint = { keep(name, node, digests); digests.fingerprint(node) }
+    /** A plan's tree with the row mutation's beside it, when the write has one. */
+    def withMutation(planNode: CanonicalNode, rm: Option[CanonicalNode]): CanonicalNode =
+      rm.fold(planNode)(m => CTag("Transformation", List(planNode, m)))
     val scopeInfo = Canonicalizer.buildScopeInfo(plan)
     val substitution = scopeInfo.substitution
 
     // One canonicalisation and one set of hashes for the whole fingerprint: what the plan, its columns and the
     // combined hashes share is made and hashed once.
     val canon = new Canonicalizer.Canon(substitution)
-    val hash = canon.digests.fingerprint _
     val planNode = canon.plan(plan)
     val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, canon.expr))
-    val overallNode = rowMutationNode.fold(planNode)(rm => CTag("Transformation", List(planNode, rm)))
-    val overall = hash(overallNode)
-    keep("overall", overallNode, canon.digests)
-    val rowMutationFingerprint = rowMutationNode.map(hash)
-    rowMutationNode.foreach(keep("rowMutation", _, canon.digests))
+    val overall = kept("overall", withMutation(planNode, rowMutationNode), canon.digests)
+    val rowMutationFingerprint = rowMutationNode.map(kept("rowMutation", _, canon.digests))
     val logical = new Canonicalizer.Canon(substitution, logical = true)
-    val logicPlan = logical.plan(plan)
-    val logicNode = rowMutationNode.fold(logicPlan)(rm => CTag("Transformation", List(logicPlan, rm)))
-    val logic = logical.digests.fingerprint(logicNode)
-    keep("logic", logicNode, logical.digests)
+    val logicNode = withMutation(logical.plan(plan), rowMutationNode)
+    val logic = kept("logic", logicNode, logical.digests)
 
     // The equivalent level: canonicalised again, with the rewrites Spark treats as the same expression undone.
     val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true)
-    val equivalentPlan = equivalence.plan(plan)
-    val equivalentNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))
-      .fold(equivalentPlan)(rm => CTag("Transformation", List(equivalentPlan, rm)))
-    val equivalentFingerprint = equivalence.digests.fingerprint(equivalentNode)
-    keep("equivalent", equivalentNode, equivalence.digests)
+    val equivalentFingerprint = kept("equivalent",
+      withMutation(equivalence.plan(plan), rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))), equivalence.digests)
 
     // The code level: canonicalised again, with each function's code, only when a function has any - otherwise it is
     // the canonical form already hashed, and `code` is `logic` (and each column's `combined`).
@@ -198,9 +195,7 @@ object TransformationFingerprinter {
     lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true)
 
     val inputs = scopeInfo.reads.map { r =>
-      val node = CTag("Read", List(CanonicalNode.stringLeaf(r.location)))
-      keep(s"input/${r.inputKey}", node, canon.digests)
-      r.inputKey -> hash(node)
+      r.inputKey -> kept(s"input/${r.inputKey}", CTag("Read", List(CanonicalNode.stringLeaf(r.location))), canon.digests)
     }.toMap
 
     val resolvedExprs = Canonicalizer.resolvedOutputs(plan)
@@ -213,32 +208,24 @@ object TransformationFingerprinter {
       val exprNode = resolvedExprOpt.map(canon.expr).getOrElse(CTag("NoExpression"))
       val lineageNode = Canonicalizer.canonicalizeLineage(columnLineage, substitution)
 
-      val exprFingerprint = hash(exprNode)
-      val lineageFingerprint = hash(lineageNode)
+      val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests)
+      val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests)
       val combinedNode = CTag("Combined", List(exprNode, lineageNode))
-      val combinedFingerprint = hash(combinedNode)
+      val combinedFingerprint = kept(s"output/$name/combined", combinedNode, canon.digests)
       val nonDeterministic = resolvedExprOpt.flatMap(nonDeterminism.classify)
-      val (codeNode, codeDigests) =
-        if (withCode) (CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests)
-        else (combinedNode, canon.digests)
-      val codeFingerprint = codeDigests.fingerprint(codeNode)
-      keep(s"output/$name/expression", exprNode, canon.digests)
-      keep(s"output/$name/lineage", lineageNode, canon.digests)
-      keep(s"output/$name/combined", combinedNode, canon.digests)
-      keep(s"output/$name/code", codeNode, codeDigests)
+      val codeFingerprint =
+        if (withCode) kept(s"output/$name/code",
+          CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests)
+        else { keep(s"output/$name/code", combinedNode, canon.digests); combinedFingerprint }
 
       name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic, Some(codeFingerprint))
     }.toMap
 
     val code = {
       val fingerprint =
-        if (withCode) {
-          val codedPlan = coded.plan(plan)
-          val codedNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, coded.expr))
-            .fold(codedPlan)(rm => CTag("Transformation", List(codedPlan, rm)))
-          keep("code", codedNode, coded.digests)
-          coded.digests.fingerprint(codedNode)
-        } else {
+        if (withCode)
+          kept("code", withMutation(coded.plan(plan), rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, coded.expr))), coded.digests)
+        else {
           keep("code", logicNode, logical.digests)
           logic
         }
@@ -253,9 +240,7 @@ object TransformationFingerprinter {
 
     val configurationFingerprint = configuration.map { settings =>
       val sorted = settings.toList.sorted
-      val node = CTag("Configuration", sorted.map(CanonicalNode.stringLeaf))
-      keep("configuration", node, canon.digests)
-      ConfigurationFingerprint(hash(node), sorted)
+      ConfigurationFingerprint(kept("configuration", CTag("Configuration", sorted.map(CanonicalNode.stringLeaf)), canon.digests), sorted)
     }
 
     TransformationFingerprint(FingerprintHasher.CurrentVersion, overall, inputs, outputs, rowMutationFingerprint, Some(logic),
@@ -271,48 +256,37 @@ object TransformationFingerprint {
     * what is wrong. What `FingerprintDiff` needs: a fingerprint published by an older Invaract without some level reads
     * with that level absent. */
   def fromMap(value: Any): Either[String, TransformationFingerprint] = {
-    import scala.collection.JavaConverters._
-    // `toMap` itself holds an absent level as `None`, a present one as `Some`; a JSON reader as null or the value
-    def unwrap(v: Any): Any = v match {
-      case Some(x) => unwrap(x)
-      case None    => null
-      case other   => other
-    }
-    def obj(v: Any, what: String): Either[String, Map[String, Any]] = unwrap(v) match {
-      case m: scala.collection.Map[_, _] => Right(m.map { case (k, x) => k.toString -> unwrap(x) }.toMap)
-      case m: java.util.Map[_, _]        => Right(m.asScala.map { case (k, x) => k.toString -> unwrap(x) }.toMap)
-      case _                             => Left(s"$what is not an object")
-    }
-    def strings(v: Any): List[String] = v match {
-      case l: scala.collection.Seq[_] => l.map(String.valueOf).toList
-      case l: java.util.List[_]       => l.asScala.map(String.valueOf).toList
-      case _                          => Nil
-    }
-    def present(m: Map[String, Any], key: String): Option[Any] = m.get(key).filter(_ != null)
-    def fingerprint(v: Any, what: String): Either[String, Fingerprint] = obj(v, what).flatMap { m =>
+    import Untyped._
+    def fingerprintOf(m: Map[String, Any], what: String): Either[String, Fingerprint] =
       for {
-        version <- m.get("version").collect { case n: Number => n.intValue }.toRight(s"$what has no version")
+        version <- int(m, "version", what)
         algorithm <- present(m, "algorithm").map(String.valueOf).toRight(s"$what has no algorithm")
         value <- present(m, "value").map(String.valueOf).toRight(s"$what has no value")
       } yield Fingerprint(version, algorithm, value)
-    }
+    def fingerprint(v: Any, what: String): Either[String, Fingerprint] = obj(v, what).flatMap(fingerprintOf(_, what))
+    /** `key`'s fingerprint, which `owner` must have; problems inside it are `label`'s. */
+    def required(m: Map[String, Any], key: String, owner: String, label: String): Either[String, Fingerprint] =
+      present(m, key).toRight(s"$owner has no $key").flatMap(fingerprint(_, label))
     def optional[A](m: Map[String, Any], key: String)(read: Any => Either[String, A]): Either[String, Option[A]] =
       present(m, key).fold[Either[String, Option[A]]](Right(None))(v => read(v).map(Some(_)))
     def each[A](m: Map[String, Any])(read: (String, Any) => Either[String, A]): Either[String, Map[String, A]] =
       m.foldLeft[Either[String, Map[String, A]]](Right(Map.empty)) { case (acc, (k, v)) => acc.flatMap(done => read(k, v).map(a => done + (k -> a))) }
+    /** A level that carries lists beside its own fingerprint (`configuration`, `code`), read from one map. */
+    def withLists[A](v: Any, what: String)(build: (Fingerprint, Map[String, Any]) => A): Either[String, A] =
+      obj(v, what).flatMap(c => fingerprintOf(c, what).map(build(_, c)))
     for {
-      m <- obj(value, "the fingerprints")
-      version <- m.get("version").collect { case n: Number => n.intValue }.toRight("the fingerprints have no version")
-      overall <- present(m, "overall").toRight("the fingerprints have no overall").flatMap(fingerprint(_, "overall"))
+      m <- obj(value, "the fingerprint")
+      version <- int(m, "version", "the fingerprint")
+      overall <- required(m, "overall", "the fingerprint", "overall")
       rawInputs <- obj(m.getOrElse("inputs", Map.empty), "inputs")
       inputs <- each(rawInputs)((k, v) => fingerprint(v, s"input $k"))
       rawOutputs <- obj(m.getOrElse("outputs", Map.empty), "outputs")
       outputs <- each(rawOutputs) { (name, v) =>
         obj(v, s"column $name").flatMap { o =>
           for {
-            expression <- present(o, "expression").toRight(s"column $name has no expression").flatMap(fingerprint(_, s"column $name's expression"))
-            lineage <- present(o, "lineage").toRight(s"column $name has no lineage").flatMap(fingerprint(_, s"column $name's lineage"))
-            combined <- present(o, "combined").toRight(s"column $name has no combined").flatMap(fingerprint(_, s"column $name's combined"))
+            expression <- required(o, "expression", s"column $name", s"column $name's expression")
+            lineage <- required(o, "lineage", s"column $name", s"column $name's lineage")
+            combined <- required(o, "combined", s"column $name", s"column $name's combined")
             code <- optional(o, "code")(fingerprint(_, s"column $name's code"))
           } yield OutputFingerprint(expression, lineage, combined, present(o, "nonDeterministic").collect { case b: java.lang.Boolean => b.booleanValue }, code)
         }
@@ -320,10 +294,8 @@ object TransformationFingerprint {
       rowMutation <- optional(m, "rowMutation")(fingerprint(_, "rowMutation"))
       logic <- optional(m, "logic")(fingerprint(_, "logic"))
       equivalent <- optional(m, "equivalent")(fingerprint(_, "equivalent"))
-      configuration <- optional(m, "configuration")(v => fingerprint(v, "configuration").flatMap(f =>
-        obj(v, "configuration").map(c => ConfigurationFingerprint(f, strings(c.getOrElse("settings", Nil))))))
-      code <- optional(m, "code")(v => fingerprint(v, "code").flatMap(f =>
-        obj(v, "code").map(c => CodeFingerprint(f, strings(c.getOrElse("functions", Nil)), strings(c.getOrElse("unidentified", Nil))))))
+      configuration <- optional(m, "configuration")(withLists(_, "configuration")((f, c) => ConfigurationFingerprint(f, texts(c.getOrElse("settings", Nil)))))
+      code <- optional(m, "code")(withLists(_, "code")((f, c) => CodeFingerprint(f, texts(c.getOrElse("functions", Nil)), texts(c.getOrElse("unidentified", Nil)))))
       manifest <- optional(m, "manifest")(FingerprintManifest.fromMap)
     } yield TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest)
   }

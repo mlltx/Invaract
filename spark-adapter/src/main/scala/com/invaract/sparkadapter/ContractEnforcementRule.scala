@@ -517,7 +517,7 @@ object ContractEnforcementRule {
       job: Option[JobInfo],
       written: com.invaract.ir.Write => Unit
   ): Unit = {
-    def translate(): Translation = translateStage(analyzedPlan, checkpointRegistry, contract.inputs.map(_.location), options.computeFingerprint)
+    def translate(): Translation = translateStage(analyzedPlan, checkpointRegistry, contract.inputs.map(_.location), options.fingerprintRequested)
     def check(t: Translation): Unit =
       checkStage(contract, analyzedPlan, t, options, sink, applicationId, capabilities, job, written)
     // A plan too deep for this thread's stack is tried again on a thread with a large one (`DeepPlans`). Only the stage
@@ -599,7 +599,7 @@ object ContractEnforcementRule {
         // publishes the same key (`WriteKeys`).
         val writeKey = WriteKeys.keyFor(analyzedPlan, com.invaract.verification.OutputChecker.namesOf(w))
         VerificationPipeline.verifyWrite(
-          contract, checkedWrite(plan, translated, declaredInputs, options.computeFingerprint), options, sink, applicationId, capabilities,
+          contract, checkedWrite(plan, translated, declaredInputs, options.fingerprintRequested), options, sink, applicationId, capabilities,
           job, Some(writeKey)
         )
         // Recorded only once it has passed: a write the check blocked never lands, so it must not count as the output

@@ -265,35 +265,39 @@ Where the build follows the plan, the plan above is the description. Where it do
 
 - **One setting, not two.** The literal policy is the value of `fingerprintManifest` itself, not a
   separate `fingerprintManifest.literals` key: `numeric` (also `true`), `all`, `hidden`, or `false` (off).
-  Any other value stops the job when it starts, naming the setting, as an on/off setting's does
-  (`ConfigSource.flag`): read as off, `fingerprintManifest=yes` would silently publish nothing. The plan's
+  Any other value stops the job when it starts, naming the setting and every value it takes
+  (`ConfigSource.choice`, of which an on/off setting's `ConfigSource.flag` is the two-value case): read as off, `fingerprintManifest=yes` would silently publish nothing. The plan's
   `none` is spelled `hidden`, since `fingerprintManifest=none` reads as "no manifest". A policy set in
-  code (`VerificationOptions.fingerprintManifest`) wins over the setting, and either turns
-  `computeFingerprint` on. **The default is `numeric`** (open question 1): a decision for the project
+  code (`VerificationOptions.fingerprintManifest`) wins over the setting. Either asks for a
+  fingerprint: every place that decides whether one is computed (and whether functions' code is read) asks
+  `VerificationOptions.fingerprintRequested`, not `computeFingerprint`, so the two cannot disagree. **The default is `numeric`** (open question 1): a decision for the project
   to confirm, taken because numbers are what a reviewer needs to see and strings are where personal
   data sits in a job's code. A hidden value that changed is still reported, without its values.
 - **Node ids are 64 bits.** A node is named by the first 16 hexadecimal digits of its SHA-256
-  (`FingerprintManifest.id`); roots keep the full hash, so a root still equals the fingerprint it
-  belongs to, and `node` takes either. A node is only ever compared with one other manifest's nodes,
-  where a collision between two manifests of a million nodes each has odds of about one in ten
-  billion. It halved the size, which is mostly ids.
-- **Size (phase 0), measured** by `FingerprintPerformanceSpec` (`INVARACT_MEASURE_PERFORMANCE=true`) on
+  (`FingerprintManifest.id`), and so is each root: a root is the start of the hash the fingerprint publishes
+  for that level, and `node` takes either. A node is only ever compared with one other manifest's nodes, where
+  a collision between two manifests of a million nodes each has odds of about one in ten billion. It more than
+  halved the size, which is mostly ids.
+- **Built once per distinct subtree.** The builder stores nodes by content, so a subtree already recorded
+  (under another root: `logic`, `equivalent`, `code` and every column share most of their trees) is not walked
+  again, and each node's id is computed once, from the hash already in `Digests`' memo.
+- **Size and time (phase 0), measured** by `FingerprintPerformanceSpec` (`INVARACT_MEASURE_PERFORMANCE=true`) on
   real Spark 3.5.9 writes, medians of nine runs:
 
   | Job | Columns | Nodes | Fingerprint | With manifest | Event grows by | With manifest |
   |---|---|---|---|---|---|---|
-  | filter, join, aggregate | 5 | 139 | 1.7 ms | 3.4 ms | 3.9 KB | 17 KB |
-  | join and project | 100 | 2,060 | 11 ms | 29 ms | 56 KB | 267 KB |
-  | join and project | 1,000 | 20,060 | 149 ms | 436 ms | 553 KB | 2.7 MB |
-  | 200 chained `withColumn` | 4 | 666 | 10 ms | 31 ms | 3.1 KB | 89 KB |
-  | union of 50 branches | 2 | 839 | 3.5 ms | 9.8 ms | 10 KB | 90 KB |
-  | star join of 20 tables | 21 | 744 | 3.7 ms | 8.4 ms | 16 KB | 88 KB |
+  | filter, join, aggregate | 5 | 139 | 2.5 ms | 2.6 ms | 3.9 KB | 16 KB |
+  | join and project | 100 | 2,060 | 9.4 ms | 11 ms | 56 KB | 254 KB |
+  | join and project | 1,000 | 20,060 | 127 ms | 192 ms | 553 KB | 2.5 MB |
+  | 200 chained `withColumn` | 4 | 666 | 10 ms | 11 ms | 3.1 KB | 89 KB |
+  | union of 50 branches | 2 | 839 | 3.5 ms | 5.7 ms | 10 KB | 88 KB |
+  | star join of 20 tables | 21 | 744 | 3.0 ms | 3.7 ms | 16 KB | 84 KB |
 
-  About 130 bytes and 0.02 ms a node. The manifest is inline in the event, uncompressed (open
-  question 2): it is opt-in, the typical job's is small, and a compressed one would make the event
-  unreadable to every consumer that is not Invaract. The user guide says what a thousand-column job
-  costs, for sinks with a size limit. Writing large manifests as a record of their own stays the next
-  step if a deployment needs it.
+  About 100 bytes a node. The manifest is inline in the event, uncompressed (open question 2): it is opt-in,
+  the typical job's is small, and a compressed one would make the event unreadable to every consumer that is
+  not Invaract. The user guide says what a thousand-column job costs, for sinks with a size limit. Writing
+  large manifests as a record of their own stays the next step if a deployment needs it. `toMap` is computed
+  once per manifest, since an event is written once per sink.
 - **The OpenLineage facet carries neither the manifest nor its hash.** Its consumers have no use for a
   hash they cannot resolve, and the manifest travels on the validation event.
 - **The command** is `com.invaract.verification.FingerprintDiffCommand`, in `verification-core` rather
@@ -307,10 +311,25 @@ Where the build follows the plan, the plan above is the description. Where it do
   print alphabetically; an expression with more than one changed part is reported whole (`a AND b ->
   b AND a` is one change, not four), and one with a single changed part at that part.
 - **Upgrades (phase 4).** No version so far changed only how the tree is hashed, so nothing is
-  re-hashed. `VersionChanges` records, for each version, the kinds of text its change shows up as
-  (version 5: casts, `try_cast`, samples, parameters, keys and windows in a column's own fingerprint;
-  version 6: analyzer-generated alias names), and the diff lists the edits they explain under "changed
-  by the Invaract upgrade". A test fails when the current version has no entry.
+  re-hashed. Each version records the canonical tags of the nodes it fingerprints differently
+  (`VersionChanges.Change.tags`); an `Edit` carries the tag of the node it is reported at, and an edit at such a
+  tag, between two versions, is listed under "changed by the Invaract upgrade". Version 6 is the first that
+  publishes manifests, so no version before it is ever compared node by node, and its entry declares no tags; a
+  test fails when the current version has no entry. (A first draft matched the printed text with regular
+  expressions; the review that replaced it found that those entries, for versions 5 and 6, could never apply.)
+- **Rows, and what cannot be placed.** The rows are what `logic` changed outside the columns: a filter's
+  condition, a join's type and condition, a grouping's keys, a limit, a generator, a MERGE's condition. A plan
+  node's columns are not walked for the rows: a column that changed shows in every output computed from it.
+  When a hash moved and the walk finds nothing (an intermediate column only a filter reads; the catalog a table
+  is read through), `ChangeReport.unplaced` names the level, and the report says so and counts it as a change to
+  the rows or the datasets: a moved hash proves a change, and the report never reads as less than it. A write's
+  catalog is compared with its location, format and save mode.
+- **"Used by"** comes from the manifests: the output columns whose `code` tree holds a call carrying the
+  function's code identity.
+- **`--select`** matches an event's own fields (its contract, its job, where it wrote), never what its
+  manifest mentions. The command reads each file once, last event first, and stops at the first that matches.
+- **The printer** renders each node once per depth, cut to the report's length, so an expression that uses
+  another twice, many times over, renders in time linear in its nodes rather than its paths.
 - **Known limit.** The equivalent level undoes the rewrites Spark treats as the same *expression*.
   Splitting `.where(a && b)` into `.where(a).where(b)` is equivalent, but it is two plan nodes instead
   of one, and is reported as a change to the rows. The user guide says so.

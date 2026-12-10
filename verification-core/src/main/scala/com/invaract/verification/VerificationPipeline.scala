@@ -120,7 +120,7 @@ object VerificationPipeline {
   /** Why no fingerprint is computed although `computeFingerprint` is on: the adapter declares it cannot compute one. `None`
     * when one is computed, or none was asked for. */
   private[verification] def fingerprintSkipped(options: VerificationOptions, capabilities: Option[AdapterCapabilities]): Option[String] =
-    capabilities.filter(c => options.computeFingerprint && c.supportOf(Capability.AnalysisFingerprint) == Support.Unsupported).map { c =>
+    capabilities.filter(c => options.fingerprintRequested && c.supportOf(Capability.AnalysisFingerprint) == Support.Unsupported).map { c =>
       s"computeFingerprint is on, but the ${c.adapter} adapter does not compute fingerprints" +
         c.entryOf(Capability.AnalysisFingerprint).note.fold("")(n => s" ($n)") + ", so this check publishes none"
     }
@@ -216,7 +216,7 @@ object VerificationPipeline {
     val skipped = fingerprintSkipped(options, capabilities)
     skipped.foreach(logger.warn)
     val fingerprints =
-      if (options.computeFingerprint && skipped.isEmpty) {
+      if (options.fingerprintRequested && skipped.isEmpty) {
         val mutation = checked.rowMutation.collect { case MutationClassification.Extracted(_, m) => m }
         // Disclosed, not silently absorbed: a boundary that stayed unresolved
         // can only be fingerprinted as an opaque node, and a resolution that

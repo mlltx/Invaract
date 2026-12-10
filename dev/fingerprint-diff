@@ -1,31 +1,15 @@
 #!/bin/bash
-# Compares the fingerprints of two runs of a job and says, in plain words,
-# what changed between them: which columns, which rows, which functions,
-# which settings, which datasets.
+# Compares the fingerprints two runs of a job published and says, in plain words,
+# what changed between them: columns, rows, functions, settings, datasets.
 #
 #   ./dev/fingerprint-diff [options] BEFORE AFTER
 #
-# BEFORE and AFTER are files holding what Invaract published for each run:
-# a notification event file (one JSON event per line, as the file sink
-# writes; the last event with fingerprints is used, or the last one
-# containing --select's text), or a single fingerprint saved as JSON or YAML.
-# The runs need spark.invaract.fingerprintManifest (or its equivalent on
-# another engine) for the report to say where and how something changed.
+# The options and exit statuses are the command's own: run it with no
+# arguments to print them (FingerprintDiffCommand.Usage). The user guide is
+# docs-site's "Find Out What Changed Between Two Runs".
 #
-# Options:
-#   --select TEXT   use the last event whose line contains TEXT (a contract
-#                   id, an output path) instead of simply the last one
-#   --json          print the report as JSON instead of text
-#   --title TEXT    the name the report starts with
-#   --fail-on WHAT  exit 1 when the change is at least this serious: any,
-#                   datasets, configuration, dependencies, function, rows,
-#                   value (default: any change at all)
-#
-# Exit status: 0 nothing changed (or less than --fail-on), 1 changed,
-# 2 a file could not be read.
-#
-# The comparison runs in plain Java from verification-core's jar: no Spark
-# is needed. INVARACT_JAR may name another Invaract jar that bundles it
+# It runs in plain Java from verification-core's jar, which bundles it: no
+# Spark is needed. INVARACT_JAR may name another Invaract jar that bundles it
 # (spark-adapter's, a released one) instead of building this repository's.
 set -e
 

@@ -134,54 +134,69 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
 
   private def leaf(hash: String): String = manifest.node(hash).flatMap(_.display).getOrElse("?")
 
-  private def go(hash: String, depth: Int): String = manifest.node(hash) match {
-    case None => "?"
-    case Some(n) if depth > MaxDepth => "…"
-    case Some(ManifestNode(None, _, display)) => display.getOrElse("<hidden>")
-    case Some(ManifestNode(Some(tag), children, _)) =>
-      // three dispatchers rather than one: a single match over every tag is a method too large for the JVM once
-      // mutation testing has instrumented it
-      expression(tag, children, depth).orElse(part(tag, children, depth)).orElse(plan(tag, children, depth))
-        .getOrElse(s"$tag(${new At(children, depth).all(0)})")
-  }
+  /** Each node rendered once at each depth, and no longer than a report shows: a subtree many columns share, or an
+    * expression that uses another twice (`v = v + v`, over and over), would otherwise be rendered as often as it is
+    * reached. By depth too, since how deep a node is decides where the depth limit cuts it. */
+  private val rendered = scala.collection.mutable.HashMap.empty[(String, Int), String]
+
+  private def go(hash: String, depth: Int): String =
+    if (depth > MaxDepth) "…"
+    else rendered.get((hash, depth)) match {
+      case Some(text) => text
+      case None =>
+        val full = manifest.node(hash) match {
+          case None                                 => "?"
+          case Some(ManifestNode(None, _, display)) => display.getOrElse("<hidden>")
+          case Some(ManifestNode(Some(tag), children, _)) =>
+            // three dispatchers rather than one: a single match over every tag is a method too large for the JVM once
+            // mutation testing has instrumented it
+            val at = new At(children, depth)
+            expression(tag, at).orElse(part(tag, at)).orElse(plan(tag, at)).getOrElse(s"$tag(${at.all(0)})")
+        }
+        val text = if (full.length > maxLength) full.take(maxLength) + "…" else full
+        rendered((hash, depth)) = text
+        text
+    }
 
   /** A node's children, rendered one level down. */
-  private final class At(children: List[String], depth: Int) {
-    def c(i: Int): String = children.lift(i).map(go(_, depth + 1)).getOrElse("?")
-    def all(from: Int, sep: String = ", "): String = children.drop(from).map(go(_, depth + 1)).mkString(sep)
+  private final class At(val children: List[String], val depth: Int) {
+    def child(i: Int): Option[String] = children.lift(i).map(go(_, depth + 1))
+    def list(from: Int = 0): List[String] = children.drop(from).map(go(_, depth + 1))
+    def c(i: Int): String = child(i).getOrElse("?")
+    def all(from: Int, sep: String = ", "): String = list(from).mkString(sep)
     def opt(i: Int): Option[String] = children.lift(i).flatMap(manifest.node).flatMap(o => o.children.headOption.map(go(_, depth + 1)))
     def l(i: Int): String = children.lift(i).map(leaf).getOrElse("?")
+    def operand(i: Int): String = grouped(children(i), depth)
   }
 
-  private def expression(tag: String, children: List[String], depth: Int): Option[String] = {
-    val at = new At(children, depth)
+  private def expression(tag: String, at: At): Option[String] = {
     import at._
     tag match {
         case "Literal" => Some(literal(children))
         case "ColumnReference" => Some(c(0))
         case "ColumnRef" =>
           val name = l(0)
-          Some(opt(1).map(q => manifest.sources.get(q).map(qualifierName).getOrElse(q)).fold(name)(q => s"$q.$name"))
+          Some(opt(1).map(q => manifest.sources.get(q).fold(q)(qualifierName)).fold(name)(q => s"$q.$name"))
         case "Alias" => Some(s"${c(1)} AS ${l(0)}")
         case "Cast" => Some(s"CAST(${c(0)} AS ${l(1)})")
-        case "Arithmetic" => Some(children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} "))
-        case "Comparison" => Some(s"${grouped(children(1), depth)} ${l(0)} ${grouped(children(2), depth)}")
+        case "Arithmetic" => Some(children.indices.drop(1).map(operand).mkString(s" ${l(0)} "))
+        case "Comparison" => Some(s"${operand(1)} ${l(0)} ${operand(2)}")
         case "BooleanExpr" if l(0) == "NOT" =>
           val inner = c(1)
           Some(if (manifest.node(children(1)).flatMap(_.tag).exists(t => t == "Comparison" || t == "BooleanExpr")) s"NOT ($inner)" else s"NOT $inner")
-        case "BooleanExpr" => Some(children.drop(1).map(ch => grouped(ch, depth)).mkString(s" ${l(0)} "))
+        case "BooleanExpr" => Some(children.indices.drop(1).map(operand).mkString(s" ${l(0)} "))
         case "Branch" => Some(s"WHEN ${c(0)} THEN ${c(1)}")
         case "Else" => Some(opt(0).fold("")(e => s"ELSE $e"))
         case "Conditional" if children.lastOption.flatMap(manifest.node).exists(_.tag.contains("Else")) =>
-          Some(("CASE" :: children.map(go(_, depth + 1)).filter(_.nonEmpty) ::: List("END")).mkString(" "))
+          Some(("CASE" :: list().filter(_.nonEmpty) ::: List("END")).mkString(" "))
         case "Conditional" => Some(s"DELETE WHERE ${c(0)}")
-        case "Function" => Some(function(l(0), children.drop(1), depth))
+        case "Function" => Some(function(l(0), new At(children.drop(1), depth)))
         case "UDF" =>
           val name = opt(0).getOrElse("<anonymous>")
           val code = children.lift(2).flatMap(manifest.node).flatMap(_.children.headOption).map(h => s" [code ${abbreviate(leaf(h))}]").getOrElse("")
-          Some(s"$name(${children.lift(1).map(go(_, depth + 1)).getOrElse("")})$code")
+          Some(s"$name(${child(1).getOrElse("")})$code")
         // a set's members are stored in hash order; a person reads them in alphabetical order
-        case t if TagSchema.SetLike(t) => Some(children.map(go(_, depth + 1)).sorted.mkString(", "))
+        case t if TagSchema.SetLike(t) => Some(list().sorted.mkString(", "))
         case "Args" | "Children" | "Projection" | "Namespace" | "Outputs" | "OrderBy" =>
           Some(all(0))
         case "Code" => Some(abbreviate(l(0)))
@@ -195,28 +210,26 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
   }
 
   /** What a column is made of besides its expression: its lineage, an ordering, a named value. */
-  private def part(tag: String, children: List[String], depth: Int): Option[String] = {
-    val at = new At(children, depth)
+  private def part(tag: String, at: At): Option[String] = {
     import at._
     tag match {
         case "SortOrder" => Some(s"${c(0)} ${if (l(1) == "true") "ASC" else "DESC"}${if (l(2) == "true") " NULLS FIRST" else ""}")
-        case "Option" => Some(children.headOption.map(go(_, depth + 1)).getOrElse("none"))
+        case "Option" => Some(child(0).getOrElse("none"))
         case "NamedExpr" => Some(s"${l(0)} = ${c(1)}")
         case "NoExpression" => Some("(no expression)")
         case "Combined" => Some(c(0))
         case "ColumnLineage" =>
-          val aggregated = children.lift(2).map(go(_, depth + 1)).filter(_.nonEmpty).fold("")(a => s", aggregated by $a")
-          Some(s"from ${children.lift(0).map(go(_, depth + 1)).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase}$aggregated)")
+          val aggregated = child(2).filter(_.nonEmpty).fold("")(a => s", aggregated by $a")
+          Some(s"from ${child(0).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase}$aggregated)")
         case "AggregationDetail" => Some(s"${l(0)}${if (l(1) == "true") " DISTINCT" else ""}")
         case _ => None
     }
   }
 
-  private def plan(tag: String, children: List[String], depth: Int): Option[String] = {
-    val at = new At(children, depth)
+  private def plan(tag: String, at: At): Option[String] = {
     import at._
     tag match {
-        case "Read" => Some(s"read ${short(readName(children.headOption))}")
+        case "Read" => Some(s"read ${short(manifest.sources.getOrElse(l(0), l(0)))}")
         case "Write" =>
           val location = l(0)
           Some(List(Some(if (location.isEmpty) "write" else s"write ${short(location)}"), opt(2).map(f => s"as $f"), opt(3).map(m => s"($m)")).flatten.mkString(" "))
@@ -233,10 +246,10 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
         case "UnknownPlan" => Some(s"${l(0)} (not translated)")
         case "Transformation" => Some(c(0))
         case "RowMutation" =>
-          Some(List(opt(0).map(m => s"MERGE ON $m"), children.lift(1).map(go(_, depth + 1)).filter(_.nonEmpty), children.lift(2).map(go(_, depth + 1)).filter(_.nonEmpty).map(u => s"UPDATE $u")).flatten.mkString("; "))
+          Some(List(opt(0).map(m => s"MERGE ON $m"), child(1).filter(_.nonEmpty), child(2).filter(_.nonEmpty).map(u => s"UPDATE $u")).flatten.mkString("; "))
         case "NotApplicable" => Some("")
         case "Unconditional" => Some("DELETE every row")
-        case "CatalogIdentity" => Some(children.flatMap(h => manifest.node(h).flatMap(_.children.headOption.map(go(_, depth + 1)))).mkString("."))
+        case "CatalogIdentity" => Some(children.indices.flatMap(opt).mkString("."))
         case _ => None
     }
   }
@@ -250,9 +263,6 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
     }
   }
 
-  private def readName(qualifier: Option[String]): String =
-    qualifier.map(leaf).map(q => manifest.sources.get(q).getOrElse(q)).getOrElse("?")
-
   private def names(columns: List[String]): String =
     columns.flatMap(manifest.node).map(n => n.children.headOption.map(leaf).getOrElse("?")).mkString(", ")
 
@@ -262,18 +272,19 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
   }
 
   /** A function, or one of the markers the canonical form wraps a column's context in (`Canonicalizer.Markers`). */
-  private def function(name: String, args: List[String], depth: Int): String = {
-    def a(i: Int) = args.lift(i).map(go(_, depth + 1)).getOrElse("?")
+  private def function(name: String, args: At): String = {
+    import Canonicalizer.Markers
+    import args.{c, all, list}
     name match {
-      case "$GROUPED_BY"  => s"${a(0)} per ${a(1)}"
+      case Markers.GroupedBy   => s"${c(0)} per ${c(1)}"
       // a grouping's and a partitioning's keys are kept in hash order, which means nothing to a reader: alphabetical
-      case "$GROUP_BY"    => s"(${args.map(go(_, depth + 1)).sorted.mkString(", ")})"
-      case "$WINDOWED"    => s"${a(0)} OVER (PARTITION BY ${a(1)} ORDER BY ${a(2)})"
-      case "$PARTITION_BY" => args.map(go(_, depth + 1)).sorted.mkString(", ")
-      case "$ORDER_BY"    => args.map(go(_, depth + 1)).mkString(", ")
-      case "$SORT_KEY"    => s"${a(0)} ${if (a(1).equalsIgnoreCase("true")) "ASC" else "DESC"}"
-      case "$EITHER"      => s"one of (${args.map(go(_, depth + 1)).mkString(" | ")})"
-      case other          => s"$other(${args.map(go(_, depth + 1)).mkString(", ")})"
+      case Markers.GroupBy     => s"(${list().sorted.mkString(", ")})"
+      case Markers.Windowed    => s"${c(0)} OVER (PARTITION BY ${c(1)} ORDER BY ${c(2)})"
+      case Markers.PartitionBy => list().sorted.mkString(", ")
+      case Markers.OrderBy     => all(0)
+      case Markers.SortKey     => s"${c(0)} ${if (c(1).equalsIgnoreCase("true")) "ASC" else "DESC"}"
+      case Markers.Either      => s"one of (${all(0, " | ")})"
+      case other               => s"$other(${all(0)})"
     }
   }
 
@@ -286,13 +297,11 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
       case Some(v) if v.children.isEmpty && v.tag.exists(t => t != "Null") => s"<$literalType>" // hidden by the literal policy
       case Some(v) => v.tag.getOrElse("?") match {
         case "Null"    => "NULL"
-        case "Int"     => field(0).getOrElse("?")
         case "Decimal" => (for (u <- field(0); s <- field(1)) yield scala.util.Try(BigDecimal(BigInt(u), s.toInt).toString).getOrElse(s"$u e-$s")).getOrElse("?")
         case "Double"  => field(0).flatMap(b => scala.util.Try(java.lang.Double.longBitsToDouble(b.toLong).toString).toOption).getOrElse("?")
         case "Float"   => field(0).flatMap(b => scala.util.Try(java.lang.Float.intBitsToFloat(b.toInt).toString).toOption).getOrElse("?")
         case "Boolean" => field(0).map(_.toUpperCase).getOrElse("?")
         case "String"  => field(0).map(t => "'" + t.replace("'", "''") + "'").getOrElse("?")
-        case "Binary"  => field(0).getOrElse("?")
         case _         => field(0).getOrElse("?")
       }
     }
@@ -302,5 +311,5 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
 object ManifestPrinter {
 
   /** The suffixes of a file's format, left off a dataset's name where a column's is written (`ManifestPrinter`). */
-  val FileSuffix: String = "\\.(?i)(csv|tsv|txt|json|jsonl|parquet|orc|avro|xml)(\\.(gz|bz2|snappy|zst))?$"
+  private[fingerprint] val FileSuffix: String = "\\.(?i)(csv|tsv|txt|json|jsonl|parquet|orc|avro|xml)(\\.(gz|bz2|snappy|zst))?$"
 }

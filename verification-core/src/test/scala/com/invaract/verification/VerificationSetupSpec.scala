@@ -193,7 +193,9 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     import com.invaract.fingerprint.LiteralPolicy
     def resolve(options: VerificationOptions, value: String) =
       VerificationSetup.resolveVerificationOptions(options, ConfigSource.fromMap(Map(InvaractConf.FingerprintManifest -> value)))
-    assert(resolve(VerificationOptions(), "true") == VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(LiteralPolicy.Numeric)))
+    assert(resolve(VerificationOptions(), "true") == VerificationOptions(fingerprintManifest = Some(LiteralPolicy.Numeric)))
+    assert(resolve(VerificationOptions(), "true").fingerprintRequested, "a manifest needs a fingerprint")
+    assert(!VerificationOptions().fingerprintRequested && VerificationOptions(computeFingerprint = true).fingerprintRequested)
     assert(resolve(VerificationOptions(), "all").fingerprintManifest.contains(LiteralPolicy.All))
     assert(resolve(VerificationOptions(), " Hidden ").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
     assert(resolve(VerificationOptions(), "FALSE") == VerificationOptions())
@@ -206,7 +208,7 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
       "the caller's own choice wins; the setting is not read")
     assert(resolve(VerificationOptions(), "false") == VerificationOptions(), "off: no manifest, and no fingerprint because of it")
     assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.NoLiterals)), "all").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
-    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").computeFingerprint, "asked for in code: fingerprinting on")
+    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").fingerprintRequested, "asked for in code: fingerprinting on")
   }
 
   test("resolveVerificationOptions: nothing configured leaves the caller's options exactly as passed") {
@@ -229,6 +231,16 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     }
     val allOn = VerificationOptions(true, true, true, true, true, true)
     assert(VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*)) == allOn)
+  }
+
+  test("ConfigSource.choice: one of the named values, any case and spacing; unset is None; anything else refused, listing them") {
+    val choices = List("low" -> 1, "mid" -> 2, "high" -> 3)
+    assert(ConfigSource.choice(config("level" -> " MID "), "level", choices) == Some(2))
+    assert(ConfigSource.choice(config("level" -> "low"), "level", choices) == Some(1))
+    assert(ConfigSource.choice(ConfigSource.empty, "level", choices).isEmpty)
+    val e = intercept[IllegalArgumentException](ConfigSource.choice(config("level" -> "max"), "level", choices))
+    assert(e.getMessage == "'level' must be low, mid or high, not 'max'.")
+    assert(ConfigSource.flag(config("x" -> "FALSE"), "x") == false && ConfigSource.flag(ConfigSource.empty, "x") == false)
   }
 
   test("resolveVerificationOptions: a flag that is neither true nor false is refused by name, never read as false") {

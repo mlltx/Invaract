@@ -375,19 +375,19 @@ real Spark 3.5.9 writes (the medians of nine runs on a 4-core machine):
 
 | Job | Output columns | Spark's own time for the write | Fingerprint | Fingerprint and manifest | Event grows by | Event grows by, with manifest |
 |---|---|---|---|---|---|---|
-| filter, join and aggregate | 5 | 267 ms | 1.7 ms | 3.4 ms | 3.9 KB | 17 KB |
-| join and project | 100 | 254 ms | 11 ms | 29 ms | 56 KB | 267 KB |
-| join and project | 1,000 | 1,430 ms | 149 ms | 436 ms | 553 KB | 2.7 MB |
-| union of 50 branches | 2 | 1,854 ms | 3.5 ms | 9.8 ms | 10 KB | 90 KB |
-| star join of 20 tables | 21 | 501 ms | 3.7 ms | 8.4 ms | 16 KB | 88 KB |
+| filter, join and aggregate | 5 | 268 ms | 2.5 ms | 2.6 ms | 3.9 KB | 16 KB |
+| join and project | 100 | 239 ms | 9.4 ms | 11 ms | 56 KB | 254 KB |
+| join and project | 1,000 | 1,330 ms | 127 ms | 192 ms | 553 KB | 2.5 MB |
+| union of 50 branches | 2 | 2,112 ms | 3.5 ms | 5.7 ms | 10 KB | 88 KB |
+| star join of 20 tables | 21 | 445 ms | 3.0 ms | 3.7 ms | 16 KB | 84 KB |
 
 The fingerprint costs about 1% of the write's own time for an ordinary job, and about 10% for
 a table of a thousand columns: the cost grows with the number of output columns (about
-0.15 ms each), as does the validation event (about 550 bytes each, for the fingerprints of
-every column). The manifest roughly triples the time and makes the event about five times
-larger: a few milliseconds and some 15 KB for an ordinary job, but megabytes for a table of
-a thousand columns. If your events go to an HTTP endpoint with a size limit, check it
-before turning the manifest on for very wide tables.
+0.13 ms each), as does the validation event (about 550 bytes each, for the fingerprints of
+every column). The manifest adds at most half as much again to the time, and makes the event
+four to five times larger: some 12 KB more for an ordinary job, but about 2 MB more for a
+table of a thousand columns. If your events go to an HTTP endpoint with a size limit, check
+it before turning the manifest on for very wide tables.
 
 The [OpenLineage facet](/guides/openlineage/) carries only the job's own fingerprints
 (`overall`, `logic`, `code` and `configuration`): neither the columns' nor the manifest, so

@@ -1123,7 +1123,8 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val contract = parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath))
     def eventFor(factor: Int, policy: String) = {
       capturedPlans.clear()
-      spark.range(5).withColumn("doubled", col("id") * factor).write.mode("overwrite").parquet(outputPath)
+      val bump = org.apache.spark.sql.functions.udf((x: Long) => x + 1)
+      spark.range(5).withColumn("doubled", col("id") * factor).withColumn("bumped", bump(col("id"))).write.mode("overwrite").parquet(outputPath)
       val writePlan = capturedPlans.reverseIterator.find(WriteCommandSupport.combined.isDefinedAt).getOrElse(fail("no write plan captured"))
       val sink = new TestNotificationSink
       withConf("spark.invaract.fingerprintManifest", policy) {
@@ -1134,15 +1135,16 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     def fingerprintsFor(factor: Int, policy: String) = eventFor(factor, policy).getOrElse(fail("the setting alone must turn fingerprinting on"))
     val before = fingerprintsFor(2, "numeric")
     val manifest = before.manifest.getOrElse(fail("no manifest published"))
+    assert(before.code.exists(c => c.functions.size == 1 && c.unidentified.isEmpty), "the manifest alone has the functions' code read too")
     assert(manifest.literals == com.invaract.fingerprint.LiteralPolicy.Numeric)
-    assert(manifest.roots("overall") == before.overall.value, "the manifest's root is the fingerprint itself")
+    assert(manifest.node(before.overall.value).isDefined && manifest.roots("overall") == before.overall.value.take(16), "the root is the fingerprint's own node")
     val printer = new com.invaract.fingerprint.ManifestPrinter(manifest)
     assert(printer.render(manifest.roots("output/doubled/expression")) == "id * CAST(2 AS bigint)")
 
     val report = com.invaract.fingerprint.FingerprintDiff.diff(before, fingerprintsFor(3, "numeric"))
     assert(report.columns.map(c => (c.column, c.kind)) == List("doubled" -> com.invaract.fingerprint.ColumnChangeKind.ValueChanged))
     assert(report.columns.head.edits.map(e => (e.before, e.after)) == List(Some("CAST(2 AS bigint)") -> Some("CAST(3 AS bigint)")))
-    assert(report.unchangedColumns == List("id"))
+    assert(report.unchangedColumns == List("bumped", "id"))
 
     assert(fingerprintsFor(2, "hidden").manifest.exists(_.literals == com.invaract.fingerprint.LiteralPolicy.NoLiterals))
     assert(eventFor(2, "false").isEmpty, "false: off")

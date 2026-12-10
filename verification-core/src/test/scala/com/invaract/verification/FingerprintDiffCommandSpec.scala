@@ -53,7 +53,21 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     assert(FingerprintDiffCommand.run(List("a", "e"), read)._1.startsWith("the job: "), "an empty contract names nothing")
     assert(FingerprintDiffCommand.run(List("b", "fp"), read)._1.startsWith("the job: "), "a bare fingerprint names no contract")
     assert(FingerprintDiffCommand.run(List("--select", "0", "b", "fp"), read)._1.startsWith("0: "))
-    assert(FingerprintDiffCommand.contractIn(event("0.9", "x@1"), Some("nothing-matches")).isEmpty)
+    assert(FingerprintDiffCommand.runIn(event("0.9", "x@1"), Some("nothing-matches")).isLeft)
+    assert(FingerprintDiffCommand.runIn(event("0.9", "x@1"), None).map(_.contract) == Right(Some("x")))
+  }
+
+  test("--select matches an event's own fields, never what its fingerprint's manifest mentions") {
+    // "amount" is a column the manifest names; no field of the event holds it
+    val read = files("b" -> event("0.9"), "a" -> event("0.95"))
+    val (text, status) = FingerprintDiffCommand.run(List("--select", "amount", "b", "a"), read)
+    assert(status == 2 && text == "BEFORE: no event containing 'amount' carries a fingerprint (is computeFingerprint or fingerprintManifest on?)", text)
+    assert(FingerprintDiffCommand.run(List("--select", "orders_daily@1", "b", "a"), read)._1.startsWith("orders_daily: CHANGED"))
+  }
+
+  test("events are read last first, and the first that matches is the run: earlier lines need not even be events") {
+    val after = Seq("{not json at all", """{"eventType": "WRITE", "fingerprints": "nonsense"}""", event("0.95")).mkString("\n")
+    assert(FingerprintDiffCommand.runIn(after, None).map(_.fingerprint.outputs.keySet) == Right(Set("id", "revenue")))
   }
 
   test("one event, or a fingerprint on its own, is read too") {
@@ -85,7 +99,7 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     val (selected, _) = FingerprintDiffCommand.run(List("--select", "zzz", "b", "a"), files("b" -> event("0.9"), "a" -> event("0.9")))
     assert(selected.startsWith("BEFORE: no event containing 'zzz' carries a fingerprint"))
     val (broken, s3) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9"), "a" -> """{"fingerprints": {"version": 6}}"""))
-    assert(s3 == 2 && broken.contains("AFTER: the fingerprints have no overall"), broken)
+    assert(s3 == 2 && broken.contains("AFTER: the fingerprint has no overall"), broken)
   }
 
   test("arguments: options anywhere, two files, nothing unknown") {

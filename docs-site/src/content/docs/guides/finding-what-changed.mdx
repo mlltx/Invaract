@@ -125,6 +125,11 @@ How to read it:
   [Show or hide values](#show-or-hide-values) below.
 - **`Unchanged`** lists what the comparison checked and found the same. Anything that isn't
   in "What changed" or "Unchanged" couldn't be compared, and a line at the end says why.
+- **A change is never reported as nothing.** If the job's fingerprint moved but the report
+  can't point at where (an intermediate column that only a filter reads, say, or the
+  catalog a table is read through), it says so in "What changed" (`A step of the job
+  changed where this report cannot show it ...`) and counts it as a change to the rows or
+  the datasets.
 
 ## Common situations
 
@@ -136,7 +141,7 @@ How to read it:
 | Which columns a column is computed from | `Column x: it reads other columns` |
 | A column's name only | `Column net_revenue: it was renamed from revenue` |
 | A setting such as ANSI mode or the session time zone | `Configuration: a setting the results depend on changed`, with `was: evalMode=LEGACY` and `now: evalMode=ANSI` |
-| The dataset read or written, the write's format or save mode | `Datasets: what it reads or writes changed (the code may be the same)` |
+| The dataset read or written, the write's format, save mode or catalog table | `Datasets: what it reads or writes changed (the code may be the same)` |
 | Only the order of conditions, or `b < a` for `a > b` | `REWRITTEN, SAME MEANING` |
 | Nothing (a re-run, another machine, the script at another path) | `UNCHANGED` |
 
@@ -268,9 +273,9 @@ The other options:
 
 | Option | What it does |
 | --- | --- |
-| `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event whose line contains `TEXT` (a contract id, an output path) instead of the file's last event. |
+| `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains `TEXT`, instead of the file's last event. |
 | `--json` | Print the report as JSON, for a dashboard or a review bot. |
-| `--title NAME` | Name the report yourself. |
+| `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
 
 Each file can be an events file, one event, or a fingerprint saved on its own.
 

@@ -38,12 +38,16 @@ object ConfigSource {
     * ignored). Any other value is refused with an error naming the setting as the engine spells it, rather than read as
     * `false`: `dryRun=yes` silently enforcing, or `rejectUndeclaredFields=1` silently not, would be worse than failing.
     */
-  def flag(config: ConfigSource, name: String): Boolean =
-    config.get(name).exists { raw =>
-      raw.trim.toLowerCase match {
-        case "true"  => true
-        case "false" => false
-        case _       => throw new IllegalArgumentException(s"'${config.describe(name)}' must be true or false, not '$raw'.")
+  def flag(config: ConfigSource, name: String): Boolean = choice(config, name, List("true" -> true, "false" -> false)).getOrElse(false)
+
+  /** The setting `name` as one of `choices` (by name, any case, surrounding space ignored), or `None` when unset. Any
+    * other value is refused with an error naming the setting as the engine spells it and every value it takes. */
+  def choice[A](config: ConfigSource, name: String, choices: List[(String, A)]): Option[A] =
+    config.get(name).map { raw =>
+      choices.collectFirst { case (n, a) if n.equalsIgnoreCase(raw.trim) => a }.getOrElse {
+        val names = choices.map(_._1)
+        throw new IllegalArgumentException(
+          s"'${config.describe(name)}' must be ${names.init.mkString(", ")} or ${names.last}, not '$raw'.")
       }
     }
 

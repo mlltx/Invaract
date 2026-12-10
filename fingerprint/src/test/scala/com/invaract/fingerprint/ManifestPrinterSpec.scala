@@ -111,6 +111,53 @@ class ManifestPrinterSpec extends AnyFunSuite {
     assert(m.nodes.filter(_._2.tag.contains("Read")).keys.map(p.render).toSet == Set("read orders", "read customers"))
   }
 
+  test("each plan node's other spelling: descending, nulls last, no offset, not outer") {
+    val plan = Write(DatasetRef("out"), Limit(Sort(Generate(Read(DatasetRef(q)), Function("EXPLODE", List(col("tags"))), List("tag")),
+      List(SortOrder(col("amount"), ascending = false, nullsFirst = false))), 7))
+    val m = TransformationFingerprinter.fingerprint(plan, None, None, Some(LiteralPolicy.All)).manifest.get
+    val p = new ManifestPrinter(m)
+    def renders(tag: String) = m.nodes.filter(_._2.tag.contains(tag)).keys.map(p.render).toSet
+    assert(renders("Sort") == Set("ORDER BY orders.amount DESC"))
+    assert(renders("Limit") == Set("LIMIT 7"))
+    assert(renders("Generate") == Set("GENERATE EXPLODE(orders.tags) AS (tag)"))
+  }
+
+  test("a column's lineage: its sources, how it is derived, and each aggregation, distinct or not") {
+    val plan = Write(DatasetRef("out"), Aggregate(Read(DatasetRef(q)), List(col("day")),
+      List(NamedExpr("n", AggregateCall("COUNT", col("id"))), NamedExpr("u", AggregateCall("COUNT", col("id"), distinct = true)))))
+    val m = TransformationFingerprinter.fingerprint(plan, None, None, Some(LiteralPolicy.All)).manifest.get
+    val p = new ManifestPrinter(m)
+    val details = m.nodes.filter(_._2.tag.contains("AggregationDetail")).keys.map(p.render).toSet
+    assert(details == Set("COUNT", "COUNT DISTINCT"), details)
+    assert(p.render(m.roots("output/u/lineage")).endsWith("aggregated by COUNT DISTINCT)"), p.render(m.roots("output/u/lineage")))
+  }
+
+  test("an expression that uses another twice, over and over, renders once per node and no longer than a report shows") {
+    // v = v + v, 60 times, as a manifest stores it: each level's two operands are one node, so 2^60 leaves drawn out
+    val levels = (1 to 60).map(i => s"n$i" -> ManifestNode(Some("Arithmetic"), List("op", s"n${i - 1}", s"n${i - 1}"), None)).toMap
+    val nodes = levels ++ Map("op" -> ManifestNode(None, Nil, Some("+")), "n0" -> ManifestNode(None, Nil, Some("v")))
+    val m = FingerprintManifest(FingerprintHasher.CurrentVersion, LiteralPolicy.All, Map("output/v/expression" -> "n60"), nodes, Map.empty)
+    val text = new ManifestPrinter(m).render("n60")
+    assert(text.length == 160 && text.endsWith("…") && text.startsWith("((((("), text)
+    assert(new ManifestPrinter(m).render("n2") == "(v + v) + (v + v)")
+  }
+
+  test("text is cut at the report's length: at it, nothing cut; one past it, an ellipsis") {
+    def rendered(name: String, max: Int) = {
+      val m = TransformationFingerprinter.fingerprint(Write(DatasetRef("out"), Project(Read(DatasetRef(q)), List(NamedExpr("v", col(name))))), None,
+        None, Some(LiteralPolicy.All)).manifest.get
+      new ManifestPrinter(m, max).render(m.roots("output/v/expression"))
+    }
+    assert(rendered("abc", "orders.abc".length) == "orders.abc")
+    assert(rendered("abcd", "orders.abc".length) == "orders.ab…")
+  }
+
+  test("a code identity is shortened to twelve digits, and only past them") {
+    def coded(identity: String) = render(UDF(Some("f"), List(col("e")), Some("ScalaUDF"), Some(identity)), level = "code")
+    assert(coded("jvm:" + "a" * 12) == "f(orders.e) [code jvm:aaaaaaaaaaaa]")
+    assert(coded("jvm:" + "a" * 13) == "f(orders.e) [code jvm:aaaaaaaaaaaa…]")
+  }
+
   test("the other plan nodes, and a MERGE's rules") {
     val plan = Write(DatasetRef("out"), Union(List(
       Aggregate(Generate(Read(DatasetRef(q)), Function("EXPLODE", List(col("tags"))), List("tag"), outer = true), List(col("tag")), List(NamedExpr("tag", col("tag")))),

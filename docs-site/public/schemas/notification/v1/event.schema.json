@@ -73,16 +73,16 @@
       }
     },
     "FingerprintManifest": {
-      "description": "The canonical trees the fingerprint was hashed from, every node by its hash: what dev/fingerprint-diff compares two runs with. Published only with fingerprintManifest set.",
+      "description": "The canonical trees the fingerprint was hashed from, every node by its id (the first 16 hexadecimal digits of its hash): what dev/fingerprint-diff compares two runs with. Published only with fingerprintManifest set.",
       "type": "object",
       "required": ["version", "literals", "roots", "nodes"],
       "properties": {
         "version": { "type": "integer" },
         "literals": { "description": "Which literal values the leaves show: numeric (numbers, booleans, nulls, dates and times), all, or hidden (none).", "enum": ["numeric", "all", "hidden"] },
-        "roots": { "description": "Each level's root hash: logic, overall, equivalent, code, configuration, rowMutation, input/<key>, output/<column>/expression|lineage|combined|code.", "type": "object", "additionalProperties": { "type": "string" } },
+        "roots": { "description": "Each level's root node, by its id (the start of the hash the fingerprint publishes for that level): logic, overall, equivalent, code, configuration, rowMutation, input/<key>, output/<column>/expression|lineage|combined|code.", "type": "object", "additionalProperties": { "type": "string" } },
         "sources": { "description": "The dataset each place logic reads by (src0, src1, ...) stands for.", "type": "object", "additionalProperties": { "type": "string" } },
         "nodes": {
-          "description": "Every node by its hash: a tag and its children's hashes, or a leaf with the text it shows (no v when the literal policy hides it).",
+          "description": "Every node by its id: a tag and its children's ids, or a leaf with the text it shows (no v when the literal policy hides it).",
           "type": "object",
           "additionalProperties": {
             "type": "object",

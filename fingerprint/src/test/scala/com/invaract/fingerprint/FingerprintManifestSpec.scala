@@ -29,21 +29,23 @@ class FingerprintManifestSpec extends AnyFunSuite {
   private def leaves(m: FingerprintManifest): Map[String, Option[String]] =
     m.nodes.collect { case (h, n) if n.isLeaf => h -> n.display }
 
-  test("every root is the very hash the fingerprint publishes for that level") {
+  test("every root is the id of the very hash the fingerprint publishes for that level") {
     val f = fp(mutation = Some(RowMutation(matchCondition = Some(Comparison("=", col("id"), col("key"))))))
     val m = f.manifest.get
-    assert(m.roots("overall") == f.overall.value)
-    assert(m.roots("logic") == f.logic.get.value)
-    assert(m.roots("equivalent") == f.equivalent.get.value)
-    assert(m.roots("code") == f.code.get.fingerprint.value)
-    assert(m.roots("configuration") == f.configuration.get.fingerprint.value)
-    assert(m.roots("rowMutation") == f.rowMutation.get.value)
-    f.inputs.foreach { case (k, v) => assert(m.roots(s"input/$k") == v.value, k) }
+    def root(name: String) = m.roots(name)
+    import FingerprintManifest.id
+    assert(root("overall") == id(f.overall.value))
+    assert(root("logic") == id(f.logic.get.value))
+    assert(root("equivalent") == id(f.equivalent.get.value))
+    assert(root("code") == id(f.code.get.fingerprint.value))
+    assert(root("configuration") == id(f.configuration.get.fingerprint.value))
+    assert(root("rowMutation") == id(f.rowMutation.get.value))
+    f.inputs.foreach { case (k, v) => assert(root(s"input/$k") == id(v.value), k) }
     f.outputs.foreach { case (name, o) =>
-      assert(m.roots(s"output/$name/expression") == o.expression.value)
-      assert(m.roots(s"output/$name/lineage") == o.lineage.value)
-      assert(m.roots(s"output/$name/combined") == o.combined.value)
-      assert(m.roots(s"output/$name/code") == o.code.get.value)
+      assert(root(s"output/$name/expression") == id(o.expression.value))
+      assert(root(s"output/$name/lineage") == id(o.lineage.value))
+      assert(root(s"output/$name/combined") == id(o.combined.value))
+      assert(root(s"output/$name/code") == id(o.code.get.value))
     }
     assert(m.outputColumns == List("day", "email", "id", "revenue"))
     assert(m.version == FingerprintHasher.CurrentVersion)
@@ -51,11 +53,12 @@ class FingerprintManifestSpec extends AnyFunSuite {
 
   test("every child a node names is in the manifest, and every root's node is") {
     val m = fp().manifest.get
-    m.roots.values.foreach(h => assert(h.length == 64 && m.node(h).isDefined && m.nodes.contains(h.take(16)), h))
+    m.roots.values.foreach(h => assert(h.length == FingerprintManifest.IdLength && m.nodes.contains(h), h))
     m.nodes.values.flatMap(_.children).foreach(h => assert(m.nodes.contains(h), h))
     assert(m.nodes.keys.forall(_.length == FingerprintManifest.IdLength), "a node's id is the first 16 digits of its hash")
     assert(FingerprintManifest.id("0123456789abcdef0123") == "0123456789abcdef")
-    assert(m.node(m.roots("overall")) == m.node(m.roots("overall").take(16)), "a root's full hash and its id name one node")
+    val f = fp()
+    assert(m.node(f.overall.value) == m.node(m.roots("overall")) && m.node(f.overall.value).isDefined, "the published hash names its root's node")
     assert(m.node("f" * 64).isEmpty)
   }
 
@@ -139,13 +142,10 @@ class FingerprintManifestSpec extends AnyFunSuite {
     assert(FingerprintManifest.fromMap(good - "sources").isRight, "sources may be absent")
   }
 
-  test("the literal policy a setting names") {
-    assert(LiteralPolicy.parse("true") == Some(LiteralPolicy.Numeric))
-    assert(LiteralPolicy.parse(" Numeric ") == Some(LiteralPolicy.Numeric))
-    assert(LiteralPolicy.parse("ALL") == Some(LiteralPolicy.All))
-    assert(LiteralPolicy.parse("hidden") == Some(LiteralPolicy.NoLiterals))
-    assert(LiteralPolicy.parse("none").isEmpty, "none would read as no manifest at all: not a policy")
-    Seq("false", "", "yes").foreach(v => assert(LiteralPolicy.parse(v).isEmpty, v))
+  test("a literal policy by its name, exactly as a manifest writes it") {
+    assert(LiteralPolicy.Values.map(p => LiteralPolicy.byName(p.name)) == LiteralPolicy.Values.map(Some(_)))
+    assert(LiteralPolicy.Values.map(_.name) == List("numeric", "all", "hidden"))
+    Seq("none", "true", "ALL", "").foreach(v => assert(LiteralPolicy.byName(v).isEmpty, v))
   }
 
   test("a leaf is shown as its text, a one-byte boolean as true or false, anything else in hexadecimal") {
@@ -194,8 +194,8 @@ class TransformationFingerprintFromMapSpec extends AnyFunSuite {
   test("what is wrong, named") {
     val good = TransformationFingerprinter.fingerprint(plan).toMap
     Seq(
-      "x" -> "the fingerprints is not an object",
-      (good - "version") -> "have no version",
+      "x" -> "the fingerprint is not an object",
+      (good - "version") -> "the fingerprint has no version",
       (good - "overall") -> "no overall",
       (good + ("overall" -> Map("version" -> 6, "algorithm" -> "SHA-256"))) -> "overall has no value",
       (good + ("overall" -> Map("version" -> 6, "value" -> "x"))) -> "overall has no algorithm",

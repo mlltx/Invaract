@@ -5,8 +5,6 @@ package com.invaract.fingerprint
 
 import java.nio.charset.StandardCharsets.UTF_8
 
-import com.invaract.ir.IdentityMemo
-
 /** Which literal values a manifest shows (docs/FINGERPRINT_CHANGE_REPORTS.md, "Literals and privacy"). Every literal is
   * hashed whatever the policy, so a change to one is always found; the policy decides whether a report can show its
   * value (`amount * 0.9 -> amount * 0.95`) or only that it changed (`a string literal changed`).
@@ -25,12 +23,8 @@ object LiteralPolicy {
 
   val Values: List[LiteralPolicy] = List(Numeric, All, NoLiterals)
 
-  /** The policy a setting's value names: `numeric`, `all` or `hidden`, any case, surrounding space ignored; `true` is
-    * `numeric`. `None` for any other value: `false` (the manifest is off), or one a caller refuses (`VerificationSetup`). */
-  def parse(value: String): Option[LiteralPolicy] = value.trim.toLowerCase match {
-    case "true"  => Some(Numeric)
-    case other   => Values.find(_.name == other)
-  }
+  /** The policy named `name` (`numeric`, `all`, `hidden`), as a manifest and a setting spell it. */
+  def byName(name: String): Option[LiteralPolicy] = Values.find(_.name == name)
 
   /** The value kinds `Numeric` shows (`LiteralEncoding`'s tags), and the literal types it shows besides them. */
   private[fingerprint] val NumericKinds = Set("Int", "Decimal", "Double", "Float", "Boolean", "Null")
@@ -54,9 +48,9 @@ final case class ManifestNode(tag: Option[String], children: List[String], displ
   * the fingerprint's hashes are a Merkle tree, and this keeps the nodes it would otherwise throw away, so two runs can
   * be compared node by node (`FingerprintDiff`) with nothing but what was published.
   *
-  * @param roots each level's root hash, the very value the fingerprint publishes: `logic`, `overall`, `equivalent`,
-  *   `code`, `configuration`, `rowMutation`, `input/<key>`, and per output column `output/<name>/expression`,
-  *   `/lineage`, `/combined` and `/code`.
+  * @param roots each level's root node, by its id (the start of the very value the fingerprint publishes): `logic`,
+  *   `overall`, `equivalent`, `code`, `configuration`, `rowMutation`, `input/<key>`, and per output column
+  *   `output/<name>/expression`, `/lineage`, `/combined` and `/code`.
   * @param nodes every node reachable from a root, once, by its id (`FingerprintManifest.id`: the first 16 hexadecimal
   *   digits of its hash): a subtree several levels or columns share is stored once. A node lists its children by id.
   * @param sources the datasets the plan reads, by the place `logic` names them by (`src0` -> `s3://lake/orders`), so a
@@ -71,7 +65,7 @@ final case class FingerprintManifest(
   sources: Map[String, String]
 ) {
 
-  /** The node a hash or an id names (a root's full hash names its node too). */
+  /** The node a hash or an id names (a published fingerprint's full hash names its node too). */
   def node(hash: String): Option[ManifestNode] = nodes.get(FingerprintManifest.id(hash))
 
   /** The roots of the output columns, by column name. */
@@ -80,8 +74,8 @@ final case class FingerprintManifest(
 
   /** As plain maps and lists, for the event a manifest is published in (`NotificationJson`), and back
     * (`FingerprintManifest.fromMap`). Each node is `{"t": tag, "c": [hash, ...]}`, or a leaf `{"v": display}` (`{}`
-    * when hidden). */
-  def toMap: Map[String, Any] = Map(
+    * when hidden). Built once: an event is written once per sink, and a wide job's manifest is megabytes. */
+  lazy val toMap: Map[String, Any] = Map(
     "version" -> version,
     "literals" -> literals.name,
     "roots" -> roots,
@@ -100,26 +94,11 @@ object FingerprintManifest {
   /** A manifest read back from `toMap`'s shape, as a JSON or YAML reader gives it (maps and lists, numbers as any
     * `Number`). `Left` with what is wrong, for anything else. */
   def fromMap(map: Any): Either[String, FingerprintManifest] = {
-    def obj(v: Any, what: String): Either[String, Map[String, Any]] = v match {
-      case m: scala.collection.Map[_, _]   => Right(m.map { case (k, x) => k.toString -> x }.toMap)
-      case m: java.util.Map[_, _]          =>
-        import scala.collection.JavaConverters._
-        Right(m.asScala.map { case (k, x) => k.toString -> x }.toMap)
-      case _                               => Left(s"$what is not an object")
-    }
-    def list(v: Any, what: String): Either[String, List[Any]] = v match {
-      case l: scala.collection.Seq[_] => Right(l.toList)
-      case l: java.util.List[_]       =>
-        import scala.collection.JavaConverters._
-        Right(l.asScala.toList)
-      case _                          => Left(s"$what is not a list")
-    }
-    def strings(v: Any, what: String): Either[String, Map[String, String]] =
-      obj(v, what).map(_.map { case (k, x) => k -> String.valueOf(x) })
+    import Untyped._
     for {
       m <- obj(map, "the manifest")
-      version <- m.get("version").collect { case n: Number => n.intValue }.toRight("the manifest has no version")
-      literals <- m.get("literals").flatMap(l => LiteralPolicy.Values.find(_.name == l)).toRight("the manifest names no literal policy")
+      version <- int(m, "version", "the manifest")
+      literals <- m.get("literals").map(String.valueOf).flatMap(LiteralPolicy.byName).toRight("the manifest names no literal policy")
       roots <- m.get("roots").toRight("the manifest has no roots").flatMap(strings(_, "roots"))
       sources <- strings(m.getOrElse("sources", Map.empty), "sources")
       rawNodes <- m.get("nodes").toRight("the manifest has no nodes").flatMap(obj(_, "nodes"))
@@ -133,8 +112,6 @@ object FingerprintManifest {
     } yield FingerprintManifest(version, literals, roots, nodes, sources)
   }
 
-  /** Collects the nodes of each root as a fingerprint is computed: `add` is given each canonical tree with the `Digests`
-    * that hashed it, so no node is hashed twice. */
   /** A node's id: the first `IdLength` hexadecimal digits (64 bits) of its SHA-256. The full hash is needed where a
     * fingerprint is compared with every other one ever published; a node is only ever compared with the nodes of one
     * other manifest, where two of a million nodes share 64 bits about once in ten billion comparisons of two such
@@ -142,34 +119,35 @@ object FingerprintManifest {
   val IdLength = 16
   def id(hash: String): String = hash.take(IdLength)
 
+  /** Collects the nodes of each root as a fingerprint is computed: `add` is given each canonical tree with the `Digests`
+    * that hashed it, so no node is hashed twice. Nodes are stored by content, so a subtree already recorded - under
+    * another root, or as an equal copy elsewhere - is not walked again: the levels share most of their trees. */
   private[fingerprint] final class Builder(literals: LiteralPolicy) {
     private val roots = scala.collection.mutable.LinkedHashMap.empty[String, String]
     private val nodes = scala.collection.mutable.HashMap.empty[String, ManifestNode]
-    private val hidden = scala.collection.mutable.HashSet.empty[String]
+    private val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
 
     def add(name: String, root: CanonicalNode, digests: Digests): Unit = {
-      roots(name) = digests.hex(root)
-      val seen = new IdentityMemo[CanonicalNode, Unit]
+      roots(name) = digests.id(root)
       val stack = scala.collection.mutable.Stack[CanonicalNode](root)
       while (stack.nonEmpty) {
         val node = stack.pop()
-        if (seen.get(node).isEmpty) {
-          seen.getOrElseUpdate(node, ())
-          val hash = id(digests.hex(node))
-          node match {
+        if (seen.add(node)) {
+          val hash = digests.id(node)
+          // recorded already: with its whole subtree, or, for a hidden value, deliberately without it
+          if (!nodes.contains(hash)) node match {
             case CLeaf(bytes) =>
-              if (!hidden.contains(hash)) nodes(hash) = ManifestNode(None, Nil, Some(display(bytes)))
+              nodes(hash) = ManifestNode(None, Nil, Some(display(bytes)))
             case CTag("Literal", (value @ CTag(kind, _)) :: (literalType @ CLeaf(typeBytes)) :: Nil)
                 if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) =>
               // The value is kept as one opaque node, its kind and no more: its hash tells a change apart, and nothing
               // below it can be looked up. A value hidden once is hidden wherever the same value appears.
-              val valueHash = id(digests.hex(value))
-              hidden += valueHash
-              nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, id(digests.hex(literalType))), None)
+              val valueHash = digests.id(value)
+              nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, digests.id(literalType)), None)
               nodes(valueHash) = ManifestNode(Some(kind), Nil, None)
               stack.push(literalType)
             case CTag(tag, fields) =>
-              if (!hidden.contains(hash)) nodes(hash) = ManifestNode(Some(tag), fields.map(f => id(digests.hex(f))), None)
+              nodes(hash) = ManifestNode(Some(tag), fields.map(digests.id), None)
               fields.foreach(stack.push)
           }
         }
@@ -183,12 +161,48 @@ object FingerprintManifest {
   /** What a person reads for a leaf's bytes: the text they are (every name and most values are UTF-8 text), a boolean
     * for the one-byte leaves `CanonicalNode.boolLeaf` writes, or hexadecimal for anything else. */
   private[fingerprint] def display(bytes: Vector[Byte]): String =
-    if (bytes == Vector(0.toByte)) "false"
-    else if (bytes == Vector(1.toByte)) "true"
+    if (bytes.length == 1 && bytes(0) == 0) "false"
+    else if (bytes.length == 1 && bytes(0) == 1) "true"
     else {
-      val decoder = UTF_8.newDecoder()
-      scala.util.Try(decoder.decode(java.nio.ByteBuffer.wrap(bytes.toArray)).toString).toOption
+      val array = bytes.toArray
+      scala.util.Try(UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(array)).toString).toOption
         .filter(_.forall(c => !Character.isISOControl(c) || c == '\n' || c == '\t'))
-        .getOrElse("0x" + bytes.map(b => f"${b & 0xff}%02x").mkString)
+        .getOrElse("0x" + FingerprintHasher.toHex(array))
     }
+}
+
+/** Reading the plain maps and lists a JSON or YAML reader gives back (Scala's or Java's), for `fromMap`. An `Option`
+  * a Scala map holds (as `toMap` writes them) reads as its value, or as null when empty. */
+private[fingerprint] object Untyped {
+  import scala.collection.JavaConverters._
+
+  private def unwrap(v: Any): Any = v match {
+    case Some(x) => unwrap(x)
+    case None    => null
+    case other   => other
+  }
+
+  def obj(v: Any, what: String): Either[String, Map[String, Any]] = unwrap(v) match {
+    case m: scala.collection.Map[_, _] => Right(m.map { case (k, x) => k.toString -> unwrap(x) }.toMap)
+    case m: java.util.Map[_, _]        => Right(m.asScala.map { case (k, x) => k.toString -> unwrap(x) }.toMap)
+    case _                             => Left(s"$what is not an object")
+  }
+
+  def list(v: Any, what: String): Either[String, List[Any]] = unwrap(v) match {
+    case l: scala.collection.Seq[_] => Right(l.toList)
+    case l: java.util.List[_]       => Right(l.asScala.toList)
+    case _                          => Left(s"$what is not a list")
+  }
+
+  def strings(v: Any, what: String): Either[String, Map[String, String]] =
+    obj(v, what).map(_.map { case (k, x) => k -> String.valueOf(x) })
+
+  /** A list's items as text; anything that is not a list reads as none. */
+  def texts(v: Any): List[String] = list(v, "").fold(_ => Nil, _.map(String.valueOf))
+
+  /** `key`'s value, unless absent or null. */
+  def present(m: Map[String, Any], key: String): Option[Any] = m.get(key).filter(_ != null)
+
+  def int(m: Map[String, Any], key: String, what: String): Either[String, Int] =
+    m.get(key).collect { case n: Number => n.intValue }.toRight(s"$what has no $key")
 }
