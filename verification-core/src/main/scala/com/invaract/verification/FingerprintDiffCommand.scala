@@ -274,8 +274,9 @@ object FingerprintDiffCommand {
           Outcome("", s"fingerprint-diff failed: ${e.getClass.getName}${Option(e.getMessage).fold("")(m => s": $m")}\n" +
             "  Nothing was compared. This is a bug in Invaract: please report it.", 2)
       }
+    // "\n" on every platform, as the lines inside a message are: println would end a Windows report with "\r\n" alone
     def print(text: String, to: java.io.OutputStream): Unit =
-      if (text.nonEmpty) new java.io.PrintStream(to, true, "UTF-8").println(text)
+      if (text.nonEmpty) new java.io.PrintStream(to, true, "UTF-8").print(text + "\n")
     print(outcome.out, out)
     print(outcome.err, err)
     outcome.status

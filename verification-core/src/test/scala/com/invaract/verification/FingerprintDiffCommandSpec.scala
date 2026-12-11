@@ -356,6 +356,7 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     val read = files("b" -> event("0.9"), "a" -> event("0.95"))
     val (changed, report, quiet) = main(List("--fail-on", "value", "b", "a"), read)
     assert(changed == 1 && report.startsWith("orders_daily: CHANGED") && report.endsWith("\n") && quiet == "")
+    assert(!report.contains("\r"), "the same line ends on every platform")
     assert(report.contains("\u2026") || report.contains("->"), "UTF-8 text, written as such")
     val (missing, nothing, why) = main(List("b", "gone"), read)
     assert(missing == 2 && nothing == "" && why == "AFTER (gone): there is no such file.\n")
