@@ -278,6 +278,7 @@
         "rejectUndeclaredInputs": { "type": "string" },
         "rejectUndeclaredFields": { "type": "string", "description": "`true`: a column the contract does not declare is refused." },
         "computeFingerprint": { "type": "string" },
+        "fingerprintManifest": { "type": "string" },
         "staticDataQuality": { "type": "string" },
         "roleConsistency": { "type": "string" },
         "runtimeDataQuality": { "type": "string", "description": "`true`: the OpenReply gives each output's data checks, and each WrittenRequest reports what they found." },

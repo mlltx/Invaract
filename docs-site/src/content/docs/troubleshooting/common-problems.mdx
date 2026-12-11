@@ -399,6 +399,94 @@ what Beam asks for, or build those steps without validation. The
 [Python](/guides/using-invaract-with-beam-python/#check-a-pipeline-in-ci-without-running-it)
 guides say exactly what each IO needs.
 
+## `./dev/fingerprint-diff` stops with exit status 2
+
+Exit status `2` means nothing was compared. The message names the side (`BEFORE` or
+`AFTER`) and the file, says what is wrong, and what to do. The ones you are most likely to
+see:
+
+```
+BEFORE (nofp.jsonl): it holds 1 event, but none carries a fingerprint.
+  Fingerprinting was off for the run: set spark.invaract.fingerprintManifest=true and compare runs made after that.
+  (Beam pipelines and plain Python jobs publish no fingerprint.)
+```
+
+Turn the manifest on and run the job again; an earlier run can't be fingerprinted after the
+fact.
+
+```
+BEFORE (events-v1.jsonl): none of its 1 event with a fingerprint contains 'orders_dialy'.
+  Their contracts: orders_daily@1.0.0.
+  --select looks for the text in an event's fields, such as its contract, its job or where it wrote.
+```
+
+`--select` matched nothing. The message lists the contracts the file's events were checked
+against, so you can see the spelling it expected.
+
+```
+BEFORE (notify.properties): it holds no JSON event.
+  Give the file a notification sink writes (one JSON event a line), one event, or a fingerprint saved on its own.
+```
+
+The file isn't an events file: here, the sink's configuration was given instead of the file
+it writes. The same check says which line it is when one line of an events file isn't JSON,
+and says when a file is empty or is a directory.
+
+```
+BEFORE (runs/before.jsonl): there is no such file.
+  Looked for /home/user/runs/before.jsonl; a relative path starts from the directory you run the command in.
+```
+
+A file that was edited, or put together from two events, is refused rather than compared
+as if a run had published it. The comparison checks that the manifest is whole and is the
+one its fingerprint was computed with:
+
+```
+BEFORE (mixed.jsonl): its fingerprint can't be read: the manifest's root code is not the start of the fingerprint's code hash: the manifest was edited, or comes from another event.
+  The file may have been cut short or edited; compare a file as the run wrote it.
+```
+
+A very wide job's events can need more memory than Java takes by default:
+
+```
+fingerprint-diff: Java ran out of memory reading the events, so nothing was compared.
+  Give it more with JAVA_OPTS, such as JAVA_OPTS=-Xmx4g, and run this again.
+```
+
+A mistake in the command line says what was meant when it can tell, and how to see the
+options:
+
+```
+There is no option --jsno. Did you mean --json?
+Run fingerprint-diff --help to see the options.
+```
+
+```
+--fail-on doesn't know the level 'valeu'. Did you mean value?
+  The levels, least serious first: any, datasets, configuration, dependencies, function, rows, value.
+Run fingerprint-diff --help to see the options.
+```
+
+Before the comparison starts, `./dev/fingerprint-diff` itself checks that Java is installed,
+that it starts with your `JAVA_OPTS`, and that `INVARACT_JAR`, when set, names a jar that
+contains the comparison, and says so when any isn't true. Whatever goes wrong, the status is
+`2`, never `1`: a pipeline step never reads a failure as a change.
+
+## `./dev/fingerprint-diff` prints a "Note"
+
+A note means the comparison ran, but may not be the one you meant. The report is still
+printed, and the exit status is as usual. Notes go to stderr, so `--json`'s output stays
+plain JSON.
+
+```
+Note: the AFTER run (2026-12-10 14:55:08 UTC) is older than the BEFORE run (2026-12-10 14:55:16 UTC).
+  The report reads BEFORE -> AFTER; if you meant the other order, swap the two files.
+```
+
+There are two other notes. One says when BEFORE and AFTER are the same file, so the report
+compares a run with itself. The other says when the two runs were checked against different
+contracts, which usually means a file shared by several jobs needs `--select` to pick one.
+
 ## Still stuck
 
 1. Look up the violation in [Violation Types](/reference/violation-types/), and check

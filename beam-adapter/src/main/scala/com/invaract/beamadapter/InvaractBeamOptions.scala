@@ -67,6 +67,10 @@ trait InvaractBeamOptions extends PipelineOptions {
   def getInvaractComputeFingerprint: String
   def setInvaractComputeFingerprint(value: String): Unit
 
+  @Description("numeric, all or hidden: publish the fingerprint's manifest, to compare two runs (the Beam adapter computes no fingerprint, so none is published and a warning says so).")
+  def getInvaractFingerprintManifest: String
+  def setInvaractFingerprintManifest(value: String): Unit
+
   @Description("true: statically prove the contract's value constraints (declared unsupported on Beam, so a run with it is refused).")
   def getInvaractStaticDataQuality: String
   def setInvaractStaticDataQuality(value: String): Unit
@@ -156,6 +160,7 @@ private[beamadapter] final class BeamConfigSource(options: InvaractBeamOptions) 
       case InvaractConf.RejectUndeclaredInputs => options.getInvaractRejectUndeclaredInputs
       case InvaractConf.RejectUndeclaredFields => options.getInvaractRejectUndeclaredFields
       case InvaractConf.ComputeFingerprint     => options.getInvaractComputeFingerprint
+      case InvaractConf.FingerprintManifest    => options.getInvaractFingerprintManifest
       case InvaractConf.StaticDataQuality      => options.getInvaractStaticDataQuality
       case InvaractConf.RoleConsistency        => options.getInvaractRoleConsistency
       case InvaractConf.RuntimeDataQuality     => options.getInvaractRuntimeDataQuality

@@ -1101,8 +1101,14 @@ jobs:
           - name: shard-4
             files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
             concurrency: 3
+          # CodeIdentity.scala alone: in shard-8 a pull request changing it reached 145 of its 152 mutants at 345
+          # minutes (about 2.4 minutes a mutant at two runners: its own tests read real classes and run Spark jobs),
+          # and on a push it would have shared that limit with the shard's other files. Three runners, as shard-4.
+          - name: shard-12
+            files: "src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
+            concurrency: 3
           - name: shard-11
-            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala"
           - name: shard-5
             files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
           - name: shard-6

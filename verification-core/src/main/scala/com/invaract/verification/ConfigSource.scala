@@ -38,12 +38,16 @@ object ConfigSource {
     * ignored). Any other value is refused with an error naming the setting as the engine spells it, rather than read as
     * `false`: `dryRun=yes` silently enforcing, or `rejectUndeclaredFields=1` silently not, would be worse than failing.
     */
-  def flag(config: ConfigSource, name: String): Boolean =
-    config.get(name).exists { raw =>
-      raw.trim.toLowerCase match {
-        case "true"  => true
-        case "false" => false
-        case _       => throw new IllegalArgumentException(s"'${config.describe(name)}' must be true or false, not '$raw'.")
+  def flag(config: ConfigSource, name: String): Boolean = choice(config, name, List("true" -> true, "false" -> false)).getOrElse(false)
+
+  /** The setting `name` as one of `choices` (by name, any case, surrounding space ignored), or `None` when unset. Any
+    * other value is refused with an error naming the setting as the engine spells it and every value it takes. */
+  def choice[A](config: ConfigSource, name: String, choices: List[(String, A)]): Option[A] =
+    config.get(name).map { raw =>
+      choices.collectFirst { case (n, a) if n.equalsIgnoreCase(raw.trim) => a }.getOrElse {
+        val names = choices.map(_._1)
+        throw new IllegalArgumentException(
+          s"'${config.describe(name)}' must be ${names.init.mkString(", ")} or ${names.last}, not '$raw'.")
       }
     }
 
@@ -86,6 +90,10 @@ object InvaractConf {
   val RejectUndeclaredInputs = "rejectUndeclaredInputs"
   val RejectUndeclaredFields = "rejectUndeclaredFields"
   val ComputeFingerprint = "computeFingerprint"
+  /** Publish the fingerprint's manifest with it, so two runs can be compared (`FingerprintDiff`): `numeric` (also `true`),
+    * `all` or `hidden`, the literal values the manifest shows (`LiteralPolicy`); `false` is off, and any other value is
+    * refused. Turns `computeFingerprint` on. */
+  val FingerprintManifest = "fingerprintManifest"
   val StaticDataQuality = "staticDataQuality"
   val RoleConsistency = "roleConsistency"
   /** `"true"` checks the values each write puts in an output against its fields' declared constraints (`RuntimeDataQuality`). */
@@ -137,7 +145,7 @@ object InvaractConf {
     * flags) checks its spelling against this list in its tests, so a setting added here cannot be left unreachable on one engine. */
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
-    RejectUndeclaredFields, ComputeFingerprint, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
+    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
     JobId, JobAttributes, ContractMetadata
   )
 }

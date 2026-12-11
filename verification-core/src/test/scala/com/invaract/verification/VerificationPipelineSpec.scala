@@ -450,10 +450,44 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(ex.getMessage.contains("Fingerprints (v"))
     val fp = ex.result.fingerprints.get
     assert(ex.getMessage.contains(s"  logic: ${fp.logic.get.value}\n"), "the code's fingerprint, whatever datasets it is run against")
+    assert(ex.getMessage.contains(s"  equivalent: ${fp.equivalent.get.value}\n"))
     assert(ex.getMessage.contains(s"  overall: ${fp.overall.value}\n"))
     assert(fp.outputs.nonEmpty)
     assert(ex.getMessage.contains("  outputs:\n"))
     fp.outputs.foreach { case (name, output) => assert(ex.getMessage.contains(s"    $name: ${output.combined.value}\n"), name) }
+  }
+
+  test("fingerprintManifest: the manifest is published with the fingerprint, and the explanation says how to use it") {
+    val sink = new TestNotificationSink
+    val ex = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols()),
+        VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(com.invaract.fingerprint.LiteralPolicy.All)), Some(sink))
+    }
+    val manifest = ex.result.fingerprints.get.manifest.get
+    assert(manifest.literals == com.invaract.fingerprint.LiteralPolicy.All)
+    assert(ex.getMessage.contains(s"  manifest: published with the validation event (${manifest.nodes.size} nodes, literals shown: all); " +
+      "compare two runs with dev/fingerprint-diff\n"))
+    assert(validationEvents(sink).head.fingerprints.flatMap(_.manifest).contains(manifest))
+    val without = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols()), VerificationOptions(computeFingerprint = true))
+    }
+    assert(without.result.fingerprints.get.manifest.isEmpty && !without.getMessage.contains("manifest:"))
+  }
+
+  test("computeFingerprint: the code level is in the explanation, with the functions whose code is not identified") {
+    def message(total: com.invaract.ir.Expr) = {
+      val plan = Write(DatasetRef("out/report"), Project(Read(DatasetRef(orders)), List(NamedExpr("id", col("id")), NamedExpr("total", total))))
+      intercept[ContractViolationException] {
+        VerificationPipeline.verifyWrite(contract, checked(plan = plan, output = Cols()), VerificationOptions(computeFingerprint = true))
+      }
+    }
+    val identified = message(com.invaract.ir.UDF(Some("clean"), List(col("amount")), Some("ScalaUDF"), Some("jvm:abc")))
+    val code = identified.result.fingerprints.get.code.get
+    assert(identified.getMessage.contains(s"  code: ${code.fingerprint.value}\n"))
+    assert(!identified.getMessage.contains("code not identified"), "every function identified")
+    val unidentified = message(com.invaract.ir.UDF(Some("score"), List(col("amount")), Some("PythonUDF")))
+    assert(unidentified.getMessage.contains(
+      "    code not identified (a change inside moves no fingerprint): score (PythonUDF)\n"), unidentified.getMessage)
   }
 
   test("computeFingerprint: the configuration the adapter reports is fingerprinted, and named in the explanation") {
@@ -704,5 +738,35 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(ex.getMessage.contains("UnknownPlan(Flatten 40)"))
     assert(ex.getMessage.contains(com.invaract.ir.PlanPrinter.ShownAbove))
     assert(ex.getMessage.length < 100000, ex.getMessage.length) // about 25 KB; drawn as a tree it would be 2^40 lines
+  }
+
+  test("fingerprintSafely: a fingerprint is a report, so nothing that goes wrong computing it fails the check") {
+    import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprint, TransformationFingerprinter}
+    val plan: Plan = Write(DatasetRef("s3://out"), Read(DatasetRef("s3://in")))
+    def real(m: Option[LiteralPolicy]): TransformationFingerprint = TransformationFingerprinter.fingerprint(plan, None, None, m)
+    val asked = scala.collection.mutable.ListBuffer.empty[Option[LiteralPolicy]]
+    def recording(fail: Option[LiteralPolicy] => Option[Throwable])(m: Option[LiteralPolicy]): TransformationFingerprint = {
+      asked += m
+      fail(m).foreach(e => throw e)
+      real(m)
+    }
+    // computed as asked
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => None), Some(LiteralPolicy.Numeric)) == Some(real(Some(LiteralPolicy.Numeric))))
+    assert(asked.toList == List(Some(LiteralPolicy.Numeric)), "once, with the manifest")
+    // only the manifest fails: the fingerprint without it
+    asked.clear()
+    val manifestFails = recording(m => m.map(_ => new IllegalStateException("manifest")))(_)
+    assert(VerificationPipeline.fingerprintSafely(manifestFails, Some(LiteralPolicy.All)) == Some(real(None)))
+    assert(asked.toList == List(Some(LiteralPolicy.All), None))
+    // everything fails, a stack overflow included: none, never a thrown check
+    asked.clear()
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => Some(new StackOverflowError())), Some(LiteralPolicy.All)).isEmpty)
+    assert(asked.toList == List(Some(LiteralPolicy.All), None))
+    // no manifest asked for and it fails: none, tried once
+    asked.clear()
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => Some(new RuntimeException())), None).isEmpty)
+    assert(asked.toList == List(None))
+    // what is not an error of the computation (an interruption, a JVM error) is not swallowed
+    intercept[InterruptedException](VerificationPipeline.fingerprintSafely(recording(_ => Some(new InterruptedException())), None))
   }
 }

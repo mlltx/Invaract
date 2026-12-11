@@ -47,8 +47,9 @@
             },
             "fingerprint": {
               "type": "object",
-              "description": "The transformation's semantic fingerprint, when one was computed: value covers the datasets it reads and writes, logic only its code (the same code against other datasets has the same logic), configuration the settings its results depend on. Compare two only at the same version.",
-              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" }, "version": { "type": "integer" }, "logic": { "type": "string" },
+              "description": "The transformation's semantic fingerprint, when one was computed: value covers the datasets it reads and writes, logic only its code (the same code against other datasets has the same logic), equivalent the logic with the rewrites Spark treats as the same expression undone (conditions reordered, comparisons written the other way round), code the logic with the code of every function it calls (it moves when a function's body was edited), configuration the settings its results depend on. Compare two only at the same version.",
+              "properties": { "algorithm": { "type": "string" }, "value": { "type": "string" }, "version": { "type": "integer" }, "logic": { "type": "string" }, "equivalent": { "type": "string" },
+                "code": { "type": "object", "description": "The logic with the code of the functions it calls folded in (value), each function identified with its identity (functions), and each function whose code could not be identified (unidentified).", "properties": { "value": { "type": "string" }, "functions": { "type": "array", "items": { "type": "string" } }, "unidentified": { "type": "array", "items": { "type": "string" } } }, "required": ["value", "functions", "unidentified"] },
                 "configuration": { "type": "object", "description": "The settings the results depend on, hashed (value), and each one (settings), such as evalMode=ANSI or timeZoneId=UTC.", "properties": { "value": { "type": "string" }, "settings": { "type": "array", "items": { "type": "string" } } }, "required": ["value", "settings"] } },
               "required": ["algorithm", "value"],
               "additionalProperties": true

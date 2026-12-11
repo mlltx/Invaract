@@ -1,0 +1,88 @@
+#!/bin/bash
+# Compares the fingerprints two runs of a job published and says, in plain words,
+# what changed between them: columns, rows, functions, settings, datasets.
+#
+#   ./dev/fingerprint-diff [options] BEFORE AFTER
+#
+# The options and exit statuses are the command's own: run it with --help
+# to print them (FingerprintDiffCommand.Usage). The user guide is
+# docs-site's "Find Out What Changed Between Two Runs".
+#
+# It runs in plain Java from verification-core's jar, which bundles it: no
+# Spark is needed. INVARACT_JAR may name another Invaract jar that bundles it
+# (spark-adapter's, a released one) instead of building this repository's.
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CLASS="com.invaract.verification.FingerprintDiffCommand"
+CLASS_FILE="com/invaract/verification/FingerprintDiffCommand.class"
+
+# Every message says what is wrong and what to do, and goes to stderr; exit status 2 means "nothing was compared",
+# the same as the command's own.
+fail() {
+  echo "fingerprint-diff: $1" >&2
+  shift
+  for line in "$@"; do echo "  $line" >&2; done
+  exit 2
+}
+
+JAVA="java"
+if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
+  JAVA="$JAVA_HOME/bin/java"
+fi
+if ! command -v "$JAVA" >/dev/null 2>&1; then
+  fail "Java isn't installed, or isn't on the PATH." \
+    "Install Java 8 or later, or set JAVA_HOME to where it is installed, and run this again."
+fi
+
+# Whether the jar holds the command, when unzip is there to tell (an older Invaract jar doesn't).
+has_command() {
+  ! command -v unzip >/dev/null 2>&1 || unzip -l "$1" 2>/dev/null | grep -q "$CLASS_FILE"
+}
+
+JAR="${INVARACT_JAR:-}"
+if [ -n "$JAR" ]; then
+  if [ ! -f "$JAR" ]; then
+    fail "INVARACT_JAR names '$JAR', and there is no such file." \
+      "Point it at an Invaract jar (invaract-spark-adapter-*.jar works), or unset it to build this repository's."
+  fi
+  if ! has_command "$JAR"; then
+    fail "INVARACT_JAR names '$JAR', which doesn't contain the comparison." \
+      "It takes the spark-adapter or verification-core jar of a release that has it; or unset it to build this repository's."
+  fi
+else
+  JAR="$(ls "$SCRIPT_DIR"/verification-core/target/scala-2.12/invaract-verification-core-[0-9]*.jar 2>/dev/null | head -1)"
+  if [ -z "$JAR" ] || ! has_command "$JAR"; then
+    echo "fingerprint-diff: building Invaract first, with ./dev/build. This happens once, and takes a few minutes." >&2
+    echo "  To skip it, set INVARACT_JAR to an Invaract jar you already have, such as invaract-spark-adapter-*.jar." >&2
+    if ! (cd "$SCRIPT_DIR" && ./dev/build) >&2; then
+      fail "the build failed, so there is nothing to run; its output above says why." \
+        "Or set INVARACT_JAR to an Invaract jar you already have, and run this again."
+    fi
+    JAR="$(ls "$SCRIPT_DIR"/verification-core/target/scala-2.12/invaract-verification-core-[0-9]*.jar 2>/dev/null | head -1)"
+    if [ -z "$JAR" ]; then
+      fail "the build finished, but left no verification-core jar in verification-core/target/scala-2.12." \
+        "Set INVARACT_JAR to an Invaract jar you already have, and run this again."
+    fi
+  fi
+fi
+
+# Status 0 and 1 are the report's, 2 the command's own "nothing compared". Anything else is the JVM giving up (out of
+# memory exits 3, by the option below): said as such and turned into 2, so a CI step never reads it as a change.
+# JAVA_OPTS reaches the JVM, for more memory on a very wide job's events (JAVA_OPTS=-Xmx4g).
+# A JVM that cannot start with JAVA_OPTS exits with 1, which is the report's "changed": tried first, on its own.
+# shellcheck disable=SC2086 # JAVA_OPTS is options, split on purpose
+if [ -n "${JAVA_OPTS:-}" ] && ! "$JAVA" ${JAVA_OPTS} -version >/dev/null 2>&1; then
+  fail "Java can't start with JAVA_OPTS='${JAVA_OPTS}', so nothing was compared." \
+    "Check them; to give it more memory, JAVA_OPTS=-Xmx4g."
+fi
+status=0
+# shellcheck disable=SC2086 # JAVA_OPTS is options, split on purpose
+"$JAVA" -XX:+ExitOnOutOfMemoryError ${JAVA_OPTS:-} -cp "$JAR" "$CLASS" "$@" || status=$?
+case "$status" in
+  0|1|2) exit "$status" ;;
+  3) fail "Java ran out of memory reading the events, so nothing was compared." \
+       "Give it more with JAVA_OPTS, such as JAVA_OPTS=-Xmx4g, and run this again." ;;
+  *) fail "Java stopped with status $status, so nothing was compared." \
+       "Its output above says why." ;;
+esac

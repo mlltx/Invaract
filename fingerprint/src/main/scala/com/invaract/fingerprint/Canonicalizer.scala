@@ -191,11 +191,27 @@ object Canonicalizer {
     * resolved columns (`resolvedOutputs`), becomes one `CanonicalNode` object, made once. `Digests` then hashes it
     * once too. `digests` is the instance a fingerprint hashes with, so the set-like fields sorted here by hash are
     * not hashed twice.
+    *
+    * `withCode`: a UDF carries its code identity (`UDF.code`) too, for the code level
+    * (`TransformationFingerprint.code`). A UDF with none is canonicalised as without `withCode`, so a plan in which no
+    * function is identified has the same canonical form either way.
+    *
+    * `equivalent`: the rewrites Spark's own `Canonicalize` treats as the same expression are undone, for the equivalent
+    * level (`TransformationFingerprint.equivalent`, docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 19): an `AND`'s or
+    * `OR`'s operands, nested `AND`s (`OR`s) taken as one, in any order when every one is deterministic; `a > b` as
+    * `b < a` and `a >= b` as `b <= a`; `NOT (a > b)` as `a <= b`, and `NOT (NOT (a > b))` as `a > b` (and so for each
+    * comparison but `=` and `<=>`, under any number of NOTs); the two
+    * sides of `=` and `<=>` in any order when both are deterministic. Nothing else.
     */
-  private[fingerprint] final class Canon(scope: Map[String, String], logical: Boolean = false) {
+  private[fingerprint] final class Canon(scope: Map[String, String], logical: Boolean = false, withCode: Boolean = false,
+                                         equivalent: Boolean = false) {
     private val exprs = new IdentityMemo[Expr, CanonicalNode]
     private val plans = new IdentityMemo[Plan, CanonicalNode]
     val digests = new Digests
+    private val seenFunctions = scala.collection.mutable.LinkedHashSet.empty[(Option[String], Option[String], Option[String])]
+
+    /** Every UDF canonicalised so far, once each: its name, engine type and code identity. */
+    def functions: List[(Option[String], Option[String], Option[String])] = seenFunctions.toList
 
     def expr(e: Expr): CanonicalNode = exprT(e).result
     def plan(p: Plan): CanonicalNode = planT(p).result
@@ -205,7 +221,57 @@ object Canonicalizer {
     private def canonicalizeColumnRef(ref: ColumnRef): CanonicalNode = Canonicalizer.canonicalizeColumnRef(ref, scope)
     private def sorted(nodes: List[CanonicalNode]): List[CanonicalNode] = canonicallySorted(nodes, digests)
 
-    private def exprUncachedT(expr: Expr): TailRec[CanonicalNode] = expr match {
+    private lazy val determinism = new NonDeterminism.Classifier
+    private def deterministic(e: Expr): Boolean = determinism.classify(e).contains(false)
+
+    /** `operands`, each nested `op` of them replaced by its own operands, in order; a worklist, as a chain of a thousand
+      * `AND`s is as deep. */
+    private def flattened(op: String, operands: List[Expr]): List[Expr] = {
+      val out = scala.collection.mutable.ListBuffer.empty[Expr]
+      val stack = scala.collection.mutable.Stack[Expr]()
+      stack.pushAll(operands.reverse)
+      while (stack.nonEmpty) stack.pop() match {
+        case BooleanExpr(`op`, inner) => stack.pushAll(inner.reverse)
+        case other                    => out += other
+      }
+      out.toList
+    }
+
+    private def exprUncachedT(expr: Expr): TailRec[CanonicalNode] = if (equivalent) equivalentT(expr) else exactT(expr)
+
+    /** The rewrites of `equivalent` (see the class doc), each turned into the form it is canonicalised as. */
+    private def equivalentT(expr: Expr): TailRec[CanonicalNode] = expr match {
+      case BooleanExpr(op @ ("AND" | "OR"), operands) =>
+        val flat = flattened(op, operands)
+        traverseT(flat)(exprT(_)).map { nodes =>
+          CTag("BooleanExpr", stringLeaf(op) :: (if (flat.forall(deterministic)) sorted(nodes) else nodes))
+        }
+      case not @ BooleanExpr("NOT", List(_)) =>
+        // Any number of NOTs around an ordering comparison: the comparison, negated once per NOT (each negation undoes
+        // the one before), so the form does not depend on which NOTs were already written as a comparison. Around
+        // anything else, the NOTs stay.
+        var base: Expr = not
+        var count = 0
+        while (base match { case BooleanExpr("NOT", List(_)) => true; case _ => false }) {
+          base = base.asInstanceOf[BooleanExpr].operands.head
+          count += 1
+        }
+        base match {
+          case Comparison(op, left, right) if Equivalence.Negated.contains(op) =>
+            tailcall(exprT(if (count % 2 == 0) base else Comparison(Equivalence.Negated(op), left, right)))
+          case _ => exactT(not)
+        }
+      case Comparison(op, left, right) if Equivalence.Mirrored.contains(op) =>
+        tailcall(exprT(Comparison(Equivalence.Mirrored(op), right, left)))
+      case Comparison(op, left, right) if Equivalence.Symmetric(op) && deterministic(left) && deterministic(right) =>
+        for {
+          l <- tailcall(exprT(left))
+          r <- tailcall(exprT(right))
+        } yield CTag("Comparison", stringLeaf(op) :: sorted(List(l, r)))
+      case other => exactT(other)
+    }
+
+    private def exactT(expr: Expr): TailRec[CanonicalNode] = expr match {
       case ColumnReference(ref) => done(CTag("ColumnReference", List(canonicalizeColumnRef(ref))))
       case Literal(value, literalType) => done(LiteralEncoding.encode(value, literalType))
       case Alias(name, inner) =>
@@ -251,13 +317,14 @@ object Canonicalizer {
         traverseT(args)(exprT(_)).map(nodes => CTag("Function", stringLeaf(name) :: sorted(nodes)))
       case Function(name, args) =>
         traverseT(args)(exprT(_)).map(nodes => CTag("Function", stringLeaf(name) :: nodes))
-      case UDF(name, args, _engineType) =>
-        // engineType is deliberately never read here - reported as metadata
-        // elsewhere (see NonDeterminism/TransformationFingerprinter), never
-        // hash-affecting. See §7's rationale (translator-classification
-        // noise risk).
+      case UDF(name, args, engineType, code) =>
+        // engineType is never hashed - reported as metadata (the code level's lists, NonDeterminism), never
+        // hash-affecting. See §7's rationale (translator-classification noise risk). code is hashed only by the code
+        // level (section 18), and only when there is one.
+        seenFunctions += ((name, engineType, code))
         traverseT(args)(exprT(_)).map { nodes =>
-          CTag("UDF", List(optionNode(name.map(stringLeaf)), CTag("Args", nodes)))
+          val fields = List(optionNode(name.map(stringLeaf)), CTag("Args", nodes))
+          CTag("UDF", code.filter(_ => withCode).fold(fields)(c => fields :+ CTag("Code", List(stringLeaf(c)))))
         }
       case AggregateCall(function, arg, distinct) =>
         tailcall(exprT(arg)).map(n => CTag("AggregateCall", List(stringLeaf(function), boolLeaf(distinct), n)))
@@ -387,6 +454,15 @@ object Canonicalizer {
 
   def canonicalizeExpr(expr: Expr, scope: Map[String, String]): CanonicalNode = new Canon(scope).expr(expr)
 
+  /** The comparisons the equivalent level rewrites (`Canon`'s `equivalent`): one written the other way round, one under a
+    * `NOT`, and the two whose sides can be swapped. As Spark's `Canonicalize` rewrites them: under SQL's three-valued
+    * logic each pair is null exactly when the other is, and Spark orders NaN like any other value. */
+  private[fingerprint] object Equivalence {
+    val Mirrored: Map[String, String] = Map(">" -> "<", ">=" -> "<=")
+    val Negated: Map[String, String] = Map(">" -> "<=", ">=" -> "<", "<" -> ">=", "<=" -> ">")
+    val Symmetric: Set[String] = Set("=", "<=>")
+  }
+
   /** Sorts a set-like list of already-canonicalized expressions by their
     * own hash (§2.4, `Encoding.sortKey`) - used only for `Aggregate.groupBy`/
     * `Window.partitionBy`, whose declared order carries no relational
@@ -475,12 +551,16 @@ object Canonicalizer {
     * happened to declare them in), so it is canonically sorted, like
     * `Aggregate.groupBy`/`Window.partitionBy` above.
     */
-  def canonicalizeRowMutation(mutation: RowMutation, scope: Map[String, String]): CanonicalNode = {
-    val matchConditionNode = optionNode(mutation.matchCondition.map(canonicalizeExpr(_, scope)))
+  def canonicalizeRowMutation(mutation: RowMutation, scope: Map[String, String]): CanonicalNode =
+    canonicalizeRowMutationWith(mutation, (e: Expr) => canonicalizeExpr(e, scope))
+
+  /** The same, each expression canonicalised by `expr` (one `Canon`'s, so its code identities count). */
+  private[fingerprint] def canonicalizeRowMutationWith(mutation: RowMutation, expr: Expr => CanonicalNode): CanonicalNode = {
+    val matchConditionNode = optionNode(mutation.matchCondition.map(expr))
     val deleteNode = mutation.delete match {
       case DeleteScope.NotApplicable     => CTag("NotApplicable")
       case DeleteScope.Unconditional     => CTag("Unconditional")
-      case DeleteScope.Conditional(cond) => CTag("Conditional", List(canonicalizeExpr(cond, scope)))
+      case DeleteScope.Conditional(cond) => CTag("Conditional", List(expr(cond)))
     }
     val updatedColumnsNode = CTag("UpdatedColumns", canonicallySorted(mutation.updatedColumns.map(stringLeaf)))
     CTag("RowMutation", List(matchConditionNode, deleteNode, updatedColumnsNode))
@@ -561,7 +641,7 @@ object Canonicalizer {
           }
         } yield Conditional(resolvedBranches, resolvedElse)
       case Function(name, args) => traverseT(args)(resolveExprDeepT(_, input)).map(Function(name, _))
-      case UDF(name, args, engineType) => traverseT(args)(resolveExprDeepT(_, input)).map(UDF(name, _, engineType))
+      case UDF(name, args, engineType, code) => traverseT(args)(resolveExprDeepT(_, input)).map(UDF(name, _, engineType, code))
       case AggregateCall(function, arg, distinct) => tailcall(resolveExprDeepT(arg, input)).map(AggregateCall(function, _, distinct))
       case UnknownExpression(description, sourceType, children) =>
         traverseT(children)(resolveExprDeepT(_, input)).map(UnknownExpression(description, sourceType, _))

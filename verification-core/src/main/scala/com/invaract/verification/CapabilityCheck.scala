@@ -60,7 +60,7 @@ object CapabilityCheck {
       when(contract.customRuleTypes.nonEmpty, Capability.RulesCustom, s"it declares custom rule type(s): ${contract.customRuleTypes.keys.toList.sorted.mkString(", ")}"),
       when(options.staticDataQuality, Capability.AnalysisStaticDataQuality, "staticDataQuality is enabled"),
       when(options.roleConsistency, Capability.AnalysisRoleConsistency, "roleConsistency is enabled"),
-      when(options.computeFingerprint, Capability.AnalysisFingerprint, "computeFingerprint is enabled"),
+      when(options.fingerprintRequested, Capability.AnalysisFingerprint, "computeFingerprint is enabled"),
       when(firstSensitive.isDefined, Capability.AnalysisSensitivityPropagation, firstSensitive.map(f => s"field '${f.name}' carries sensitivity tags").getOrElse(""))
     ).flatten
   }

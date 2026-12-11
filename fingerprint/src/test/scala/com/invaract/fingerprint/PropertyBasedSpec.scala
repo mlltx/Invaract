@@ -248,4 +248,60 @@ class PropertyBasedSpec extends AnyFunSuite with ScalaCheckDrivenPropertyChecks 
       assert(Encoding.encode(Canonicalizer.canonicalizeExpr(a, scope)).toVector != Encoding.encode(Canonicalizer.canonicalizeExpr(b, scope)).toVector)
     }
   }
+
+  // -- manifests and the change report, on random jobs -------------------------------------------------------------
+
+  private def genJob: Gen[Plan] = for {
+    plan <- genPlan(3)
+    write <- Gen.oneOf(true, false)
+  } yield if (write) Write(DatasetRef("lake.out"), plan, Some("parquet"), Some("overwrite")) else plan
+
+  private val genPolicy: Gen[LiteralPolicy] = Gen.oneOf(LiteralPolicy.Values)
+
+  private def withManifest(plan: Plan, policy: LiteralPolicy): TransformationFingerprint =
+    TransformationFingerprinter.fingerprint(plan, None, Some(Set("evalMode=LEGACY")), Some(policy))
+
+  test("every manifest Invaract writes is whole, acyclic, its fingerprint's, and reads back as it was") {
+    forAll(genJob, genPolicy, minSuccessful(200)) { (plan, policy) =>
+      val fp = withManifest(plan, policy)
+      val m = fp.manifest.get
+      assert(FingerprintManifest.problem(m).isEmpty)
+      assert(TransformationFingerprinter.mismatch(fp, m).isEmpty)
+      assert(TransformationFingerprinter.fromMap(fp.toMap) == Right(fp))
+    }
+  }
+
+  test("a job compared with itself is unchanged, with nothing in the report") {
+    forAll(genJob, genPolicy, minSuccessful(200)) { (plan, policy) =>
+      val r = FingerprintDiff.diff(withManifest(plan, policy), withManifest(plan, policy))
+      assert(!r.changed && r.severity == Severity.Unchanged)
+      assert(r.columns.isEmpty && r.rows.isEmpty && r.functions.isEmpty && r.datasets.isEmpty && r.unplaced.isEmpty)
+    }
+  }
+
+  test("a change is never reported as nothing: whenever a hash moved, the report says what, or that it cannot place it") {
+    forAll(genJob, genJob, genPolicy, minSuccessful(200)) { (a, b, policy) =>
+      val (fa, fb) = (withManifest(a, policy), withManifest(b, policy))
+      val r = FingerprintDiff.diff(fa, fb)
+      val moved = fa.overall != fb.overall || fa.logic != fb.logic || fa.outputs != fb.outputs
+      assert(r.changed == moved, (a, b))
+      if (moved)
+        assert(r.columns.nonEmpty || r.rows.nonEmpty || r.functions.nonEmpty || r.datasets.nonEmpty || r.configurationChanged ||
+          r.unplaced.nonEmpty || r.rewritten, r.render())
+      // and every way of reading it finishes: the text, the data, every node printed
+      assert(r.render().nonEmpty && r.toMap.nonEmpty)
+      Seq(fa, fb).foreach { f =>
+        val printer = new ManifestPrinter(f.manifest.get)
+        f.manifest.get.nodes.keys.foreach(id => assert(printer.render(id).length <= 160))
+      }
+    }
+  }
+
+  test("the report is the same read back from what was published as from what was computed") {
+    forAll(genJob, genJob, genPolicy, minSuccessful(200)) { (a, b, policy) =>
+      val (fa, fb) = (withManifest(a, policy), withManifest(b, policy))
+      def back(f: TransformationFingerprint) = TransformationFingerprinter.fromMap(f.toMap).toOption.get
+      assert(FingerprintDiff.diff(back(fa), back(fb)) == FingerprintDiff.diff(fa, fb))
+    }
+  }
 }

@@ -87,6 +87,7 @@ export default defineConfig({
 								{ label: 'Configure a Notification Sink', slug: 'guides/notification-sinks' },
 								{ label: 'Publish Lineage to OpenLineage', slug: 'guides/openlineage' },
 								{ label: 'Move from openlineage-spark or Spline', slug: 'guides/move-from-openlineage-spark-or-spline' },
+								{ label: 'Find Out What Changed Between Two Runs', slug: 'guides/finding-what-changed' },
 								{ label: 'Fingerprint a Transformation', slug: 'guides/fingerprinting-transformations' },
 							],
 						},

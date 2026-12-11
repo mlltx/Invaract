@@ -86,7 +86,7 @@ object PlanPrinter {
       s"CASE $when$otherwise END"
     case Function(name, args) =>
       s"$name(${args.map(renderExpr).mkString(", ")})"
-    case UDF(name, args, _) =>
+    case UDF(name, args, _, _) =>
       s"UDF[${name.getOrElse("?")}](${args.map(renderExpr).mkString(", ")})"
     case AggregateCall(function, arg, distinct) =>
       val d = if (distinct) "DISTINCT " else ""

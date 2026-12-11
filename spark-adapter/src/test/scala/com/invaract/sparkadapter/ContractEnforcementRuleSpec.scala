@@ -771,6 +771,33 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(warnings.isEmpty, warnings.toString)
   }
 
+  test("computeFingerprint = true: a UDF's body edited moves the published code fingerprint, and nothing else") {
+    val outputPath = scratchDir.resolve("code_fp_out").toString
+    val yaml =
+      s"""id: enforcement_demo
+         |version: "1.0.0"
+         |outputs:
+         |  - name: out
+         |    location: $outputPath
+         |    schema: {fields: [{name: id, type: long, required: true}, {name: v, type: long, required: false}]}
+         |""".stripMargin
+    def fingerprintOf(f: org.apache.spark.sql.expressions.UserDefinedFunction, computeFingerprint: Boolean = true) = {
+      val sink = new TestNotificationSink
+      withContract(yaml, options = VerificationOptions(computeFingerprint = computeFingerprint), sink = Some(sink)) {
+        spark.range(3).withColumn("v", f(col("id"))).write.mode("overwrite").parquet(outputPath)
+      }
+      sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
+    }
+    val twice = fingerprintOf(udf((x: Long) => x * 2)).getOrElse(fail("computeFingerprint = true must populate a fingerprint"))
+    val thrice = fingerprintOf(udf((x: Long) => x * 3)).get
+    val twiceAgain = fingerprintOf(udf((x: Long) => x * 2)).get
+    assert(twice.logic == thrice.logic && twice.overall == thrice.overall && twice.outputs.mapValues(_.combined) == thrice.outputs.mapValues(_.combined))
+    assert(twice.code.get.fingerprint != thrice.code.get.fingerprint)
+    assert(twice.outputs("v").code != thrice.outputs("v").code && twice.outputs("id").code == thrice.outputs("id").code)
+    assert(twice.code == twiceAgain.code)
+    assert(fingerprintOf(udf((x: Long) => x * 2), computeFingerprint = false).isEmpty)
+  }
+
   test("MISSING_INPUT: a DataFrame built directly from a plain RDD is NOT a lineage boundary - an unread declared input still blocks") {
     val missingPath = scratchDir.resolve("rdd_never_read.csv").toString
     val outputPath = scratchDir.resolve("rdd_sourced_output.parquet").toString
@@ -1089,6 +1116,40 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
         rule(spark)(writePlan)
       }
     }
+  }
+
+  test("forContract end-to-end: spark.invaract.fingerprintManifest alone publishes fingerprints with a manifest two runs can be compared by") {
+    val outputPath = scratchDir.resolve("conf_fingerprint_manifest.parquet").toString
+    val contract = parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath))
+    def eventFor(factor: Int, policy: String) = {
+      capturedPlans.clear()
+      val bump = org.apache.spark.sql.functions.udf((x: Long) => x + 1)
+      spark.range(5).withColumn("doubled", col("id") * factor).withColumn("bumped", bump(col("id"))).write.mode("overwrite").parquet(outputPath)
+      val writePlan = capturedPlans.reverseIterator.find(WriteCommandSupport.combined.isDefinedAt).getOrElse(fail("no write plan captured"))
+      val sink = new TestNotificationSink
+      withConf("spark.invaract.fingerprintManifest", policy) {
+        ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(spark)(writePlan) // nothing in code turns fingerprints on
+      }
+      sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
+    }
+    def fingerprintsFor(factor: Int, policy: String) = eventFor(factor, policy).getOrElse(fail("the setting alone must turn fingerprinting on"))
+    val before = fingerprintsFor(2, "numeric")
+    val manifest = before.manifest.getOrElse(fail("no manifest published"))
+    assert(before.code.exists(c => c.functions.size == 1 && c.unidentified.isEmpty), "the manifest alone has the functions' code read too")
+    assert(manifest.literals == com.invaract.fingerprint.LiteralPolicy.Numeric)
+    assert(manifest.node(before.overall.value).isDefined && manifest.roots("overall") == before.overall.value.take(16), "the root is the fingerprint's own node")
+    val printer = new com.invaract.fingerprint.ManifestPrinter(manifest)
+    assert(printer.render(manifest.roots("output/doubled/expression")) == "id * CAST(2 AS bigint)")
+
+    val report = com.invaract.fingerprint.FingerprintDiff.diff(before, fingerprintsFor(3, "numeric"))
+    assert(report.columns.map(c => (c.column, c.kind)) == List("doubled" -> com.invaract.fingerprint.ColumnChangeKind.ValueChanged))
+    assert(report.columns.head.edits.map(e => (e.before, e.after)) == List(Some("CAST(2 AS bigint)") -> Some("CAST(3 AS bigint)")))
+    assert(report.unchangedColumns == List("bumped", "id"))
+
+    assert(fingerprintsFor(2, "hidden").manifest.exists(_.literals == com.invaract.fingerprint.LiteralPolicy.NoLiterals))
+    assert(eventFor(2, "false").isEmpty, "false: off")
+    val refused = intercept[IllegalArgumentException](eventFor(2, "bogus"))
+    assert(refused.getMessage == "'spark.invaract.fingerprintManifest' must be numeric, all, hidden, true or false, not 'bogus'.")
   }
 
   test("forContract end-to-end: a real write against a ref:// output is resolved via spark.invaract.locationMap") {

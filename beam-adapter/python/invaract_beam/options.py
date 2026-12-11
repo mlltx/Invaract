@@ -24,6 +24,7 @@ SETTINGS = {
     "reject_undeclared_inputs": "true: a read of a dataset the contract does not declare is blocked.",
     "reject_undeclared_fields": "true: an output column the contract does not declare is blocked.",
     "compute_fingerprint": "true: compute a semantic fingerprint (declared unsupported for Python pipelines, so none is computed and a warning says so).",
+    "fingerprint_manifest": "numeric, all or hidden: publish the fingerprint's manifest (no fingerprint is computed for Python pipelines, so none is published and a warning says so).",
     "static_data_quality": "true: prove the contract's value constraints (declared unsupported for Python pipelines, so a run with it is refused).",
     "role_consistency": "true: check each input's declared role (declared unsupported for Python pipelines, so a run with it is refused).",
     "runtime_data_quality": "true: check written values against declared constraints (declared unsupported for Python pipelines, so a run with it and constrained outputs is refused).",

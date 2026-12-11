@@ -2603,14 +2603,37 @@ is detected even when the output schema stays identical.
       module Stryker **96.27%**, same accepted survivor categories plus one
       new documented equivalent mutant in the stack-safety fix); `ir`'s 70
       tests and `spark-adapter`'s full suite (414 tests) both still pass.
-- [ ] Per-output/per-column fingerprint hierarchy wired into a
-      human-readable change report (out of scope for this sub-phase's
-      design — see the design doc's explicit non-goals).
-- [ ] Persistence, publication (beyond §14's channels, now shipped),
-      remote comparison, and CI/CD wiring around comparing two
-      fingerprints over time — explicitly out of scope for both this
-      sub-phase and its design document; a separate, later sub-phase once
-      the fingerprint itself exists.
+- [x] **The code level: what a function's body does** (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md
+      section 18). `ir.UDF` gained `code`, an identity of the function's code the adapter
+      computes when a fingerprint is asked for; `TransformationFingerprint.code` is `logic`
+      with each function's identity folded in, and `OutputFingerprint.code` is `combined`
+      with the identities of the functions that column calls, so an edit inside a UDF's body
+      with nothing else changed - invisible before - moves `code` while every existing
+      fingerprint stays (no version bump). spark-adapter identifies Scala/Java/Hive UDFs and
+      typed Dataset functions by their bytecode (`CodeIdentity`: debug information and
+      compiler-numbered names left out, the application's own calls followed, captured data
+      by value, other captured objects by their class) and Python UDFs and pandas functions
+      by the structure of cloudpickle's pickle (`PythonPickles`: file paths, line numbers,
+      qualified names and tracking ids left out). What cannot be identified is listed
+      (`unidentified`) rather than guessed: Python functions pickled by reference or
+      broadcast, functions in a MERGE's `ON` condition, an RDD's code, a JDBC query.
+- [ ] Code identities for the functions in a row mutation's conditions (`RowMutationSupport`
+      translates them standalone, without identities), and for Beam's steps (the reason Beam
+      declares `analysis.fingerprint` unsupported is the same blind spot the code level
+      closes for Spark).
+- [x] **Per-output/per-column fingerprint hierarchy wired into a
+      human-readable change report** (docs/FINGERPRINT_CHANGE_REPORTS.md, built):
+      `spark.invaract.fingerprintManifest` publishes the fingerprint's Merkle manifest
+      on the validation event (literal policy `numeric` by default, `all` or `hidden`),
+      and `dev/fingerprint-diff` compares two runs' events: which columns are computed
+      differently, which rows, which functions were edited, which settings and datasets
+      changed, with the code before and after, a pure rewrite told apart, and changes an
+      Invaract upgrade explains listed apart. `--fail-on` makes it a CI step. docs-site:
+      "Find Out What Changed Between Two Runs".
+- [ ] Persistence of a fingerprint history and choosing "the last good run"
+      automatically (belongs with the registry work), and gating a write on a
+      change (docs/FINGERPRINT_CHANGE_REPORTS.md, phase 5) — out of scope so far:
+      the comparison reads whatever two runs' events it is pointed at.
 - [x] **Every existing CI job that builds `spark-adapter` updated to
       publish `fingerprint` locally first**, since `spark-adapter`'s
       `build.sbt` now resolves it as a real `libraryDependency`: the 5

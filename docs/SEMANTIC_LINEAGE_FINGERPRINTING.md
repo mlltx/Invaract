@@ -285,10 +285,13 @@ TransformationFingerprint
 │                                                 // or, when rowMutation is Some, hash(Transformation(that plan node, the row mutation node))
 ├── inputs: Map[String, Fingerprint]             // key = "<location>#<occurrenceIndex>"
 │                                                 // value = canonicalize(that Read node alone)
+├── code: Option[CodeFingerprint]                 // logic with each function's code identity folded in (§18)
+├── equivalent: Option[Fingerprint]               // logic with the rewrites Spark treats as the same undone (§19)
 ├── outputs: Map[String, OutputFingerprint]      // key = output column name
 │       ├── expression: Fingerprint              // canonicalize(that NamedExpr.expr alone)
 │       ├── lineage: Fingerprint                 // canonicalize(Lineage.trace's ColumnLineage for this output)
 │       ├── combined: Fingerprint                // hash(expression ++ lineage) — the practical "did this column change" signal
+│       ├── code: Option[Fingerprint]            // combined with the code of the functions the column calls (§18)
 │       └── nonDeterministic: Option[Boolean]    // metadata only, see §9 — never affects any hash above
 └── rowMutation: Option[Fingerprint]             // canonicalize(ir.RowMutation), only for MERGE/UPDATE/DELETE — see "Row mutation facts" below
 ```
@@ -494,6 +497,9 @@ to-recognize false positive for a human reviewing a diff, whereas a
 false *negative* (two genuinely different expressions silently declared
 equal) is not recoverable after the fact.
 
+The `equivalent` level (section 19) is that mode, built as recommended here: `logic` keeps every
+order; `equivalent` undoes exactly the rewrites Spark's own `Canonicalize` makes.
+
 If this project later wants operand-order-insensitive comparison for a
 specific, provably-safe case, this design's recommendation is: introduce
 it as an **explicitly named, separately versioned canonicalization mode**
@@ -571,13 +577,10 @@ here too), just not hash-affecting.
   fingerprint identically if their `args` also happen to match. Also an
   honestly-reported limitation, not a solved problem.
 
-A future, out-of-scope improvement this design does not attempt: if
-`ir.UDF` ever gains a real implementation identity field (a hash of the
-UDF's bytecode, a registry version, anything Catalyst's own analysis
-could in principle expose), the canonicalizer would hash it directly —
-but this document does not propose that IR change, since inventing one
-is outside its stated scope (canonicalisation and fingerprinting of the
-*existing* model).
+`ir.UDF` has since gained that implementation identity (`code`, section 18), computed by the adapter from the function's
+bytecode or pickle. It is hashed only by the code level, never by the `UDF` node's canonical form above, so everything
+this section says about `expression`, `lineage`, `combined`, `logic` and `overall` still holds; the code level is where
+an implementation change shows.
 
 ---
 
@@ -1613,7 +1616,8 @@ These moved `overall` but not the column whose values they decide:
 - **The session's configuration.** ANSI mode, the session time zone and Spark's legacy flags change what some
   expressions return; the fingerprint describes the job's code, and the same code under another configuration
   fingerprints the same. A fingerprint of the configuration that changes results would be a separate, additive level.
-- **A UDF's body** (§7). Unchanged: nothing in the plan identifies it.
+- **A UDF's body** (§7) - in these levels. The code level (section 18) adds it: `code` is `logic` with each function's
+  code identity folded in.
 - **Which rows there are, in a column's own fingerprint.** A filter, a join's type, a sample or a de-duplication
   decides which rows a column's values are in, not how each value is computed: `overall` and `logic` move, the column's
   `combined` does not. A consumer asking "did this column's values change" compares `logic` too.
@@ -1742,8 +1746,9 @@ Hashing them would report changes that did not happen. Doing better means readin
 those parts, which ties Invaract to cloudpickle's format, or an identity computed in Python, which a plain PySpark job
 does not run.
 
-**Where this leaves it.** A `udfCode` level for Scala and Java UDFs is possible, opt-in, with the limits above written
-next to it. Python UDFs stay opaque (§7).
+**Where this leaves it.** Built, as the code level (section 18): Scala and Java UDFs with the limits above, and Python
+UDFs after all - read from the pickle's structure, with what cloudpickle adds about where the function is left out, the
+coupling to cloudpickle's format the paragraph above names accepted and held by tests on its real pickles.
 
 **The configuration level, as built.**
 
@@ -1766,6 +1771,154 @@ next to it. Python UDFs stay opaque (§7).
   cast, `try_cast` and `try_add` carry none; subqueries count), the fingerprint module's tests (order-independent,
   `None` vs empty, a pinned golden value) and the lineage cross-check, which pins every corpus job's settings in a fixed
   session time zone (UTC) on every Spark version CI tests.
+
+## 18. Code identity: what a function's body does
+
+The fingerprint describes a job by Invaract's translation of it, and a function the job calls - a Scala, Java, Python
+or Hive UDF, the function a typed Dataset operation (`map`, `filter`, `mapGroups`, ...) or a pandas operation
+(`mapInPandas`, `applyInPandas`) runs - is opaque to that translation: `ir.UDF` names it and its arguments (section 7).
+Until this level, editing a UDF's body with nothing else changed moved no fingerprint at all, and Beam declares
+`analysis.fingerprint` unsupported for the same reason (a pipeline's logic is in its functions). This level closes that
+for Spark; section 17's investigation is what it builds on.
+
+**The IR.** `ir.UDF` has a fourth field, `code: Option[String]`: an identity of the function's code the adapter
+computed, prefixed by its kind (`jvm:`, `python:`, `spark:`), `None` when it could not. Nothing in the IR reads it but
+the fingerprint (lineage, property analysis and the printer ignore it); `ir`'s MiMa filters name the deliberate break.
+
+**The level.** `TransformationFingerprint.code` (`CodeFingerprint`) is `logic` with each UDF's `code` folded into its
+canonical node (a `Code` field after its arguments), hashed the same way; `OutputFingerprint.code` is `combined` with
+the code of the functions that column's computation calls. A UDF with no `code` is canonicalised exactly as before, so:
+
+- with no function identified, `code` is `logic` (and each column's `code` its `combined`) - the same hash, not
+  recomputed: the plan is canonicalised a second time only when a function has an identity;
+- `code` is a refinement of `logic`: two jobs with the same `code` have the same `logic` and the same function bodies at
+  the same places (two functions swapping bodies moves it);
+- `logic`, `overall`, `combined` and every other existing fingerprint are unchanged, so no version bump, and the lineage
+  cross-check's pinned values hold. `GoldenFingerprintSpec` pins a `code` value.
+
+`CodeFingerprint.functions` lists each identified function (`name (engine type) identity`, `<anonymous>` for one without
+a name), `unidentified` each whose code is unknown: a change inside one of those moves nothing, and this is where a
+reader learns that. The exception message prints `code` and, when there are any, the unidentified functions; the
+validation event carries the whole of it (`CodeFingerprint` in event.schema.json), the OpenLineage facet its value and
+lists.
+
+**When it is computed.** Reading bytecode is not free, so `SparkPlanAdapter.translate` fills `code` only when asked
+(`codeIdentities`): `ContractEnforcementRule` asks when `computeFingerprint` is on, dry-run for every write (its drafts
+are always fingerprinted). Every other translation is unchanged.
+
+**A JVM function** (`CodeIdentity.ofJvmFunction`: a `ScalaUDF`'s function, a typed operation's `func`):
+
+- a serializable lambda by the method that implements it (`SerializedLambda`) and the values it captured; any other
+  function object (a Java `UDF1`, an anonymous class) by its class's code and its fields' values;
+- bytecode read with Spark's shaded ASM, without debug information (line numbers, local names) and frames; the class
+  compiled into written `<self>`; a method the compiler numbered by position (`$anonfun$new$2`, `lambda$main$0`) without
+  its name; a REPL's or notebook's line class (`$line14`) without its number;
+- a call into the application's own code followed: the code of the method called is part of the identity, so an edit
+  inside a helper moves it (measured with classes generated in two versions under one name, `CodeIdentitySpec`). A call
+  into a library (the JDK, Scala, Spark, Hadoop, Jackson, Delta, Iceberg, ...) counts by its name only. A virtual call is
+  followed to the method its owner declares (or inherits), not the one dispatch picks. Methods are written breadth
+  first, each once (a second call is a reference by index), up to `MaxMethods` (400), past which a method is named only;
+- a lambda Spark itself wraps around the user's function (`spark.udf.register` with a Java `UDF1`, `flatMap`'s
+  `mapPartitions`) is transparent: its own code is Spark's, so only what it captured counts, and a Spark upgrade does not
+  move the identity;
+- a captured value counts by value when it is data (numbers, strings, options, collections, tuples, the application's
+  case classes, another function), a map or set by its entries whatever their order, to a depth of six, past which only
+  its kind counts; any other object by what its class is and its constructors, never its state - a captured session, a
+  logger or a start time would otherwise make the same code another identity on every run.
+
+**A Python function** (`CodeIdentity.ofPython`, `PythonPickles`): PySpark sends a Python UDF as cloudpickle's bytes of
+`(function, return type)`. They are read without being run, by a small pickle machine that builds a tree of what each
+opcode makes (a call as its callable and arguments, a global as its module and name; a dropped call - how cloudpickle
+sets a function's globals, defaults and closure - kept with the object it sets). The tree is written out without what
+says where the function is rather than what it does: a code object's `co_filename`, `co_firstlineno`, line table and
+`co_qualname` (its arguments' layout gives their places: 16 for Python 3.8 to 3.10, 18 for 3.11 on; another layout is
+not guessed at), a namespace's `__file__`, `__path__`, `__qualname__` and `__doc__`, and the random id cloudpickle tracks a
+class defined in the driver script by. The identity also carries the Python version and the UDF's evaluation type (a
+pandas UDF of the same function is another). Measured on cloudpickle 2.2.1's pickles (PySpark 3.5's) under Python 3.10
+and 3.11 (`PythonPicklesSpec`): the same function in another file, forty lines down, under another script path, is the
+same; a body, a global it uses, a helper it calls or a default changed is another; a class pickled by two processes is
+the same.
+
+**Spark's own conversions** - `DeserializeToObject`, `SerializeFromObject` (what the Dataset's encoder does, which its
+types in the plan decide) and pandas-on-Spark's `AttachDistributedSequence` - are identified by their kind
+(`spark:<kind>`), so they are not listed among the functions whose code is unknown.
+
+**What stays unidentified, said in `unidentified`:** a Python function pickled by reference (defined in an importable
+module shipped with `--py-files`: its code is in that module's file, not in the plan); a Python function PySpark
+broadcast because its pickle was over its threshold; a function in a MERGE's `ON` condition or a DELETE's predicate
+(`RowMutationSupport` translates those standalone, without code identities); an RDD's code behind a DataFrame built from
+it; a JDBC source's pushed-down query; a function the adapter's class loader cannot serve the bytes of (then the identity
+is `None`, never a guess); and a JVM function whose reading would cost every check of the job too much - more than
+`MaxValues` (100,000) captured values, each element of a captured collection counting (checked against a collection's
+size before it is walked), a captured sequence without a definite size (a `Stream` not read to its end, which could be
+infinite), or functions captured by functions more than `MaxNesting` (64) deep. Reading runs inside the write's check, so
+every entry point catches a stack overflow too (which a `Try` lets through), and a function object's own `writeReplace`
+is never run: only a class the compiler generated (synthetic, as Spark's `ClosureCleaner` asks) is asked for a
+`SerializedLambda`. None of these bounds moves the identity of a function within them (`CodeIdentitySpec` pins them).
+
+**What moves an identity with the code unchanged:** a different compiler (a Scala or Java upgrade can compile the same
+source to other bytecode); another Python version (its bytecode is version-specific); a PySpark release whose own copy
+of cloudpickle pickles functions differently (measured only on PySpark 3.5's, cloudpickle 2.2.1); in Python, renaming a local
+variable or editing a docstring (both are in the code object); an edit anywhere in a class whose instance a lambda
+captures, in its constructors. Each is a reported change that did not change what the function computes, never the
+reverse.
+
+**Held by:** `CodeIdentitySpec` (real Scala lambdas, captured values of every kind, Java `UDF1`s, Spark's wrappers, typed
+Dataset operations in real plans, classes generated with ASM for helper edits, inherited and abstract methods, line
+numbers, REPL line classes, the method bound), `PythonPicklesSpec` (every pickle protocol's opcodes, the canonical form's
+rules, real cloudpickle fixtures, a `PythonUDF` through translation), `CodeFingerprintSpec` and `GoldenFingerprintSpec`
+(the level itself), `ContractEnforcementRuleSpec` and `DryRunReporterSpec` (published end to end from real writes), and
+the explanation, schema and facet specs in verification-core. `CodeIdentitySpec` and `PythonPicklesSpec` pin real
+identities (generated classes, the spec's own functions, real pickles): how a function is read is part of the
+fingerprint's rules, so a change that moves one is a new `FingerprintHasher.CurrentVersion`. Scoped Stryker4s on
+`CodeIdentity` and `PythonPickles`, against those two specs alone (a lower bound for the whole suite): 91.18%. The
+survivors are equivalent or defensive: the method bound's `>=` written `==` (the count grows by one), the superclass
+walk's bounds, how an owner is written inside a method of another application class or a superclass (no assertion
+reads it but the pins, which none of them reach), a lambda whose implementing method its own loader does not declare
+(a loader that serves other bytes than it loaded), and pickle reads only a stream's last bytes reach. Also run once by hand on real PySpark 3.5.9 (Python 3.11):
+a job with a Python UDF and a pandas UDF, attached through `spark.plugins` in dry-run mode, run from one path, from a
+YARN-like container path with its script 25 lines further down, and again in a new process, published the same
+`code` and the same two identities each time; with the Python UDF's body edited, its identity and `code` moved, the
+pandas UDF's identity and `logic` did not.
+
+## 19. The equivalent level: rewrites Spark treats as the same
+
+Section 6 keeps the default canonical form free of every equivalence rewrite, and says that if one is ever wanted it
+should be a named, separate mode, as narrow as possible, and held to real tests. `TransformationFingerprint.equivalent`
+is that mode. `logic` is unchanged.
+
+**What it undoes, and nothing else**: the rewrites Spark's own analyzer makes when it decides that two expressions are
+the same one (Catalyst's `Canonicalize`, which `semanticEquals`, cache lookups and `sameResult` use):
+
+- an `AND`'s or an `OR`'s operands in any order, when every operand is known to be deterministic (`NonDeterminism`:
+  `rand()`, a UDF or an unknown expression keeps the order it was written in). Nested `AND`s, or nested `OR`s, are taken
+  as one, however they are grouped. An `AND` inside an `OR` is not flattened into it;
+- `a > b` canonicalised as `b < a`, and `a >= b` as `b <= a`, whatever the operands, since nothing is reordered;
+- `NOT (a > b)` as `a <= b`, `NOT (a >= b)` as `a < b`, `NOT (a < b)` as `a >= b`, `NOT (a <= b)` as `a > b`. Under SQL's
+  three-valued logic each pair is null exactly when the other is, and Spark orders NaN like any other value;
+- the two sides of `=` and `<=>` in either order, when both are deterministic.
+
+It does not reorder arithmetic. Spark reorders `+` and `*` only for integral types, and `ir.Expr` carries no types,
+so `a + b` and `b + a` stay apart (section 2.4's floating-point reasons). It also does not touch `CASE` branches, join
+sides or anything else section 2.4 keeps in order.
+
+**What it means**: a job with the same `logic` has the same `equivalent`. A refactoring that only rewrote conditions
+in these ways has another `logic` and the same `equivalent`. Different `equivalent`s mean the conditions differ in a
+way none of these rewrites explains. A job with no condition these rewrites change (no `AND`, `OR`, `>`, `>=`, negated comparison, `=` or `<=>`) has
+the same canonical form in both, so its `equivalent` is its `logic`, hash for hash. The level is computed with the rest, from a third canonicalisation of the plan
+(and of a row mutation's conditions), and published beside `logic` in the exception message, the validation event
+and the OpenLineage facet.
+
+**One caveat**: Spark evaluates an `AND`'s operands in no guaranteed order (its optimizer reorders predicates itself), so
+when one operand fails at runtime under ANSI mode and another would have made the row false, which happens first
+was never fixed by the order the job wrote them in. `equivalent` treats them as the same for that reason, as Spark does.
+
+**Held by**: `EquivalentFingerprintSpec` (fingerprint: each rewrite, both ways, and what it must not undo - `NOT =`,
+`AND` vs `OR`, an `AND` inside an `OR`, non-deterministic operands, a pinned value, a chain of 5,000 `AND`s), and
+`EquivalentFingerprintSparkSpec` (spark-adapter, real Spark): 150 random conditions over nullable columns, each
+rewritten at random in these ways, have the same `equivalent` and the same value on every row of a table of every
+combination of null, negative, zero and positive values. Spark never tells them apart, so the level never claims an
+equivalence Spark does not hold. 100 random conditions with one comparison changed each have another `equivalent`.
 
 ## Non-goals (explicit)
 

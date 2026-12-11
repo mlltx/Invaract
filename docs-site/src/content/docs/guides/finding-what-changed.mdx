@@ -1,0 +1,710 @@
+---
+title: Find Out What Changed Between Two Runs
+description: Compare two runs of a Spark job and get a plain report of which columns, rows, functions, settings and datasets changed between them, even when the schema did not.
+sidebar:
+  order: 9
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A job's numbers moved, and nobody remembers changing anything. Or a pull request says
+"refactor only" and you want to be sure. This guide shows you how to compare two runs of a
+Spark job and get a short report of what is different between them: which output columns
+are computed differently, whether the job keeps different rows, which of its functions were
+edited, which settings changed, and which datasets it reads and writes.
+
+You don't need the job's source code, its git history, or the data. Invaract records what
+each run computed while it checks the run's write, and the comparison works from that record
+alone.
+
+<Aside type="note" title="Before you start">
+The job must already have Invaract installed (see
+[Install the Enforcement Rule](/guides/installing-the-enforcement-rule/)). This works on
+Spark, including PySpark. Beam pipelines and plain Python jobs don't produce the record it
+needs; see [Fingerprint a Transformation](/guides/fingerprinting-transformations/#which-engines).
+</Aside>
+
+**What to read.** Everyone: [Compare two runs](#compare-two-runs) and
+[What the report looks like](#what-the-report-looks-like), about ten minutes. If the
+comparison runs in a pipeline, also [Use it in CI](#use-it-in-ci). If you are building your
+own tooling on the events, also [Read the manifest yourself](#read-the-manifest-yourself).
+
+## Compare two runs
+
+<Steps>
+
+1. **Keep each run's events in a file.** Point Invaract at a
+   [notification sink](/guides/notification-sinks/) that writes one JSON event per line:
+
+   ```properties
+   # notify.properties
+   sink.enabled=true
+   sink.class=com.invaract.verification.notification.FileNotificationSink
+   sink.property.path=/var/log/invaract/orders_daily.jsonl
+   ```
+
+   Any sink works, as long as you can get the events back into a file later (an HTTP
+   endpoint that stores them, a Kafka topic you can dump).
+
+2. **Turn on the record with one setting.** Add `spark.invaract.fingerprintManifest=true`
+   to how the job is submitted. Nothing in the job's code changes:
+
+   ```bash
+   spark-submit \
+     --jars invaract-spark-adapter-0.11.0.jar \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \
+     --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \
+     --conf spark.invaract.fingerprintManifest=true \
+     orders_daily.py
+   ```
+
+   Each run's validation event now carries the job's
+   [fingerprint](/guides/fingerprinting-transformations/) and the *manifest* it was computed
+   from: a compact description of every expression in the job, from which the comparison
+   can say what changed and where.
+
+3. **Run the job before and after the change,** keeping each run's events file. (For a
+   job that runs every day, yesterday's events and today's are the two runs.)
+
+4. **Compare them:**
+
+   ```bash
+   ./dev/fingerprint-diff before.jsonl after.jsonl
+   ```
+
+   The comparison runs in plain Java from Invaract's own jar: it does not need Spark, the
+   job, or its data, so you can run it on your laptop with two files copied from the
+   cluster. It builds this repository the first time it runs; set `INVARACT_JAR` to an
+   Invaract jar you already have (`invaract-spark-adapter-*.jar` works) to skip that.
+
+</Steps>
+
+## What the report looks like
+
+Here is a real report. The job reads `orders.csv`, keeps the completed orders, normalizes
+the customer's email with a Python UDF, and computes `revenue` at a 10% discount. The second
+version changed three things at once: the discount (`* 0.9` became `* 0.95`), the filter
+(it now also drops orders with a negative amount), and the body of `normalize_email` (it now
+strips `+tags` from addresses).
+
+```
+orders_daily: CHANGED - 2 columns, the rows it keeps, 1 function
+  fingerprint version 6 on both sides
+
+What changed
+  - Column email_norm: a function it calls was edited
+      normalize_email(orders.email) [code python:722661fc7cf1…]
+        -> normalize_email(orders.email) [code python:c96499c4d3fa…]
+  - Column revenue: its values are computed differently
+      orders.amount * 0.9
+        -> orders.amount * 0.95
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = <string>
+        -> orders.status = <string> AND orders.amount > CAST(0 AS double)
+      (in filter > condition)
+  - Function normalize_email (PythonUDF): its code was edited
+      python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94
+        -> python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014
+      used by: email_norm
+
+Unchanged: columns created and order_id; configuration; the datasets read and written
+```
+
+How to read it:
+
+- **The first line is the verdict**: `CHANGED`, `UNCHANGED`, or `REWRITTEN, SAME MEANING`
+  (see below), with a summary of what moved. Runs fingerprinted by two Invaract releases
+  can also get `CHANGED (fingerprinted by two versions of Invaract)`; see
+  [When the two runs used different Invaract releases](#when-the-two-runs-used-different-invaract-releases). It is named after the contract the run was
+  checked against; `--title` names it yourself.
+- **Each change shows the code before and after, written like SQL.** Columns are named
+  after their dataset (`orders.amount`), and the place a change is in follows in brackets
+  when it isn't obvious: `(in filter > condition)` is the condition of the job's filter.
+- **`Rows` means the job keeps or drops different rows.** That affects every column, even
+  the ones listed as unchanged: `order_id` is computed the same way, but there may be fewer
+  of them.
+- **A function's body can't be shown,** only that it changed: each version of its code gets
+  an identity, and the report lists the columns that call it.
+- **`<string>` is a value the report doesn't show.** By default the record keeps numbers,
+  booleans, dates and times, but not strings, since those are where customer names, email
+  domains and other sensitive values tend to sit in a job's code. See
+  [Show or hide values](#show-or-hide-values) below.
+- **`Unchanged`** lists what the comparison checked and found the same. Anything that isn't
+  in "What changed" or "Unchanged" couldn't be compared, and a line at the end says why.
+- **A change is never reported as nothing.** If the job's fingerprint moved but the report
+  can't point at where (an intermediate column that only a filter reads, say, or the
+  catalog a table is read through), it says so in "What changed" (`A step of the job
+  changed where this report cannot show it ...`) and counts it as a change to the rows or
+  the datasets.
+
+## Common situations
+
+| You changed | The report says |
+| --- | --- |
+| A number, an operator or a function call in one column | `Column x: its values are computed differently`, with the expression before and after |
+| A filter, a join's type or condition, a `limit` | `Rows: the job keeps different rows` |
+| The body of a UDF, and nothing else | `Column x: a function it calls was edited`, and a `Function` entry listing every column that calls it |
+| Which columns a column is computed from | `Column x: it reads other columns` |
+| A column's name only | `Column net_revenue: it was renamed from revenue` |
+| A setting such as ANSI mode or the session time zone | `Configuration: a setting the results depend on changed`, with `was: evalMode=LEGACY` and `now: evalMode=ANSI` |
+| The dataset read or written, the write's format, save mode or catalog table | `Datasets: what it reads or writes changed (the code may be the same)` |
+| Only the order of conditions, or `b < a` for `a > b` | `REWRITTEN, SAME MEANING` |
+| Nothing (a re-run, another machine, the script at another path) | `UNCHANGED` |
+
+A pure rewrite looks like this. The only change was writing a filter's two conditions the
+other way round, and Spark treats the two as the same expression:
+
+```
+orders_daily: REWRITTEN, SAME MEANING
+  fingerprint version 6 on both sides
+  Every change is a rewrite Spark treats as the same expression (conditions reordered, comparisons flipped).
+
+What changed
+  - Rows: rewritten, keeping the same rows
+      orders.status = <string> AND orders.amount > CAST(0 AS double)
+        -> orders.amount > CAST(0 AS double) AND orders.status = <string>
+      (in filter > condition)
+
+Unchanged: columns created, email_norm, order_id and revenue; configuration; the datasets read and written
+```
+
+<Aside type="caution" title="Rewrites the comparison doesn't recognize">
+"Same meaning" covers the rewrites Spark itself treats as the same expression: conditions
+reordered or regrouped, comparisons written the other way round or negated, the two sides
+of `=` swapped. Splitting one `.where(a & b)` into `.where(a).where(b)` is equivalent too,
+but it is reported as a change to the rows, because it is two filtering steps instead of
+one. When the report says something changed, look at the before and after before you
+conclude the result is different.
+</Aside>
+
+## Show or hide values
+
+The record only holds the values your setting allows, and the report can only show what the
+record holds:
+
+| Setting | What the report shows |
+| --- | --- |
+| `spark.invaract.fingerprintManifest=true` (the same as `numeric`) | numbers, booleans, nulls, dates and times; strings and binary values as `<string>`, `<binary>` |
+| `spark.invaract.fingerprintManifest=all` | every value, strings included |
+| `spark.invaract.fingerprintManifest=hidden` | no values at all, only their types: `<integer>`, `<double>`, `<string>` |
+| `spark.invaract.fingerprintManifest=false` (or not set) | no record; the report can say which columns changed, not how |
+
+A hidden value that changed is still found: the report says so without showing it. Here the
+filter's status changed from `'complete'` to `'shipped'`, under the default setting:
+
+```
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = <string>
+        a value here changed; the manifest does not show it (literal policy: numeric, fingerprintManifest=all shows every value)
+      (in filter > condition)
+```
+
+and with `fingerprintManifest=all` on both runs:
+
+```
+  - Rows: the job keeps different rows (this affects every column)
+      orders.status = 'complete'
+        -> orders.status = 'shipped'
+      (in filter > condition)
+```
+
+Any other value (`yes`, `none`, a typo) stops the job when it starts, naming the setting,
+rather than being read as off:
+
+```
+'spark.invaract.fingerprintManifest' must be numeric, all, hidden, true or false, not 'yes'.
+```
+
+<Aside type="tip">
+Events go wherever your notification sink sends them, so decide what may be shown there
+before choosing `all`. The default keeps a job's string constants, such as a customer
+segment's name, out of your event store.
+</Aside>
+
+<Aside type="caution" title="Hidden is not encrypted">
+A hidden value is not shown, but its hash is still published, because that is how a change
+to it is found. A hash can't be turned back into its value, but a value can be guessed and
+checked against it: a short or predictable one (a status such as `'complete'`, a country
+code, one of a known list of email addresses) can be found that way, from the manifest or
+even from the fingerprint alone. Keep secrets and personal data out of a job's code, in
+its data or its configuration, rather than relying on `hidden` to protect them.
+</Aside>
+
+## Without the record
+
+With only `spark.invaract.computeFingerprint=true`, each run carries a fingerprint but no
+record. The comparison then says which columns and functions changed, but not where or how,
+and a note says so:
+
+```
+orders_daily: CHANGED - 2 columns, 1 function
+  fingerprint version 6 on both sides
+
+What changed
+  - Column email_norm: a function it calls was edited
+  - Column revenue: its values are computed differently
+  - Function normalize_email (PythonUDF): its code was edited
+      python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94
+        -> python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014
+
+Unchanged: columns created and order_id; configuration
+Note: a fingerprint without a manifest (spark.invaract.fingerprintManifest) can say which levels and columns changed, not where or how
+```
+
+Notice that it can't tell whether the rows changed: the change to the filter isn't in any
+column's own fingerprint. Turn the record on when you want the full report.
+
+## Use it in CI
+
+`./dev/fingerprint-diff` only reports by default: it exits `0` whatever it finds. Add
+`--fail-on` to make a pipeline step fail on a change:
+
+```bash
+# fail on anything but a pure rewrite
+./dev/fingerprint-diff --fail-on any baseline.jsonl candidate.jsonl
+
+# fail only when the rows or a column's values could be different
+./dev/fingerprint-diff --fail-on rows baseline.jsonl candidate.jsonl
+```
+
+`--fail-on` names the least serious kind of change that should fail the step; anything more
+serious fails it too. From least to most serious:
+
+| `--fail-on` | Fails when |
+| --- | --- |
+| `any` | anything differs, even a pure rewrite (`REWRITTEN, SAME MEANING`) |
+| `datasets` | ... or the datasets read or written changed |
+| `configuration` | ... or a setting the results depend on changed |
+| `dependencies` | ... or a column reads other columns than before |
+| `function` | ... or a function the job calls was edited |
+| `rows` | ... or the job keeps different rows |
+| `value` | a column's values are computed differently |
+
+So `--fail-on value` fails only when a column is computed differently, and `--fail-on rows`
+also when the rows change. Two runs fingerprinted by different Invaract releases fail on
+every level when their changes can't be told apart from the upgrade's.
+
+The exit status tells your pipeline what happened:
+
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The comparison ran, and nothing as serious as `--fail-on` changed (always `0` without `--fail-on`). |
+| `1` | A change at least as serious as `--fail-on` was found. The report is printed as usual. |
+| `2` | The comparison couldn't run: a file can't be read, has no fingerprint, or the options are wrong. |
+
+Treat `2` as a broken step, not as "changed": it means there was nothing to compare. Its
+message names the file and says what to do; see
+[Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2).
+
+When the comparison runs but looks like a mistake, such as the two files given in the wrong
+order or runs of two different contracts, it prints a `Note:` on stderr and carries on.
+
+The other options:
+
+| Option | What it does |
+| --- | --- |
+| `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains `TEXT`, instead of the file's last event. |
+| `--json` | Print the report as JSON, for a dashboard or a review bot. |
+| `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
+| `--help` | Print the options and exit statuses. |
+
+Each file can be an events file, one event, or a fingerprint saved on its own. A very wide
+job's events can need more memory than Java takes by default; give it more with `JAVA_OPTS`,
+such as `JAVA_OPTS=-Xmx4g ./dev/fingerprint-diff before.jsonl after.jsonl`.
+
+### Read the JSON report
+
+`--json` prints the same report as one JSON object, for a dashboard or a review bot. This is
+the real report for the runs above (some fields left out):
+
+```json
+{
+  "changed": true,
+  "severity": "column values changed",
+  "versions": { "before": 6, "after": 6 },
+  "levels": { "overall": true, "logic": true, "equivalent": true, "code": true, "configuration": false },
+  "columns": [
+    {
+      "column": "revenue",
+      "change": "its values are computed differently",
+      "renamedFrom": null,
+      "edits": [{ "where": "column revenue", "before": "orders.amount * 0.9", "after": "orders.amount * 0.95" }]
+    }
+  ],
+  "unchangedColumns": ["created", "order_id"],
+  "rows": [
+    {
+      "where": "filter > condition",
+      "before": "orders.status = <string>",
+      "after": "orders.status = <string> AND orders.amount > CAST(0 AS double)"
+    }
+  ],
+  "rewritten": false,
+  "functions": [
+    {
+      "function": "normalize_email (PythonUDF)",
+      "before": "python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94",
+      "after": "python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014",
+      "usedBy": ["email_norm"]
+    }
+  ],
+  "configuration": { "removed": [], "added": [] },
+  "datasets": [],
+  "upgrade": [],
+  "unplaced": [],
+  "unidentified": [],
+  "notes": []
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `changed` | `false` only when the two runs are the same. |
+| `severity` | The most serious kind of change, in words: `column values changed`, `rows changed`, `function code edited`, `column dependencies changed`, `configuration changed`, `datasets changed`, `rewritten, equivalent`, `unchanged`, or `incomparable` (two Invaract releases, and changes the upgrade can't explain). Act on this one field to sort or alert. |
+| `versions` | The fingerprint version of each run. |
+| `levels` | For each level of the fingerprint, whether it moved. |
+| `columns` | One entry per changed column: its name, the kind of change, the old name if it was renamed, and each edit's place, before and after. |
+| `unchangedColumns` | The columns compared and found the same. |
+| `rows` | The changes to which rows the job keeps, each with its place, before and after. |
+| `rewritten` | `true` when every change is a rewrite with the same meaning. |
+| `functions` | Each function whose code changed: its identity before and after, and the columns that call it. |
+| `configuration` | The settings that went away and the settings that came in. |
+| `datasets` | The changes to what the job reads and writes. |
+| `upgrade` | The changes the Invaract upgrade explains, when the versions differ. |
+| `unplaced` | The levels that moved where the record can't show the change. |
+| `unidentified` | The functions whose code couldn't be identified, so an edit inside them can't be seen. |
+| `notes` | Anything else the reader should know, such as a missing manifest. |
+
+A change's `before` and `after` are the same text the plain report prints, so they are for
+people to read. To decide something in code, use `severity`, `levels` and the names in
+`columns` and `functions`, not those strings.
+
+## When the two runs used different Invaract releases
+
+A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on
+both sides`). An Invaract release that learns to see more of a job can change the version
+and the fingerprints of jobs that didn't change. The report then separates the two: changes
+the upgrade explains are listed under "Changed by the Invaract upgrade, not by the job", and
+everything else under "What changed". When it can't tell the two apart, the verdict is
+`CHANGED (fingerprinted by two versions of Invaract)`, and `--fail-on` fails at every level.
+
+<Aside type="tip" title="After you upgrade Invaract">
+Make the first run on the new release your new baseline, and compare later runs with it.
+Compare across the upgrade only when you need to know what happened between those two runs.
+Don't change a job in the same release as an Invaract upgrade if you can avoid it: the
+comparison is clearest when only one of them changed.
+</Aside>
+
+## Read the manifest yourself
+
+You don't need this section to use `./dev/fingerprint-diff`; it reads the manifest for you.
+It is for teams building their own tooling on top of the events, such as a dashboard of what
+changed overnight, a review bot that comments on a pull request, or a store of past runs.
+
+By the end of it you will be able to:
+
+- find any column's expression in a manifest and read it;
+- tell whether two runs computed a column the same way without reading a single node;
+- recognise a value the literal policy hides, and know that it still shows up when it changes.
+
+### The idea in one paragraph
+
+A manifest is a tree of everything the job computes, broken into small nodes: an operator, a
+column reference, a number, a filter. Every node is named by a hash of its own content and
+everything under it. That one rule does most of the work: **two nodes with the same name are
+identical all the way down**, so you can compare two runs by comparing names, and only open
+the nodes whose names differ.
+
+### Where the manifest is
+
+Each validation event holds it under `fingerprints.manifest`, next to the fingerprint's
+hashes. It has five fields:
+
+| Field | What it holds |
+| --- | --- |
+| `version` | The fingerprint version that built it (`6`). Compare manifests of the same version only. |
+| `literals` | The literal policy: `numeric`, `all` or `hidden`. |
+| `sources` | The datasets the job reads, by the position it reads them in: `{"src0": "file:/…/orders.csv"}`. |
+| `roots` | Where each part of the fingerprint starts: `logic`, `overall`, `code`, `configuration`, `equivalent`, one `input/…` per read, and four per output column (`output/<column>/expression`, `/lineage`, `/combined`, `/code`). |
+| `nodes` | Every node, once, keyed by its id. |
+
+These are the real roots of the `orders_daily` job's first run (trimmed):
+
+```json
+"roots": {
+  "overall": "506556f94866e088",
+  "logic": "00a7733357751e0b",
+  "output/revenue/expression": "7ebc1d1034a62f2c",
+  "output/revenue/combined": "66795ea11f71d965",
+  "output/revenue/code": "66795ea11f71d965",
+  "...": "..."
+}
+```
+
+### Node ids
+
+An id is the first 16 hexadecimal digits of the node's SHA-256 hash, which is worked out from
+the node's own content and its children's hashes. Three things follow from that:
+
+- **The same id means the same subtree.** Nothing below two equal ids can differ.
+- **A shared part is stored once.** A column several outputs read appears in `nodes` once,
+  however many places point to it.
+- **A root is the start of the published hash.** `overall` above is `506556f94866e088`, and
+  the event's `fingerprints.overall.value` is `506556f94866e088079135f5…`.
+
+### The three shapes of node
+
+| Shape | Example | Meaning |
+| --- | --- | --- |
+| A tag with children | `{"t": "Arithmetic", "c": ["602a…", "3353…", "cc7b…"]}` | `t` says what the node is; `c` lists its children's ids, in order. |
+| A leaf | `{"v": "amount"}` | A name, an operator, a type, a value. `v` is its text. |
+| A hidden value | `{"t": "String", "c": []}` | A value the literal policy keeps out of the event: its kind, and nothing below it. |
+
+What each child of a tag means depends on the tag. The ones you will meet most:
+
+| Tag | Its children, in order |
+| --- | --- |
+| `Arithmetic` | the operator, then each operand |
+| `Comparison` | the operator, the left side, the right side |
+| `BooleanExpr` | the operator (`AND`, `OR`, `NOT`), then each operand |
+| `ColumnReference` | the column (a `ColumnRef`) |
+| `ColumnRef` | its name, then its dataset (an `Option`: the position in `sources`, or empty) |
+| `Literal` | the value, then its type |
+| `Function` | its name, then each argument |
+| `UDF` | its name, its arguments, its `Code` (the identity of the function's code) |
+| `Cast` | the value, then the type it is cast to |
+| `Filter` | its input, then its condition |
+| `Join` | the left input, the right input, the join type, the condition |
+| `Project` | its input, then each column (a `NamedExpr`: a name and a value) |
+| `Aggregate` | its input, the grouping keys, then each column |
+| `Write` | the dataset, its input, the format, the save mode, the catalog |
+| `Combined` | a column's expression, then its lineage |
+
+The complete list ships with Invaract as `TagSchema` in the `fingerprint` module, which is
+also how the report names places (`filter > condition`).
+
+### Worked example: read a column
+
+The job computes `revenue` as `amount * 0.9`. Here is how to get that back from the
+manifest.
+
+<Steps>
+
+1. **Find the column's root.** `roots["output/revenue/expression"]` is `7ebc1d1034a62f2c`.
+
+2. **Look the node up in `nodes`.** It is a tag with three children:
+
+   ```json
+   "7ebc1d1034a62f2c": { "t": "Arithmetic", "c": ["602a35cdf83a968b", "33535413c2abc085", "cc7bd7560b78cc63"] }
+   ```
+
+   From the table, an `Arithmetic`'s first child is the operator and the rest are operands.
+
+3. **Read the operator.** `602a35cdf83a968b` is a leaf: `{"v": "*"}`.
+
+4. **Read the first operand: a column.**
+
+   ```json
+   "33535413c2abc085": { "t": "ColumnReference", "c": ["92daddda65dd54b4"] },
+   "92daddda65dd54b4": { "t": "ColumnRef", "c": ["44c0f00e6b06f807", "bf4455db10b8ac60"] },
+   "44c0f00e6b06f807": { "v": "amount" },
+   "bf4455db10b8ac60": { "t": "Option", "c": ["7d8317adb0ae793c"] },
+   "7d8317adb0ae793c": { "v": "src0" }
+   ```
+
+   The column is `amount`, read from `src0`, which `sources` says is `orders.csv`: so
+   `orders.amount`.
+
+5. **Read the second operand: a number.**
+
+   ```json
+   "cc7bd7560b78cc63": { "t": "Literal", "c": ["2d7a158333325067", "d32a6266098c8fd4"] },
+   "2d7a158333325067": { "t": "Double", "c": ["9a693c11a90fb5a8"] },
+   "9a693c11a90fb5a8": { "v": "4606281698874543309" },
+   "d32a6266098c8fd4": { "v": "double" }
+   ```
+
+   A `double` is stored exactly, as the 64 bits of the number written as an integer, so no
+   rounding can hide a change. `4606281698874543309` is `0.9`:
+
+   ```python
+   >>> import struct
+   >>> struct.unpack(">d", struct.pack(">q", 4606281698874543309))[0]
+   0.9
+   ```
+
+6. **Put it together:** `orders.amount * 0.9`, which is how the report prints it.
+
+</Steps>
+
+### A value the policy hides
+
+Under the default policy, `numeric`, the filter's string `'complete'` is not published. Its
+node is still there, as a kind with nothing below it:
+
+```json
+"899f013067cdb942": { "t": "Literal", "c": ["bd0a7cac52ba7880", "0c2574744fcdae9e"] },
+"bd0a7cac52ba7880": { "t": "String", "c": [] },
+"0c2574744fcdae9e": { "v": "string" }
+```
+
+The id `bd0a7cac52ba7880` is still the hash of the real text. In the run where the filter
+said `'shipped'` instead, the same node is `{"t": "String", "c": []}` too, but its id is
+`dfdfc5c96a891fe1`. The text is hidden; the change is not. The type leaf `0c2574744fcdae9e`
+is the same node in both runs, because both literals are strings.
+
+### Try it: print a column
+
+This script prints any column's expression as a tree, one node per line. Save it as
+`show_column.py` and give it an events file and a column name:
+
+```python
+import json
+import sys
+
+def manifest_of(path):
+    """The manifest of the last event in an events file that carries one."""
+    for line in reversed(open(path).read().splitlines()):
+        event = json.loads(line)
+        manifest = (event.get("fingerprints") or {}).get("manifest")
+        if manifest:
+            return manifest
+
+def show(manifest, node_id, depth=0):
+    """Print a node and everything under it, one node a line."""
+    node = manifest["nodes"][node_id]
+    label = node["t"] if "t" in node else json.dumps(node.get("v"))
+    print("  " * depth + label)
+    for child in node.get("c", []):
+        show(manifest, child, depth + 1)
+
+path, column = sys.argv[1], sys.argv[2]
+manifest = manifest_of(path)
+show(manifest, manifest["roots"][f"output/{column}/expression"])
+```
+
+```
+$ python3 show_column.py before.jsonl revenue
+Arithmetic
+  "*"
+  ColumnReference
+    ColumnRef
+      "amount"
+      Option
+        "src0"
+  Literal
+    Double
+      "4606281698874543309"
+    "double"
+```
+
+On the second run's events, everything is the same except the number, which is
+`4606732058837280358` (`0.95`).
+
+### Try it: which columns changed?
+
+Because equal ids mean equal subtrees, you can tell which columns changed by comparing two
+runs' roots, without opening a single node:
+
+```python
+import json
+import sys
+
+def manifest_of(path):
+    for line in reversed(open(path).read().splitlines()):
+        event = json.loads(line)
+        manifest = (event.get("fingerprints") or {}).get("manifest")
+        if manifest:
+            return manifest
+
+before, after = manifest_of(sys.argv[1]), manifest_of(sys.argv[2])
+for root, before_id in sorted(before["roots"].items()):
+    if root.startswith("output/") and root.endswith(("/combined", "/code")):
+        after_id = after["roots"].get(root)
+        print(f"{root:35} {'same' if after_id == before_id else 'CHANGED'}")
+```
+
+```
+$ python3 changed_columns.py before.jsonl after.jsonl
+output/created/code                 same
+output/created/combined             same
+output/email_norm/code              CHANGED
+output/email_norm/combined          same
+output/order_id/code                same
+output/order_id/combined            same
+output/revenue/code                 CHANGED
+output/revenue/combined             CHANGED
+```
+
+This is the report from [What the report looks like](#what-the-report-looks-like), seen
+from the inside. `revenue`'s `combined` moved, so its computation changed. `email_norm`'s
+`code` moved but its `combined` did not, so only the code of a function it calls changed.
+`./dev/fingerprint-diff` starts the same way, then walks down from each changed root,
+opening only the nodes whose ids differ, until it reaches the smallest change.
+
+### Check your understanding
+
+<details>
+<summary>1. Two runs have the same `logic` root but different `overall` roots. What changed?</summary>
+
+The job's code is the same, but the datasets it reads or writes are not: the same job
+pointed at another environment, or at another day's partition. `logic` names a dataset by
+its place among the job's reads, `overall` by its location.
+</details>
+
+<details>
+<summary>2. In the example, `output/revenue/code` and `output/revenue/combined` have the same id. Why?</summary>
+
+`revenue` calls no function, so there is no code to fold in: its `code` tree is its
+`combined` tree. For `email_norm`, which calls `normalize_email`, the two differ.
+</details>
+
+<details>
+<summary>3. The changed-columns script says every column is `same`, but the report says the rows changed. Is the script wrong?</summary>
+
+No. A filter decides which rows there are, not how a column is computed, so it is in `logic`,
+not in any column's root. Compare `roots["logic"]` too: in the runs where the filter changed,
+it moved from `00a7733357751e0b` to `ad92eb839a24a669` while `revenue`'s `combined` stayed
+`66795ea11f71d965`.
+</details>
+
+<details>
+<summary>4. Both runs show `{"t": "String", "c": []}` at the same place, under parents with different ids. What happened?</summary>
+
+A string value the policy hides changed. The text isn't published, but its id is still the
+hash of the real value, so the ids differ. `./dev/fingerprint-diff` reports it as "a value
+here changed; the manifest does not show it".
+</details>
+
+### Things to keep in mind
+
+- **Compare manifests of the same `version` only.** A newer Invaract can fingerprint the same
+  job differently; `./dev/fingerprint-diff` sorts out what an upgrade explains, a plain id
+  comparison can't.
+- **`src0` is a position, not a dataset.** Two runs can read different datasets at the same
+  position. Look at `sources` (or the `input/…` roots) before you assume a column reads the
+  same data.
+- **Some children are in hash order, not the order written.** The keys of a grouping or a
+  partitioning, and a few other lists whose order means nothing, are sorted by id, so the
+  same keys in another order give the same id.
+- **Walk the nodes, don't parse the report's text.** The report is for people, and its wording
+  can change between releases; the manifest's shape is fixed by the
+  [event's JSON Schema](/guides/notification-sinks/#validate-events-and-build-an-endpoint-to-receive-them).
+- **Wide tables make big manifests.** About 2.5 MB of event for a thousand-column job. The
+  scripts above read a whole file at once, which is fine for a few runs; a tool that keeps
+  every run should read events a line at a time, and store each node once across runs,
+  since most ids repeat from one run to the next.
+
+## Where to go next
+
+- [Fingerprint a Transformation](/guides/fingerprinting-transformations/) explains what a
+  fingerprint covers, its levels, and what it can and can't detect.
+- [Configure a Notification Sink](/guides/notification-sinks/) covers where the events can
+  go.
+- [Reference → Configuration](/reference/configuration/) lists the setting's name on every
+  engine.
+- [Reference → Dev commands](/reference/dev-commands/) sums up `./dev/fingerprint-diff`'s
+  options.
+- [Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2)
+  covers the comparison's error messages.

@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.contract.ContractParser
-import com.invaract.fingerprint.TransformationFingerprinter
+import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprinter}
 import com.invaract.verification.VerificationOptions
 import com.invaract.verification.notification.{ContractValidationEvent, NotificationEvent, NotificationJson, NotificationSink}
 import org.apache.spark.sql.{DataFrame, SparkSession}
@@ -64,9 +64,10 @@ class FingerprintPerformanceSpec extends AnyFunSuite with BeforeAndAfterAll {
     times(times.size / 2)
   }
 
-  final case class Measured(shape: String, outputs: Int, write: Long, checkOff: Long, checkOn: Long, fingerprint: Long, eventOff: Int, eventOn: Int, json: Long) {
+  final case class Measured(shape: String, outputs: Int, write: Long, checkOff: Long, checkOn: Long, fingerprint: Long, eventOff: Int, eventOn: Int,
+      json: Long, withManifest: Long, eventManifest: Int, manifestNodes: Int) {
     def line: String =
-      f"| $shape | $outputs | ${write / 1000.0}%.1f | ${checkOff / 1000.0}%.2f | ${checkOn / 1000.0}%.2f | ${fingerprint / 1000.0}%.2f | $eventOff | $eventOn | ${json / 1000.0}%.2f |"
+      f"| $shape | $outputs | ${write / 1000.0}%.1f | ${checkOff / 1000.0}%.2f | ${checkOn / 1000.0}%.2f | ${fingerprint / 1000.0}%.2f | $eventOff | $eventOn | ${json / 1000.0}%.2f | ${withManifest / 1000.0}%.2f | $eventManifest | $manifestNodes |"
   }
 
   /** Keeps what it is given: a sink that costs the check nothing, so the timings are the check's own (the suite's
@@ -96,10 +97,16 @@ class FingerprintPerformanceSpec extends AnyFunSuite with BeforeAndAfterAll {
     val checkOff = median(warmup, runs)(withoutIt(plan))
     val checkOn = median(warmup, runs)(withIt(plan))
     val fingerprint = median(warmup, runs)(TransformationFingerprinter.fingerprint(translated))
+    // the manifest (spark.invaract.fingerprintManifest): the fingerprint with it, and the event that carries it
+    val manifestSink = new Recording
+    ContractEnforcementRule.forContract(contract, VerificationOptions(fingerprintManifest = Some(LiteralPolicy.Numeric)), manifestSink)(spark)(plan)
+    val withManifest = median(warmup, runs)(TransformationFingerprinter.fingerprint(translated, None, None, Some(LiteralPolicy.Numeric)))
+    val manifestEvent = manifestSink.last.get
     val (offEvent, onEvent) = (offSink.last.get, onSink.last.get)
     def size(e: ContractValidationEvent) = NotificationJson.toJson(e).getBytes("UTF-8").length
     val json = median(warmup, runs)(NotificationJson.toJson(onEvent))
-    Measured(shape, onEvent.fingerprints.fold(0)(_.outputs.size), write, checkOff, checkOn, fingerprint, size(offEvent), size(onEvent), json)
+    Measured(shape, onEvent.fingerprints.fold(0)(_.outputs.size), write, checkOff, checkOn, fingerprint, size(offEvent), size(onEvent), json,
+      withManifest, size(manifestEvent), manifestEvent.fingerprints.flatMap(_.manifest).fold(0)(_.nodes.size))
   }
 
   private val results = ListBuffer.empty[Measured]
@@ -113,6 +120,7 @@ class FingerprintPerformanceSpec extends AnyFunSuite with BeforeAndAfterAll {
     info(m.line)
     assert(m.outputs > 0, "a fingerprint was computed")
     assert(m.eventOn > m.eventOff, "the fingerprint is in the event")
+    assert(m.eventManifest > m.eventOn && m.manifestNodes > 0, "the manifest is in the event")
   }
 
   private def joinedWide(width: Int): DataFrame = {
@@ -150,7 +158,7 @@ class FingerprintPerformanceSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("no fingerprint takes seconds, and a self-referencing chain is not exponential") {
     assume(asked && results.nonEmpty, "INVARACT_MEASURE_PERFORMANCE=true measures")
-    info("| Job | Output columns | Spark's write, no check (ms) | Check, off (ms) | Check, on (ms) | Fingerprint alone (ms) | Event, off (bytes) | Event, on (bytes) | Event as JSON (ms) |")
+    info("| Job | Output columns | Spark's write, no check (ms) | Check, off (ms) | Check, on (ms) | Fingerprint alone (ms) | Event, off (bytes) | Event, on (bytes) | Event as JSON (ms) | Fingerprint with manifest (ms) | Event with manifest (bytes) | Manifest nodes |")
     results.foreach(m => info(m.line))
     results.foreach { m =>
       // loose: a fingerprint is never more than a few seconds, even instrumented on a busy runner

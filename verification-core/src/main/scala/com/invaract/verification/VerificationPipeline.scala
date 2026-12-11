@@ -3,8 +3,10 @@
 
 package com.invaract.verification
 
+import scala.util.control.NonFatal
+
 import com.invaract.contract.{Contract, ContractValidator, LogicalSchema}
-import com.invaract.fingerprint.{TransformationFingerprint, TransformationFingerprinter}
+import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.ir
 import com.invaract.ir.PlanPrinter
 import com.invaract.verification.notification.{CatalogInfo, ContractValidationEvent, JobInfo, LineageDataset, NotificationSink, WriteLineage}
@@ -120,7 +122,7 @@ object VerificationPipeline {
   /** Why no fingerprint is computed although `computeFingerprint` is on: the adapter declares it cannot compute one. `None`
     * when one is computed, or none was asked for. */
   private[verification] def fingerprintSkipped(options: VerificationOptions, capabilities: Option[AdapterCapabilities]): Option[String] =
-    capabilities.filter(c => options.computeFingerprint && c.supportOf(Capability.AnalysisFingerprint) == Support.Unsupported).map { c =>
+    capabilities.filter(c => options.fingerprintRequested && c.supportOf(Capability.AnalysisFingerprint) == Support.Unsupported).map { c =>
       s"computeFingerprint is on, but the ${c.adapter} adapter does not compute fingerprints" +
         c.entryOf(Capability.AnalysisFingerprint).note.fold("")(n => s" ($n)") + ", so this check publishes none"
     }
@@ -216,7 +218,7 @@ object VerificationPipeline {
     val skipped = fingerprintSkipped(options, capabilities)
     skipped.foreach(logger.warn)
     val fingerprints =
-      if (options.computeFingerprint && skipped.isEmpty) {
+      if (options.fingerprintRequested && skipped.isEmpty) {
         val mutation = checked.rowMutation.collect { case MutationClassification.Extracted(_, m) => m }
         // Disclosed, not silently absorbed: a boundary that stayed unresolved
         // can only be fingerprinted as an opaque node, and a resolution that
@@ -226,7 +228,8 @@ object VerificationPipeline {
         // happened upstream of the boundary - so it is logged once per check,
         // at WARN, rather than left for a reader of the hash alone to discover.
         fingerprintCaveat(unresolvedBoundaryTypes(planFacts.unknownPlans, checked.lineageBoundaryTypes), checked.resolutionNotes).foreach(logger.warn)
-        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration))
+        fingerprintSafely(manifest => TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, manifest),
+          options.fingerprintManifest)
       } else None
 
     // See VerificationOptions.staticDataQuality's own doc and
@@ -263,6 +266,32 @@ object VerificationPipeline {
     */
   private[invaract] def unresolvedBoundaryTypes(unknownPlans: List[ir.UnknownPlan], boundaryTypes: Set[String]): List[String] =
     unknownPlans.map(_.sourceType).filter(boundaryTypes.contains).distinct
+
+  /** The fingerprint `compute` gives with `manifest`; without the manifest when only building that fails; `None` when
+    * computing it fails at all. A fingerprint is a report: whatever goes wrong computing it (a stack overflow included,
+    * which a `Try` lets through) is said once at WARN and never fails the check it is reported with. */
+  private[verification] def fingerprintSafely(
+      compute: Option[LiteralPolicy] => TransformationFingerprint,
+      manifest: Option[LiteralPolicy]
+  ): Option[TransformationFingerprint] = {
+    def attempt(m: Option[LiteralPolicy]): Either[Throwable, TransformationFingerprint] =
+      try Right(compute(m))
+      catch { case e @ (NonFatal(_) | _: StackOverflowError) => Left(e) }
+    def why(e: Throwable): String = Option(e.getMessage).fold(e.getClass.getName)(m => s"${e.getClass.getName}: $m")
+    def none(e: Throwable): Option[TransformationFingerprint] = {
+      logger.warn(s"Invaract could not compute this check's fingerprint (${why(e)}), so it publishes none. The check itself is " +
+        "unaffected. Please report this, with the job's plan, so the fingerprint can cover it.")
+      None
+    }
+    attempt(manifest) match {
+      case Right(fingerprint) => Some(fingerprint)
+      case Left(e) if manifest.isDefined =>
+        logger.warn(s"Invaract could not build this check's fingerprint manifest (${why(e)}), so the fingerprint is published " +
+          "without one: ./dev/fingerprint-diff can say which columns changed, but not where. The check itself is unaffected.")
+        attempt(None).fold(none, Some(_))
+      case Left(e) => none(e)
+    }
+  }
 
   /** The WARN text disclosed alongside a fingerprint that cannot reflect everything
     * upstream of a lineage boundary, or `None` when there is nothing to disclose.
@@ -610,6 +639,15 @@ object VerificationPipeline {
     sb.append(s"\nFingerprints (v${fingerprints.version}, ${fingerprints.overall.algorithm}):\n")
     sb.append(s"  overall: ${fingerprints.overall.value}\n")
     fingerprints.logic.foreach(l => sb.append(s"  logic: ${l.value}\n"))
+    fingerprints.equivalent.foreach(e => sb.append(s"  equivalent: ${e.value}\n"))
+    fingerprints.manifest.foreach { m =>
+      sb.append(s"  manifest: published with the validation event (${m.nodes.size} nodes, literals shown: ${m.literals.name}); " +
+        "compare two runs with dev/fingerprint-diff\n")
+    }
+    fingerprints.code.foreach { c =>
+      sb.append(s"  code: ${c.fingerprint.value}\n")
+      if (c.unidentified.nonEmpty) sb.append(s"    code not identified (a change inside moves no fingerprint): ${c.unidentified.mkString(", ")}\n")
+    }
     fingerprints.configuration.foreach { c =>
       sb.append(s"  configuration: ${c.fingerprint.value}" + (if (c.settings.isEmpty) " (no setting)" else c.settings.mkString(" (", ", ", ")")) + "\n")
     }

@@ -48,11 +48,14 @@ class TransformationFingerprinterSpec extends AnyFunSuite {
   test("OutputFingerprint.toMap and TransformationFingerprint.toMap carry every field under its own key") {
     val fp = TransformationFingerprinter.fingerprint(customerValuesPlan(BigDecimal("1.20")))
     val outputMap = fp.outputs("value").toMap
-    assert(outputMap.keySet == Set("expression", "lineage", "combined", "nonDeterministic"))
+    assert(outputMap.keySet == Set("expression", "lineage", "combined", "code", "nonDeterministic"))
     assert(outputMap("expression") == fp.outputs("value").expression.toMap)
+    assert(outputMap("code") == fp.outputs("value").code.map(_.toMap) && fp.outputs("value").code.isDefined)
 
     val topMap = fp.toMap
-    assert(topMap.keySet == Set("version", "overall", "logic", "configuration", "inputs", "outputs", "rowMutation"))
+    assert(topMap.keySet == Set("version", "overall", "logic", "equivalent", "code", "configuration", "inputs", "outputs", "rowMutation"))
+    assert(topMap("equivalent") == fp.equivalent.map(_.toMap) && fp.equivalent.isDefined)
+    assert(topMap("code") == fp.code.map(_.toMap) && fp.code.isDefined)
     assert(topMap("configuration") == None, "no configuration reported")
     assert(topMap("version") == fp.version)
     assert(topMap("rowMutation") == None)

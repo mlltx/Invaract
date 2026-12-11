@@ -16,7 +16,7 @@ explanation `ContractEnforcementRule` prints when it aborts a write.
 off by default — set explicitly in code or, to attach either one to a job without changing
 its source, via `spark-submit --conf spark.invaract.rejectUndeclaredInputs=true`/
 `spark.invaract.rejectUndeclaredFields=true`. See
-[Fingerprint a Transformation's Business Logic](/guides/fingerprinting-transformations/#enable-it)
+[Fingerprint a Transformation](/guides/fingerprinting-transformations/#turn-it-on)
 for both mechanisms worked through in full (it documents `computeFingerprint`, the third
 flag in the same case class, the identical way).
 

@@ -185,8 +185,14 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
   /** `translate`, with a read inside one of `declaredInputs` (a partition folder, a file, a glob of files) reported at
     * that input's location, and every root path of a multi-path read reported (`ReadLocations`).
     */
-  def translate(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = {
+  def translate(plan: LogicalPlan, declaredInputs: Seq[String]): TranslationResult = translate(plan, declaredInputs, codeIdentities = false)
+
+  /** `translate`, each function a job calls (a UDF, a typed Dataset operation's or a pandas function) given the
+    * identity of its code when `codeIdentities` (`ir.UDF.code`, `CodeIdentity`): for the fingerprint's code level, so
+    * only when a fingerprint is computed - reading bytecode is not free. */
+  def translate(plan: LogicalPlan, declaredInputs: Seq[String], codeIdentities: Boolean): TranslationResult = {
     val translator = translatorFor(plan, declaredInputs)
+    translator.codeIdentities = codeIdentities
     val irPlan = translator.translatePlan(plan)
     TranslationResult(irPlan, translator.diagnostics)
   }
@@ -430,6 +436,14 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
 
     // Set by `translateForLineage`: the plan is translated for column lineage, not for a check.
     var forLineage: Boolean = false
+
+    // Set by `translate` when a fingerprint is computed: each function the job calls carries its code's identity.
+    var codeIdentities: Boolean = false
+    private def jvmCode(f: AnyRef): Option[String] = if (codeIdentities) CodeIdentity.ofJvmFunction(f) else None
+    private def udfCode(e: Expression): Option[String] = if (codeIdentities) CodeIdentity.ofUdf(e) else None
+    // Spark's own conversion of rows to objects and back, which the Dataset's types decide (in the plan already):
+    // identified by its kind, so it is not listed among the functions whose code is unknown.
+    private def sparkCode(kind: String): Option[String] = if (codeIdentities) Some(s"spark:$kind") else None
 
     // The names of the aliases Spark's analyzer added, by expression id (`GeneratedAliasNames`): an alias and every
     // reference to it are named so, never with Spark's expression ids.
@@ -916,7 +930,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // column it deserializes.
       case t: TypedFilter =>
         val columns = t.deserializer.references.toSeq.sortBy(_.exprId.id).map(translateExpr).toList
-        ir.Filter(translatePlan(t.child), ir.UDF(None, columns, Some("TypedFilter")))
+        ir.Filter(translatePlan(t.child), ir.UDF(None, columns, Some("TypedFilter"), jvmCode(t.func)))
 
       // INTERSECT and EXCEPT keep the rows of the left input that the right does (or does not) have: a semi (anti) join
       // on every column, null equal to null - what Spark's optimizer rewrites them to. Without ALL, each row once: the
@@ -957,19 +971,21 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // not. Each column it produces is an opaque computation of every column deserialized for it, and a grouping's key
       // groups the rows. Opaque placeholders before, through which no column was traced.
       case d: DeserializeToObject =>
-        ir.Project(translatePlan(d.child), List(ir.NamedExpr(d.outputObjAttr.name, opaqueOf("DeserializeToObject", d.deserializer.references.toSeq))))
+        ir.Project(translatePlan(d.child), List(ir.NamedExpr(d.outputObjAttr.name,
+          opaqueOf("DeserializeToObject", d.deserializer.references.toSeq, sparkCode("DeserializeToObject")))))
       case m: MapElements =>
-        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapElements", m.child.output))))
+        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapElements", m.child.output, jvmCode(m.func)))))
       case m: MapPartitions =>
-        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapPartitions", m.child.output))))
+        ir.Project(translatePlan(m.child), List(ir.NamedExpr(m.outputObjAttr.name, opaqueOf("MapPartitions", m.child.output, jvmCode(m.func)))))
       case s: SerializeFromObject =>
-        ir.Project(translatePlan(s.child), s.serializer.map(n => ir.NamedExpr(n.name, opaqueOf("SerializeFromObject", s.child.output))).toList)
+        ir.Project(translatePlan(s.child), s.serializer.map(n => ir.NamedExpr(n.name,
+          opaqueOf("SerializeFromObject", s.child.output, sparkCode("SerializeFromObject")))).toList)
       case a: AppendColumns =>
         ir.Project(translatePlan(a.child),
-          (a.child.output.map(translateNamed) ++ a.serializer.map(n => ir.NamedExpr(n.name, opaqueOf("AppendColumns", a.deserializer.references.toSeq)))).toList)
+          (a.child.output.map(translateNamed) ++ a.serializer.map(n => ir.NamedExpr(n.name, opaqueOf("AppendColumns", a.deserializer.references.toSeq, jvmCode(a.func))))).toList)
       case g: MapGroups =>
         ir.Aggregate(translatePlan(g.child), g.groupingAttributes.map(translateExpr).toList,
-          List(ir.NamedExpr(g.outputObjAttr.name, opaqueOf("MapGroups", (g.keyDeserializer.references ++ g.valueDeserializer.references).toSeq))))
+          List(ir.NamedExpr(g.outputObjAttr.name, opaqueOf("MapGroups", (g.keyDeserializer.references ++ g.valueDeserializer.references).toSeq, jvmCode(g.func)))))
 
       // Streaming operators. A watermark marks a column as the event time and changes no column; a deduplication within
       // the watermark is a deduplication; `mapGroupsWithState`/`flatMapGroupsWithState` a typed function over each
@@ -982,54 +998,56 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
         val given = (g.keyDeserializer.references ++ g.valueDeserializer.references).toSeq
         if (g.hasInitialState)
           cogrouped("FlatMapGroupsWithState", g.child, g.groupingAttributes, g.initialState, g.initialStateGroupAttrs,
-            List(g.outputObjAttr), given ++ g.initialStateDeserializer.references)
-        else opaqueGroups("FlatMapGroupsWithState", g.child, g.groupingAttributes, List(g.outputObjAttr), given)
+            List(g.outputObjAttr), given ++ g.initialStateDeserializer.references, jvmCode(g.func))
+        else opaqueGroups("FlatMapGroupsWithState", g.child, g.groupingAttributes, List(g.outputObjAttr), given, jvmCode(g.func))
 
       // PySpark's pandas and Arrow functions: a Python function over each partition (`mapInPandas`, `mapInArrow`) or
       // group (`applyInPandas`, `applyInPandasWithState`, a cogroup's `applyInPandas`), given it as a pandas DataFrame
       // or an Arrow batch. As for a typed Dataset operation, what it computes is opaque and which columns it is given
       // is not: each column it returns is an opaque computation of every one of them.
-      case m: MapInPandas      => opaqueRows("MapInPandas", m.child, m.output)
-      case m: PythonMapInArrow => opaqueRows("PythonMapInArrow", m.child, m.output)
+      case m: MapInPandas      => opaqueRows("MapInPandas", m.child, m.output, udfCode(m.functionExpr))
+      case m: PythonMapInArrow => opaqueRows("PythonMapInArrow", m.child, m.output, udfCode(m.functionExpr))
       case g: FlatMapGroupsInPandas =>
-        opaqueGroups("FlatMapGroupsInPandas", g.child, g.groupingAttributes, g.output, g.child.output)
+        opaqueGroups("FlatMapGroupsInPandas", g.child, g.groupingAttributes, g.output, g.child.output, udfCode(g.functionExpr))
       case g: FlatMapGroupsInPandasWithState =>
-        opaqueGroups("FlatMapGroupsInPandasWithState", g.child, g.groupingAttributes, g.output, g.child.output)
+        opaqueGroups("FlatMapGroupsInPandasWithState", g.child, g.groupingAttributes, g.output, g.child.output, udfCode(g.functionExpr))
       case c: FlatMapCoGroupsInPandas =>
         cogrouped("FlatMapCoGroupsInPandas", c.left, c.left.output.take(c.leftGroupingLen), c.right,
-          c.right.output.take(c.rightGroupingLen), c.output, c.left.output ++ c.right.output)
+          c.right.output.take(c.rightGroupingLen), c.output, c.left.output ++ c.right.output, udfCode(c.functionExpr))
       // pandas-on-Spark's default index (`compute.default_index_type` `distributed-sequence`): every column passed
       // through, and a row number that comes from no column. Opaque before, so a pandas-on-Spark job traced nothing.
       case a: AttachDistributedSequence =>
         ir.Project(translatePlan(a.child),
-          ir.NamedExpr(a.sequenceAttr.name, ir.UDF(None, Nil, Some("AttachDistributedSequence"))) :: a.child.output.map(translateNamed).toList)
+          ir.NamedExpr(a.sequenceAttr.name, ir.UDF(None, Nil, Some("AttachDistributedSequence"), sparkCode("AttachDistributedSequence"))) ::
+            a.child.output.map(translateNamed).toList)
 
       case other => opaque(other)
     }
 
-    /** An opaque function (`kind`) of `columns`, each once, in a stable order. */
-    private def opaqueOf(kind: String, columns: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Expr =
-      ir.UDF(None, columns.distinct.sortBy(_.exprId.id).map(translateExpr).toList, Some(kind))
+    /** An opaque function (`kind`) of `columns`, each once, in a stable order; `code` its identity, when computed. */
+    private def opaqueOf(kind: String, columns: Seq[org.apache.spark.sql.catalyst.expressions.Attribute], code: Option[String] = None): ir.Expr =
+      ir.UDF(None, columns.distinct.sortBy(_.exprId.id).map(translateExpr).toList, Some(kind), code)
 
     /** Each row of `child` given to an opaque function (`kind`) that returns rows of `output`. */
-    private def opaqueRows(kind: String, child: LogicalPlan, output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan =
-      ir.Project(translatePlan(child), output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, child.output))).toList)
+    private def opaqueRows(kind: String, child: LogicalPlan, output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
+                           code: Option[String]): ir.Plan =
+      ir.Project(translatePlan(child), output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, child.output, code))).toList)
 
     /** `child`'s rows grouped by `keys`, each group given to an opaque function (`kind`) of `given` returning `output`. */
     private def opaqueGroups(kind: String, child: LogicalPlan, keys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
                              output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
-                             given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan =
-      ir.Aggregate(translatePlan(child), keys.map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given))).toList)
+                             given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute], code: Option[String]): ir.Plan =
+      ir.Aggregate(translatePlan(child), keys.map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given, code))).toList)
 
     /** `left`'s and `right`'s rows grouped together by their keys (a cogroup: every key of either side, a null key equal to
       * a null one), each pair of groups given to an opaque function (`kind`) of `given` returning `output`. */
     private def cogrouped(kind: String, left: LogicalPlan, leftKeys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
                           right: LogicalPlan, rightKeys: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
                           output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute],
-                          given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute]): ir.Plan = {
+                          given: Seq[org.apache.spark.sql.catalyst.expressions.Attribute], code: Option[String]): ir.Plan = {
       val on = leftKeys.zip(rightKeys).map { case (l, r) => EqualNullSafe(l, r): Expression }.reduceOption(And).map(translateExpr)
       ir.Aggregate(ir.Join(translatePlan(left), translatePlan(right), ir.JoinType.FullOuter, on),
-        (leftKeys ++ rightKeys).map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given))).toList)
+        (leftKeys ++ rightKeys).map(translateExpr).toList, output.map(a => ir.NamedExpr(a.name, opaqueOf(kind, given, code))).toList)
     }
 
     /** `plan`'s rows, each once unless `all`. */
@@ -1259,7 +1277,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
           engineType,
           "User-defined function body is opaque to lineage tracing; translated as a UDF node over its declared arguments only"
         )
-        ir.UDF(udfNameOf(udf), udf.children.map(translateExpr).toList, Some(engineType))
+        ir.UDF(udfNameOf(udf), udf.children.map(translateExpr).toList, Some(engineType), udfCode(udf))
 
       // Every other built-in expression (string/date/math functions, IS
       // NULL/IS NOT NULL, COALESCE, non-aggregate window functions like

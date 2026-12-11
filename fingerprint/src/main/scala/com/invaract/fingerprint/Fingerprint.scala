@@ -50,10 +50,11 @@ object FingerprintHasher {
 
   /** `bytes` as lowercase hexadecimal, two digits a byte. (Formatting each byte with `%02x` was a quarter of a wide
     * table's fingerprint time: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance".) */
-  private[fingerprint] def toHex(bytes: Array[Byte]): String = {
-    val chars = new Array[Char](bytes.length * 2)
+  private[fingerprint] def toHex(bytes: Array[Byte], length: Int = -1): String = {
+    val n = if (length < 0) bytes.length else math.min(length, bytes.length)
+    val chars = new Array[Char](n * 2)
     var i = 0
-    while (i < bytes.length) {
+    while (i < n) {
       chars(2 * i) = HexDigits((bytes(i) >> 4) & 0xf)
       chars(2 * i + 1) = HexDigits(bytes(i) & 0xf)
       i += 1
@@ -83,6 +84,11 @@ private[fingerprint] final class Digests {
     Fingerprint(FingerprintHasher.CurrentVersion, FingerprintHasher.Algorithm, hex(node))
 
   def hex(node: CanonicalNode): String = FingerprintHasher.toHex(of(node))
+
+  /** A manifest's id for `node` (`FingerprintManifest.id`): the first 8 bytes of its hash, from the memo when it is
+    * already hashed, as every node is by the time a manifest records it. */
+  def id(node: CanonicalNode): String =
+    FingerprintHasher.toHex(memo.get(node).getOrElse(of(node)), FingerprintManifest.IdLength / 2)
 
   def of(root: CanonicalNode): Array[Byte] = {
     // (node, its fields already hashed?)

@@ -167,13 +167,21 @@ coverageHighlighting := true
 // Deliberate break (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Hardening review"): TransformationFingerprint gained
 // `logic` (the fingerprint of the same code whatever datasets it reads and writes), the last parameter, defaulted, so
 // source that builds one compiles unchanged; the generated apply/copy/constructor take one more argument. The same for
-// `configuration` after it (section 17: the settings the results depend on), likewise last and defaulted.
+// `configuration` after it (section 17: the settings the results depend on), likewise last and defaulted. And `code`
+// after that (section 18: `logic` with the code of the functions it calls), with OutputFingerprint gaining `code` too
+// (`combined` with the code of the functions the column calls), each last and defaulted; OutputFingerprint's generated
+// unapply returns five fields.
 mimaBinaryIssueFilters ++= {
   import com.typesafe.tools.mima.core._
   Seq(
     ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.apply"),
     ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.copy"),
     ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.TransformationFingerprint.this"),
-    ProblemFilters.exclude[MissingTypesProblem]("com.invaract.fingerprint.TransformationFingerprint$")
+    ProblemFilters.exclude[MissingTypesProblem]("com.invaract.fingerprint.TransformationFingerprint$"),
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.OutputFingerprint.apply"),
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.OutputFingerprint.copy"),
+    ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.fingerprint.OutputFingerprint.this"),
+    ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.fingerprint.OutputFingerprint.unapply"),
+    ProblemFilters.exclude[MissingTypesProblem]("com.invaract.fingerprint.OutputFingerprint$")
   )
 }

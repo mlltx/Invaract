@@ -95,6 +95,11 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     val none = published(mapper(), check(fingerprinting = true, configuration = Some(Set.empty)))(1).get("outputs").get(0)
       .path("facets").get("invaract_contract").get("fingerprint").get("configuration")
     assert(none.get("settings").size == 0 && none.get("value").asText().nonEmpty, "a job no setting changes: an empty list, hashed")
+    assert(facet.get("equivalent").asText() == fp.equivalent.get.value)
+    val code = facet.get("code")
+    assert(code.get("value").asText() == fp.code.get.fingerprint.value)
+    assert(code.get("functions").elements().asScala.map(_.asText()).toList == fp.code.get.functions)
+    assert(code.get("unidentified").elements().asScala.map(_.asText()).toList == fp.code.get.unidentified)
   }
 
   test("column lineage: each output column's source column in its input dataset, how it is derived") {

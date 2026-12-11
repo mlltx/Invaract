@@ -517,7 +517,7 @@ object ContractEnforcementRule {
       job: Option[JobInfo],
       written: com.invaract.ir.Write => Unit
   ): Unit = {
-    def translate(): Translation = translateStage(analyzedPlan, checkpointRegistry, contract.inputs.map(_.location))
+    def translate(): Translation = translateStage(analyzedPlan, checkpointRegistry, contract.inputs.map(_.location), options.fingerprintRequested)
     def check(t: Translation): Unit =
       checkStage(contract, analyzedPlan, t, options, sink, applicationId, capabilities, job, written)
     // A plan too deep for this thread's stack is tried again on a thread with a large one (`DeepPlans`). Only the stage
@@ -536,7 +536,8 @@ object ContractEnforcementRule {
   /** `analyzedPlan` with its checkpoints resolved, and its translation. */
   private final case class Translation(plan: LogicalPlan, translated: TranslationResult, declaredInputs: Seq[String])
 
-  private def translateStage(analyzedPlan: LogicalPlan, checkpointRegistry: Option[CheckpointRegistry], declaredInputs: Seq[String]): Translation = {
+  private def translateStage(analyzedPlan: LogicalPlan, checkpointRegistry: Option[CheckpointRegistry], declaredInputs: Seq[String],
+                             fingerprinting: Boolean): Translation = {
     // Every analyzed plan is offered to the registry - not just writes: a
     // plan that is later checkpointed is a plain query Dataset, seen here
     // long before any write (see CheckpointRegistry's class doc). A bare
@@ -546,7 +547,8 @@ object ContractEnforcementRule {
     // reads, schemas, lineage, fingerprint - works on the real
     // transformation.
     val (plan, resolutionDiagnostics) = resolveCheckpoints(checkpointRegistry, analyzedPlan)
-    val translatedRaw = SparkPlanAdapter.translate(plan, declaredInputs)
+    // The code each function the job calls runs, for the fingerprint's code level: only when a fingerprint is computed.
+    val translatedRaw = SparkPlanAdapter.translate(plan, declaredInputs, codeIdentities = fingerprinting)
     // The insert inside a new-table `.saveAsTable()` gets the table it is filling (see `TableCreations`).
     val translated = translatedRaw.copy(plan = TableCreations.claim(translatedRaw.plan), diagnostics = translatedRaw.diagnostics ++ resolutionDiagnostics)
     recordCheckpointOrigin(checkpointRegistry, plan, translated.plan)
@@ -597,7 +599,7 @@ object ContractEnforcementRule {
         // publishes the same key (`WriteKeys`).
         val writeKey = WriteKeys.keyFor(analyzedPlan, com.invaract.verification.OutputChecker.namesOf(w))
         VerificationPipeline.verifyWrite(
-          contract, checkedWrite(plan, translated, declaredInputs, options.computeFingerprint), options, sink, applicationId, capabilities,
+          contract, checkedWrite(plan, translated, declaredInputs, options.fingerprintRequested), options, sink, applicationId, capabilities,
           job, Some(writeKey)
         )
         // Recorded only once it has passed: a write the check blocked never lands, so it must not count as the output
@@ -953,7 +955,8 @@ object ContractEnforcementRule {
     // file is in, without trailing partition folders (`ReadLocations.datasetRoot`). Reading today's partition drafts
     // the dataset, so the draft still holds tomorrow; the draft's self-check sees the same locations.
     lazy val datasets = draftDatasets(plan)
-    lazy val translated = SparkPlanAdapter.translate(plan, datasets)
+    // A write's draft is fingerprinted (`DryRunReporter`), with the code of the functions it calls.
+    lazy val translated = SparkPlanAdapter.translate(plan, datasets, codeIdentities = WriteCommandSupport.combined.isDefinedAt(plan))
     checkpointRegistry.foreach(_ => recordCheckpointOrigin(checkpointRegistry, plan, translated.plan))
     WriteCommandSupport.combined.lift(plan) match {
       case Some(writeInfo) =>

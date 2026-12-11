@@ -150,10 +150,16 @@ object VerificationSetup {
     */
   def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions = {
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
+    // The caller's own choice of literal policy wins. A value that names no policy is refused, as a flag's is, rather
+    // than read as off.
+    import com.invaract.fingerprint.LiteralPolicy
+    val policies = LiteralPolicy.Values.map(p => p.name -> Option(p)) ++ List("true" -> Option(LiteralPolicy.Numeric), "false" -> None)
+    val manifest = options.fingerprintManifest.orElse(ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten)
     options.copy(
       rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
       rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
+      fingerprintManifest = manifest,
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality)
