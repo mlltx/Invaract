@@ -399,6 +399,43 @@ what Beam asks for, or build those steps without validation. The
 [Python](/guides/using-invaract-with-beam-python/#check-a-pipeline-in-ci-without-running-it)
 guides say exactly what each IO needs.
 
+## `./dev/fingerprint-diff` stops with exit status 2
+
+Exit status `2` means the comparison didn't run, and the line it printed says why. The
+messages you are most likely to see:
+
+```
+BEFORE: no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)
+```
+
+The file has events, but none of them carries a fingerprint: the run had neither
+`spark.invaract.fingerprintManifest` nor `spark.invaract.computeFingerprint` on, or it ran on
+an engine that doesn't publish fingerprints (Beam, a plain Python job). Turn the manifest on
+and run the job again; an earlier run can't be fingerprinted after the fact.
+
+```
+BEFORE: no event containing 'orders_dialy' carries a fingerprint (is computeFingerprint or fingerprintManifest on?)
+```
+
+With `--select`, no event in the file has that text in any of its fields. Check the spelling
+against the file's events (their `contract` or where they wrote).
+
+```
+cannot read before.jsonl: before.jsonl
+```
+
+The file isn't there, or can't be read. The path is taken from the directory you ran the
+command in.
+
+```
+expected two files, BEFORE and AFTER; got 1
+--fail-on: unknown level 'big' (one of any, configuration, datasets, dependencies, function, rewrite, rows, value)
+```
+
+The command line is wrong; the usage is printed after the message.
+[Find Out What Changed Between Two Runs](/guides/finding-what-changed/#use-it-in-ci) lists
+the options.
+
 ## Still stuck
 
 1. Look up the violation in [Violation Types](/reference/violation-types/), and check

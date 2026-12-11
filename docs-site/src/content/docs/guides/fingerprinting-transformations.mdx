@@ -23,7 +23,8 @@ one column and that column's hash, and the job's, change with it.
   settings changed. This is the most common use; follow
   [Find Out What Changed Between Two Runs](/guides/finding-what-changed/).
 - **Check that a refactoring changed nothing.** Compare the fingerprint before and after:
-  the same `logic` means the same computation.
+  the same `logic` means the same computation, and the same `equivalent` means the same
+  computation even if conditions were reordered or comparisons flipped.
 - **Tell a code change from a settings change, or from an edit inside a function**, when a
   job's numbers move. See the sections below.
 - **Record what each run computed**, next to the data it wrote, for an audit.
@@ -145,7 +146,7 @@ full list:
 | `outputs(name).lineage` | Did this column's *resolved* dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)? |
 | `outputs(name).combined` | The practical "did this column change" signal — moves whenever either of the two above does. |
 | `outputs(name).code` | `combined` with the code of the functions this column's computation calls: it moves when one of their bodies is edited. Equal to `combined` for a column that calls none. |
-| `outputs(name).nonDeterministic` | `true`/`false`/absent (unknown) — does this column's definition contain a call Invaract recognizes as producing a different result every run (`rand()`, `uuid()`, `current_timestamp()`, ...)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine's own spelling — Spark's `random()`, BigQuery's `GENERATE_UUID()` — is mapped onto it)? Metadata only; it never affects any hash above. |
+| `outputs(name).nonDeterministic` | `true`/`false`/absent (unknown) — does this column's definition contain a call Invaract recognizes as producing a different result every run (`rand()`, `uuid()`, `current_timestamp()`, ...)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine's own spelling — Spark's `random()`, BigQuery's `GENERATE_UUID()` — is mapped onto it). Metadata only; it never affects any hash above. |
 | `rowMutation` | Present only for a MERGE/UPDATE/DELETE: did the row-matching logic itself change — a MERGE's `ON` condition, a conditional DELETE/UPDATE's predicate, or which columns an UPDATE assigns? Absent (and `overall` unaffected by its absence) for an ordinary INSERT/overwrite write. |
 
 Changing `amount * 1.20` to `amount * 1.25` moves `value`'s `expression` and `combined` but
@@ -154,20 +155,10 @@ Changing `amount * 1.20` to `amount * 1.25` moves `value`'s `expression` and `co
 [`./dev/fingerprint-diff`](/guides/finding-what-changed/) does it and tells you, in words,
 which of them moved and why.
 
-Every hash carries the `version` of the rules that produced it, and two fingerprints with the
-same version were computed by the same rules: how Invaract translates a Spark job included.
-Two hashes of different versions can differ for a job that didn't change, so compare hashes by
-hand only when their versions match. `./dev/fingerprint-diff` compares across versions: it
-lists the changes the upgrade explains apart from the job's own
-([details](/guides/finding-what-changed/#when-the-two-runs-used-different-invaract-releases)).
-Version 6 is the current one. Version 5
-fingerprints what earlier versions missed (see "What this can and cannot detect"), so a job that
-uses any of those (a cast, a window, a union, a function's parameters, a sample) has a different
-fingerprint under version 5 than under version 4, though it did not change. Version 6 makes a
-query whose `HAVING` or `ORDER BY` uses an aggregate it does not select
-(`HAVING max(status) = 'paid'`) fingerprint the same on every run: under version 5 its
-fingerprint could differ between two runs of the same job, depending on what else the driver had
-run first. Only such a job's fingerprint differs between versions 5 and 6.
+Every hash carries the `version` of the rules that produced it. Compare hashes by hand only
+when their versions match: two hashes of different versions can differ for a job that didn't
+change. `./dev/fingerprint-diff` compares across versions for you; see
+[Fingerprints change when Invaract learns to see more of a job](#fingerprints-change-when-invaract-learns-to-see-more-of-a-job).
 
 A read's hash is built from its location, so a job reading from a different place (another
 environment's bucket, a renamed folder) has a different `overall` and `inputs`, while its
@@ -294,8 +285,17 @@ driver script defines) rather than import it.
 
 ## What this can and cannot detect
 
-This hashes the transformation's *definition* as Invaract's translation layer represents
-it — never a runtime value, and never anything outside that representation:
+A fingerprint describes the job's code, as Spark planned it. In short, it **doesn't see**:
+
+- **the data.** The same code over different data has the same fingerprint. A fingerprint
+  tells you the job computed the same thing, not that it got the same numbers.
+- **an edit inside a function listed in `unidentified`**, such as a Python function imported
+  from a module (see [What is listed in `unidentified`](#tell-an-edit-inside-a-function-from-a-change-to-the-job)).
+- **what happened before a checkpoint Invaract can't see through**; it logs a warning when
+  that happens (see the checkpoint item below).
+- **settings that only change how files are laid out**, such as Parquet's compression.
+
+Everything below is seen, item by item:
 
 - A literal, operator, function, join type/condition, filter, grouping, or cast changing —
   detected, reliably. That includes what a function is written with besides its arguments
@@ -306,8 +306,9 @@ it — never a runtime value, and never anything outside that representation:
 - **The session's configuration is its own level, `configuration`, not part of `overall` or
   `logic`.** ANSI mode (`spark.sql.ansi.enabled`), the session time zone and Spark's legacy
   flags change what some expressions return; the same code under another configuration has
-  the same `logic` and another `configuration` (see "Tell a configuration change from a code
-  change" below). Settings that only change how a write lays out its files (Parquet's
+  the same `logic` and another `configuration` (see
+  [Tell a configuration change from a code change](#tell-a-configuration-change-from-a-code-change)
+  above). Settings that only change how a write lays out its files (Parquet's
   compression, its datetime rebase mode) are in neither.
 - **A column's own fingerprint covers how each value is computed, not which rows there are.**
   A filter, a join's type, a sample or a de-duplication changes `overall` and `logic`, not the
@@ -315,8 +316,9 @@ it — never a runtime value, and never anything outside that representation:
   changed, compare `logic` as well.
 - A `UDF`'s registered name or its declared arguments changing — detected, in every level.
   Its **implementation** changing, with the same name and arguments — detected by `code`
-  (and each column's `code`), not by `logic`, `overall` or `combined`: see "Tell an edit
-  inside a function from a change to the job" below for exactly what is and is not seen.
+  (and each column's `code`), not by `logic`, `overall` or `combined`: see
+  [Tell an edit inside a function from a change to the job](#tell-an-edit-inside-a-function-from-a-change-to-the-job)
+  above for exactly what is and is not seen.
   `nonDeterministic` is `null`/absent for any output touching a UDF — its body could do
   anything.
 - A pure relabeling — renaming a self-join's aliases consistently, for instance — does
@@ -327,44 +329,42 @@ it — never a runtime value, and never anything outside that representation:
   written the other way round or negated) and no other, so `a + b` and `b + a` stay apart
   there too. Invaract checks those rewrites against real Spark: random conditions over
   columns with nulls, rewritten so, give the same value on every row.
-- An *unaliased* self-join of the same table — whether both sides are read via
-  `spark.table(...)`/SQL, or via a bare `spark.read.format(...).load(...)` — is handled
-  correctly: even though Spark itself either assigns both physical occurrences the same
-  default name internally, or (for a bare `.load()` read) no distinguishing label at all,
-  Invaract disambiguates them at translation time so each side's own columns are tracked,
-  and fingerprint, distinctly — reading the left side's column after such a join is never
-  confused with reading the right side's. This also covers joining two genuinely different
-  tables (from the same catalog, or different ones) that were both read via a bare
-  `.load(...)`: each retains its own physical identity, so selecting one side's column
-  never fingerprints the same as selecting the other's. Explicitly aliasing both sides
-  (`.as("a")`/`.as("b")`) is still good practice for readability, but isn't required for
-  correct fingerprinting.
-- A `.checkpoint()`/`.localCheckpoint()` in the middle of the job does **not** change the
-  fingerprint: Invaract remembers the plan each checkpoint was made from and fingerprints the
-  real transformation through it, so a checkpointed job fingerprints identically to the same
-  job without the checkpoint — including when the job joins a checkpointed Dataset with
-  itself. Some cases can't be seen through — a checkpoint created before
-  the enforcement rule was installed, one whose origin is ambiguous (several plans sharing
-  its output columns while reading different datasets), and a Delta `MERGE` whose source is
-  the checkpointed Dataset — and there the fingerprint still comes
-  out stable and deterministic, but can't reflect what happened before the boundary. Invaract
-  logs a WARNING when a fingerprint crosses one, so it isn't silently trusted.
-- A MERGE's `ON` condition, a conditional DELETE/UPDATE's predicate, or which columns an
-  UPDATE assigns — detected, via `rowMutation` (see the table above), and folded into
-  `overall` too. This is not part of the translated `Plan` itself (Invaract translates a
-  MERGE's `query` as its source side only, never the `ON` clause), so it only appears when
-  Invaract can extract it — the same extraction the `merge_condition`/
-  `forbid_unconditional_delete` [contract rules](/reference/violation-types/) already rely
-  on for enforcement.
-
-See the design document's "Key risks and design trade-offs" section for the complete,
-itemized account of both categories.
+- A self-join without aliases, through `spark.table(...)`, SQL or a plain
+  `spark.read...load(...)`, keeps its two sides apart: reading the left side's column never
+  fingerprints the same as reading the right side's, even though Spark gives both sides the
+  same name, or none. The same holds for two different tables both read with a plain
+  `.load(...)`. Aliasing both sides (`.as("a")`, `.as("b")`) still makes a job easier to
+  read, but the fingerprint doesn't need it.
+- A `.checkpoint()` or `.localCheckpoint()` in the middle of the job does **not** change the
+  fingerprint: Invaract remembers the plan each checkpoint was made from and fingerprints
+  through it, so the job fingerprints the same as without the checkpoint, even when it joins
+  a checkpointed Dataset with itself. Three cases can't be seen through: a checkpoint made
+  before Invaract was installed in the session, one Invaract can't trace back to a single
+  plan (several plans with the same output columns reading different datasets), and a Delta
+  `MERGE` whose source is a checkpointed Dataset. There the fingerprint is still the same
+  from run to run, but doesn't reflect what happened before the checkpoint, and Invaract
+  logs a WARNING saying so.
+- A MERGE's `ON` condition, a conditional DELETE or UPDATE's condition, or which columns an
+  UPDATE assigns — detected, in `rowMutation` (see the table above), and folded into
+  `overall` too. It is read the same way the `merge_condition` and
+  `forbid_unconditional_delete` [contract rules](/reference/violation-types/) read it, so it
+  appears whenever those rules can check a statement.
 
 ## Fingerprints change when Invaract learns to see more of a job
 
 A fingerprint hashes Invaract's translation of the job. When a release of Invaract sees more
 of a job than the release before it, the same job's fingerprint changes once, at the upgrade,
-with no change to the job itself — and its `version` changes with it. Invaract's own build
+with no change to the job itself — and its `version` changes with it:
+
+| Version | What changed | Jobs whose fingerprint differs from the version before |
+| --- | --- | --- |
+| 6 (current) | A query whose `HAVING` or `ORDER BY` uses an aggregate it does not select (`HAVING max(status) = 'paid'`) fingerprints the same on every run; under version 5 it could differ between two runs of the same job. The first version with a manifest. | Only such queries. |
+| 5 | Fingerprints what earlier versions missed: casts, windows, unions, a function's parameters, a sample. | Any job that uses one of those. |
+
+`./dev/fingerprint-diff` compares runs of different versions: it lists the changes the
+upgrade explains apart from the job's own
+([details](/guides/finding-what-changed/#when-the-two-runs-used-different-invaract-releases)).
+ Invaract's own build
 holds a corpus of real Spark and PySpark jobs to their fingerprints and fails when one moves
 under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7 and 3.5.9
 give every job the same fingerprints), so a matching `version` means two fingerprints are

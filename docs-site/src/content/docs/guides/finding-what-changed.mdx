@@ -24,6 +24,11 @@ Spark, including PySpark. Beam pipelines and plain Python jobs don't produce the
 needs; see [Fingerprint a Transformation](/guides/fingerprinting-transformations/#which-engines).
 </Aside>
 
+**What to read.** Everyone: [Compare two runs](#compare-two-runs) and
+[What the report looks like](#what-the-report-looks-like), about ten minutes. If the
+comparison runs in a pipeline, also [Use it in CI](#use-it-in-ci). If you are building your
+own tooling on the events, also [Read the manifest yourself](#read-the-manifest-yourself).
+
 ## Compare two runs
 
 <Steps>
@@ -109,7 +114,9 @@ Unchanged: columns created and order_id; configuration; the datasets read and wr
 How to read it:
 
 - **The first line is the verdict**: `CHANGED`, `UNCHANGED`, or `REWRITTEN, SAME MEANING`
-  (see below), with a summary of what moved. It is named after the contract the run was
+  (see below), with a summary of what moved. Runs fingerprinted by two Invaract releases
+  can also get `CHANGED (fingerprinted by two versions of Invaract)`; see
+  [When the two runs used different Invaract releases](#when-the-two-runs-used-different-invaract-releases). It is named after the contract the run was
   checked against; `--title` names it yourself.
 - **Each change shows the code before and after, written like SQL.** Columns are named
   after their dataset (`orders.amount`), and the place a change is in follows in brackets
@@ -241,8 +248,8 @@ column's own fingerprint. Turn the record on when you want the full report.
 
 ## Use it in CI
 
-`./dev/fingerprint-diff` only reports by default: it exits `0` whatever it finds, and `2`
-when a file can't be read. Add `--fail-on` to make a pipeline step fail on a change:
+`./dev/fingerprint-diff` only reports by default: it exits `0` whatever it finds. Add
+`--fail-on` to make a pipeline step fail on a change:
 
 ```bash
 # fail on anything but a pure rewrite
@@ -269,6 +276,16 @@ So `--fail-on value` fails only when a column is computed differently, and `--fa
 also when the rows change. Two runs fingerprinted by different Invaract releases fail on
 every level when their changes can't be told apart from the upgrade's.
 
+The exit status tells your pipeline what happened:
+
+| Exit status | Meaning |
+| --- | --- |
+| `0` | The comparison ran, and nothing as serious as `--fail-on` changed (always `0` without `--fail-on`). |
+| `1` | A change at least as serious as `--fail-on` was found. The report is printed as usual. |
+| `2` | The comparison couldn't run: a file can't be read, has no fingerprint, or the options are wrong. The reason is printed; see [Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2). |
+
+Treat `2` as a broken step, not as "changed": it means there was nothing to compare.
+
 The other options:
 
 | Option | What it does |
@@ -278,6 +295,89 @@ The other options:
 | `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
 
 Each file can be an events file, one event, or a fingerprint saved on its own.
+
+### Read the JSON report
+
+`--json` prints the same report as one JSON object, for a dashboard or a review bot. This is
+the real report for the runs above (some fields left out):
+
+```json
+{
+  "changed": true,
+  "severity": "column values changed",
+  "versions": { "before": 6, "after": 6 },
+  "levels": { "overall": true, "logic": true, "equivalent": true, "code": true, "configuration": false },
+  "columns": [
+    {
+      "column": "revenue",
+      "change": "its values are computed differently",
+      "renamedFrom": null,
+      "edits": [{ "where": "column revenue", "before": "orders.amount * 0.9", "after": "orders.amount * 0.95" }]
+    }
+  ],
+  "unchangedColumns": ["created", "order_id"],
+  "rows": [
+    {
+      "where": "filter > condition",
+      "before": "orders.status = <string>",
+      "after": "orders.status = <string> AND orders.amount > CAST(0 AS double)"
+    }
+  ],
+  "rewritten": false,
+  "functions": [
+    {
+      "function": "normalize_email (PythonUDF)",
+      "before": "python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94",
+      "after": "python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014",
+      "usedBy": ["email_norm"]
+    }
+  ],
+  "configuration": { "removed": [], "added": [] },
+  "datasets": [],
+  "upgrade": [],
+  "unplaced": [],
+  "unidentified": [],
+  "notes": []
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `changed` | `false` only when the two runs are the same. |
+| `severity` | The most serious kind of change, in words: `column values changed`, `rows changed`, `function code edited`, `column dependencies changed`, `configuration changed`, `datasets changed`, `rewritten, equivalent`, `unchanged`, or `incomparable` (two Invaract releases, and changes the upgrade can't explain). Act on this one field to sort or alert. |
+| `versions` | The fingerprint version of each run. |
+| `levels` | For each level of the fingerprint, whether it moved. |
+| `columns` | One entry per changed column: its name, the kind of change, the old name if it was renamed, and each edit's place, before and after. |
+| `unchangedColumns` | The columns compared and found the same. |
+| `rows` | The changes to which rows the job keeps, each with its place, before and after. |
+| `rewritten` | `true` when every change is a rewrite with the same meaning. |
+| `functions` | Each function whose code changed: its identity before and after, and the columns that call it. |
+| `configuration` | The settings that went away and the settings that came in. |
+| `datasets` | The changes to what the job reads and writes. |
+| `upgrade` | The changes the Invaract upgrade explains, when the versions differ. |
+| `unplaced` | The levels that moved where the record can't show the change. |
+| `unidentified` | The functions whose code couldn't be identified, so an edit inside them can't be seen. |
+| `notes` | Anything else the reader should know, such as a missing manifest. |
+
+A change's `before` and `after` are the same text the plain report prints, so they are for
+people to read. To decide something in code, use `severity`, `levels` and the names in
+`columns` and `functions`, not those strings.
+
+## When the two runs used different Invaract releases
+
+A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on
+both sides`). An Invaract release that learns to see more of a job can change the version
+and the fingerprints of jobs that didn't change. The report then separates the two: changes
+the upgrade explains are listed under "Changed by the Invaract upgrade, not by the job", and
+everything else under "What changed". When it can't tell the two apart, the verdict is
+`CHANGED (fingerprinted by two versions of Invaract)`, and `--fail-on` fails at every level.
+
+<Aside type="tip" title="After you upgrade Invaract">
+Make the first run on the new release your new baseline, and compare later runs with it.
+Compare across the upgrade only when you need to know what happened between those two runs.
+Don't change a job in the same release as an Invaract upgrade if you can avoid it: the
+comparison is clearest when only one of them changed.
+</Aside>
 
 ## Read the manifest yourself
 
@@ -579,14 +679,6 @@ here changed; the manifest does not show it".
   every run should read events a line at a time, and store each node once across runs,
   since most ids repeat from one run to the next.
 
-## When the two runs used different Invaract releases
-
-A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on
-both sides`). An Invaract release that learns to see more of a job can change the version
-and the fingerprints of jobs that didn't change. The report then separates the two: changes
-the upgrade explains are listed under "Changed by the Invaract upgrade, not by the job", and
-everything else under "What changed".
-
 ## Where to go next
 
 - [Fingerprint a Transformation](/guides/fingerprinting-transformations/) explains what a
@@ -595,3 +687,7 @@ everything else under "What changed".
   go.
 - [Reference → Configuration](/reference/configuration/) lists the setting's name on every
   engine.
+- [Reference → Dev commands](/reference/dev-commands/) sums up `./dev/fingerprint-diff`'s
+  options.
+- [Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2)
+  covers the comparison's error messages.

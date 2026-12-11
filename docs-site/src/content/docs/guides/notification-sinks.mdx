@@ -285,12 +285,14 @@ takes the same two settings in its own spelling: `--invaractJobId` and `--invara
 Beam Java, `--invaract_job_id` and `--invaract_job_attributes` on Beam Python, and `INVARACT_JOB_ID`
 and `INVARACT_JOB_ATTRIBUTES` for a Python job ([Configuration Settings](/reference/configuration/#reporting)).
 
-`fingerprints` on `ContractValidationEvent` is `null` unless you've opted into
-[semantic lineage fingerprinting](/guides/fingerprinting-transformations/) — a separate,
-opt-in feature that computes a deterministic hash of the transformation's actual business
-logic, published here alongside the PASS/FAIL verdict so a subscriber can track a
-transformation's fingerprint over time, not just whether it currently satisfies its
-contract's schema.
+`fingerprints` on `ContractValidationEvent` is `null` unless you've turned on
+[fingerprinting](/guides/fingerprinting-transformations/): hashes of what the transformation
+computes, published next to the verdict so a subscriber can tell whether a later run
+computes the same thing, not just whether it satisfies its contract. With
+`spark.invaract.fingerprintManifest` on, it also holds a `manifest`, from which
+`./dev/fingerprint-diff` says [what changed between two runs](/guides/finding-what-changed/);
+[Read the manifest yourself](/guides/finding-what-changed/#read-the-manifest-yourself) walks
+through one. Keep these events: an earlier run can't be fingerprinted after the fact.
 
 `dataQuality` is `[]` unless you've opted into [static data-quality
 verification](/guides/verifying-static-data-quality/) with a contract that declares field
