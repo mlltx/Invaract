@@ -401,40 +401,74 @@ guides say exactly what each IO needs.
 
 ## `./dev/fingerprint-diff` stops with exit status 2
 
-Exit status `2` means the comparison didn't run, and the line it printed says why. The
-messages you are most likely to see:
+Exit status `2` means nothing was compared. The message names the side (`BEFORE` or
+`AFTER`) and the file, says what is wrong, and what to do. The ones you are most likely to
+see:
 
 ```
-BEFORE: no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)
+BEFORE (nofp.jsonl): it holds 1 event, but none carries a fingerprint.
+  Fingerprinting was off for the run: set spark.invaract.fingerprintManifest=true and compare runs made after that.
+  (Beam pipelines and plain Python jobs publish no fingerprint.)
 ```
 
-The file has events, but none of them carries a fingerprint: the run had neither
-`spark.invaract.fingerprintManifest` nor `spark.invaract.computeFingerprint` on, or it ran on
-an engine that doesn't publish fingerprints (Beam, a plain Python job). Turn the manifest on
-and run the job again; an earlier run can't be fingerprinted after the fact.
+Turn the manifest on and run the job again; an earlier run can't be fingerprinted after the
+fact.
 
 ```
-BEFORE: no event containing 'orders_dialy' carries a fingerprint (is computeFingerprint or fingerprintManifest on?)
+BEFORE (events-v1.jsonl): none of its 1 event with a fingerprint contains 'orders_dialy'.
+  Their contracts: orders_daily@1.0.0.
+  --select looks for the text in an event's fields, such as its contract, its job or where it wrote.
 ```
 
-With `--select`, no event in the file has that text in any of its fields. Check the spelling
-against the file's events (their `contract` or where they wrote).
+`--select` matched nothing. The message lists the contracts the file's events were checked
+against, so you can see the spelling it expected.
 
 ```
-cannot read before.jsonl: before.jsonl
+BEFORE (notify.properties): it holds no JSON event.
+  Give the file a notification sink writes (one JSON event a line), one event, or a fingerprint saved on its own.
 ```
 
-The file isn't there, or can't be read. The path is taken from the directory you ran the
-command in.
+The file isn't an events file: here, the sink's configuration was given instead of the file
+it writes. The same check says which line it is when one line of an events file isn't JSON,
+and says when a file is empty or is a directory.
 
 ```
-expected two files, BEFORE and AFTER; got 1
---fail-on: unknown level 'big' (one of any, configuration, datasets, dependencies, function, rewrite, rows, value)
+BEFORE (runs/before.jsonl): there is no such file.
+  Looked for /home/user/runs/before.jsonl; a relative path starts from the directory you run the command in.
 ```
 
-The command line is wrong; the usage is printed after the message.
-[Find Out What Changed Between Two Runs](/guides/finding-what-changed/#use-it-in-ci) lists
-the options.
+A mistake in the command line says what was meant when it can tell, and how to see the
+options:
+
+```
+There is no option --jsno. Did you mean --json?
+Run fingerprint-diff --help to see the options.
+```
+
+```
+--fail-on doesn't know the level 'valeu'. Did you mean value?
+  The levels, least serious first: any, datasets, configuration, dependencies, function, rows, value.
+Run fingerprint-diff --help to see the options.
+```
+
+Before the comparison starts, `./dev/fingerprint-diff` itself checks that Java is installed
+and that `INVARACT_JAR`, when set, names a jar that contains the comparison, and says so
+when either isn't true.
+
+## `./dev/fingerprint-diff` prints a "Note"
+
+A note means the comparison ran, but may not be the one you meant. The report is still
+printed, and the exit status is as usual. Notes go to stderr, so `--json`'s output stays
+plain JSON.
+
+```
+Note: the AFTER run (2026-12-10 14:55:08 UTC) is older than the BEFORE run (2026-12-10 14:55:16 UTC).
+  The report reads BEFORE -> AFTER; if you meant the other order, swap the two files.
+```
+
+There are two other notes. One says when BEFORE and AFTER are the same file, so the report
+compares a run with itself. The other says when the two runs were checked against different
+contracts, which usually means a file shared by several jobs needs `--select` to pick one.
 
 ## Still stuck
 

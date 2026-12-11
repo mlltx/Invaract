@@ -3,8 +3,12 @@
 
 package com.invaract.verification
 
+import java.nio.charset.StandardCharsets.UTF_8
+import java.nio.file.Files
+
 import com.invaract.fingerprint.{LiteralPolicy, Severity, TransformationFingerprinter}
 import com.invaract.ir._
+import com.invaract.verification.FingerprintDiffCommand.{Arguments, Outcome}
 import com.invaract.verification.notification.{ContractValidationEvent, NotificationJson}
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -16,115 +20,273 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     NamedExpr("id", ColumnReference(ColumnRef("id", Some(q)))),
     NamedExpr("revenue", Arithmetic("*", List(ColumnReference(ColumnRef("amount", Some(q))), Literal(BigDecimal(rate), "decimal")))))))
 
-  private def event(rate: String, contract: String = "orders_daily@1.0.0", manifest: Boolean = true): String =
-    NotificationJson.toJson(ContractValidationEvent(contract, "PASSED", Nil, 1L, Map.empty, None,
+  private def event(rate: String, contract: String = "orders_daily@1.0.0", manifest: Boolean = true, at: Long = 1L): String =
+    NotificationJson.toJson(ContractValidationEvent(contract, "PASSED", Nil, at, Map.empty, None,
       Some(TransformationFingerprinter.fingerprint(job(rate), None, Some(Set("evalMode=LEGACY")), if (manifest) Some(LiteralPolicy.Numeric) else None))))
+
+  private def unfingerprinted(contract: String): String =
+    NotificationJson.toJson(ContractValidationEvent(contract, "PASSED", Nil, 1L, Map.empty))
 
   private def files(entries: (String, String)*): String => Either[String, String] = {
     val m = entries.toMap
-    p => m.get(p).toRight(s"cannot read $p")
+    p => m.get(p).toRight("there is no such file.")
   }
+
+  private def run(args: String*)(read: String => Either[String, String]): Outcome = FingerprintDiffCommand.run(args.toList, read)
 
   test("two event files: the report of the last fingerprinted event in each") {
     val before = Seq(event("0.8", "other@1"), event("0.9")).mkString("\n")
     val after = Seq(event("0.95"), """{"eventType":"WRITE"}""").mkString("\n")
-    val (text, status) = FingerprintDiffCommand.run(List("--title", "orders_daily", "before.jsonl", "after.jsonl"), files("before.jsonl" -> before, "after.jsonl" -> after))
-    assert(status == 0)
-    assert(text.startsWith("orders_daily: CHANGED - 1 column\n"))
-    assert(text.contains("orders.amount * 0.9\n        -> orders.amount * 0.95"))
+    val o = run("--title", "orders_daily", "before.jsonl", "after.jsonl")(files("before.jsonl" -> before, "after.jsonl" -> after))
+    assert(o.status == 0 && o.err == "", o)
+    assert(o.out.startsWith("orders_daily: CHANGED - 1 column\n"))
+    assert(o.out.contains("orders.amount * 0.9\n        -> orders.amount * 0.95"))
   }
 
   test("--select: the last event containing the text") {
     val before = Seq(event("0.9"), event("0.7", "other@1")).mkString("\n")
     val after = Seq(event("0.9"), event("0.5", "other@1")).mkString("\n")
-    val (same, _) = FingerprintDiffCommand.run(List("--select", "orders_daily", "b", "a"), files("b" -> before, "a" -> after))
-    assert(same.startsWith("orders_daily: UNCHANGED"), "the title is the selection")
-    val (other, _) = FingerprintDiffCommand.run(List("--select", "other@1", "b", "a"), files("b" -> before, "a" -> after))
-    assert(other.contains("orders.amount * 0.7"))
+    assert(run("--select", "orders_daily", "b", "a")(files("b" -> before, "a" -> after)).out.startsWith("orders_daily: UNCHANGED"),
+      "the title is the selection")
+    assert(run("--select", "other@1", "b", "a")(files("b" -> before, "a" -> after)).out.contains("orders.amount * 0.7"))
   }
 
   test("the title: --title, else the AFTER run's contract id, else --select's text, else 'the job'") {
     val fp = NotificationJson.anyToJson(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None).toMap)
     val read = files("b" -> event("0.9", "orders_daily@1.0.0"), "a" -> event("0.9", "orders_daily@2.0.0"), "v" -> event("0.9", "plain"),
       "e" -> event("0.9", ""), "fp" -> fp)
-    assert(FingerprintDiffCommand.run(List("b", "a"), read)._1.startsWith("orders_daily: UNCHANGED"))
-    assert(FingerprintDiffCommand.run(List("--title", "nightly", "b", "a"), read)._1.startsWith("nightly: UNCHANGED"))
-    assert(FingerprintDiffCommand.run(List("a", "v"), read)._1.startsWith("plain: "), "a contract without a version is its own id")
-    assert(FingerprintDiffCommand.run(List("a", "e"), read)._1.startsWith("the job: "), "an empty contract names nothing")
-    assert(FingerprintDiffCommand.run(List("b", "fp"), read)._1.startsWith("the job: "), "a bare fingerprint names no contract")
-    assert(FingerprintDiffCommand.run(List("--select", "0", "b", "fp"), read)._1.startsWith("0: "))
-    assert(FingerprintDiffCommand.runIn(event("0.9", "x@1"), Some("nothing-matches")).isLeft)
+    assert(run("b", "a")(read).out.startsWith("orders_daily: UNCHANGED"))
+    assert(run("--title", "nightly", "b", "a")(read).out.startsWith("nightly: UNCHANGED"))
+    assert(run("a", "v")(read).out.startsWith("plain: "), "a contract without a version is its own id")
+    assert(run("a", "e")(read).out.startsWith("the job: "), "an empty contract names nothing")
+    assert(run("b", "fp")(read).out.startsWith("the job: "), "a bare fingerprint names no contract")
+    assert(run("--select", "0", "b", "fp")(read).out.startsWith("0: "))
     assert(FingerprintDiffCommand.runIn(event("0.9", "x@1"), None).map(_.contract) == Right(Some("x")))
   }
 
   test("--select matches an event's own fields, never what its fingerprint's manifest mentions") {
     // "amount" is a column the manifest names; no field of the event holds it
     val read = files("b" -> event("0.9"), "a" -> event("0.95"))
-    val (text, status) = FingerprintDiffCommand.run(List("--select", "amount", "b", "a"), read)
-    assert(status == 2 && text == "BEFORE: no event containing 'amount' carries a fingerprint (is computeFingerprint or fingerprintManifest on?)", text)
-    assert(FingerprintDiffCommand.run(List("--select", "orders_daily@1", "b", "a"), read)._1.startsWith("orders_daily: CHANGED"))
+    val o = run("--select", "amount", "b", "a")(read)
+    assert(o.status == 2 && o.out == "")
+    assert(o.err ==
+      """BEFORE (b): none of its 1 event with a fingerprint contains 'amount'.
+        |  Their contracts: orders_daily@1.0.0.
+        |  --select looks for the text in an event's fields, such as its contract, its job or where it wrote.""".stripMargin, o.err)
+    assert(run("--select", "orders_daily@1", "b", "a")(read).out.startsWith("orders_daily: CHANGED"))
   }
 
-  test("a file is lines of events only when every line is one; a map is a fingerprint only with both its version and overall") {
-    assert(FingerprintDiffCommand.runIn(Seq(event("0.9"), "and then some text").mkString("\n"), None).isLeft, "not a file of events")
-    assert(FingerprintDiffCommand.runIn("""{"overall": {"value": "x"}}""", None) ==
-      Left("no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)"))
-    assert(FingerprintDiffCommand.runIn("""{"version": 6}""", None) ==
-      Left("no event carries a fingerprint (is computeFingerprint or fingerprintManifest on?)"))
+  test("a file of events with --select matching none: how many there are, and their contracts, five at most") {
+    def holding(n: Int) = (1 to n).map(i => event("0.9", s"c$i@1")).mkString("\n")
+    assert(FingerprintDiffCommand.runIn(holding(2), Some("zzz")) == Left(
+      """none of its 2 events with a fingerprint contains 'zzz'.
+        |  Their contracts: c1@1, c2@1.
+        |  --select looks for the text in an event's fields, such as its contract, its job or where it wrote.""".stripMargin))
+    assert(FingerprintDiffCommand.runIn(holding(5), Some("zzz")).left.exists(_.contains("Their contracts: c1@1, c2@1, c3@1, c4@1, c5@1.\n")))
+    assert(FingerprintDiffCommand.runIn(holding(7), Some("zzz")).left.exists(_.contains("Their contracts: c1@1, c2@1, c3@1, c4@1, c5@1 and 2 more.\n")))
+    val nameless = Seq(event("0.9", ""), event("0.9", "")).mkString("\n")
+    assert(FingerprintDiffCommand.runIn(nameless, Some("zzz")) == Left(
+      "none of its 2 events with a fingerprint contains 'zzz'.\n" +
+        "  --select looks for the text in an event's fields, such as its contract, its job or where it wrote."), "no contract to list")
+  }
+
+  test("a file that holds no run says what it holds instead") {
+    assert(FingerprintDiffCommand.runIn(" \n\n", None) == Left(
+      "the file is empty.\n  Check that the run finished, and that its notification sink writes to this file (sink.property.path)."))
+    assert(FingerprintDiffCommand.runIn("sink.enabled=true\nsink.class=x", None) == Left(
+      "it holds no JSON event.\n  Give the file a notification sink writes (one JSON event a line), one event, or a fingerprint saved on its own."))
+    assert(FingerprintDiffCommand.runIn(Seq(event("0.9"), "and then some text").mkString("\n"), None) == Left(
+      "line 2 isn't a JSON event: and then some text\n" +
+        "  In a file of events, every line must be one JSON event, as the file sink writes them."))
+    assert(FingerprintDiffCommand.runIn(Seq("starts with text", "x" * 100, event("0.9")).mkString("\n"), None)
+      .left.exists(_.startsWith("line 1 isn't a JSON event: starts with text\n")))
+    assert(FingerprintDiffCommand.runIn("x:\n  {y: 1}", None).left.exists(_.startsWith("it holds 1 event, but none carries a fingerprint.")),
+      "a file that reads as one document is that document, whatever its lines start with")
+    assert(FingerprintDiffCommand.runIn(Seq("plain text", "more text").mkString("\n"), None).left.exists(_.startsWith("it holds no JSON event.")),
+      "no line looks like an event: not a file of events at all")
+    assert(FingerprintDiffCommand.runIn(Seq("x", "{" + "y" * 100).mkString("\n"), None) == Left(
+      "line 1 isn't a JSON event: x\n  In a file of events, every line must be one JSON event, as the file sink writes them."))
+    assert(FingerprintDiffCommand.runIn(Seq("{" + "y" * 100, "x").mkString("\n"), None)
+      .left.exists(_.startsWith(s"line 2 isn't a JSON event: x\n")), "the first line that isn't one")
+    assert(FingerprintDiffCommand.runIn(Seq("{a", "b" * 70).mkString("\n"), None)
+      .left.exists(_.startsWith(s"line 2 isn't a JSON event: ${"b" * 60}\n")), "a long line is shortened")
+  }
+
+  test("events without a fingerprint: how many, and what to turn on") {
+    val explanation = ", but none carries a fingerprint.\n" +
+      "  Fingerprinting was off for the run: set spark.invaract.fingerprintManifest=true and compare runs made after that.\n" +
+      "  (Beam pipelines and plain Python jobs publish no fingerprint.)"
+    assert(FingerprintDiffCommand.runIn(unfingerprinted("x@1"), None) == Left("it holds 1 event" + explanation))
+    assert(FingerprintDiffCommand.runIn(Seq(unfingerprinted("x@1"), unfingerprinted("y@1")).mkString("\n"), None) ==
+      Left("it holds 2 events" + explanation))
+    assert(FingerprintDiffCommand.runIn("""{"overall": {"value": "x"}}""", None) == Left("it holds 1 event" + explanation),
+      "a map is a fingerprint only with both its version and overall")
+    assert(FingerprintDiffCommand.runIn("""{"version": 6}""", None) == Left("it holds 1 event" + explanation))
   }
 
   test("events are read last first, and the first that matches is the run: earlier lines need not even be events") {
-    val after = Seq("{not json at all", """{"eventType": "WRITE", "fingerprints": "nonsense"}""", event("0.95")).mkString("\n")
+    val after = Seq("""{"eventType": "WRITE", "fingerprints": "nonsense"}""", """{"fingerprints": null}""", event("0.95")).mkString("\n")
     assert(FingerprintDiffCommand.runIn(after, None).map(_.fingerprint.outputs.keySet) == Right(Set("id", "revenue")))
+    assert(FingerprintDiffCommand.runIn(Seq(event("0.9"), """{"fingerprints": null}""").mkString("\n"), None).isRight,
+      "an event whose fingerprints are null is skipped")
+  }
+
+  test("a run's time comes from its event; a fingerprint on its own has none") {
+    assert(FingerprintDiffCommand.runIn(event("0.9", at = 1796914508036L), None).map(_.timestamp) == Right(Some(1796914508036L)))
+    val fp = NotificationJson.anyToJson(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None).toMap)
+    assert(FingerprintDiffCommand.runIn(fp, None).map(_.timestamp) == Right(None))
+    val noTime = event("0.9").replace("\"timestamp\": 1,", "\"timestamp\": \"later\",")
+    assert(noTime != event("0.9"), "the replacement applies")
+    assert(FingerprintDiffCommand.runIn(noTime, None).map(_.timestamp) == Right(None), "a timestamp that is not a number")
   }
 
   test("one event, or a fingerprint on its own, is read too") {
     val fp = TransformationFingerprinter.fingerprint(job("0.9"), None, None, Some(LiteralPolicy.Numeric))
-    val (text, status) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9"), "a" -> NotificationJson.anyToJson(fp.toMap)))
-    assert(status == 0 && text.contains("CHANGED"), text)
-    assert(text.contains("configuration"), "only one side reports configuration")
+    val o = run("b", "a")(files("b" -> event("0.9"), "a" -> NotificationJson.anyToJson(fp.toMap)))
+    assert(o.status == 0 && o.out.contains("CHANGED"), o)
+    assert(o.out.contains("configuration"), "only one side reports configuration")
   }
 
   test("--fail-on: status 1 at that kind of change or a more serious one, 0 below it") {
     val read = files("b" -> event("0.9"), "a" -> event("0.95"), "same" -> event("0.9"))
-    assert(FingerprintDiffCommand.run(List("--fail-on", "value", "b", "a"), read)._2 == 1)
-    assert(FingerprintDiffCommand.run(List("--fail-on", "any", "b", "a"), read)._2 == 1)
-    assert(FingerprintDiffCommand.run(List("--fail-on", "any", "b", "same"), read)._2 == 0)
-    assert(FingerprintDiffCommand.run(List("b", "a"), read)._2 == 0, "no --fail-on: a report, never a failure")
+    assert(run("--fail-on", "value", "b", "a")(read).status == 1, "the level itself")
+    assert(run("--fail-on", "any", "b", "a")(read).status == 1)
+    assert(run("--fail-on", "any", "b", "same")(read).status == 0)
+    assert(run("b", "a")(read).status == 0, "no --fail-on: a report, never a failure")
     FingerprintDiffCommand.FailOn.values.foreach(level => assert(level.rank < Severity.Unchanged.rank))
   }
 
-  test("--json: the report as data") {
-    val (text, _) = FingerprintDiffCommand.run(List("--json", "b", "a"), files("b" -> event("0.9"), "a" -> event("0.95")))
-    assert(text.startsWith("{") && text.contains("\"severity\": \"column values changed\""), text)
+  test("--json: the report as data, on stdout only") {
+    val o = run("--json", "b", "a")(files("b" -> event("0.9", "x@1"), "a" -> event("0.95", "y@1")))
+    assert(o.out.startsWith("{") && o.out.contains("\"severity\": \"column values changed\""), o.out)
+    assert(!o.out.contains("Note:") && o.err.startsWith("Note: BEFORE was checked against"), "notes go to stderr")
   }
 
-  test("what cannot be read: status 2 and why") {
-    val (missing, s1) = FingerprintDiffCommand.run(List("b", "nope"), files("b" -> event("0.9")))
-    assert(s1 == 2 && missing.contains("cannot read nope"))
-    val (none, s2) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9"), "a" -> """{"eventType":"WRITE"}"""))
-    assert(s2 == 2 && none.startsWith("AFTER: no event carries a fingerprint"))
-    val (selected, _) = FingerprintDiffCommand.run(List("--select", "zzz", "b", "a"), files("b" -> event("0.9"), "a" -> event("0.9")))
-    assert(selected.startsWith("BEFORE: no event containing 'zzz' carries a fingerprint"))
-    val (broken, s3) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9"), "a" -> """{"fingerprints": {"version": 6}}"""))
-    assert(s3 == 2 && broken.contains("AFTER: the fingerprint has no overall"), broken)
+  test("a side that cannot be read: status 2, which side, which file and why") {
+    val missing = run("b", "nope")(files("b" -> event("0.9")))
+    assert(missing == Outcome("", "AFTER (nope): there is no such file.", 2))
+    val none = run("b", "a")(files("b" -> event("0.9"), "a" -> """{"eventType":"WRITE"}"""))
+    assert(none.status == 2 && none.err.startsWith("AFTER (a): it holds 1 event, but none carries a fingerprint."))
+    val first = run("b", "a")(files())
+    assert(first.err == "BEFORE (b): there is no such file.", "BEFORE is read first")
+    val broken = run("b", "a")(files("b" -> event("0.9"), "a" -> """{"fingerprints": {"version": 6}}"""))
+    assert(broken == Outcome("", "AFTER (a): its fingerprint is incomplete: the fingerprint has no overall.\n" +
+      "  The file may have been cut short or edited; compare a file as the run wrote it.", 2))
+  }
+
+  test("reading a file: its text, or what is wrong and where it was looked for") {
+    val dir = Files.createTempDirectory("fingerprint-diff")
+    val file = dir.resolve("events.jsonl")
+    Files.write(file, "{\"a\": \"é\"}".getBytes(UTF_8))
+    assert(FingerprintDiffCommand.readFile(file.toString) == Right("{\"a\": \"é\"}"))
+    val absent = dir.resolve("sub/../missing.jsonl")
+    assert(FingerprintDiffCommand.readFile(absent.toString) == Left(
+      s"there is no such file.\n  Looked for ${dir.resolve("missing.jsonl")}; a relative path starts from the directory you run the command in."))
+    assert(FingerprintDiffCommand.readFile(dir.toString) == Left(
+      "it is a directory.\n  Give the events file in it: the file your notification sink's sink.property.path names."))
+    val real = run(file.toString, file.toString)(FingerprintDiffCommand.readFile)
+    assert(real.status == 2 && real.err.startsWith(s"BEFORE ($file): it holds 1 event"), "run reads files with readFile by default")
+  }
+
+  test("notes: a comparison that ran but may not be the one meant") {
+    def r(contract: Option[String], at: Option[Long]) =
+      FingerprintDiffCommand.Run(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None), contract, at)
+    val args = Arguments("b", "a", None, json = false, None, None)
+    assert(FingerprintDiffCommand.notes(args, r(Some("x"), Some(1L)), r(Some("x"), Some(2L))) == Nil, "nothing to note")
+    assert(FingerprintDiffCommand.notes(args.copy(after = "b"), r(None, None), r(None, None)) ==
+      List("Note: BEFORE and AFTER are the same file, so this compares a run with itself."))
+    assert(FingerprintDiffCommand.notes(args, r(Some("orders"), None), r(Some("customers"), None)) == List(
+      "Note: BEFORE was checked against the contract 'orders' and AFTER against 'customers'. Are these runs of the same job?\n" +
+        "  If a file holds several jobs' events, --select picks one job's."))
+    assert(FingerprintDiffCommand.notes(args, r(Some("orders"), None), r(None, None)) == Nil, "only one side names a contract")
+    assert(FingerprintDiffCommand.notes(args, r(None, None), r(Some("orders"), None)) == Nil)
+    assert(FingerprintDiffCommand.notes(args, r(None, Some(1796914508036L)), r(None, Some(1796910908036L))) == List(
+      "Note: the AFTER run (2026-12-10 13:55:08 UTC) is older than the BEFORE run (2026-12-10 14:55:08 UTC).\n" +
+        "  The report reads BEFORE -> AFTER; if you meant the other order, swap the two files."))
+    assert(FingerprintDiffCommand.notes(args, r(None, Some(5L)), r(None, Some(4L))).size == 1, "a millisecond earlier")
+    assert(FingerprintDiffCommand.notes(args, r(None, Some(5L)), r(None, Some(5L))) == Nil, "at the same time")
+    assert(FingerprintDiffCommand.notes(args, r(None, Some(5L)), r(None, None)) == Nil, "only one side says when")
+    assert(FingerprintDiffCommand.notes(args, r(None, None), r(None, Some(5L))) == Nil)
+    val all = FingerprintDiffCommand.notes(args.copy(after = "b"), r(Some("x"), Some(2L)), r(Some("y"), Some(1L)))
+    assert(all.map(_.take(14)) == List("Note: BEFORE a", "Note: BEFORE w", "Note: the AFTE"), "every note, in order")
+  }
+
+  test("a run prints its notes on stderr, the report on stdout") {
+    val o = run("b", "a")(files("b" -> event("0.9", at = 9L), "a" -> event("0.95", at = 3L)))
+    assert(o.status == 0 && o.out.startsWith("orders_daily: CHANGED"))
+    assert(o.err.startsWith("Note: the AFTER run (1970-01-01 00:00:00 UTC) is older"), o.err)
+    assert(run("b", "b")(files("b" -> event("0.9"))).err == "Note: BEFORE and AFTER are the same file, so this compares a run with itself.")
   }
 
   test("arguments: options anywhere, two files, nothing unknown") {
     assert(FingerprintDiffCommand.parse(List("a", "--json", "b")).map(_.json) == Right(true))
-    assert(FingerprintDiffCommand.parse(List("a")).left.exists(_.contains("got 1")))
-    assert(FingerprintDiffCommand.parse(List("a", "b", "c")).left.exists(_.contains("got 3")))
-    assert(FingerprintDiffCommand.parse(List("--frobnicate", "a", "b")).left.exists(_.contains("unknown option --frobnicate")))
-    assert(FingerprintDiffCommand.parse(List("--fail-on", "sometimes", "a", "b")).left.exists(_.contains("unknown level 'sometimes'")))
+    assert(FingerprintDiffCommand.parse(List("a", "b")).map(_.json) == Right(false))
     assert(FingerprintDiffCommand.parse(List("--fail-on", "ROWS", "a", "b")).map(_.failOn) == Right(Some(Severity.RowsChanged)))
-    assert(FingerprintDiffCommand.parse(List("a", "b")).map(_.title) == Right(None))
-    val (usage, status) = FingerprintDiffCommand.run(List("a"), _ => Right(""))
-    assert(status == 2 && usage.contains("usage: fingerprint-diff"))
+    assert(FingerprintDiffCommand.parse(List("a", "b")) == Right(Arguments("a", "b", None, json = false, None, None)))
+    assert(FingerprintDiffCommand.parse(List("--select", "x", "--title", "t", "a", "b")) ==
+      Right(Arguments("a", "b", Some("x"), json = false, None, Some("t"))))
+    assert(FingerprintDiffCommand.parse(List("-", "b")).map(_.before) == Right("-"), "a lone dash is a file's name")
+    assert(FingerprintDiffCommand.parse(List("a")) == Left("Give two files to compare, BEFORE and AFTER; only one was given: a"))
+    assert(FingerprintDiffCommand.parse(List("a", "b", "c")) == Left(
+      "Give two files to compare, BEFORE and AFTER; 3 were given: a, b, c\n  A value with spaces, such as a --title, needs quotes."))
+    assert(FingerprintDiffCommand.parse(Nil) == Left(""), "no arguments: the usage")
+  }
+
+  test("arguments: a mistake says what is wrong, and suggests what was probably meant") {
+    assert(FingerprintDiffCommand.parse(List("--jsno", "a", "b")) == Left("There is no option --jsno. Did you mean --json?"))
+    assert(FingerprintDiffCommand.parse(List("--frobnicate", "a", "b")) == Left("There is no option --frobnicate."))
+    assert(FingerprintDiffCommand.parse(List("-x", "a", "b")) == Left("There is no option -x."))
+    assert(FingerprintDiffCommand.parse(List("--fail-on", "valeu", "a", "b")) == Left(
+      "--fail-on doesn't know the level 'valeu'. Did you mean value?\n" +
+        "  The levels, least serious first: any, datasets, configuration, dependencies, function, rows, value."))
+    assert(FingerprintDiffCommand.parse(List("--fail-on", "big", "a", "b")).left.exists(_.startsWith("--fail-on doesn't know the level 'big'.\n")))
+    assert(FingerprintDiffCommand.parse(List("a", "b", "--select")) == Left("--select needs the text to look for, as in: --select orders_daily"))
+    assert(FingerprintDiffCommand.parse(List("--select", "--json", "a", "b")).left.exists(_.startsWith("--select needs")),
+      "an option is not the text")
+    assert(FingerprintDiffCommand.parse(List("a", "b", "--title")) == Left("--title needs the report's name, as in: --title nightly"))
+    assert(FingerprintDiffCommand.parse(List("--title", "--json", "a", "b")).left.exists(_.startsWith("--title needs")))
+    assert(FingerprintDiffCommand.parse(List("a", "b", "--fail-on")) == Left(
+      "--fail-on needs a level, as in: --fail-on rows\n" +
+        "  The levels, least serious first: any, datasets, configuration, dependencies, function, rows, value."))
+    assert(FingerprintDiffCommand.parse(List("--fail-on", "--json", "a", "b")).left.exists(_.startsWith("--fail-on needs")))
+  }
+
+  test("the usage: --help prints it on stdout with status 0; no arguments, on stderr with 2; a mistake points to it") {
+    val help = run("--help")(files())
+    assert(help.status == 0 && help.out == FingerprintDiffCommand.Usage && help.err == "")
+    assert(run("a", "-h")(files()) == help)
+    assert(FingerprintDiffCommand.Usage.contains("usage: fingerprint-diff [options] BEFORE AFTER"))
+    assert(run()(files()) == Outcome("", FingerprintDiffCommand.Usage, 2))
+    assert(run("--json")(files()) == Outcome("", FingerprintDiffCommand.Usage, 2), "options, but no files: the usage, as a mistake")
+    assert(run("a")(files()) == Outcome("", "Give two files to compare, BEFORE and AFTER; only one was given: a\n" +
+      "Run fingerprint-diff --help to see the options.", 2))
+  }
+
+  test("suggestions: the closest candidate, one edit from a short word and two from a longer one") {
+    assert(FingerprintDiffCommand.distance("kitten", "sitting") == 3)
+    assert(FingerprintDiffCommand.distance("", "abc") == 3)
+    assert(FingerprintDiffCommand.distance("abc", "") == 3)
+    assert(FingerprintDiffCommand.distance("rows", "rows") == 0)
+    assert(FingerprintDiffCommand.distance("rows", "rowz") == 1)
+    assert(FingerprintDiffCommand.distance("rows", "rowss") == 1)
+    assert(FingerprintDiffCommand.distance("rows", "ros") == 1)
+    assert(FingerprintDiffCommand.distance("rows", "orws") == 2)
+    assert(FingerprintDiffCommand.distance("ab", "ba") == 2)
+    val levels = List("any", "rows", "value")
+    assert(FingerprintDiffCommand.closest("anx", levels) == Some("any"), "one edit from a three-letter word")
+    assert(FingerprintDiffCommand.closest("axx", levels) == None, "two edits from a three-letter word are another word")
+    assert(FingerprintDiffCommand.closest("rxxs", levels) == Some("rows"), "two edits from a four-letter word")
+    assert(FingerprintDiffCommand.closest("rxxx", levels) == None)
+    assert(FingerprintDiffCommand.closest("VALUE", levels) == Some("value"), "case doesn't count")
+    assert(FingerprintDiffCommand.closest("ay", List("ab")) == Some("ab"), "one edit from a two-letter word")
+    assert(FingerprintDiffCommand.closest("xy", List("ab")) == None, "two edits from a two-letter word are another word")
+    assert(FingerprintDiffCommand.closest("abcd", List("abcx", "abcy", "abxx")) == Some("abcx"), "the first of the closest")
+    assert(FingerprintDiffCommand.closest("abxx", List("abyy", "abxy")) == Some("abxy"), "the closest, not the first")
   }
 
   test("an event without a manifest: which columns changed, and a note that says how to see where") {
-    val (text, _) = FingerprintDiffCommand.run(List("b", "a"), files("b" -> event("0.9", manifest = false), "a" -> event("0.95", manifest = false)))
-    assert(text.contains("Column revenue: its values are computed differently"))
-    assert(text.contains("without a manifest (spark.invaract.fingerprintManifest)"))
+    val o = run("b", "a")(files("b" -> event("0.9", manifest = false), "a" -> event("0.95", manifest = false)))
+    assert(o.out.contains("Column revenue: its values are computed differently"))
+    assert(o.out.contains("without a manifest (spark.invaract.fingerprintManifest)"))
   }
 }

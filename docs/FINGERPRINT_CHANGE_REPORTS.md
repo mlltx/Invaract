@@ -304,8 +304,16 @@ Where the build follows the plan, the plan above is the description. Where it do
   than `fingerprint`: reading events needs the event JSON and YAML readers that live there.
   `dev/fingerprint-diff` runs it with plain Java from `verification-core`'s jar, or any jar that bundles
   it (`INVARACT_JAR`, such as `spark-adapter`'s); it needs no Spark. Without `--fail-on` it only
-  reports (status 0); `--fail-on LEVEL` exits 1 at that severity or a more serious one; 2 when a file
-  cannot be read. Its title is the contract the AFTER run was checked against.
+  reports (status 0); `--fail-on LEVEL` exits 1 at that severity or a more serious one; 2 when there is
+  nothing to compare (a file that cannot be read or holds no fingerprint, wrong arguments). Its title is
+  the contract the AFTER run was checked against.
+- **Its messages say what to do.** Each failure names the side and the file, what it holds instead of a
+  run (nothing, no JSON, which line isn't an event, events without a fingerprint, which contracts
+  `--select` could have matched) and the fix; a mistyped option or level gets a "did you mean". A
+  comparison that runs but looks unintended (one file twice, two contracts, AFTER older than BEFORE)
+  prints a `Note:` on stderr, so `--json` stays plain JSON. The why is only worked out on failure, so a
+  successful run still reads an events file last line first and stops at the first match.
+  `dev/fingerprint-diff` checks Java and `INVARACT_JAR` itself, in the same style.
 - **Readable reports.** A column is named after its dataset without a file's format suffix
   (`orders.amount` for `/data/orders.csv`); keys whose order means nothing (grouping, partitioning)
   print alphabetically; an expression with more than one changed part is reported whole (`a AND b ->

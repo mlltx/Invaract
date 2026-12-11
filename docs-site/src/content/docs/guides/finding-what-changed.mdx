@@ -282,9 +282,14 @@ The exit status tells your pipeline what happened:
 | --- | --- |
 | `0` | The comparison ran, and nothing as serious as `--fail-on` changed (always `0` without `--fail-on`). |
 | `1` | A change at least as serious as `--fail-on` was found. The report is printed as usual. |
-| `2` | The comparison couldn't run: a file can't be read, has no fingerprint, or the options are wrong. The reason is printed; see [Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2). |
+| `2` | The comparison couldn't run: a file can't be read, has no fingerprint, or the options are wrong. |
 
-Treat `2` as a broken step, not as "changed": it means there was nothing to compare.
+Treat `2` as a broken step, not as "changed": it means there was nothing to compare. Its
+message names the file and says what to do; see
+[Troubleshooting](/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2).
+
+When the comparison runs but looks like a mistake, such as the two files given in the wrong
+order or runs of two different contracts, it prints a `Note:` on stderr and carries on.
 
 The other options:
 
@@ -293,6 +298,7 @@ The other options:
 | `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains `TEXT`, instead of the file's last event. |
 | `--json` | Print the report as JSON, for a dashboard or a review bot. |
 | `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
+| `--help` | Print the options and exit statuses. |
 
 Each file can be an events file, one event, or a fingerprint saved on its own.
 
