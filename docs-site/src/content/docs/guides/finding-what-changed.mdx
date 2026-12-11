@@ -279,6 +279,306 @@ The other options:
 
 Each file can be an events file, one event, or a fingerprint saved on its own.
 
+## Read the manifest yourself
+
+You don't need this section to use `./dev/fingerprint-diff`; it reads the manifest for you.
+It is for teams building their own tooling on top of the events, such as a dashboard of what
+changed overnight, a review bot that comments on a pull request, or a store of past runs.
+
+By the end of it you will be able to:
+
+- find any column's expression in a manifest and read it;
+- tell whether two runs computed a column the same way without reading a single node;
+- recognise a value the literal policy hides, and know that it still shows up when it changes.
+
+### The idea in one paragraph
+
+A manifest is a tree of everything the job computes, broken into small nodes: an operator, a
+column reference, a number, a filter. Every node is named by a hash of its own content and
+everything under it. That one rule does most of the work: **two nodes with the same name are
+identical all the way down**, so you can compare two runs by comparing names, and only open
+the nodes whose names differ.
+
+### Where the manifest is
+
+Each validation event holds it under `fingerprints.manifest`, next to the fingerprint's
+hashes. It has five fields:
+
+| Field | What it holds |
+| --- | --- |
+| `version` | The fingerprint version that built it (`6`). Compare manifests of the same version only. |
+| `literals` | The literal policy: `numeric`, `all` or `hidden`. |
+| `sources` | The datasets the job reads, by the position it reads them in: `{"src0": "file:/…/orders.csv"}`. |
+| `roots` | Where each part of the fingerprint starts: `logic`, `overall`, `code`, `configuration`, `equivalent`, one `input/…` per read, and four per output column (`output/<column>/expression`, `/lineage`, `/combined`, `/code`). |
+| `nodes` | Every node, once, keyed by its id. |
+
+These are the real roots of the `orders_daily` job's first run (trimmed):
+
+```json
+"roots": {
+  "overall": "506556f94866e088",
+  "logic": "00a7733357751e0b",
+  "output/revenue/expression": "7ebc1d1034a62f2c",
+  "output/revenue/combined": "66795ea11f71d965",
+  "output/revenue/code": "66795ea11f71d965",
+  "...": "..."
+}
+```
+
+### Node ids
+
+An id is the first 16 hexadecimal digits of the node's SHA-256 hash, which is worked out from
+the node's own content and its children's hashes. Three things follow from that:
+
+- **The same id means the same subtree.** Nothing below two equal ids can differ.
+- **A shared part is stored once.** A column several outputs read appears in `nodes` once,
+  however many places point to it.
+- **A root is the start of the published hash.** `overall` above is `506556f94866e088`, and
+  the event's `fingerprints.overall.value` is `506556f94866e088079135f5…`.
+
+### The three shapes of node
+
+| Shape | Example | Meaning |
+| --- | --- | --- |
+| A tag with children | `{"t": "Arithmetic", "c": ["602a…", "3353…", "cc7b…"]}` | `t` says what the node is; `c` lists its children's ids, in order. |
+| A leaf | `{"v": "amount"}` | A name, an operator, a type, a value. `v` is its text. |
+| A hidden value | `{"t": "String", "c": []}` | A value the literal policy keeps out of the event: its kind, and nothing below it. |
+
+What each child of a tag means depends on the tag. The ones you will meet most:
+
+| Tag | Its children, in order |
+| --- | --- |
+| `Arithmetic` | the operator, then each operand |
+| `Comparison` | the operator, the left side, the right side |
+| `BooleanExpr` | the operator (`AND`, `OR`, `NOT`), then each operand |
+| `ColumnReference` | the column (a `ColumnRef`) |
+| `ColumnRef` | its name, then its dataset (an `Option`: the position in `sources`, or empty) |
+| `Literal` | the value, then its type |
+| `Function` | its name, then each argument |
+| `UDF` | its name, its arguments, its `Code` (the identity of the function's code) |
+| `Cast` | the value, then the type it is cast to |
+| `Filter` | its input, then its condition |
+| `Join` | the left input, the right input, the join type, the condition |
+| `Project` | its input, then each column (a `NamedExpr`: a name and a value) |
+| `Aggregate` | its input, the grouping keys, then each column |
+| `Write` | the dataset, its input, the format, the save mode, the catalog |
+| `Combined` | a column's expression, then its lineage |
+
+The complete list ships with Invaract as `TagSchema` in the `fingerprint` module, which is
+also how the report names places (`filter > condition`).
+
+### Worked example: read a column
+
+The job computes `revenue` as `amount * 0.9`. Here is how to get that back from the
+manifest.
+
+<Steps>
+
+1. **Find the column's root.** `roots["output/revenue/expression"]` is `7ebc1d1034a62f2c`.
+
+2. **Look the node up in `nodes`.** It is a tag with three children:
+
+   ```json
+   "7ebc1d1034a62f2c": { "t": "Arithmetic", "c": ["602a35cdf83a968b", "33535413c2abc085", "cc7bd7560b78cc63"] }
+   ```
+
+   From the table, an `Arithmetic`'s first child is the operator and the rest are operands.
+
+3. **Read the operator.** `602a35cdf83a968b` is a leaf: `{"v": "*"}`.
+
+4. **Read the first operand: a column.**
+
+   ```json
+   "33535413c2abc085": { "t": "ColumnReference", "c": ["92daddda65dd54b4"] },
+   "92daddda65dd54b4": { "t": "ColumnRef", "c": ["44c0f00e6b06f807", "bf4455db10b8ac60"] },
+   "44c0f00e6b06f807": { "v": "amount" },
+   "bf4455db10b8ac60": { "t": "Option", "c": ["7d8317adb0ae793c"] },
+   "7d8317adb0ae793c": { "v": "src0" }
+   ```
+
+   The column is `amount`, read from `src0`, which `sources` says is `orders.csv`: so
+   `orders.amount`.
+
+5. **Read the second operand: a number.**
+
+   ```json
+   "cc7bd7560b78cc63": { "t": "Literal", "c": ["2d7a158333325067", "d32a6266098c8fd4"] },
+   "2d7a158333325067": { "t": "Double", "c": ["9a693c11a90fb5a8"] },
+   "9a693c11a90fb5a8": { "v": "4606281698874543309" },
+   "d32a6266098c8fd4": { "v": "double" }
+   ```
+
+   A `double` is stored exactly, as the 64 bits of the number written as an integer, so no
+   rounding can hide a change. `4606281698874543309` is `0.9`:
+
+   ```python
+   >>> import struct
+   >>> struct.unpack(">d", struct.pack(">q", 4606281698874543309))[0]
+   0.9
+   ```
+
+6. **Put it together:** `orders.amount * 0.9`, which is how the report prints it.
+
+</Steps>
+
+### A value the policy hides
+
+Under the default policy, `numeric`, the filter's string `'complete'` is not published. Its
+node is still there, as a kind with nothing below it:
+
+```json
+"899f013067cdb942": { "t": "Literal", "c": ["bd0a7cac52ba7880", "0c2574744fcdae9e"] },
+"bd0a7cac52ba7880": { "t": "String", "c": [] },
+"0c2574744fcdae9e": { "v": "string" }
+```
+
+The id `bd0a7cac52ba7880` is still the hash of the real text. In the run where the filter
+said `'shipped'` instead, the same node is `{"t": "String", "c": []}` too, but its id is
+`dfdfc5c96a891fe1`. The text is hidden; the change is not. The type leaf `0c2574744fcdae9e`
+is the same node in both runs, because both literals are strings.
+
+### Try it: print a column
+
+This script prints any column's expression as a tree, one node per line. Save it as
+`show_column.py` and give it an events file and a column name:
+
+```python
+import json
+import sys
+
+def manifest_of(path):
+    """The manifest of the last event in an events file that carries one."""
+    for line in reversed(open(path).read().splitlines()):
+        event = json.loads(line)
+        manifest = (event.get("fingerprints") or {}).get("manifest")
+        if manifest:
+            return manifest
+
+def show(manifest, node_id, depth=0):
+    """Print a node and everything under it, one node a line."""
+    node = manifest["nodes"][node_id]
+    label = node["t"] if "t" in node else json.dumps(node.get("v"))
+    print("  " * depth + label)
+    for child in node.get("c", []):
+        show(manifest, child, depth + 1)
+
+path, column = sys.argv[1], sys.argv[2]
+manifest = manifest_of(path)
+show(manifest, manifest["roots"][f"output/{column}/expression"])
+```
+
+```
+$ python3 show_column.py before.jsonl revenue
+Arithmetic
+  "*"
+  ColumnReference
+    ColumnRef
+      "amount"
+      Option
+        "src0"
+  Literal
+    Double
+      "4606281698874543309"
+    "double"
+```
+
+On the second run's events, everything is the same except the number, which is
+`4606732058837280358` (`0.95`).
+
+### Try it: which columns changed?
+
+Because equal ids mean equal subtrees, you can tell which columns changed by comparing two
+runs' roots, without opening a single node:
+
+```python
+import json
+import sys
+
+def manifest_of(path):
+    for line in reversed(open(path).read().splitlines()):
+        event = json.loads(line)
+        manifest = (event.get("fingerprints") or {}).get("manifest")
+        if manifest:
+            return manifest
+
+before, after = manifest_of(sys.argv[1]), manifest_of(sys.argv[2])
+for root, before_id in sorted(before["roots"].items()):
+    if root.startswith("output/") and root.endswith(("/combined", "/code")):
+        after_id = after["roots"].get(root)
+        print(f"{root:35} {'same' if after_id == before_id else 'CHANGED'}")
+```
+
+```
+$ python3 changed_columns.py before.jsonl after.jsonl
+output/created/code                 same
+output/created/combined             same
+output/email_norm/code              CHANGED
+output/email_norm/combined          same
+output/order_id/code                same
+output/order_id/combined            same
+output/revenue/code                 CHANGED
+output/revenue/combined             CHANGED
+```
+
+This is the report from [What the report looks like](#what-the-report-looks-like), seen
+from the inside. `revenue`'s `combined` moved, so its computation changed. `email_norm`'s
+`code` moved but its `combined` did not, so only the code of a function it calls changed.
+`./dev/fingerprint-diff` starts the same way, then walks down from each changed root,
+opening only the nodes whose ids differ, until it reaches the smallest change.
+
+### Check your understanding
+
+<details>
+<summary>1. Two runs have the same `logic` root but different `overall` roots. What changed?</summary>
+
+The job's code is the same, but the datasets it reads or writes are not: the same job
+pointed at another environment, or at another day's partition. `logic` names a dataset by
+its place among the job's reads, `overall` by its location.
+</details>
+
+<details>
+<summary>2. In the example, `output/revenue/code` and `output/revenue/combined` have the same id. Why?</summary>
+
+`revenue` calls no function, so there is no code to fold in: its `code` tree is its
+`combined` tree. For `email_norm`, which calls `normalize_email`, the two differ.
+</details>
+
+<details>
+<summary>3. The changed-columns script says every column is `same`, but the report says the rows changed. Is the script wrong?</summary>
+
+No. A filter decides which rows there are, not how a column is computed, so it is in `logic`,
+not in any column's root. Compare `roots["logic"]` too: in the runs where the filter changed,
+it moved from `00a7733357751e0b` to `ad92eb839a24a669` while `revenue`'s `combined` stayed
+`66795ea11f71d965`.
+</details>
+
+<details>
+<summary>4. Both runs show `{"t": "String", "c": []}` at the same place, under parents with different ids. What happened?</summary>
+
+A string value the policy hides changed. The text isn't published, but its id is still the
+hash of the real value, so the ids differ. `./dev/fingerprint-diff` reports it as "a value
+here changed; the manifest does not show it".
+</details>
+
+### Things to keep in mind
+
+- **Compare manifests of the same `version` only.** A newer Invaract can fingerprint the same
+  job differently; `./dev/fingerprint-diff` sorts out what an upgrade explains, a plain id
+  comparison can't.
+- **`src0` is a position, not a dataset.** Two runs can read different datasets at the same
+  position. Look at `sources` (or the `input/…` roots) before you assume a column reads the
+  same data.
+- **Some children are in hash order, not the order written.** The keys of a grouping or a
+  partitioning, and a few other lists whose order means nothing, are sorted by id, so the
+  same keys in another order give the same id.
+- **Walk the nodes, don't parse the report's text.** The report is for people, and its wording
+  can change between releases; the manifest's shape is fixed by the
+  [event's JSON Schema](/guides/notification-sinks/#validate-events-and-build-an-endpoint-to-receive-them).
+- **Wide tables make big manifests.** About 2.5 MB of event for a thousand-column job. The
+  scripts above read a whole file at once, which is fine for a few runs; a tool that keeps
+  every run should read events a line at a time, and store each node once across runs,
+  since most ids repeat from one run to the next.
+
 ## When the two runs used different Invaract releases
 
 A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on

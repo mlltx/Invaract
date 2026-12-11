@@ -78,7 +78,9 @@ against, so keep those events.
 
 With `fingerprintManifest` on, `fingerprints` also holds a `manifest`: every expression the
 hashes were computed from, each stored once and named by its hash. It is what
-`./dev/fingerprint-diff` reads; you don't need to read it yourself. Its shape is in the
+`./dev/fingerprint-diff` reads; you don't need to read it yourself. If you are building your
+own tooling on it, [Read the manifest yourself](/guides/finding-what-changed/#read-the-manifest-yourself)
+walks through a real one, and its shape is in the
 [event's JSON Schema](/guides/notification-sinks/#validate-events-and-build-an-endpoint-to-receive-them).
 
 **In a rejected write's error message.** When a write is refused, the message ends with the
