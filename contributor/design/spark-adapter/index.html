@@ -3599,7 +3599,12 @@ RDD’s scanned directories) moved to a trait, <code dir="auto">RelationLocation
 <code dir="auto">SparkPlanAdapter</code> extends, so every caller still names them through
 <code dir="auto">SparkPlanAdapter</code>. That trait is shard-11 (29 mutants), <code dir="auto">SparkPlanAdapter</code>
 stays shard-4 (97 mutants), shard-4 runs three test runners, and the limit
-is 345 minutes. The bar is unchanged: each shard’s run is held to build.sbt’s
+is 345 minutes. <code dir="auto">CodeIdentity.scala</code> followed the same way: added to shard-8,
+a pull request changing it reached 145 of its 152 mutants at 345 minutes
+(about 2.4 minutes a mutant at two runners: its tests read real classes and
+run Spark jobs), so it is shard-12 on its own, with three runners. On that
+same run shard-4 finished in 342 of its 345 minutes, so it is the next to
+watch. The bar is unchanged: each shard’s run is held to build.sbt’s
 70% break threshold, as the separate job was by its CLI override.
 <code dir="auto">--concurrency</code> is 2 elsewhere: 4 test runners lost runners to memory
 exhaustion (see the memory note on the job); three use about 9 GB of 16.</p>
