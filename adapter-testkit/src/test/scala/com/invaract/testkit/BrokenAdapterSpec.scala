@@ -7,6 +7,7 @@ import com.invaract.contract.{Contract, LogicalType}
 import com.invaract.ir.{Aggregate, CatalogIdentity, ColumnRef, ColumnReference, Comparison, DatasetRef, Filter, Function, Join, JoinType, Literal, NamedExpr, Plan, Project, Read, Union, UnknownPlan, Write}
 import com.invaract.verification.{CheckedWrite, InvaractConf, VerificationOptions, ViolationType}
 
+import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
 /** Proves the kit can fail: a scenario that no broken adapter can make diverge says nothing about a real one.
@@ -17,10 +18,19 @@ import org.scalatest.funsuite.AnyFunSuite
   * them, and fails if a scenario is not the target of any variant (or explicitly exempt, with the reason), so a
   * scenario added later has to come with the mistake it is there to catch.
   */
-class BrokenAdapterSpec extends AnyFunSuite {
+class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
 
-  // the reference adapter ends its runs before `attached` returns: a short wait is only spent on the one that never does
-  OpenLineageConformance.WaitMs = 3000L
+  // the reference adapter ends its runs before `attached` returns: a short wait is only spent on the one that never does.
+  // Only while this suite runs: every suite shares the forked JVM, and a suite after this one (ConformanceKitSpec's
+  // reference runs) judged with three seconds instead of thirty fails on a slow machine whose terminal event is late.
+  private var fullWaitMs = OpenLineageConformance.WaitMs
+
+  override protected def beforeAll(): Unit = {
+    fullWaitMs = OpenLineageConformance.WaitMs
+    OpenLineageConformance.WaitMs = 3000L
+  }
+
+  override protected def afterAll(): Unit = OpenLineageConformance.WaitMs = fullWaitMs
 
   /** The reference adapter with one thing wrong: a plan rewrite, a change to what is handed to the pipeline, or a
     * change to what is reported back. */
