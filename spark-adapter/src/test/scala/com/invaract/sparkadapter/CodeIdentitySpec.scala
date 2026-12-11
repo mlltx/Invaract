@@ -485,4 +485,65 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(CodeIdentity.ofJvmFunction(new CodeIdentitySneaky).isDefined)
     assert(CodeIdentitySneaky.calls == 0)
   }
+
+  test("composed functions past MaxNesting are unidentified by the bound itself, well before a stack overflow would") {
+    def composed(n: Int): Int => Int = (1 to n).foldLeft((x: Int) => x)((g, i) => g.andThen(_ + i))
+    assert(CodeIdentity.ofJvmFunction(composed(200)).isEmpty)
+  }
+
+  /** Collections that say they hold `Int.MaxValue` elements: walking one would take minutes or never end, so only the
+    * size check before the walk (`fits`) can answer at once. */
+  private object Huge {
+    val seq: IndexedSeq[Int] = new IndexedSeq[Int] { def length: Int = Int.MaxValue; def apply(i: Int): Int = 1 }
+    val set: Set[Int] = new scala.collection.immutable.Set[Int] {
+      def contains(e: Int): Boolean = true
+      def +(e: Int): Set[Int] = this
+      def -(e: Int): Set[Int] = this
+      def iterator: Iterator[Int] = Iterator.continually(1)
+      override def size: Int = Int.MaxValue
+    }
+    val map: Map[Int, Int] = new scala.collection.immutable.Map[Int, Int] {
+      def get(k: Int): Option[Int] = Some(1)
+      def +[V1 >: Int](kv: (Int, V1)): Map[Int, V1] = this
+      def -(k: Int): Map[Int, Int] = this
+      def iterator: Iterator[(Int, Int)] = Iterator.continually((1, 1))
+      override def size: Int = Int.MaxValue
+    }
+    private def endless[A](a: A): java.util.Iterator[A] = new java.util.Iterator[A] { def hasNext = true; def next(): A = a }
+    val javaList: java.util.List[Integer] = new java.util.AbstractList[Integer] {
+      def get(i: Int): Integer = 1
+      def size: Int = Int.MaxValue
+    }
+    val javaSet: java.util.Set[Integer] = new java.util.AbstractSet[Integer] {
+      def iterator: java.util.Iterator[Integer] = endless(Integer.valueOf(1))
+      def size: Int = Int.MaxValue
+    }
+    val javaMap: java.util.Map[Integer, Integer] = new java.util.AbstractMap[Integer, Integer] {
+      def entrySet: java.util.Set[java.util.Map.Entry[Integer, Integer]] = new java.util.AbstractSet[java.util.Map.Entry[Integer, Integer]] {
+        def iterator = endless[java.util.Map.Entry[Integer, Integer]](new java.util.AbstractMap.SimpleEntry(1, 1))
+        def size: Int = Int.MaxValue
+      }
+    }
+  }
+
+  test("a collection too large for MaxValues is unidentified from its size alone, never walked") {
+    val (seq, set, map, javaList, javaSet, javaMap) = (Huge.seq, Huge.set, Huge.map, Huge.javaList, Huge.javaSet, Huge.javaMap)
+    Seq[(String, AnyRef)](
+      "seq" -> ((i: Int) => seq(i)), "set" -> ((i: Int) => set(i)), "map" -> ((i: Int) => map(i)),
+      "java list" -> ((i: Int) => javaList.get(i)), "java set" -> ((i: Int) => javaSet.contains(i)),
+      "java map" -> ((i: Int) => javaMap.get(i))
+    ).foreach { case (kind, f) =>
+      val started = System.nanoTime()
+      assert(CodeIdentity.ofJvmFunction(f).isEmpty, kind)
+      assert((System.nanoTime() - started) / 1e9 < 5, kind)
+    }
+  }
+
+  test("values no size check sees - tuples of tuples - count one by one towards MaxValues") {
+    def nest(depth: Int): Any = if (depth == 0) 1 else { val n = nest(depth - 1); (n, n, n, n, n, n, n, n, n, n) }
+    val within = nest(4)  // 11,111 values
+    val beyond = nest(5)  // 111,111 values
+    assert(CodeIdentity.ofJvmFunction((i: Int) => within.hashCode + i).isDefined)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => beyond.hashCode + i).isEmpty)
+  }
 }
