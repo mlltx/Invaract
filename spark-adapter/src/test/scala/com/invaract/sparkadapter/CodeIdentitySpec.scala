@@ -34,6 +34,13 @@ final case class HiveTestUdf(funcWrapper: CodeIdentityHiveWrapper) extends org.a
 /** An object captured by a function that is not data: its class's code counts, never its state. */
 final class CodeIdentityHolder(var n: Int) extends Serializable { def get: Int = n }
 
+/** A function object whose own `writeReplace` has a side effect: reading an identity must never run it. */
+final class CodeIdentitySneaky extends (Int => Int) with Serializable {
+  override def apply(x: Int): Int = x + 1
+  private def writeReplace(): AnyRef = { CodeIdentitySneaky.calls += 1; this }
+}
+object CodeIdentitySneaky { @volatile var calls = 0 }
+
 /** The identity of a function's code (`CodeIdentity`, docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18): the same for
   * the same code however it got there, another when what it does changed - on real Scala functions, Spark's own
   * wrappers and real jobs, and on classes written with ASM for what source cannot give a test. */
@@ -426,5 +433,56 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("ofUdf: an expression that is not a UDF has no identity") {
     assert(CodeIdentity.ofUdf(org.apache.spark.sql.catalyst.expressions.Literal(1)).isEmpty)
+  }
+
+  // -- bounds: reading an identity runs inside the job's check, which it must never fail or hold up --------------
+
+  test("a chain of composed functions deeper than MaxNesting is unidentified, not a stack overflow; a shallow one is identified") {
+    def composed(n: Int): Int => Int = (1 to n).foldLeft((x: Int) => x)((g, i) => g.andThen(_ + i))
+    assert(CodeIdentity.ofJvmFunction(composed(10)).isDefined)
+    assert(CodeIdentity.ofJvmFunction(composed(5000)).isEmpty)
+    assert(CodeIdentity.ofJvmFunction(composed(5000)).isEmpty, "the same each time")
+  }
+
+  test("a function capturing more than MaxValues values is unidentified, without walking them; one within it is identified") {
+    val small = Array.tabulate(1000)(identity)
+    val large = Array.tabulate(CodeIdentity.MaxValues + 1)(identity)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => small(i % 10)).isDefined)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => large(i % 10)).isEmpty)
+    val bigMap = (0 to CodeIdentity.MaxValues).map(i => i -> i).toMap
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigMap(i)).isEmpty)
+    val bigList = new java.util.ArrayList[Integer](java.util.Collections.nCopies(CodeIdentity.MaxValues + 1, Integer.valueOf(1)))
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigList.get(i)).isEmpty)
+    val bigSet = (0 to CodeIdentity.MaxValues).toSet
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigSet(i)).isEmpty)
+    val bigSeq = Vector.tabulate(CodeIdentity.MaxValues + 1)(identity)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigSeq(i)).isEmpty)
+    val bigJavaMap = new java.util.HashMap[Integer, Integer]()
+    (0 to CodeIdentity.MaxValues).foreach(i => bigJavaMap.put(i, i))
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigJavaMap.get(i)).isEmpty)
+    val bigJavaSet = new java.util.HashSet[Integer](bigJavaMap.keySet)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => bigJavaSet.contains(i)).isEmpty)
+  }
+
+  test("values are counted across the whole function: many small captures add up to the bound") {
+    val half = Array.tabulate(CodeIdentity.MaxValues / 2 + 1)(identity)
+    val other = Array.tabulate(CodeIdentity.MaxValues / 2 + 1)(identity)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => half(i)).isDefined)
+    assert(CodeIdentity.ofJvmFunction((i: Int) => half(i) + other(i)).isEmpty)
+  }
+
+  test("a captured lazy sequence that may be infinite is never forced: the function is unidentified, at once") {
+    val naturals = Stream.from(1)
+    val started = System.nanoTime()
+    assert(CodeIdentity.ofJvmFunction((i: Int) => naturals(i)).isEmpty)
+    assert((System.nanoTime() - started) / 1e9 < 5)
+    val forced = Stream(1, 2, 3).force
+    assert(CodeIdentity.ofJvmFunction((i: Int) => forced(i)).isDefined, "a stream read to its end has a size")
+  }
+
+  test("a function object's own writeReplace is never run: only a lambda the compiler generated is asked for one") {
+    CodeIdentitySneaky.calls = 0
+    assert(CodeIdentity.ofJvmFunction(new CodeIdentitySneaky).isDefined)
+    assert(CodeIdentitySneaky.calls == 0)
   }
 }

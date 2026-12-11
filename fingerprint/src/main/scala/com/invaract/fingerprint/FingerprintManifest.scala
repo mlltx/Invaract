@@ -92,8 +92,47 @@ final case class FingerprintManifest(
 object FingerprintManifest {
 
   /** A manifest read back from `toMap`'s shape, as a JSON or YAML reader gives it (maps and lists, numbers as any
-    * `Number`). `Left` with what is wrong, for anything else. */
-  def fromMap(map: Any): Either[String, FingerprintManifest] = {
+    * `Number`). `Left` with what is wrong, for anything else: a manifest that is not one, or a structure no manifest
+    * Invaract writes has - a root or a child that names no node, or a node that is its own descendant - so what reads
+    * it (`FingerprintDiff`, `ManifestPrinter`) can walk it without meeting either. */
+  def fromMap(map: Any): Either[String, FingerprintManifest] = read(map).flatMap(m => problem(m).toLeft(m))
+
+  /** What is structurally wrong with `m`, if anything: the first root or child naming no node, or the first cycle. One
+    * pass over the nodes, iterative, so a manifest as deep as any plan is checked without a deep recursion. */
+  private[fingerprint] def problem(m: FingerprintManifest): Option[String] = {
+    val missingRoot = m.roots.toList.sortBy(_._1).collectFirst { case (name, id) if !m.nodes.contains(id) => s"the root $name names no node ($id)" }
+    missingRoot.orElse {
+      // 1: being walked (on the path from a root), 2: done
+      val state = scala.collection.mutable.HashMap.empty[String, Int]
+      var found: Option[String] = None
+      val starts = m.roots.values.toList.distinct.sorted.iterator
+      while (found.isEmpty && starts.hasNext) {
+        val start = starts.next()
+        if (!state.contains(start)) {
+          // (node, index of the next child to visit)
+          val path = scala.collection.mutable.ArrayStack((start, 0))
+          state(start) = 1
+          while (found.isEmpty && path.nonEmpty) {
+            val (id, i) = path.pop()
+            val children = m.nodes(id).children
+            if (i < children.size) {
+              path.push((id, i + 1))
+              val child = children(i)
+              state.get(child) match {
+                case _ if !m.nodes.contains(child) => found = Some(s"node $id names a child that is no node ($child)")
+                case Some(1)                       => found = Some(s"node $child is its own descendant: the manifest has a cycle")
+                case Some(_)                       => ()
+                case None                          => state(child) = 1; path.push((child, 0))
+              }
+            } else state(id) = 2
+          }
+        }
+      }
+      found
+    }
+  }
+
+  private def read(map: Any): Either[String, FingerprintManifest] = {
     import Untyped._
     for {
       m <- obj(map, "the manifest")

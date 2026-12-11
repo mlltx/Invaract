@@ -364,4 +364,31 @@ class PythonPicklesSpec extends AnyFunSuite {
     assert(codes(identities = true) == CodeIdentity.ofUdf(udf))
     assert(codes(identities = false).isEmpty)
   }
+
+  test("fuzzed pickles: cut short anywhere, or with any bytes changed, read to an identity or none, never an exception") {
+    val random = new scala.util.Random(20261211L)
+    val real = Seq("lambda-py311", "rate_12-py311", "helper_1-py311", "triple-py310", "values-p0", "values-p2", "values-p5").map(pickle)
+    real.foreach { bytes =>
+      val cuts = Seq.fill(60)(random.nextInt(bytes.length)).map(n => bytes.take(n))
+      val flips = Seq.fill(120) {
+        val b = bytes.clone()
+        (1 to 1 + random.nextInt(3)).foreach(_ => b(random.nextInt(b.length)) = random.nextInt(256).toByte)
+        b
+      }
+      (cuts ++ flips).foreach { b =>
+        val started = System.nanoTime()
+        PythonPickles.canonical(b) // Left or Right; an exception here fails the test
+        assert((System.nanoTime() - started) / 1e9 < 2)
+      }
+    }
+  }
+
+  test("a pickle whose length fields claim more than it holds is refused, not allocated") {
+    // BINUNICODE8 and BINBYTES8 claiming 2^62 bytes, LONG4 claiming 2^31
+    Seq(Array[Byte](0x80.toByte, 4, 0x8d.toByte) ++ Array.fill[Byte](7)(0) ++ Array[Byte](0x40),
+      Array[Byte](0x80.toByte, 4, 0x8e.toByte) ++ Array.fill[Byte](7)(0) ++ Array[Byte](0x40),
+      Array[Byte](0x80.toByte, 2, 0x8b.toByte, 0, 0, 0, 0x80.toByte)).foreach { b =>
+      assert(PythonPickles.canonical(b).isLeft)
+    }
+  }
 }

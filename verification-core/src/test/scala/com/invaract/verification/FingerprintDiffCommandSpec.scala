@@ -170,7 +170,7 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     val first = run("b", "a")(files())
     assert(first.err == "BEFORE (b): there is no such file.", "BEFORE is read first")
     val broken = run("b", "a")(files("b" -> event("0.9"), "a" -> """{"fingerprints": {"version": 6}}"""))
-    assert(broken == Outcome("", "AFTER (a): its fingerprint is incomplete: the fingerprint has no overall.\n" +
+    assert(broken == Outcome("", "AFTER (a): its fingerprint can't be read: the fingerprint has no overall.\n" +
       "  The file may have been cut short or edited; compare a file as the run wrote it.", 2))
   }
 
@@ -288,5 +288,82 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     val o = run("b", "a")(files("b" -> event("0.9", manifest = false), "a" -> event("0.95", manifest = false)))
     assert(o.out.contains("Column revenue: its values are computed differently"))
     assert(o.out.contains("without a manifest (spark.invaract.fingerprintManifest)"))
+  }
+
+  test("a comparison that fails is status 2 with what went wrong, never 1: a CI step must not read a crash as a change") {
+    val before = FingerprintDiffCommand.runIn(event("0.9"), None).toOption.get
+    val args = Arguments("b", "a", None, json = false, Some(Severity.Rewritten), None)
+    val crash = FingerprintDiffCommand.compare(args, before, before, (_, _) => throw new IllegalStateException("walked off the end"))
+    assert(crash == Outcome("", "The comparison failed: java.lang.IllegalStateException: walked off the end\n" +
+      "  Nothing was compared. This is a bug in Invaract: please report it, with the two files if you can share them.", 2))
+    val overflow = FingerprintDiffCommand.compare(args, before, before, (_, _) => throw new StackOverflowError())
+    assert(overflow == Outcome("", "The comparison failed: java.lang.StackOverflowError\n" +
+      "  Nothing was compared. This is a bug in Invaract: please report it, with the two files if you can share them.", 2))
+    assert(FingerprintDiffCommand.compare(args, before, before).status == 0, "and the real comparison by default")
+  }
+
+  test("a manifest that is structurally broken, or not its fingerprint's, is refused when read: status 2, saying why") {
+    val good = event("0.9")
+    val fp = TransformationFingerprinter.fingerprint(job("0.9"), None, None, Some(LiteralPolicy.Numeric))
+    val m = fp.manifest.get
+    val (someId, someNode) = m.nodes.find(_._2.children.nonEmpty).get
+    def withNodes(nodes: Map[String, com.invaract.fingerprint.ManifestNode]) =
+      NotificationJson.anyToJson(fp.copy(manifest = Some(m.copy(nodes = nodes))).toMap)
+    val selfLoop = withNodes(m.nodes + (someId -> someNode.copy(children = List(someId))))
+    val hint = ".\n  The file may have been cut short or edited; compare a file as the run wrote it."
+    assert(FingerprintDiffCommand.runIn(selfLoop, None) == Left(s"its fingerprint can't be read: node $someId is its own descendant: the manifest has a cycle$hint"))
+    val dangling = withNodes(m.nodes + (someId -> someNode.copy(children = List("0123456789abcdef"))))
+    assert(FingerprintDiffCommand.runIn(dangling, None) == Left(s"its fingerprint can't be read: node $someId names a child that is no node (0123456789abcdef)$hint"))
+    val other = TransformationFingerprinter.fingerprint(job("0.95"), None, None, Some(LiteralPolicy.Numeric))
+    val swapped = NotificationJson.anyToJson(fp.copy(manifest = other.manifest).toMap)
+    val o = run("b", "a")(files("b" -> good, "a" -> swapped))
+    assert(o.status == 2 && o.err.startsWith("AFTER (a): its fingerprint can't be read: the manifest's root "), o.err)
+  }
+
+  test("fuzzed files: cut short anywhere, or with any byte changed, a file is compared or refused, never a crash") {
+    val good = Seq(event("0.9"), event("0.95", "other@1")).mkString("\n")
+    val random = new scala.util.Random(20261211L)
+    val cuts = Seq.fill(150)(random.nextInt(good.length)).map(good.take)
+    val flips = Seq.fill(150) {
+      val chars = good.toCharArray
+      val alphabet = "{}[]\":,0aZ\n \\"
+      (1 to 1 + random.nextInt(4)).foreach(_ => chars(random.nextInt(chars.length)) = alphabet.charAt(random.nextInt(alphabet.length)))
+      new String(chars)
+    }
+    (cuts ++ flips).zipWithIndex.foreach { case (text, i) =>
+      val o = run("b", "a")(files("b" -> text, "a" -> event("0.9")))
+      assert(Set(0, 1, 2)(o.status), i)
+      if (o.status == 2) assert(o.err.startsWith("BEFORE (b): ") && o.out.isEmpty, o.err)
+    }
+  }
+
+  test("a YAML bomb (an alias expanded a billion times) is refused at once, not expanded") {
+    val bomb = (1 to 9).foldLeft("a: &a0 [x, x, x, x, x, x, x, x, x, x]\n") { (doc, i) =>
+      doc + s"a$i: &a$i [" + Seq.fill(10)(s"*a${i - 1}").mkString(", ") + "]\n"
+    }
+    val started = System.nanoTime()
+    val o = run("b", "a")(files("b" -> bomb, "a" -> event("0.9")))
+    assert((System.nanoTime() - started) / 1e9 < 5)
+    assert(o.status == 2 && o.err.startsWith("BEFORE (b): it holds no JSON event."), o.err)
+  }
+
+  test("runMain: the report on stdout, everything else on stderr, in UTF-8; any throwable but running out of memory is 2") {
+    def main(args: List[String], read: String => Either[String, String]): (Int, String, String) = {
+      val (out, err) = (new java.io.ByteArrayOutputStream, new java.io.ByteArrayOutputStream)
+      val status = FingerprintDiffCommand.runMain(args, read, out, err)
+      (status, out.toString("UTF-8"), err.toString("UTF-8"))
+    }
+    val read = files("b" -> event("0.9"), "a" -> event("0.95"))
+    val (changed, report, quiet) = main(List("--fail-on", "value", "b", "a"), read)
+    assert(changed == 1 && report.startsWith("orders_daily: CHANGED") && report.endsWith("\n") && quiet == "")
+    assert(report.contains("\u2026") || report.contains("->"), "UTF-8 text, written as such")
+    val (missing, nothing, why) = main(List("b", "gone"), read)
+    assert(missing == 2 && nothing == "" && why == "AFTER (gone): there is no such file.\n")
+    val (broken, _, crash) = main(List("b", "a"), _ => throw new NoClassDefFoundError("org/yaml/snakeyaml/Yaml"))
+    assert(broken == 2 && crash == "fingerprint-diff failed: java.lang.NoClassDefFoundError: org/yaml/snakeyaml/Yaml\n" +
+      "  Nothing was compared. This is a bug in Invaract: please report it.\n")
+    val (silent, _, bare) = main(List("b", "a"), _ => throw new IllegalStateException())
+    assert(silent == 2 && bare.startsWith("fingerprint-diff failed: java.lang.IllegalStateException\n"))
+    intercept[OutOfMemoryError](main(List("b", "a"), _ => throw new OutOfMemoryError("test")))
   }
 }

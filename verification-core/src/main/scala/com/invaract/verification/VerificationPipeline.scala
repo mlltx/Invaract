@@ -3,8 +3,10 @@
 
 package com.invaract.verification
 
+import scala.util.control.NonFatal
+
 import com.invaract.contract.{Contract, ContractValidator, LogicalSchema}
-import com.invaract.fingerprint.{TransformationFingerprint, TransformationFingerprinter}
+import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.ir
 import com.invaract.ir.PlanPrinter
 import com.invaract.verification.notification.{CatalogInfo, ContractValidationEvent, JobInfo, LineageDataset, NotificationSink, WriteLineage}
@@ -226,7 +228,8 @@ object VerificationPipeline {
         // happened upstream of the boundary - so it is logged once per check,
         // at WARN, rather than left for a reader of the hash alone to discover.
         fingerprintCaveat(unresolvedBoundaryTypes(planFacts.unknownPlans, checked.lineageBoundaryTypes), checked.resolutionNotes).foreach(logger.warn)
-        Some(TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, options.fingerprintManifest))
+        fingerprintSafely(manifest => TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, manifest),
+          options.fingerprintManifest)
       } else None
 
     // See VerificationOptions.staticDataQuality's own doc and
@@ -263,6 +266,32 @@ object VerificationPipeline {
     */
   private[invaract] def unresolvedBoundaryTypes(unknownPlans: List[ir.UnknownPlan], boundaryTypes: Set[String]): List[String] =
     unknownPlans.map(_.sourceType).filter(boundaryTypes.contains).distinct
+
+  /** The fingerprint `compute` gives with `manifest`; without the manifest when only building that fails; `None` when
+    * computing it fails at all. A fingerprint is a report: whatever goes wrong computing it (a stack overflow included,
+    * which a `Try` lets through) is said once at WARN and never fails the check it is reported with. */
+  private[verification] def fingerprintSafely(
+      compute: Option[LiteralPolicy] => TransformationFingerprint,
+      manifest: Option[LiteralPolicy]
+  ): Option[TransformationFingerprint] = {
+    def attempt(m: Option[LiteralPolicy]): Either[Throwable, TransformationFingerprint] =
+      try Right(compute(m))
+      catch { case e @ (NonFatal(_) | _: StackOverflowError) => Left(e) }
+    def why(e: Throwable): String = Option(e.getMessage).fold(e.getClass.getName)(m => s"${e.getClass.getName}: $m")
+    def none(e: Throwable): Option[TransformationFingerprint] = {
+      logger.warn(s"Invaract could not compute this check's fingerprint (${why(e)}), so it publishes none. The check itself is " +
+        "unaffected. Please report this, with the job's plan, so the fingerprint can cover it.")
+      None
+    }
+    attempt(manifest) match {
+      case Right(fingerprint) => Some(fingerprint)
+      case Left(e) if manifest.isDefined =>
+        logger.warn(s"Invaract could not build this check's fingerprint manifest (${why(e)}), so the fingerprint is published " +
+          "without one: ./dev/fingerprint-diff can say which columns changed, but not where. The check itself is unaffected.")
+        attempt(None).fold(none, Some(_))
+      case Left(e) => none(e)
+    }
+  }
 
   /** The WARN text disclosed alongside a fingerprint that cannot reflect everything
     * upstream of a lineage boundary, or `None` when there is nothing to disclose.

@@ -739,4 +739,34 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(ex.getMessage.contains(com.invaract.ir.PlanPrinter.ShownAbove))
     assert(ex.getMessage.length < 100000, ex.getMessage.length) // about 25 KB; drawn as a tree it would be 2^40 lines
   }
+
+  test("fingerprintSafely: a fingerprint is a report, so nothing that goes wrong computing it fails the check") {
+    import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprint, TransformationFingerprinter}
+    val plan: Plan = Write(DatasetRef("s3://out"), Read(DatasetRef("s3://in")))
+    def real(m: Option[LiteralPolicy]): TransformationFingerprint = TransformationFingerprinter.fingerprint(plan, None, None, m)
+    val asked = scala.collection.mutable.ListBuffer.empty[Option[LiteralPolicy]]
+    def recording(fail: Option[LiteralPolicy] => Option[Throwable])(m: Option[LiteralPolicy]): TransformationFingerprint = {
+      asked += m
+      fail(m).foreach(e => throw e)
+      real(m)
+    }
+    // computed as asked
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => None), Some(LiteralPolicy.Numeric)) == Some(real(Some(LiteralPolicy.Numeric))))
+    assert(asked.toList == List(Some(LiteralPolicy.Numeric)), "once, with the manifest")
+    // only the manifest fails: the fingerprint without it
+    asked.clear()
+    val manifestFails = recording(m => m.map(_ => new IllegalStateException("manifest")))(_)
+    assert(VerificationPipeline.fingerprintSafely(manifestFails, Some(LiteralPolicy.All)) == Some(real(None)))
+    assert(asked.toList == List(Some(LiteralPolicy.All), None))
+    // everything fails, a stack overflow included: none, never a thrown check
+    asked.clear()
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => Some(new StackOverflowError())), Some(LiteralPolicy.All)).isEmpty)
+    assert(asked.toList == List(Some(LiteralPolicy.All), None))
+    // no manifest asked for and it fails: none, tried once
+    asked.clear()
+    assert(VerificationPipeline.fingerprintSafely(recording(_ => Some(new RuntimeException())), None).isEmpty)
+    assert(asked.toList == List(None))
+    // what is not an error of the computation (an interruption, a JVM error) is not swallowed
+    intercept[InterruptedException](VerificationPipeline.fingerprintSafely(recording(_ => Some(new InterruptedException())), None))
+  }
 }

@@ -222,6 +222,15 @@ before choosing `all`. The default keeps a job's string constants, such as a cus
 segment's name, out of your event store.
 </Aside>
 
+<Aside type="caution" title="Hidden is not encrypted">
+A hidden value is not shown, but its hash is still published, because that is how a change
+to it is found. A hash can't be turned back into its value, but a value can be guessed and
+checked against it: a short or predictable one (a status such as `'complete'`, a country
+code, one of a known list of email addresses) can be found that way, from the manifest or
+even from the fingerprint alone. Keep secrets and personal data out of a job's code, in
+its data or its configuration, rather than relying on `hidden` to protect them.
+</Aside>
+
 ## Without the record
 
 With only `spark.invaract.computeFingerprint=true`, each run carries a fingerprint but no
@@ -300,7 +309,9 @@ The other options:
 | `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
 | `--help` | Print the options and exit statuses. |
 
-Each file can be an events file, one event, or a fingerprint saved on its own.
+Each file can be an events file, one event, or a fingerprint saved on its own. A very wide
+job's events can need more memory than Java takes by default; give it more with `JAVA_OPTS`,
+such as `JAVA_OPTS=-Xmx4g ./dev/fingerprint-diff before.jsonl after.jsonl`.
 
 ### Read the JSON report
 

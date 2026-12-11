@@ -48,12 +48,31 @@ import org.apache.xbean.asm9.tree._
   * '''A Hive UDF''' by its class's code.
   *
   * `None` whenever the code cannot be read (a class whose bytes its loader does not serve, a Python function pickled by
-  * reference or broadcast): the fingerprint lists such a function as unidentified rather than hash a guess. Never throws.
+  * reference or broadcast), or reading it would cost the job more than a check may (`MaxValues` captured values, a
+  * lazy collection whose size is not known, functions nested more than `MaxNesting` deep): the fingerprint lists such a
+  * function as unidentified rather than hash a guess. Never throws, a stack overflow included: this runs inside the
+  * job's write check, which a report must never fail.
   */
 private[sparkadapter] object CodeIdentity {
 
   /** The most methods one identity follows: past it, calls are named only, the same way on every run. */
   val MaxMethods = 400
+
+  /** The most captured values one identity reads (each element of a captured collection is one). A function that
+    * captures more - a lookup table of a million entries - is unidentified rather than read on the driver at every
+    * check; a change inside it could not be told from the same table anyway without reading all of it. */
+  val MaxValues = 100000
+
+  /** The deepest a function captured by a function (captured by a function, ...) is followed: a chain of composed
+    * functions deeper than this is unidentified, rather than read by a recursion as deep as the chain. */
+  val MaxNesting = 64
+
+  /** `f`, or `None` when it throws, a stack overflow included (a `Try` lets that through). */
+  private def safely[A](f: => Option[A]): Option[A] =
+    try f
+    catch {
+      case scala.util.control.NonFatal(_) | _: StackOverflowError => None
+    }
 
   /** Classes whose code is not the application's: a call into one is identified by its name. */
   private val LibraryPrefixes = Seq(
@@ -67,19 +86,19 @@ private[sparkadapter] object CodeIdentity {
     internalName.startsWith("[") || LibraryPrefixes.exists(internalName.startsWith)
 
   /** The identity of the function behind a UDF expression: a Scala/Java UDF's, a Python UDF's or a Hive UDF's. */
-  def ofUdf(e: Expression): Option[String] = Try(e match {
+  def ofUdf(e: Expression): Option[String] = safely(e match {
     case s: ScalaUDF  => ofJvmFunction(s.function)
     case p: PythonUDF => ofPython(p)
     case other if other.getClass.getSimpleName.startsWith("Hive") => ofHiveUdf(other)
     case _ => None
-  }).toOption.flatten
+  })
 
   /** A JVM function object's identity, `jvm:<sha-256>`. */
   def ofJvmFunction(f: AnyRef): Option[String] =
-    Try(new JvmWalk(f.getClass.getClassLoader).identity(f)).toOption.flatten.map(bytes => "jvm:" + sha256Hex(bytes))
+    safely(new JvmWalk(f.getClass.getClassLoader).identity(f)).map(bytes => "jvm:" + sha256Hex(bytes))
 
   /** A Python function's identity, `python:<sha-256>`, from the pickled command PySpark sends its workers. */
-  def ofPython(udf: PythonUDF): Option[String] = Try {
+  def ofPython(udf: PythonUDF): Option[String] = safely {
     val command = udf.func.command.toArray
     PythonPickles.canonical(command).toOption.map { canonical =>
       val out = new Tokens
@@ -89,7 +108,7 @@ private[sparkadapter] object CodeIdentity {
       out.bytes(canonical)
       "python:" + sha256Hex(out.result)
     }
-  }.toOption.flatten
+  }
 
   /** A Hive UDF's identity: its class's code (`HiveFunctionWrapper.functionClassName`), read reflectively since
     * spark-hive is not this module's dependency. */
@@ -101,7 +120,7 @@ private[sparkadapter] object CodeIdentity {
 
   /** A class's identity, `jvm:<sha-256>`: its code, as `loader` serves it, and the application code it calls. */
   def ofClass(internalName: String, loader: ClassLoader): Option[String] =
-    Try(new JvmWalk(loader).identityOfClass(internalName)).toOption.flatten.map(bytes => "jvm:" + sha256Hex(bytes))
+    safely(new JvmWalk(loader).identityOfClass(internalName)).map(bytes => "jvm:" + sha256Hex(bytes))
 
   private[sparkadapter] def sha256Hex(bytes: Array[Byte]): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"${b & 0xff}%02x").mkString
@@ -135,6 +154,8 @@ private[sparkadapter] object CodeIdentity {
     private val pending = mutable.Queue.empty[(String, String, String, Boolean, String)]
     private val objects = new java.util.IdentityHashMap[AnyRef, Integer]
     private var failed = false
+    private var values = 0
+    private var nesting = 0
 
     def identity(f: AnyRef): Option[Array[Byte]] = {
       function(f)
@@ -184,7 +205,10 @@ private[sparkadapter] object CodeIdentity {
 
     // -- function objects and values -------------------------------------------------------------------------------
 
+    // Only a lambda the compiler generated is asked: on any other class `writeReplace` is the application's own code,
+    // which reading an identity must not run (Spark's ClosureCleaner asks the same classes).
     private def serializedLambda(f: AnyRef): Option[SerializedLambda] = Try {
+      if (!f.getClass.isSynthetic) throw new NoSuchMethodException("not a generated lambda")
       val m = f.getClass.getDeclaredMethod("writeReplace")
       m.setAccessible(true)
       m.invoke(f)
@@ -208,7 +232,14 @@ private[sparkadapter] object CodeIdentity {
     /** A function: a serializable lambda by its implementation and captures, any other by its class and fields. */
     private def function(f: AnyRef): Unit =
       if (backReference(f)) ()
-      else serializedLambda(f) match {
+      else if (nesting >= MaxNesting) failed = true
+      else {
+        nesting += 1
+        try functionBody(f) finally nesting -= 1
+      }
+
+    private def functionBody(f: AnyRef): Unit =
+      serializedLambda(f) match {
         case Some(sl) =>
           val implClass = sl.getImplClass
           if (isLibrary(implClass)) {
@@ -258,7 +289,19 @@ private[sparkadapter] object CodeIdentity {
     private val MaxDepth = 6
 
     /** A captured value: data by value, a function by its code, anything else by its class's code. */
-    private def value(v: Any, depth: Int): Unit = v match {
+    private def value(v: Any, depth: Int): Unit = {
+      values += 1
+      if (values > MaxValues) failed = true
+      if (!failed) valueOf(v, depth)
+    }
+
+    /** Whether `n` more values are within `MaxValues`: a collection too large for it is not walked at all. */
+    private def fits(n: Int): Boolean = {
+      if (values.toLong + n > MaxValues) failed = true
+      !failed
+    }
+
+    private def valueOf(v: Any, depth: Int): Unit = v match {
       case null                    => out.token("null")
       case s: String               => out.token("string"); out.token(s)
       case n: java.lang.Number     => out.token(n.getClass.getName); out.token(n.toString)
@@ -268,17 +311,20 @@ private[sparkadapter] object CodeIdentity {
       case c: Class[_]             => out.token("class-ref"); out.token(stable(c.getName))
       case e: java.lang.Enum[_]    => out.token("enum"); out.token(e.getDeclaringClass.getName); out.token(e.name)
       case _ if depth > MaxDepth   => out.token("deep"); out.token(stable(v.getClass.getName))
+      case a: AnyRef if a.getClass.isArray && !fits(java.lang.reflect.Array.getLength(a)) => ()
       case a: AnyRef if a.getClass.isArray =>
         val length = java.lang.reflect.Array.getLength(a)
         out.token("array"); out.token(a.getClass.getComponentType.getName); out.int(length)
         (0 until length).foreach(i => value(java.lang.reflect.Array.get(a, i), depth + 1))
       case o: Option[_] => out.token("option"); o.foreach(value(_, depth + 1)); if (o.isEmpty) out.token("none")
-      case m: scala.collection.Map[_, _] => unordered("map", m.toSeq.map { case (k, x) => (k, x) }, depth)
-      case s: scala.collection.Set[_]    => unordered("set", s.toSeq, depth)
-      case s: scala.collection.Seq[_]    => out.token("seq"); out.int(s.size); s.foreach(value(_, depth + 1))
-      case m: java.util.Map[_, _]        => unordered("map", m.asScala.toSeq.map { case (k, x) => (k, x) }, depth)
-      case s: java.util.Set[_]           => unordered("set", s.asScala.toSeq, depth)
-      case l: java.util.List[_]          => out.token("seq"); out.int(l.size); l.asScala.foreach(value(_, depth + 1))
+      case m: scala.collection.Map[_, _] => if (fits(m.size)) unordered("map", m.toSeq.map { case (k, x) => (k, x) }, depth)
+      case s: scala.collection.Set[_]    => if (fits(s.size)) unordered("set", s.toSeq, depth)
+      // a lazy sequence (a Stream not yet read to its end) may be infinite: never forced, and the function is unidentified
+      case s: scala.collection.Seq[_] if !s.hasDefiniteSize => failed = true
+      case s: scala.collection.Seq[_]    => if (fits(s.size)) { out.token("seq"); out.int(s.size); s.foreach(value(_, depth + 1)) }
+      case m: java.util.Map[_, _]        => if (fits(m.size)) unordered("map", m.asScala.toSeq.map { case (k, x) => (k, x) }, depth)
+      case s: java.util.Set[_]           => if (fits(s.size)) unordered("set", s.asScala.toSeq, depth)
+      case l: java.util.List[_]          => if (fits(l.size)) { out.token("seq"); out.int(l.size); l.asScala.foreach(value(_, depth + 1)) }
       case f: AnyRef if isFunctionObject(f) => out.token("function"); function(f)
       // A tuple or a case class (the application's, or a library's such as a captured schema): data, by value, to the
       // depth bound (a field that is not data counts by its class).

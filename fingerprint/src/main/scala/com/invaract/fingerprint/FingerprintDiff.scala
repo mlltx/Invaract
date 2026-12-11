@@ -385,10 +385,14 @@ object FingerprintDiff {
     private def walk(root: String, under: List[String], rows: Boolean): List[Edit] = {
       val out: Out = scala.collection.mutable.ListBuffer.empty
       val work: Work = scala.collection.mutable.ArrayStack((before.roots.get(root), after.roots.get(root), under))
+      // Each pair of differing nodes is compared once: a subtree shared by two parents at each of many levels (a job that
+      // joins a dataset with itself again and again) is reached by exponentially many paths, and reported at the first.
+      val compared = scala.collection.mutable.HashSet.empty[(String, String)]
       while (work.nonEmpty) {
         val (bh, ah, where) = work.pop()
         (bh, ah) match {
           case (Some(x), Some(y)) if x == y => ()
+          case (Some(x), Some(y)) if !compared.add((x, y)) => ()
           case (None, None)                 => ()
           case (Some(x), None)              => out += Edit(where, Some(printBefore.render(x)), None)
           case (None, Some(y))              => out += Edit(where, None, Some(printAfter.render(y)))
@@ -503,8 +507,20 @@ object FingerprintDiff {
       found.toSet
     }
 
-    /** The longest common subsequence of two lists of hashes (lists are short: the arguments of one node). */
-    private def lcs(xs: Vector[String], ys: Vector[String]): List[String] = {
+    /** The most cells the longest-common-subsequence table may have (`lcs`): two lists of a few thousand each. */
+    private val MaxAlignment = 4000000L
+
+    /** The longest common subsequence of two lists of hashes (the children of one node: a select's columns, a union's
+      * branches). Lists too long for its table (`MaxAlignment`) keep only what they share at the start and the end. */
+    private def lcs(xs: Vector[String], ys: Vector[String]): List[String] =
+      if (xs.size.toLong * ys.size > MaxAlignment) {
+        val prefix = xs.zip(ys).takeWhile { case (x, y) => x == y }.map(_._1)
+        val rest = math.min(xs.size, ys.size) - prefix.size
+        val suffix = xs.reverseIterator.zip(ys.reverseIterator).take(rest).takeWhile { case (x, y) => x == y }.map(_._1).toList.reverse
+        (prefix ++ suffix).toList
+      } else lcsTable(xs, ys)
+
+    private def lcsTable(xs: Vector[String], ys: Vector[String]): List[String] = {
       val table = Array.ofDim[Int](xs.size + 1, ys.size + 1)
       for (i <- xs.indices.reverse; j <- ys.indices.reverse)
         table(i)(j) = if (xs(i) == ys(j)) table(i + 1)(j + 1) + 1 else math.max(table(i + 1)(j), table(i)(j + 1))

@@ -1848,7 +1848,13 @@ module shipped with `--py-files`: its code is in that module's file, not in the 
 broadcast because its pickle was over its threshold; a function in a MERGE's `ON` condition or a DELETE's predicate
 (`RowMutationSupport` translates those standalone, without code identities); an RDD's code behind a DataFrame built from
 it; a JDBC source's pushed-down query; a function the adapter's class loader cannot serve the bytes of (then the identity
-is `None`, never a guess).
+is `None`, never a guess); and a JVM function whose reading would cost every check of the job too much - more than
+`MaxValues` (100,000) captured values, each element of a captured collection counting (checked against a collection's
+size before it is walked), a captured sequence without a definite size (a `Stream` not read to its end, which could be
+infinite), or functions captured by functions more than `MaxNesting` (64) deep. Reading runs inside the write's check, so
+every entry point catches a stack overflow too (which a `Try` lets through), and a function object's own `writeReplace`
+is never run: only a class the compiler generated (synthetic, as Spark's `ClosureCleaner` asks) is asked for a
+`SerializedLambda`. None of these bounds moves the identity of a function within them (`CodeIdentitySpec` pins them).
 
 **What moves an identity with the code unchanged:** a different compiler (a Scala or Java upgrade can compile the same
 source to other bytecode); another Python version (its bytecode is version-specific); a PySpark release whose own copy

@@ -58,6 +58,11 @@ Either side can turn it on, and neither can turn off what the other turned on.
 The manifest's setting also chooses which values from the job's code it may show; see
 [Show or hide values](/guides/finding-what-changed/#show-or-hide-values).
 
+A fingerprint is a report, so it never fails a job. If Invaract can't compute one for a
+write, or can't build its manifest, the write is checked as usual, the event carries the
+fingerprint without the manifest (or no fingerprint), and a warning in the driver's log says
+why.
+
 ### Which engines
 
 Fingerprints are computed for Spark jobs, PySpark included. On Beam and for plain Python
@@ -282,6 +287,12 @@ moves no fingerprint, and the exception message names them:
 
 To have a Python function identified, define it in the driver script (or a function the
 driver script defines) rather than import it.
+
+A JVM function is also listed as unidentified when reading it would hold up every check of
+the job: one that captures more than 100,000 values (a large lookup table: each entry of a
+collection counts), a lazy collection that may be infinite (a `Stream` not read to its end),
+or functions composed more than 64 deep. Pass a large lookup table as a broadcast variable or
+a dataset to join with, rather than capturing it in the function.
 
 ## What this can and cannot detect
 

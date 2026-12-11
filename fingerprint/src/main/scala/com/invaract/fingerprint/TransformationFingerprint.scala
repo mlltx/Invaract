@@ -294,6 +294,29 @@ object TransformationFingerprinter {
       configuration <- optional(m, "configuration")(withLists(_, "configuration")((f, c) => ConfigurationFingerprint(f, texts(c.getOrElse("settings", Nil)))))
       code <- optional(m, "code")(withLists(_, "code")((f, c) => CodeFingerprint(f, texts(c.getOrElse("functions", Nil)), texts(c.getOrElse("unidentified", Nil)))))
       manifest <- optional(m, "manifest")(FingerprintManifest.fromMap)
-    } yield TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest)
+      read = TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest)
+      _ <- manifest.flatMap(mismatch(read, _)).toLeft(())
+    } yield read
+  }
+
+  /** Where `manifest` does not describe `fingerprint`: a version of its own, or a root that is not the start of the hash
+    * the fingerprint publishes for it. Never so for what Invaract writes; so for a manifest edited, or put together
+    * from two events, which a comparison would otherwise read as the run's. */
+  private[fingerprint] def mismatch(fingerprint: TransformationFingerprint, manifest: FingerprintManifest): Option[String] = {
+    val published: List[(String, Fingerprint)] =
+      List("overall" -> Some(fingerprint.overall), "logic" -> fingerprint.logic, "equivalent" -> fingerprint.equivalent,
+        "code" -> fingerprint.code.map(_.fingerprint), "configuration" -> fingerprint.configuration.map(_.fingerprint),
+        "rowMutation" -> fingerprint.rowMutation).collect { case (name, Some(f)) => name -> f } ++
+        fingerprint.inputs.toList.map { case (key, f) => s"input/$key" -> f } ++
+        fingerprint.outputs.toList.flatMap { case (column, o) =>
+          List("expression" -> Some(o.expression), "lineage" -> Some(o.lineage), "combined" -> Some(o.combined), "code" -> o.code)
+            .collect { case (level, Some(f)) => s"output/$column/$level" -> f }
+        }
+    if (manifest.version != fingerprint.version)
+      Some(s"the manifest is of fingerprint version ${manifest.version}, but its fingerprint of version ${fingerprint.version}")
+    else published.sortBy(_._1).collectFirst {
+      case (name, f) if manifest.roots.get(name).exists(_ != FingerprintManifest.id(f.value)) =>
+        s"the manifest's root $name is not the start of the fingerprint's $name hash: the manifest was edited, or comes from another event"
+    }
   }
 }

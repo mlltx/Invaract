@@ -67,4 +67,22 @@ else
   fi
 fi
 
-exec "$JAVA" -cp "$JAR" "$CLASS" "$@"
+# Status 0 and 1 are the report's, 2 the command's own "nothing compared". Anything else is the JVM giving up (out of
+# memory exits 3, by the option below): said as such and turned into 2, so a CI step never reads it as a change.
+# JAVA_OPTS reaches the JVM, for more memory on a very wide job's events (JAVA_OPTS=-Xmx4g).
+# A JVM that cannot start with JAVA_OPTS exits with 1, which is the report's "changed": tried first, on its own.
+# shellcheck disable=SC2086 # JAVA_OPTS is options, split on purpose
+if [ -n "${JAVA_OPTS:-}" ] && ! "$JAVA" ${JAVA_OPTS} -version >/dev/null 2>&1; then
+  fail "Java can't start with JAVA_OPTS='${JAVA_OPTS}', so nothing was compared." \
+    "Check them; to give it more memory, JAVA_OPTS=-Xmx4g."
+fi
+status=0
+# shellcheck disable=SC2086 # JAVA_OPTS is options, split on purpose
+"$JAVA" -XX:+ExitOnOutOfMemoryError ${JAVA_OPTS:-} -cp "$JAR" "$CLASS" "$@" || status=$?
+case "$status" in
+  0|1|2) exit "$status" ;;
+  3) fail "Java ran out of memory reading the events, so nothing was compared." \
+       "Give it more with JAVA_OPTS, such as JAVA_OPTS=-Xmx4g, and run this again." ;;
+  *) fail "Java stopped with status $status, so nothing was compared." \
+       "Its output above says why." ;;
+esac

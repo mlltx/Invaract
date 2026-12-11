@@ -168,7 +168,7 @@ object FingerprintDiffCommand {
     } match {
       case Some((fingerprint, contract, timestamp)) =>
         TransformationFingerprinter.fromMap(fingerprint).map(Run(_, contract, timestamp)).left.map(problem =>
-          s"its fingerprint is incomplete: $problem.\n  The file may have been cut short or edited; compare a file as the run wrote it.")
+          s"its fingerprint can't be read: $problem.\n  The file may have been cut short or edited; compare a file as the run wrote it.")
       case None => Left(whyNoRun(text, lines, eventLines, select))
     }
   }
@@ -241,20 +241,47 @@ object FingerprintDiffCommand {
         (for { before <- side("BEFORE", a.before); after <- side("AFTER", a.after) } yield (before, after)) match {
           case Left(problem) => Outcome("", problem, 2)
           case Right((before, after)) =>
-            val report: ChangeReport = FingerprintDiff.diff(before.fingerprint, after.fingerprint)
-            val title = a.title.orElse(after.contract).orElse(a.select).getOrElse("the job")
-            val text = if (a.json) NotificationJson.anyToJson(report.toMap) else report.render(title)
-            Outcome(text, notes(a, before, after).mkString("\n"), if (a.failOn.exists(f => report.severity.rank <= f.rank)) 1 else 0)
+            compare(a, before, after)
         }
     }
 
-  def main(args: Array[String]): Unit = {
-    val outcome = run(args.toList)
-    // UTF-8 whatever the platform's default: the report's text (an ellipsis, a name, a literal) is not only ASCII
-    def print(text: String, to: java.io.FileDescriptor): Unit =
-      if (text.nonEmpty) new java.io.PrintStream(new java.io.FileOutputStream(to), true, "UTF-8").println(text)
-    print(outcome.out, java.io.FileDescriptor.out)
-    print(outcome.err, java.io.FileDescriptor.err)
-    sys.exit(outcome.status)
+  /** The report on two runs read. Status 1 is a change found, and nothing else: a failure of the comparison itself (a
+    * stack overflow included) is status 2 with what went wrong, so a CI step never reads a crash as a change. */
+  private[verification] def compare(a: Arguments, before: Run, after: Run, diff: (TransformationFingerprint, TransformationFingerprint) => ChangeReport =
+      FingerprintDiff.diff(_, _)): Outcome =
+    try {
+      val report: ChangeReport = diff(before.fingerprint, after.fingerprint)
+      val title = a.title.orElse(after.contract).orElse(a.select).getOrElse("the job")
+      val text = if (a.json) NotificationJson.anyToJson(report.toMap) else report.render(title)
+      Outcome(text, notes(a, before, after).mkString("\n"), if (a.failOn.exists(f => report.severity.rank <= f.rank)) 1 else 0)
+    } catch {
+      case e @ (scala.util.control.NonFatal(_) | _: StackOverflowError) =>
+        Outcome("", s"The comparison failed: ${e.getClass.getName}${Option(e.getMessage).fold("")(m => s": $m")}\n" +
+          "  Nothing was compared. This is a bug in Invaract: please report it, with the two files if you can share them.", 2)
+    }
+
+  /** What `main` does short of exiting: runs, prints the report to `out` and anything else to `err` (UTF-8, whatever the
+    * platform's default: the report's text, an ellipsis or a literal, is not only ASCII), and gives the status. Every
+    * throwable but running out of memory - which the JVM ends with status 3 (dev/fingerprint-diff's
+    * ExitOnOutOfMemoryError) - is status 2, a class missing from a broken jar too: uncaught, it would exit with 1, which is
+    * "changed". */
+  private[verification] def runMain(args: List[String], read: String => Either[String, String], out: java.io.OutputStream,
+      err: java.io.OutputStream): Int = {
+    val outcome =
+      try run(args, read)
+      catch {
+        case e: Throwable if !e.isInstanceOf[OutOfMemoryError] =>
+          Outcome("", s"fingerprint-diff failed: ${e.getClass.getName}${Option(e.getMessage).fold("")(m => s": $m")}\n" +
+            "  Nothing was compared. This is a bug in Invaract: please report it.", 2)
+      }
+    def print(text: String, to: java.io.OutputStream): Unit =
+      if (text.nonEmpty) new java.io.PrintStream(to, true, "UTF-8").println(text)
+    print(outcome.out, out)
+    print(outcome.err, err)
+    outcome.status
   }
+
+  def main(args: Array[String]): Unit =
+    sys.exit(runMain(args.toList, readFile, new java.io.FileOutputStream(java.io.FileDescriptor.out),
+      new java.io.FileOutputStream(java.io.FileDescriptor.err)))
 }

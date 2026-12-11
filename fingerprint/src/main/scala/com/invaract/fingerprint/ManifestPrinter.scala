@@ -125,8 +125,14 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
     * alike (a file's format suffix says nothing about which dataset it is). */
   private def qualifierName(location: String): String = short(location).replaceFirst(ManifestPrinter.FileSuffix, "")
 
+  /** `hash`'s node as a person reads it. Total: a node not laid out as its tag's are (a manifest that was edited, or
+    * written by a release that lays a tag out otherwise) reads as its tag, `<Filter>`, rather than failing the report. */
   def render(hash: String): String = {
-    val text = go(hash, 0)
+    val text =
+      try go(hash, 0)
+      catch {
+        case scala.util.control.NonFatal(_) | _: StackOverflowError => manifest.node(hash).flatMap(_.tag).fold("?")(t => s"<$t>")
+      }
     if (text.length > maxLength) text.take(maxLength - 1) + "…" else text
   }
 
