@@ -97,6 +97,33 @@ runs:
           ${{ steps.sbt-cache.outputs.any }}
           setup-java-${{ runner.os }}-
 
+    # sbt/setup-sbt unpacks sbt's zip with `unzip` when its cache misses, and not every Windows runner image ships
+    # unzip (one Windows job finds it, the next does not). Windows' own tar (bsdtar) reads zip files, so a small
+    # `unzip` that calls it is put on PATH where there is none.
+    - name: Provide unzip on Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        if ! command -v unzip >/dev/null 2>&1; then
+          dir="$RUNNER_TEMP/unzip-shim"
+          mkdir -p "$dir"
+          cat > "$dir/unzip" <<'EOF'
+        #!/usr/bin/env bash
+        # unzip [-o] [-q] FILE -d DIR, as sbt/setup-sbt calls it
+        file=""; dest="."
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -o|-q) shift ;;
+            -d) dest="$2"; shift 2 ;;
+            *) file="$1"; shift ;;
+          esac
+        done
+        mkdir -p "$dest" && "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$file" -C "$dest"
+        EOF
+          chmod +x "$dir/unzip"
+          cygpath -w "$dir" >> "$GITHUB_PATH"
+        fi
+
     - name: Set up sbt
       uses: sbt/setup-sbt@v1
 
