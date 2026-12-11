@@ -166,4 +166,43 @@ class ManifestHardeningSpec extends AnyFunSuite {
     assert(printer.render("cmp") == "<Comparison>")
     assert(printer.render("gone") == "?")
   }
+
+  test("a row mutation's root is held to its fingerprint too") {
+    val mutation = RowMutation(Some(Comparison("=", ColumnReference(ColumnRef("id", Some(q))), ColumnReference(ColumnRef("key", None)))))
+    val fp = TransformationFingerprinter.fingerprint(Write(DatasetRef("s3://lake/gold"), Read(DatasetRef(q))), Some(mutation), None,
+      Some(LiteralPolicy.All))
+    val m = fp.manifest.get
+    assert(m.roots.contains("rowMutation") && TransformationFingerprinter.mismatch(fp, m).isEmpty)
+    val tampered = m.copy(roots = m.roots + ("rowMutation" -> m.roots("overall")))
+    assert(TransformationFingerprinter.mismatch(fp, tampered) ==
+      Some("the manifest's root rowMutation is not the start of the fingerprint's rowMutation hash: the manifest was edited, or comes from another event"))
+  }
+
+  test("at exactly MaxAlignment cells a list is still aligned in full; one cell more and it is not") {
+    // the first item moved to the end and the rest appended: in full, three edits plus one per appended item
+    def edits(beforeSize: Int, afterSize: Int) = {
+      val items = (1 to beforeSize).map(i => "c" + "%015d".format(i)).toList
+      val appended = (1 to afterSize - beforeSize).map(i => "z" + "%015d".format(i)).toList
+      unionEdits(items, items.tail ++ List(items.head) ++ appended)
+    }
+    // (a column lists its first edits only): aligned in full, the first is the moved item removed; paired in order, every
+    // item is paired with the one at its place and compared further, so the first listed is an appended one
+    val (c1, z1) = ("c" + "%015d".format(1), "z" + "%015d".format(1))
+    assert(edits(1000, 4000).head == Edit(List("union"), Some(c1), None), "1000 x 4000 cells: aligned in full")
+    assert(edits(1000, 4001).head == Edit(List("union"), None, Some(z1)), "1000 x 4001 cells: paired in order")
+  }
+
+  test("a long list of one repeated child, one longer: one edit, its shared start and end never overlapping") {
+    val same = "c" + "%015d".format(1)
+    val edits = unionEdits(List.fill(2500)(same), List.fill(2501)(same))
+    assert(edits.size == 1 && edits.head.before.isEmpty, edits)
+  }
+
+  test("an item removed from the end of a short list, or added at its end, is that one edit") {
+    val items = (1 to 4).map(i => "c" + "%015d".format(i)).toList
+    val removed = unionEdits(items, items.take(2))
+    assert(removed.size == 2 && removed.forall(_.after.isEmpty), removed)
+    val added = unionEdits(items.take(2), items)
+    assert(added.size == 2 && added.forall(_.before.isEmpty), added)
+  }
 }
