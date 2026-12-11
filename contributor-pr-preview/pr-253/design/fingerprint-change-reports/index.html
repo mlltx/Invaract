@@ -425,8 +425,18 @@ hash they cannot resolve, and the manifest travels on the validation event.</p>
 than <code dir="auto">fingerprint</code>: reading events needs the event JSON and YAML readers that live there.
 <code dir="auto">dev/fingerprint-diff</code> runs it with plain Java from <code dir="auto">verification-core</code>’s jar, or any jar that bundles
 it (<code dir="auto">INVARACT_JAR</code>, such as <code dir="auto">spark-adapter</code>’s); it needs no Spark. Without <code dir="auto">--fail-on</code> it only
-reports (status 0); <code dir="auto">--fail-on LEVEL</code> exits 1 at that severity or a more serious one; 2 when a file
-cannot be read. Its title is the contract the AFTER run was checked against.</p>
+reports (status 0); <code dir="auto">--fail-on LEVEL</code> exits 1 at that severity or a more serious one; 2 when there is
+nothing to compare (a file that cannot be read or holds no fingerprint, wrong arguments). Its title is
+the contract the AFTER run was checked against.</p>
+</li>
+<li>
+<p><strong>Its messages say what to do.</strong> Each failure names the side and the file, what it holds instead of a
+run (nothing, no JSON, which line isn’t an event, events without a fingerprint, which contracts
+<code dir="auto">--select</code> could have matched) and the fix; a mistyped option or level gets a “did you mean”. A
+comparison that runs but looks unintended (one file twice, two contracts, AFTER older than BEFORE)
+prints a <code dir="auto">Note:</code> on stderr, so <code dir="auto">--json</code> stays plain JSON. The why is only worked out on failure, so a
+successful run still reads an events file last line first and stops at the first match.
+<code dir="auto">dev/fingerprint-diff</code> checks Java and <code dir="auto">INVARACT_JAR</code> itself, in the same style.</p>
 </li>
 <li>
 <p><strong>Readable reports.</strong> A column is named after its dataset without a file’s format suffix
