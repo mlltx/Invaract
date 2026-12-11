@@ -1101,6 +1101,12 @@ jobs:
           - name: shard-4
             files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
             concurrency: 3
+          # CodeIdentity.scala alone: in shard-8 a pull request changing it reached 145 of its 152 mutants at 345
+          # minutes (about 2.4 minutes a mutant at two runners: its own tests read real classes and run Spark jobs),
+          # and on a push it would have shared that limit with the shard's other files. Three runners, as shard-4.
+          - name: shard-12
+            files: "src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
+            concurrency: 3
           - name: shard-11
             files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala"
           - name: shard-5
@@ -1108,7 +1114,7 @@ jobs:
           - name: shard-6
             files: "src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala,src/main/scala/com/invaract/sparkadapter/FailClosedCommands.scala,src/main/scala/com/invaract/sparkadapter/SparkFunctionAliases.scala,src/main/scala/com/invaract/sparkadapter/notification/HadoopFsNotificationSink.scala,src/main/scala/com/invaract/sparkadapter/DeepPlans.scala,src/main/scala/com/invaract/sparkadapter/TableTargets.scala,src/main/scala/com/invaract/sparkadapter/SchemaDdlSupport.scala"
           - name: shard-8
-            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala,src/main/scala/com/invaract/sparkadapter/GeneratedAliasNames.scala,src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala,src/main/scala/com/invaract/sparkadapter/GeneratedAliasNames.scala"
           - name: shard-9
             files: "src/main/scala/com/invaract/sparkadapter/CheckpointRegistry.scala,src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
           - name: shard-10
