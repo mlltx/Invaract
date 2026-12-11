@@ -439,6 +439,28 @@ successful run still reads an events file last line first and stops at the first
 <code dir="auto">dev/fingerprint-diff</code> checks Java and <code dir="auto">INVARACT_JAR</code> itself, in the same style.</p>
 </li>
 <li>
+<p><strong>A file is input, not something Invaract wrote.</strong> <code dir="auto">FingerprintManifest.fromMap</code> refuses a manifest whose root or
+child names no node, or that has a cycle (one iterative pass, so a chain as deep as any plan is checked without a deep
+recursion), and <code dir="auto">TransformationFingerprinter.fromMap</code> one whose roots are not the starts of the hashes its fingerprint
+publishes, or of another version: an edited file, or one put together from two events. So what walks a manifest can
+assume it is whole and acyclic. The diff walker still compares each pair of differing nodes once (a subtree shared at
+every level, as a self-joined job’s is, is otherwise reached by exponentially many paths), aligns a list of children
+in full only up to 4,000,000 table cells (past that, by what the two share at both ends), and <code dir="auto">ManifestPrinter.render</code>
+is total (a node not laid out as its tag’s are reads as <code dir="auto">&#x3C;Tag></code>). Status 1 means a change found and nothing else: any
+failure of the comparison, a stack overflow or a class missing from a broken jar included, is 2, and the script turns
+the JVM giving up (out of memory, a <code dir="auto">JAVA_OPTS</code> it cannot start with) into 2 as well.</p>
+</li>
+<li>
+<p><strong>Computing one never fails a write.</strong> <code dir="auto">VerificationPipeline.fingerprintSafely</code>: a manifest that cannot be built
+leaves the fingerprint without one, a fingerprint that cannot be computed leaves none, each said at WARN.</p>
+</li>
+<li>
+<p><strong>Hidden values are not encrypted.</strong> A hidden literal’s node id is a hash of its value alone, which a guess can be
+checked against, as it can against the fingerprint itself: the user guide says so, and to keep secrets out of a
+job’s code. A keyed hash (a per-deployment secret) would close it, at the cost of fingerprints comparable only within
+one deployment; not done.</p>
+</li>
+<li>
 <p><strong>Readable reports.</strong> A column is named after its dataset without a file’s format suffix
 (<code dir="auto">orders.amount</code> for <code dir="auto">/data/orders.csv</code>); keys whose order means nothing (grouping, partitioning)
 print alphabetically; an expression with more than one changed part is reported whole (<code dir="auto">a AND b -> b AND a</code> is one change, not four), and one with a single changed part at that part.</p>

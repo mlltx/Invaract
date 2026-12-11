@@ -1959,7 +1959,13 @@ module shipped with <code dir="auto">--py-files</code>: its code is in that modu
 broadcast because its pickle was over its threshold; a function in a MERGE’s <code dir="auto">ON</code> condition or a DELETE’s predicate
 (<code dir="auto">RowMutationSupport</code> translates those standalone, without code identities); an RDD’s code behind a DataFrame built from
 it; a JDBC source’s pushed-down query; a function the adapter’s class loader cannot serve the bytes of (then the identity
-is <code dir="auto">None</code>, never a guess).</p>
+is <code dir="auto">None</code>, never a guess); and a JVM function whose reading would cost every check of the job too much - more than
+<code dir="auto">MaxValues</code> (100,000) captured values, each element of a captured collection counting (checked against a collection’s
+size before it is walked), a captured sequence without a definite size (a <code dir="auto">Stream</code> not read to its end, which could be
+infinite), or functions captured by functions more than <code dir="auto">MaxNesting</code> (64) deep. Reading runs inside the write’s check, so
+every entry point catches a stack overflow too (which a <code dir="auto">Try</code> lets through), and a function object’s own <code dir="auto">writeReplace</code>
+is never run: only a class the compiler generated (synthetic, as Spark’s <code dir="auto">ClosureCleaner</code> asks) is asked for a
+<code dir="auto">SerializedLambda</code>. None of these bounds moves the identity of a function within them (<code dir="auto">CodeIdentitySpec</code> pins them).</p>
 <p><strong>What moves an identity with the code unchanged:</strong> a different compiler (a Scala or Java upgrade can compile the same
 source to other bytecode); another Python version (its bytecode is version-specific); a PySpark release whose own copy
 of cloudpickle pickles functions differently (measured only on PySpark 3.5’s, cloudpickle 2.2.1); in Python, renaming a local
