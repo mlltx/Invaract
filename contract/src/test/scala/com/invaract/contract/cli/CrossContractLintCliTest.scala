@@ -3,15 +3,15 @@
 
 package com.invaract.contract.cli
 
+import com.invaract.contract.TempDirs
+
 import org.scalatest.funsuite.AnyFunSuite
 
 import java.io.{ByteArrayOutputStream, PrintStream}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
-class CrossContractLintCliTest extends AnyFunSuite {
-
-  private def tempDir(): Path = Files.createTempDirectory("cross-contract-lint-test")
+class CrossContractLintCliTest extends AnyFunSuite with TempDirs {
 
   private def writeFile(dir: Path, name: String, content: String): Path = {
     val path = dir.resolve(name)

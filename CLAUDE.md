@@ -238,6 +238,17 @@ every adapter (`spark-adapter` and `beam-adapter` today). `modules.json` is the 
 a `mutation-testing-<name>` job. The bar does not apply to `plugin`/`runner`, which are
 example/test code, not the engine.
 
+## Test temporary files
+
+A module whose tests fork (`Test / fork := true`) sends the test JVM's temporary files to its own `target/test-tmp`
+(`java.io.tmpdir`, and `TMPDIR` for the Python and other processes tests start), emptied before and after each test run:
+copy the `testTmpDir` block from `adapter-scaffold/build.sbt.tmpl` into a new forked module's `build.sbt`, which
+`.github/scripts/check_modules.py` (CI's "Workflow script tests") fails without. A test that starts another JVM passes it
+`-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}` (or the test JVM's own flags, which carry it). A module whose
+tests run in sbt's own JVM (`contract`) deletes what it makes itself (`TempDirs` in its tests). Without this the suites
+filled the machine's temp directory: a mutation run reruns the suite once per mutant, and each run left dozens of
+directories behind.
+
 ## Coverage Gating Requirement
 
 `contract`, `ir`, `spark-adapter`, and `fingerprint` are checked for

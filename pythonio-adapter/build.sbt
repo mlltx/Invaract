@@ -97,6 +97,21 @@ scalacOptions ++= Seq(
 
 Test / fork := true
 
+// Tests write their temporary files under target/test-tmp, not the machine's temp directory, and it is emptied before
+// and after each test run: a test that leaves files behind cannot fill the disk (a mutation run reruns the suite once
+// per mutant), and whatever a run killed midway left is under target, where `sbt clean` removes it. TMPDIR reaches what
+// the tests start (Python, the Beam runner). The directory is made when the build loads, so a test JVM started without
+// these hooks (Stryker4s's test runners) finds it too. Held by .github/scripts/check_modules.py for every forked module.
+val testTmpDir = settingKey[File]("Where the forked test JVM writes its temporary files")
+testTmpDir := { val dir = target.value / "test-tmp"; IO.createDirectory(dir); dir }
+Test / javaOptions += s"-Djava.io.tmpdir=${testTmpDir.value.getAbsolutePath}"
+Test / envVars += "TMPDIR" -> testTmpDir.value.getAbsolutePath
+Test / testOptions ++= {
+  val dir = testTmpDir.value
+  def empty(): Unit = { IO.delete(dir); IO.createDirectory(dir) }
+  Seq(Tests.Setup(() => empty()), Tests.Cleanup(() => empty()))
+}
+
 // API compatibility (MiMa), the gate the other published modules have. A module with no release has nothing to
 // compare with: set this to the first released version, and add the module to the CI loops (check_modules.py says where).
 mimaPreviousArtifacts := Set.empty

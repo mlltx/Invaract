@@ -3,6 +3,8 @@
 
 package com.invaract.contract.cli
 
+import com.invaract.contract.TempDirs
+
 import com.invaract.contract.{ContractParser, ContractValidator, ContractVersion}
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -10,9 +12,7 @@ import java.io.{ByteArrayOutputStream, PrintStream}
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
 
-class MergeDraftsCliTest extends AnyFunSuite {
-
-  private def tempDir(): Path = Files.createTempDirectory("merge-drafts-cli-test")
+class MergeDraftsCliTest extends AnyFunSuite with TempDirs {
 
   private def writeFile(dir: Path, name: String, content: String): Path = {
     val path = dir.resolve(name)
