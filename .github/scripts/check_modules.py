@@ -271,6 +271,27 @@ def check_unregistered(root, modules):
     return found
 
 
+def check_forked_tests_use_their_own_tmp(root, modules):
+    """A module whose tests run in a forked JVM sends that JVM's temporary files to target/test-tmp (java.io.tmpdir and
+    TMPDIR), emptied before and after each run: without it a mutation run, which reruns the suite once per mutant, fills
+    the machine's temp directory (CLAUDE.md, "Test temporary files")."""
+    found = []
+    for m in modules:
+        path = f"{m['name']}/build.sbt"
+        text = read(root, path)
+        if not re.search(r"^Test / fork := true", text, re.M):
+            continue
+        for needle, what in (
+            ('-Djava.io.tmpdir=${testTmpDir.value', "java.io.tmpdir pointed at testTmpDir"),
+            ('envVars += "TMPDIR" -> testTmpDir.value', "TMPDIR pointed at testTmpDir"),
+            ("Tests.Setup(() => empty())", "testTmpDir emptied before the tests"),
+            ("Tests.Cleanup(() => empty())", "testTmpDir emptied after the tests"),
+        ):
+            if needle not in text:
+                found.append(f"{path}: its tests fork, but it has no {what} (copy the testTmpDir block from adapter-scaffold/build.sbt.tmpl)")
+    return found
+
+
 def check_all(root):
     modules = load_registry(root)
     everything = names(modules)
@@ -297,6 +318,7 @@ def check_all(root):
         found += check_adapter_doc(root, adapter, sync_docs)
     found += check_adapter_uses_kit(root, adapters)
     found += check_sibling_pins(root, modules)
+    found += check_forked_tests_use_their_own_tmp(root, modules)
     return found
 
 

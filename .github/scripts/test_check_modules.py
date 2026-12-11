@@ -192,6 +192,35 @@ class Tree(unittest.TestCase):
         self.sbt("eng-adapter")
         self.assertEqual(len(c.check_adapter_uses_kit(self.root, [{"name": "eng-adapter"}])), 1)
 
+    TMP_BLOCK = (
+        'Test / javaOptions += s"-Djava.io.tmpdir=${testTmpDir.value.getAbsolutePath}"\n'
+        'Test / envVars += "TMPDIR" -> testTmpDir.value.getAbsolutePath\n'
+        "  Seq(Tests.Setup(() => empty()), Tests.Cleanup(() => empty()))\n"
+    )
+
+    def test_forked_tests_with_their_own_tmp_are_clean(self):
+        self.sbt("forked", deps=["Test / fork := true", self.TMP_BLOCK])
+        self.sbt("inline", deps=["Test / fork := false"])
+        self.sbt("plain")
+        found = c.check_forked_tests_use_their_own_tmp(self.root, [{"name": "forked"}, {"name": "inline"}, {"name": "plain"}])
+        self.assertEqual(found, [])
+
+    def test_forked_tests_without_their_own_tmp_are_named_with_what_is_missing(self):
+        self.sbt("forked", deps=["Test / fork := true"])
+        found = c.check_forked_tests_use_their_own_tmp(self.root, [{"name": "forked"}])
+        self.assertEqual(len(found), 4)
+        self.assertTrue(all(f.startswith("forked/build.sbt: its tests fork") for f in found))
+        self.assertIn("java.io.tmpdir", found[0])
+        self.assertIn("TMPDIR", found[1])
+        self.assertIn("before", found[2])
+        self.assertIn("after", found[3])
+
+    def test_one_missing_piece_is_named_alone(self):
+        self.sbt("forked", deps=["Test / fork := true", self.TMP_BLOCK.replace("Tests.Cleanup(() => empty())", "")])
+        found = c.check_forked_tests_use_their_own_tmp(self.root, [{"name": "forked"}])
+        self.assertEqual(len(found), 1)
+        self.assertIn("emptied after the tests", found[0])
+
     def adapter(self, declaration=True, conformance=True, attested=True):
         if declaration:
             self.write("eng-adapter/src/main/resources/invaract-capabilities-eng.yaml", "adapter: eng\n")

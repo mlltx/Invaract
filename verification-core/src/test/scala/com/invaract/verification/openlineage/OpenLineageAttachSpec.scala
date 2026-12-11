@@ -194,7 +194,9 @@ class OpenLineageAttachSpec extends AnyFunSuite {
     val out = Files.createTempDirectory("ol").resolve("events.jsonl")
     val java = Path.of(System.getProperty("java.home"), "bin", "java").toString
     val cp = System.getProperty("java.class.path")
-    val process = new ProcessBuilder(java, "-cp", cp, classOf[OpenLineageShutdownMain].getName.stripSuffix("$"), out.toString).redirectErrorStream(true).start()
+    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's
+    val tmp = s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}"
+    val process = new ProcessBuilder(java, tmp, "-cp", cp, classOf[OpenLineageShutdownMain].getName.stripSuffix("$"), out.toString).redirectErrorStream(true).start()
     val output = new String(process.getInputStream.readAllBytes(), StandardCharsets.UTF_8)
     assert(process.waitFor() == 0, output)
     assert(events(out).map(j => json.readTree(j).get("eventType").asText()) == List("START", "RUNNING", "COMPLETE"), output)

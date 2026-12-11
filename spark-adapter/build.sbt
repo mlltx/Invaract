@@ -1157,6 +1157,21 @@ Test / unmanagedSources / excludeFilter := {
 // for the forked test JVM below. This is Spark's own documented flag set
 // for JDK 17+ compatibility (see spark-defaults.conf.template).
 Test / fork := true
+
+// Tests write their temporary files under target/test-tmp, not the machine's temp directory, and it is emptied before
+// and after each test run: a test that leaves files behind cannot fill the disk (a mutation run reruns the suite once
+// per mutant), and whatever a run killed midway left is under target, where `sbt clean` removes it. TMPDIR reaches what
+// the tests start (Python, the Beam runner). The directory is made when the build loads, so a test JVM started without
+// these hooks (Stryker4s's test runners) finds it too. Held by .github/scripts/check_modules.py for every forked module.
+val testTmpDir = settingKey[File]("Where the forked test JVM writes its temporary files")
+testTmpDir := { val dir = target.value / "test-tmp"; IO.createDirectory(dir); dir }
+Test / javaOptions += s"-Djava.io.tmpdir=${testTmpDir.value.getAbsolutePath}"
+Test / envVars += "TMPDIR" -> testTmpDir.value.getAbsolutePath
+Test / testOptions ++= {
+  val dir = testTmpDir.value
+  def empty(): Unit = { IO.delete(dir); IO.createDirectory(dir) }
+  Seq(Tests.Setup(() => empty()), Tests.Cleanup(() => empty()))
+}
 Test / javaOptions ++= Seq(
   // Bound the test JVM's memory (see the comment above `Test / javaOptions`'s add-opens
   // list for the unrelated flags below). Unbounded, a JVM on a 16 GB machine defaults to a

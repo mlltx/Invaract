@@ -118,7 +118,8 @@ object DriverMemoryRunner {
     val settings = tool.settings(dir) + ("spark.testing.memory" -> TestingMemory)
     val javaBin = Harness.slashes(java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java"))
     val report = dir.resolve("report.json")
-    val command = List(javaBin, s"-Xmx${heapMB}m") ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
+    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's
+    val command = List(javaBin, s"-Xmx${heapMB}m", s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}") ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
       List("-cp", cp.mkString(java.io.File.pathSeparator), DriverMemoryProbe.getClass.getName.stripSuffix("$"),
         workload, input.toString, dir.resolve("out").toString, report.toString)
     val log = dir.resolve("driver.log").toFile
