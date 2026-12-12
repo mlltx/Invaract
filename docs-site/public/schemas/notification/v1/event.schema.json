@@ -47,7 +47,7 @@
       "required": ["version", "algorithm", "value"],
       "properties": {
         "version": { "type": "integer" },
-        "algorithm": { "type": "string" },
+        "algorithm": { "description": "`SHA-256`, or `HMAC-SHA256/<key id>` for a keyed fingerprint (`fingerprintKeyEnv`): runs compare only with runs hashed alike.", "type": "string" },
         "value": { "type": "string" }
       }
     },
@@ -56,7 +56,7 @@
       "required": ["version", "algorithm", "value", "settings"],
       "properties": {
         "version": { "type": "integer" },
-        "algorithm": { "type": "string" },
+        "algorithm": { "description": "`SHA-256`, or `HMAC-SHA256/<key id>` for a keyed fingerprint (`fingerprintKeyEnv`): runs compare only with runs hashed alike.", "type": "string" },
         "value": { "type": "string" },
         "settings": { "type": "array", "items": { "type": "string" } }
       }
@@ -66,7 +66,7 @@
       "required": ["version", "algorithm", "value", "functions", "unidentified"],
       "properties": {
         "version": { "type": "integer" },
-        "algorithm": { "type": "string" },
+        "algorithm": { "description": "`SHA-256`, or `HMAC-SHA256/<key id>` for a keyed fingerprint (`fingerprintKeyEnv`): runs compare only with runs hashed alike.", "type": "string" },
         "value": { "type": "string" },
         "functions": { "description": "Each function whose code was identified: its name, engine type and identity.", "type": "array", "items": { "type": "string" } },
         "unidentified": { "description": "Each function whose code could not be identified: a change inside it moves no fingerprint.", "type": "array", "items": { "type": "string" } }
@@ -116,7 +116,16 @@
         "inputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Fingerprint" } },
         "outputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/OutputFingerprint" } },
         "rowMutation": { "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] },
-        "manifest": { "$ref": "#/$defs/FingerprintManifest" }
+        "manifest": { "$ref": "#/$defs/FingerprintManifest" },
+        "attestation": {
+          "description": "A signature over the fingerprint, its manifest and the run it was published for, made with the key `fingerprintSigningKeyEnv` names. Checked with `fingerprint-diff --verify`.",
+          "type": "object",
+          "required": ["algorithm", "signature"],
+          "properties": {
+            "algorithm": { "type": "string", "description": "`SHA256withECDSA`, `SHA256withRSA` or `Ed25519`." },
+            "signature": { "type": "string", "description": "The signature, in base64." }
+          }
+        }
       }
     },
     "DataQualityCheckResult": {

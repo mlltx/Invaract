@@ -204,4 +204,36 @@ class SensitivityLineageSpec extends AnyFunSuite {
 
     assert(SensitivityLineage.propagate(plan, contract).map(_.sensitivityTags) == List(Set.empty[String]))
   }
+
+  // --- sensitiveColumns: what a fingerprint's manifest hides the literals of ---------------------
+
+  test("sensitiveColumns: a contract that tags nothing classifies nothing") {
+    val contract = contractWith(List(dataset("orders", "raw.orders", Field("id", "integer"))))
+    assert(SensitivityLineage.sensitiveColumns(Read(DatasetRef("raw.orders")), contract) eq com.invaract.fingerprint.SensitiveColumns.None)
+  }
+
+  test("sensitiveColumns: a reference reads a tagged field by its name, without regard to case, and by the dataset it was read from") {
+    val contract = contractWith(List(
+      dataset("customers", "raw.customers", Field("ssn", "string", sensitivityTags = Set("pii")), Field("name", "string")),
+      dataset("orders", "raw.orders", Field("ssn", "string"))))
+    val plan = Join(Read(DatasetRef("raw.customers"), Some("c")), Read(DatasetRef("raw.orders")), JoinType.Inner)
+    val s = SensitivityLineage.sensitiveColumns(plan, contract)
+    assert(s.column(ColumnRef("ssn", Some("raw.customers"))))
+    assert(s.column(ColumnRef("SSN", Some("c"))), "an alias resolves to the read's location")
+    assert(!s.column(ColumnRef("ssn", Some("raw.orders"))), "the same name in a dataset where it is not tagged")
+    assert(!s.column(ColumnRef("ssn", None)), "a reference with no qualifier is not guessed at")
+    assert(!s.column(ColumnRef("name", Some("raw.customers"))))
+    assert(s.column(ColumnRef("ssn", Some("raw.customers"))), "asked again, the qualifier's resolution remembered")
+    assert(s.outputs.isEmpty)
+  }
+
+  test("sensitiveColumns: the output fields a contract tags, by name, even when no input is tagged") {
+    val contract = Contract("c", ContractVersion(1, 0, 0), "active", List(dataset("orders", "raw.orders", Field("id", "integer"))),
+      List(Dataset("out", "gold.out", Some("parquet"), Schema(List(Field("email", "string", sensitivityTags = Set("pii")), Field("n", "integer"))))),
+      Nil, Map.empty)
+    val s = SensitivityLineage.sensitiveColumns(Read(DatasetRef("raw.orders")), contract)
+    assert(s.outputs == Set("email"))
+    assert(!s.column(ColumnRef("id", Some("raw.orders"))))
+  }
 }
+

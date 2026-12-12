@@ -137,11 +137,16 @@ final case class ChangeReport(
     val sb = new StringBuilder
     def line(s: String = ""): Unit = sb.append(s).append('\n')
     val indent = "      "
+    // under `all` a value is hidden only because it is next to a classified column (SensitiveColumns)
+    def hiddenBecause(policy: LiteralPolicy): String = policy match {
+      case LiteralPolicy.All        => "it is next to a column the contract classifies"
+      case LiteralPolicy.NoLiterals => "literal policy: hidden"
+      case LiteralPolicy.Numeric    => "literal policy: numeric; fingerprintManifest=all shows more, never a value next to a column the contract classifies"
+    }
     def edit(e: Edit): Unit = (e.before, e.after) match {
       case (Some(b), Some(a)) if b == a =>
         line(s"$indent$b")
-        line(s"$indent  a value here changed; the manifest does not show it (literal policy: ${literals.fold("numeric")(_.name)}, " +
-          "fingerprintManifest=all shows every value)")
+        line(s"$indent  a value here changed; the manifest does not show it (${hiddenBecause(literals.getOrElse(LiteralPolicy.Numeric))})")
       case (Some(b), Some(a)) => line(s"$indent$b"); line(s"$indent  -> $a")
       case (None, Some(a))    => line(s"${indent}added: $a")
       case (Some(b), None)    => line(s"${indent}removed: $b")

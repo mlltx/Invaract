@@ -188,8 +188,9 @@ private[sparkadapter] final class DryRunReporter(
       val mutation = RowMutationSupport.classify(inferred.plan).collect {
         case RowMutationSupport.Classification.Extracted(_, m) => m
       }
+      // no contract yet, so nothing classified: only the literal policy hides values
       TransformationFingerprinter.fingerprint(inferred.translated.plan, mutation, Some(ExpressionParameters.configurationOf(inferred.plan)),
-        options.fingerprintManifest)
+        options.fingerprintManifest, com.invaract.fingerprint.SensitiveColumns.None, options.fingerprintKey)
     }.toOption
 
   private def eventOf(

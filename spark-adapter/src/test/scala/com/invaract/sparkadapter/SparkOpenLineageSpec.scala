@@ -47,9 +47,19 @@ class SparkOpenLineageSpec extends AnyFunSuite {
     try write(spark, dir) finally spark.stop()
     // the application's end is delivered by Spark's listener bus, then by the sink's worker: wait for the terminal event
     val deadline = System.nanoTime() + 30L * 1000000000L
-    def read() = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(json.readTree) else Nil
+    def read() = if (Files.exists(events)) linesOf(events).asScala.toList.map(json.readTree) else Nil
     while (!read().exists(e => Set("COMPLETE", "FAIL")(e.get("eventType").asText())) && System.nanoTime() < deadline) Thread.sleep(50)
     (read(), dir)
+  }
+
+  /** `file`'s lines, read while the sink's worker may still be appending: on Windows a read of a region the writer has
+    * locked fails, so it is read again until it is not locked (each line is written whole under the lock). */
+  private def linesOf(file: Path): java.util.List[String] = {
+    val deadline = System.nanoTime() + 10L * 1000000000L
+    def attempt(): java.util.List[String] =
+      try Files.readAllLines(file)
+      catch { case e: java.io.IOException if System.nanoTime() < deadline => Thread.sleep(20); attempt() }
+    attempt()
   }
 
   private def doubled(spark: SparkSession, dir: Path, to: String): Unit =
@@ -141,7 +151,7 @@ class SparkOpenLineageSpec extends AnyFunSuite {
         .getOrCreate()
       try spark.range(3).write.mode("overwrite").parquet(output) finally spark.stop()
       val deadline = System.nanoTime() + 30L * 1000000000L
-      def types = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(l => json.readTree(l).get("eventType").asText()) else Nil
+      def types = if (Files.exists(events)) linesOf(events).asScala.toList.map(l => json.readTree(l).get("eventType").asText()) else Nil
       while (!types.contains("COMPLETE") && System.nanoTime() < deadline) Thread.sleep(50)
       assert(types.headOption.contains("START") && types.last == "COMPLETE" && types.count(_ == "START") == 1, s"withOwn=$withOwn: $types")
     }
@@ -182,7 +192,7 @@ class SparkOpenLineageSpec extends AnyFunSuite {
     val spark = extra.foldLeft(builder) { case (b, (k, v)) => b.config(k, v) }.getOrCreate()
     try doubled(spark, dir, output) finally spark.stop()
     val deadline = System.nanoTime() + 30L * 1000000000L
-    def read() = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(json.readTree) else Nil
+    def read() = if (Files.exists(events)) linesOf(events).asScala.toList.map(json.readTree) else Nil
     while (!read().exists(e => Set("COMPLETE", "FAIL")(e.get("eventType").asText())) && System.nanoTime() < deadline) Thread.sleep(50)
     read()
   }
@@ -238,7 +248,7 @@ class SparkOpenLineageSpec extends AnyFunSuite {
         spark.read.parquet(dir.resolve("events").toString).selectExpr("id", "payload.city as city").write.parquet(dir.resolve("out").toString)
       } finally spark.stop()
       val deadline = System.nanoTime() + 30L * 1000000000L
-      def read() = if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(json.readTree) else Nil
+      def read() = if (Files.exists(events)) linesOf(events).asScala.toList.map(json.readTree) else Nil
       while (!read().exists(_.get("eventType").asText() == "COMPLETE") && System.nanoTime() < deadline) Thread.sleep(50)
       val output = read().flatMap(_.get("outputs").elements().asScala).find(_.get("name").asText().endsWith("/out")).getOrElse(fail("no write of out"))
       val source = output.path("facets").path("columnLineage").path("fields").path("city").get("inputFields").get(0)

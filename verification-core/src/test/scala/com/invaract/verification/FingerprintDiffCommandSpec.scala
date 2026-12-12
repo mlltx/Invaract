@@ -43,6 +43,48 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     assert(o.out.contains("orders.amount * 0.9\n        -> orders.amount * 0.95"))
   }
 
+  test("--literals: the report shows no more values than the policy would, never more than the runs published") {
+    val read = files("b" -> event("0.9"), "a" -> event("0.95"))
+    val hidden = run("--literals", "hidden", "b", "a")(read)
+    assert(hidden.status == 0 && hidden.out.startsWith("orders_daily: CHANGED - 1 column\n"), hidden)
+    assert(!hidden.out.contains("0.9"), "no value at all")
+    assert(hidden.out.contains("a value here changed; the manifest does not show it (literal policy: hidden)\n"))
+    val json = run("--json", "--literals", "HIDDEN", "b", "a")(read)
+    assert(json.status == 0 && !json.out.contains("0.9") && json.out.contains("\"orders.amount * <decimal>\""), json)
+    val numeric = run("--literals", "numeric", "b", "a")(read)
+    assert(numeric.out.contains("orders.amount * 0.9\n        -> orders.amount * 0.95"))
+    assert(run("--literals", "all", "b", "a")(read).out == run("b", "a")(read).out, "the runs published numeric: all shows no more")
+    assert(FingerprintDiffCommand.parse(List("--literals", "all", "a", "b")).map(_.literals) == Right(Some(LiteralPolicy.All)))
+    assert(FingerprintDiffCommand.parse(List("a", "b")).map(_.literals) == Right(None))
+  }
+
+  test("runs hashed differently - one keyed, one not, or two keys - are not compared") {
+    import com.invaract.fingerprint.FingerprintKey
+    val (k1, k2) = (FingerprintKey("1" * 32).toOption.get, FingerprintKey("2" * 32).toOption.get)
+    def keyed(rate: String, key: Option[FingerprintKey]) = NotificationJson.anyToJson(
+      TransformationFingerprinter.fingerprint(job(rate), None, None, Some(LiteralPolicy.Numeric), com.invaract.fingerprint.SensitiveColumns.None, key).toMap)
+    val read = files("plain" -> keyed("0.9", None), "one" -> keyed("0.95", Some(k1)), "one2" -> keyed("0.9", Some(k1)), "two" -> keyed("0.9", Some(k2)))
+    val mixed = run("plain", "one")(read)
+    assert(mixed == Outcome("", s"BEFORE's hashes are not keyed (SHA-256) and AFTER's are keyed with the key ${k1.id}, so every hash differs " +
+      "whatever changed: nothing was compared.\n  Compare two runs fingerprinted the same way: both with the same key (the fingerprintKeyEnv " +
+      "setting), or both without one.", 2))
+    assert(run("one", "two")(read).err.startsWith(s"BEFORE's hashes are keyed with the key ${k1.id} and AFTER's are keyed with the key ${k2.id}"))
+    val same = run("one2", "one")(read)
+    assert(same.status == 0 && same.out.contains("orders.amount * 0.9\n        -> orders.amount * 0.95"), same)
+  }
+
+  test("--literals: a policy it doesn't know, or none, says which it knows") {
+    assert(FingerprintDiffCommand.parse(List("--literals", "hiden", "a", "b")) ==
+      Left("--literals doesn't know the policy 'hiden'. Did you mean hidden?\n  The policies: numeric, all, hidden."))
+    assert(FingerprintDiffCommand.parse(List("--literals", "secret", "a", "b")) ==
+      Left("--literals doesn't know the policy 'secret'.\n  The policies: numeric, all, hidden."))
+    assert(FingerprintDiffCommand.parse(List("a", "b", "--literals")) ==
+      Left("--literals needs a policy, as in: --literals hidden\n  The policies: numeric, all, hidden."))
+    assert(FingerprintDiffCommand.parse(List("--literals", "--json", "a", "b")).left.exists(_.startsWith("--literals needs")))
+    assert(FingerprintDiffCommand.parse(List("--literal", "hidden", "a", "b")) == Left("There is no option --literal. Did you mean --literals?"))
+    assert(FingerprintDiffCommand.Usage.contains("--literals POLICY"))
+  }
+
   test("--select: the last event containing the text") {
     val before = Seq(event("0.9"), event("0.7", "other@1")).mkString("\n")
     val after = Seq(event("0.9"), event("0.5", "other@1")).mkString("\n")
@@ -190,7 +232,8 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
 
   test("notes: a comparison that ran but may not be the one meant") {
     def r(contract: Option[String], at: Option[Long]) =
-      FingerprintDiffCommand.Run(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None), contract, at)
+      FingerprintDiffCommand.Run(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None),
+        Some(contract.map("contract" -> _).toMap ++ at.map("timestamp" -> _)))
     val args = Arguments("b", "a", None, json = false, None, None)
     assert(FingerprintDiffCommand.notes(args, r(Some("x"), Some(1L)), r(Some("x"), Some(2L))) == Nil, "nothing to note")
     assert(FingerprintDiffCommand.notes(args.copy(after = "b"), r(None, None), r(None, None)) ==

@@ -86,20 +86,37 @@ class OpenLineageSettingsSpec extends AnyFunSuite {
     assert(refused("transport" -> "http").contains("the http transport needs a URL"))
   }
 
+  test("credentials are refused over plain http to another machine, unless allowPlainHttpCredentials says it is protected") {
+    val key = Map("OPENLINEAGE_API_KEY" -> "k").get _
+    def parse(props: (String, String)*)(env: String => Option[String]) = OpenLineageSettings.parse(props.toMap, None, None, "t", env)
+    val refused = intercept[IllegalArgumentException](parse("url" -> "http://marquez:5000")(key))
+    assert(refused.getMessage == "OpenLineage settings (t): the OpenLineage http transport would send Authorization over plain http to marquez, " +
+      "where anyone on the network path can read it. Use an https:// URL, or set allowPlainHttpCredentials=true if the connection is " +
+      "protected another way (a service mesh's TLS, a tunnel).")
+    assert(intercept[IllegalArgumentException](parse("url" -> "http://m", "header.X-Api-Key" -> "s")(noEnv)).getMessage.contains("would send X-Api-Key over"))
+    parse("url" -> "http://m", "header.X-Team" -> "data")(noEnv) // no credential: nothing to protect
+    parse("url" -> "https://marquez")(key)
+    parse("url" -> "http://localhost:5000")(key)
+    parse("url" -> "http://marquez:5000", "allowPlainHttpCredentials" -> "true")(key)
+    assert(intercept[IllegalArgumentException](parse("url" -> "http://m", "allowPlainHttpCredentials" -> "yes")(key)).getMessage
+      .contains("'allowPlainHttpCredentials' must be true or false, not 'yes'"))
+    assert(intercept[IllegalArgumentException](parse("url" -> "http://m", "allowPlainHttpCredentials" -> "false")(key)).getMessage.contains("plain http"))
+  }
+
   test("the API key comes from the environment only: apiKeyEnv, else OPENLINEAGE_API_KEY; never shown") {
     def http(s: OpenLineageSettings) = s.transport.asInstanceOf[TransportSettings.Http]
-    val named = OpenLineageSettings.parse(Map("url" -> "http://h", "apiKeyEnv" -> "MY_KEY"), None, None, "t", Map("MY_KEY" -> "k1", "OPENLINEAGE_API_KEY" -> "k2").get)
+    val named = OpenLineageSettings.parse(Map("url" -> "https://h", "apiKeyEnv" -> "MY_KEY"), None, None, "t", Map("MY_KEY" -> "k1", "OPENLINEAGE_API_KEY" -> "k2").get)
     assert(http(named).apiKey.contains("k1"))
-    val default = OpenLineageSettings.parse(Map("url" -> "http://h"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "k2").get)
+    val default = OpenLineageSettings.parse(Map("url" -> "https://h"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "k2").get)
     assert(http(default).apiKey.contains("k2"))
-    assert(http(OpenLineageSettings.parse(Map("url" -> "http://h"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "").get)).apiKey.isEmpty)
-    val missing = intercept[IllegalArgumentException](OpenLineageSettings.parse(Map("url" -> "http://h", "apiKeyEnv" -> "NOPE"), None, None, "t", noEnv))
+    assert(http(OpenLineageSettings.parse(Map("url" -> "https://h"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "").get)).apiKey.isEmpty)
+    val missing = intercept[IllegalArgumentException](OpenLineageSettings.parse(Map("url" -> "https://h", "apiKeyEnv" -> "NOPE"), None, None, "t", noEnv))
     assert(missing.getMessage.contains("'apiKeyEnv' names environment variable 'NOPE', which is not set"))
     assert(!named.toString.contains("k1") && named.toString.contains("apiKey=set"), "toString never shows the key")
     assert(http(default.copy(transport = http(default).copy(apiKey = None))).toString.contains("apiKey=none"))
-    val both = intercept[IllegalArgumentException](OpenLineageSettings.parse(Map("url" -> "http://h", "header.authorization" -> "x"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "k").get))
+    val both = intercept[IllegalArgumentException](OpenLineageSettings.parse(Map("url" -> "https://h", "header.authorization" -> "x"), None, None, "t", Map("OPENLINEAGE_API_KEY" -> "k").get))
     assert(both.getMessage.contains("keep one"))
-    assert(http(OpenLineageSettings.parse(Map("url" -> "http://h", "header.Authorization" -> "Basic x"), None, None, "t", noEnv)).headers == Map("Authorization" -> "Basic x"))
+    assert(http(OpenLineageSettings.parse(Map("url" -> "https://h", "header.Authorization" -> "Basic x"), None, None, "t", noEnv)).headers == Map("Authorization" -> "Basic x"))
   }
 
   test("header names must be tokens; an empty one is ignored") {

@@ -72,6 +72,9 @@ class HadoopFsNotificationSink extends NotificationSink {
     */
   private[notification] def configurationForTesting: org.apache.hadoop.conf.Configuration = conf
 
+  // each event's file is its owner's alone, where the file system has permissions
+  private val OwnerOnlyPermission = new org.apache.hadoop.fs.permission.FsPermission("600")
+
   /** Pulled out so a test can force a filename collision (by overriding
     * this in an anonymous subclass to return a fixed name) and observe
     * that the second `publish` throws rather than silently replacing the
@@ -87,6 +90,9 @@ class HadoopFsNotificationSink extends NotificationSink {
     val target = new org.apache.hadoop.fs.Path(basePath, newFileName(event))
     val out = fs.create(target, /* overwrite = */ false)
     try {
+      // owner-only before anything is written, where the file system has permissions (HDFS, a local disk); an object
+      // store's are its bucket's (S3A ignores this)
+      try fs.setPermission(target, OwnerOnlyPermission) catch { case _: UnsupportedOperationException => () }
       out.write(NotificationJson.toJson(event).getBytes("UTF-8"))
     } finally {
       out.close()

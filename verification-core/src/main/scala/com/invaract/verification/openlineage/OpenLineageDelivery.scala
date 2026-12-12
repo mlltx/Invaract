@@ -183,13 +183,13 @@ private[openlineage] final class OpenLineageDelivery(
   /** The event's JSON, within `maxEventBytes`: shedding column lineage, then schemas, if it is too large; `None` if even
     * that is too large. */
   private def render(event: Obj): Option[String] = {
-    val full = JsonText.render(event)
+    val full = JsonText.published(event)
     if (fits(full)) Some(full)
     else {
-      val withoutLineage = JsonText.render(without(event, Set("columnLineage")))
+      val withoutLineage = JsonText.published(without(event, Set("columnLineage")))
       if (fits(withoutLineage)) { shed.incrementAndGet(); Some(withoutLineage) }
       else {
-        val bare = JsonText.render(without(event, Set("columnLineage", "schema")))
+        val bare = JsonText.published(without(event, Set("columnLineage", "schema")))
         if (fits(bare)) { shed.incrementAndGet(); Some(bare) }
         else {
           tooLarge.incrementAndGet()

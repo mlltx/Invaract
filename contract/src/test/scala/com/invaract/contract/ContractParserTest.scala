@@ -1430,4 +1430,31 @@ class ContractParserTest extends AnyFunSuite {
     val unset = original.copy(outputs = original.outputs.map(_.copy(derivedFrom = None)))
     assert(!ContractParser.write(unset).contains("derivedFrom"))
   }
+
+  test("write never writes a credential a URL in the contract carries: a draft is shown to people, logged and committed") {
+    val original = ContractParser.parse(
+      """id: with_credentials
+        |version: "1.0.0"
+        |inputs:
+        |  - name: raw
+        |    location: s3a://AKIA123:s3cr3t@bucket/raw
+        |    schema:
+        |      fields:
+        |        - name: id
+        |          type: string
+        |outputs:
+        |  - name: out
+        |    location: https://acct.blob.core.windows.net/c/out?sv=1&sig=abc
+        |    schema:
+        |      fields:
+        |        - name: id
+        |          type: string
+        |""".stripMargin
+    )
+    val written = ContractParser.write(original)
+    assert(!written.contains("s3cr3t") && !written.contains("AKIA123") && !written.contains("sig=abc"), written)
+    val back = ContractParser.parse(written)
+    assert(back.inputs.map(_.location) == List("s3a://bucket/raw"))
+    assert(back.outputs.map(_.location) == List("https://acct.blob.core.windows.net/c/out?sv=1"))
+  }
 }

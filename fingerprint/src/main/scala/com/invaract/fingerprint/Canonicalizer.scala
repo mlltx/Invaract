@@ -204,10 +204,12 @@ object Canonicalizer {
     * sides of `=` and `<=>` in any order when both are deterministic. Nothing else.
     */
   private[fingerprint] final class Canon(scope: Map[String, String], logical: Boolean = false, withCode: Boolean = false,
-                                         equivalent: Boolean = false) {
+                                         equivalent: Boolean = false, sensitive: SensitiveColumns = SensitiveColumns.None,
+                                         marks: java.util.Set[CanonicalNode] = SensitiveMarks.none,
+                                         key: Option[FingerprintKey] = None) {
     private val exprs = new IdentityMemo[Expr, CanonicalNode]
     private val plans = new IdentityMemo[Plan, CanonicalNode]
-    val digests = new Digests
+    val digests = new Digests(key)
     private val seenFunctions = scala.collection.mutable.LinkedHashSet.empty[(Option[String], Option[String], Option[String])]
 
     /** Every UDF canonicalised so far, once each: its name, engine type and code identity. */
@@ -218,7 +220,12 @@ object Canonicalizer {
 
     private def exprT(e: Expr): TailRec[CanonicalNode] = exprs.getOrElseUpdateT(e)(exprUncachedT(e))
     private def planT(p: Plan): TailRec[CanonicalNode] = plans.getOrElseUpdateT(p)(planUncachedT(p))
-    private def canonicalizeColumnRef(ref: ColumnRef): CanonicalNode = Canonicalizer.canonicalizeColumnRef(ref, scope)
+    // A reference to a classified column is marked, for the manifest to hide the literals of what reads it.
+    private def canonicalizeColumnRef(ref: ColumnRef): CanonicalNode = {
+      val node = Canonicalizer.canonicalizeColumnRef(ref, scope)
+      if (sensitive.column(ref)) marks.add(node)
+      node
+    }
     private def sorted(nodes: List[CanonicalNode]): List[CanonicalNode] = canonicallySorted(nodes, digests)
 
     private lazy val determinism = new NonDeterminism.Classifier
@@ -321,10 +328,12 @@ object Canonicalizer {
         // engineType is never hashed - reported as metadata (the code level's lists, NonDeterminism), never
         // hash-affecting. See §7's rationale (translator-classification noise risk). code is hashed only by the code
         // level (section 18), and only when there is one.
-        seenFunctions += ((name, engineType, code))
+        // keyed, a code identity is its MAC (FingerprintKey.code), in the tree and in the code level's lists alike
+        val identity = code.map(c => key.fold(c)(_.code(c)))
+        seenFunctions += ((name, engineType, identity))
         traverseT(args)(exprT(_)).map { nodes =>
           val fields = List(optionNode(name.map(stringLeaf)), CTag("Args", nodes))
-          CTag("UDF", code.filter(_ => withCode).fold(fields)(c => fields :+ CTag("Code", List(stringLeaf(c)))))
+          CTag("UDF", identity.filter(_ => withCode).fold(fields)(c => fields :+ CTag("Code", List(stringLeaf(c)))))
         }
       case AggregateCall(function, arg, distinct) =>
         tailcall(exprT(arg)).map(n => CTag("AggregateCall", List(stringLeaf(function), boolLeaf(distinct), n)))
@@ -850,4 +859,18 @@ object Canonicalizer {
     // Later entries win on a duplicate name, matching Map's own to-Map-from-list convention - a real, well-formed plan
     // does not declare the same output name twice at one boundary regardless.
     new Resolve().declaredT(plan).result.toMap
+}
+
+/** The canonical column references the canonicalisations of one fingerprint marked as reading a classified column
+  * (`SensitiveColumns`), by identity. */
+private[fingerprint] object SensitiveMarks {
+  def apply(): java.util.Set[CanonicalNode] = IdentitySet()
+
+  /** Nothing marked, ever: what a canonicalisation for no manifest adds to. */
+  val none: java.util.Set[CanonicalNode] = java.util.Collections.unmodifiableSet(apply())
+}
+
+/** A set of canonical nodes by identity: a node shared by several parents is one member, two equal copies two. */
+private[fingerprint] object IdentitySet {
+  def apply(): java.util.Set[CanonicalNode] = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
 }

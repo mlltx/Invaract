@@ -1681,7 +1681,10 @@ Every wrapper sink delegates `flush`. `HttpNotificationSink` also gained
 `sink.property.header.<Name>` and `sink.property.bearerTokenEnv` (the token
 is read from the environment, never from the properties file; an unset
 variable or a malformed header name fails at setup rather than sending
-unauthenticated requests forever).
+unauthenticated requests forever). Credentials (the token, a credential-named
+header) are refused at setup over plain `http://` to another machine unless
+`sink.property.allowPlainHttpCredentials=true` (`PlainHttp`); event files are
+created owner-only (`OwnerOnly`, and `600` from `HadoopFsNotificationSink`).
 
 **Configuration failure never fails a dry-run job.** Enforcement mode treats a
 `notifyConfig` that cannot be loaded (a missing file, a typo'd `sink.class`, a sink

@@ -111,6 +111,7 @@ export default defineConfig({
 						},
 						{ label: 'Fail-Closed by Default', slug: 'concepts/fail-closed' },
 						{ label: 'What Invaract on Spark Cannot See', slug: 'concepts/what-invaract-cannot-see' },
+						{ label: 'Fingerprint Security', slug: 'concepts/fingerprint-security' },
 					],
 				},
 				{

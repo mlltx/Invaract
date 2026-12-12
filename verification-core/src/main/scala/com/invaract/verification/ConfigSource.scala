@@ -40,6 +40,18 @@ object ConfigSource {
     */
   def flag(config: ConfigSource, name: String): Boolean = choice(config, name, List("true" -> true, "false" -> false)).getOrElse(false)
 
+  /** The secret in the environment variable the setting `name` names (`locationTokenEnv`, `fingerprintKeyEnv`,
+    * `fingerprintSigningKeyEnv`: the name, so the secret never appears in a job's configuration), read from `environment`
+    * and made what `parse` makes of it; `None` when the setting names none. A variable that is not set, or that `parse`
+    * refuses, is `fail`ed with a message naming the setting, rather than read as no secret. */
+  private[verification] def secret[A](config: ConfigSource, name: String, environment: String => Option[String], fail: String => Exception)(
+      parse: String => Either[String, A]): Option[A] =
+    config.get(name).map(_.trim).filter(_.nonEmpty).map { variable =>
+      val named = s"'${config.describe(name)}' names the environment variable '$variable'"
+      val value = environment(variable).filter(_.trim.nonEmpty).getOrElse(throw fail(s"$named, which is not set."))
+      parse(value).fold(why => throw fail(s"$named, but $why."), a => a)
+    }
+
   /** The setting `name` as one of `choices` (by name, any case, surrounding space ignored), or `None` when unset. Any
     * other value is refused with an error naming the setting as the engine spells it and every value it takes. */
   def choice[A](config: ConfigSource, name: String, choices: List[(String, A)]): Option[A] =
@@ -94,6 +106,12 @@ object InvaractConf {
     * `all` or `hidden`, the literal values the manifest shows (`LiteralPolicy`); `false` is off, and any other value is
     * refused. Turns `computeFingerprint` on. */
   val FingerprintManifest = "fingerprintManifest"
+  /** Name of the environment variable holding the key every fingerprint hash is keyed with (`FingerprintKey`, at least 32
+    * characters): the name, so the key itself never appears in a job's configuration. Unset, hashes are plain SHA-256. */
+  val FingerprintKeyEnv = "fingerprintKeyEnv"
+  /** Name of the environment variable holding the PEM private key (EC, RSA or Ed25519) every published fingerprint is
+    * signed with (`FingerprintSigning`): the name, so the key itself never appears in a job's configuration. */
+  val FingerprintSigningKeyEnv = "fingerprintSigningKeyEnv"
   val StaticDataQuality = "staticDataQuality"
   val RoleConsistency = "roleConsistency"
   /** `"true"` checks the values each write puts in an output against its fields' declared constraints (`RuntimeDataQuality`). */
@@ -145,7 +163,7 @@ object InvaractConf {
     * flags) checks its spelling against this list in its tests, so a setting added here cannot be left unreachable on one engine. */
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
-    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
+    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
     JobId, JobAttributes, ContractMetadata
   )
 }

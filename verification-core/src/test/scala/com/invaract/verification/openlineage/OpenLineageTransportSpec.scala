@@ -84,6 +84,16 @@ class OpenLineageTransportSpec extends AnyFunSuite with BeforeAndAfterAll {
     finally delayMs = 0
   }
 
+  test("file: a new file is its owner's alone") {
+    assume(java.nio.file.FileSystems.getDefault.supportedFileAttributeViews.contains("posix"), "a file system with POSIX permissions")
+    val dir = Files.createTempDirectory("ol-owner")
+    val path = dir.resolve("events.jsonl")
+    new FileTransport(path.toString).send("{}")
+    assert(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(path)) == "rw-------")
+    assert(Files.readAllLines(path).asScala.toList == List("{}"))
+    Files.delete(path); Files.delete(dir)
+  }
+
   test("file: one line per event, appended, the folder made; concurrent writers interleave whole lines") {
     val dir = Files.createTempDirectory("ol-file")
     val path = dir.resolve("nested/events.jsonl")

@@ -170,7 +170,8 @@ coverageHighlighting := true
 // `configuration` after it (section 17: the settings the results depend on), likewise last and defaulted. And `code`
 // after that (section 18: `logic` with the code of the functions it calls), with OutputFingerprint gaining `code` too
 // (`combined` with the code of the functions the column calls), each last and defaulted; OutputFingerprint's generated
-// unapply returns five fields.
+// unapply returns five fields. The same TransformationFingerprint lines cover its later trailing `attestation` (a signature
+// over a published fingerprint, docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 20).
 mimaBinaryIssueFilters ++= {
   import com.typesafe.tools.mima.core._
   Seq(

@@ -396,6 +396,14 @@ error), so `operation` is the field that tells them apart:
 {"...": "...", "saveMode": null, "operation": "delete"}
 ```
 
+<Aside type="note" title="Events never carry credentials">
+A location can hold a credential: a user name and password (`postgresql://etl:secret@db/...`,
+`jdbc:...;password=...`), or a signed URL's signature or token (`?X-Amz-Signature=...`,
+`?sig=...`). Invaract removes them from every event, from every rejection
+message, and from every contract a dry run drafts, so they never reach a sink or a log. A
+contract's declared location still matches the job's real one, credentials or not.
+</Aside>
+
 ## Events from a Python job
 
 A Python job publishes, for each run:
@@ -635,7 +643,8 @@ Four ship in `spark-adapter` itself, all with no extra dependency:
   Needs no `sink.property.*` configuration.
 - **`FileNotificationSink`** — appends each event as one JSON line to `sink.property.path`.
   This is what [the regression pack](/guides/running-the-regression-pack/) uses to prove
-  events are published against a real Spark job.
+  events are published against a real Spark job. A file it creates is readable and writable
+  by its owner only (`rw-------`); a file that already exists keeps its permissions.
 - **`HttpNotificationSink`** — POSTs each event's JSON to `sink.property.url`, with an
   optional `sink.property.timeoutMs` (default `5000`). Built on
   `java.net.http.HttpClient`, part of the JDK since Java 11 — no extra dependency here
@@ -667,6 +676,20 @@ Four ship in `spark-adapter` itself, all with no extra dependency:
   `bearerTokenEnv` naming a variable that isn't set — and a malformed header name — fail
   when the job starts, rather than silently sending unauthenticated requests forever.
 
+  Credentials only go over `https://`. A bearer token, or a header named like a credential
+  (`Authorization`, `Cookie`, or one with `token`, `key`, `secret`, `password`,
+  `signature`, `session` or `auth` in its name), sent to a plain `http://` URL on another
+  machine stops the job when it starts:
+
+  ```
+  HttpNotificationSink would send Authorization over plain http to collector.example, where anyone on the network path can read it. Use an https:// URL, or set allowPlainHttpCredentials=true if the connection is protected another way (a service mesh's TLS, a tunnel).
+  ```
+
+  `http://localhost` and `127.0.0.1` are allowed, for an agent on the same machine. If the
+  connection is encrypted some other way, say so with
+  `sink.property.allowPlainHttpCredentials=true`. The OpenLineage settings file takes the
+  same `allowPlainHttpCredentials=true` for its API key and headers.
+
 - **`HadoopFsNotificationSink`** — writes each event as its own JSON object under
   `sink.property.path`, on **any filesystem Hadoop's own `FileSystem` API supports**:
   S3 (`s3a://`), GCS (`gs://`, with that connector installed), HDFS (`hdfs://`), Azure
@@ -687,6 +710,10 @@ Four ship in `spark-adapter` itself, all with no extra dependency:
   Every `sink.property.hadoop.<key>` is set on the underlying Hadoop `Configuration` —
   Hadoop's own config keys, not a separate vocabulary; credentials already configured
   in your cluster's `core-site.xml` apply the normal way and don't need repeating here.
+
+  Each event's file is made readable by its owner only (`600`) where the filesystem has
+  permissions (HDFS, a local disk). On an object store such as S3, who can read the events
+  is up to the bucket's own access policy.
 
   <Aside type="note" title="One file per event, not an appended log">
   S3 objects are immutable — `FileSystem.append` isn't reliably supported across

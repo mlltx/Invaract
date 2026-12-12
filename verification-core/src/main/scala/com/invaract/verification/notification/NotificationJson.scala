@@ -43,16 +43,21 @@ object NotificationJson {
     */
   def toJson(event: NotificationEvent): String = {
     val content = fields(event)
-    anyToJson(content + ("schemaVersion" -> SchemaVersion, "eventId" -> sha256Hex(canonicalJson(content))))
+    // Published: a credential a location carries is taken out of every string as it is written (`Locations.scrub`), and
+    // `eventId` is the hash of the content so written. `anyToJson` leaves text as it is, for what is not published (the
+    // Python checker's replies, which a job acts on).
+    render(content + ("schemaVersion" -> SchemaVersion, "eventId" -> eventIdOfFields(content)), sortKeys = false, scrub = true)
   }
 
   /** `eventId` for `event`, exactly as `toJson` embeds it. */
-  def eventIdOf(event: NotificationEvent): String = sha256Hex(canonicalJson(fields(event)))
+  def eventIdOf(event: NotificationEvent): String = eventIdOfFields(fields(event))
 
-  private def sha256Hex(text: String): String =
+  private def eventIdOfFields(content: Map[String, Any]): String = sha256Hex(render(content, sortKeys = true, scrub = true))
+
+  private[invaract] def sha256Hex(text: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8")).map("%02x".format(_)).mkString
 
-  private def fields(event: NotificationEvent): Map[String, Any] = event match {
+  private[invaract] def fields(event: NotificationEvent): Map[String, Any] = event match {
     case e: ContractValidationEvent =>
       Map(
         "eventType" -> e.eventType,
@@ -161,38 +166,39 @@ object NotificationJson {
     * `Contract.extensions` — the value shapes `Violation.toMap` and a
     * contract's extensions ever carry.
     */
-  def anyToJson(obj: Any): String = render(obj, sortKeys = false)
+  def anyToJson(obj: Any): String = render(obj, sortKeys = false, scrub = false)
 
-  /** Same rendering with every object's keys sorted, so equal content renders to equal
-    * text regardless of how a `Map` happened to be built - what `eventId` hashes.
-    */
-  private def canonicalJson(obj: Any): String = render(obj, sortKeys = true)
-
-  private def render(obj: Any, sortKeys: Boolean): String = obj match {
-    case m: Map[_, _] => renderObject(m.toList, sortKeys)
+  /** `obj` rendered; with `sortKeys`, every object's keys sorted, so equal content renders to equal text regardless of
+    * how a `Map` happened to be built (what `eventId` hashes); with `scrub`, every string as published. */
+  private def render(obj: Any, sortKeys: Boolean, scrub: Boolean): String = obj match {
+    case m: Map[_, _] => renderObject(m.toList, sortKeys, scrub)
     // a contract's extensions hold SnakeYAML's own collections below their first level (a YAML mapping
     // under `description:` is a java.util.Map), so they render as JSON too, not as their toString
-    case m: java.util.Map[_, _] => renderObject(m.asScala.toList, sortKeys)
-    case it: Iterable[_] => renderArray(it, sortKeys)
-    case it: java.lang.Iterable[_] => renderArray(it.asScala, sortKeys)
-    case Some(v) => render(v, sortKeys)
+    case m: java.util.Map[_, _] => renderObject(m.asScala.toList, sortKeys, scrub)
+    case it: Iterable[_] => renderArray(it, sortKeys, scrub)
+    case it: java.lang.Iterable[_] => renderArray(it.asScala, sortKeys, scrub)
+    case Some(v) => render(v, sortKeys, scrub)
     case None => "null"
-    case s: String => quote(s)
+    case s: String => quote(published(s, scrub))
     // JSON has no NaN or Infinity: a non-finite double is null, as JsonText writes it
     case d: java.lang.Double if d.isNaN || d.isInfinite => "null"
     case f: java.lang.Float if f.isNaN || f.isInfinite => "null"
     case n: Number => n.toString
     case b: Boolean => b.toString
     case null => "null"
-    case other => quote(other.toString)
+    case other => quote(published(other.toString, scrub))
   }
 
-  private def renderObject(entries: List[(Any, Any)], sortKeys: Boolean): String = {
-    val ordered = if (sortKeys) entries.sortBy(_._1.toString) else entries
-    "{" + ordered.map { case (k, v) => s""""${escape(k.toString)}": ${render(v, sortKeys)}""" }.mkString(", ") + "}"
+  private def published(s: String, scrub: Boolean): String = if (scrub) com.invaract.contract.Locations.scrub(s) else s
+
+  private def renderObject(entries: List[(Any, Any)], sortKeys: Boolean, scrub: Boolean): String = {
+    val keyed = entries.map { case (k, v) => published(k.toString, scrub) -> v }
+    val ordered = if (sortKeys) keyed.sortBy(_._1) else keyed
+    "{" + ordered.map { case (k, v) => s""""${escape(k)}": ${render(v, sortKeys, scrub)}""" }.mkString(", ") + "}"
   }
 
-  private def renderArray(items: Iterable[_], sortKeys: Boolean): String = "[" + items.map(render(_, sortKeys)).mkString(", ") + "]"
+  private def renderArray(items: Iterable[_], sortKeys: Boolean, scrub: Boolean): String =
+    "[" + items.map(render(_, sortKeys, scrub)).mkString(", ") + "]"
 
   // JsonText's escaping: every control character, not only \n, \r and \t, so a job's text (a column name, a message)
   // never makes an event that is not JSON. Text with none of them renders exactly as before, so eventIds are unchanged.

@@ -232,6 +232,7 @@ jobName=orders_daily
 | `endpoint` | `api/v1/lineage` | the path events are POSTed to |
 | `apiKeyEnv` | `OPENLINEAGE_API_KEY` | the environment variable holding the API key: the variable's name, never the key |
 | `header.<name>` | | an extra header on every request |
+| `allowPlainHttpCredentials` | `false` | `true` lets the API key, or a header named like a credential, go to a plain `http://` URL on another machine, for a connection encrypted another way (a service mesh's TLS, a tunnel). Without it, that stops the job: credentials only go over `https://`, or to `localhost` |
 | `compression` | `none` | `gzip` compresses each request; worth it for wide jobs |
 | `timeoutMs` | `5000` | how long one request may take |
 | `path` | | the file the `file` transport appends to |
