@@ -318,6 +318,14 @@ Test / javaOptions ++= Seq(
 // spark-adapter (violation/remediation wording is human-readable text).
 strykerMutate := Seq("src/main/scala/**/*.scala")
 strykerExcludedMutations := Seq("StringLiteral")
+// OpenLineagePerformanceSpec asserts wall-clock budgets on the job's thread (what publishing costs a check, that a full
+// queue never waits). Under Stryker the code is instrumented for coverage - JsonText, which builds and writes every
+// OpenLineage event, at every expression of its per-character loop - and the whole suite shares one runner JVM, so those
+// budgets are blown intermittently and Stryker's initial test run fails whenever JsonText is among the files mutated
+// (reproduced locally: about two runs in three; none in four with the spec left out). Wall-clock time under
+// instrumentation measures the instrumentation, so the spec is left out of mutation runs only: it runs, and gates, in
+// every `sbt test`.
+strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec")
 strykerThresholdsHigh := 90
 strykerThresholdsLow := 80
 strykerThresholdsBreak := 70
