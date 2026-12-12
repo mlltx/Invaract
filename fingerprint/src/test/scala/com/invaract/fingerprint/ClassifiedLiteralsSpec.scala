@@ -156,4 +156,18 @@ class ClassifiedLiteralsSpec extends AnyFunSuite {
     assert(new SensitiveColumns(_ => false, Set("b", "a")).toString == "SensitiveColumns(outputs = a, b)")
     assert(!SensitiveColumns.None.column(ColumnRef("x", None)) && SensitiveColumns.None.outputs.isEmpty)
   }
+
+  test("a report says why a changed value is not shown") {
+    def plan(n: Int) = write(Filter(Read(DatasetRef(people)), Comparison("=", col("ssn"), int(n))))
+    def why(policy: LiteralPolicy, s: SensitiveColumns) = FingerprintDiff.diff(
+      TransformationFingerprinter.fingerprint(plan(1), None, None, Some(policy), s, None),
+      TransformationFingerprinter.fingerprint(plan(2), None, None, Some(policy), s, None)).render("t")
+    val ssn = new SensitiveColumns(classified("ssn"), Set.empty)
+    assert(why(LiteralPolicy.All, ssn).contains("the manifest does not show it (it is next to a column the contract classifies)\n"))
+    assert(why(LiteralPolicy.NoLiterals, SensitiveColumns.None).contains("the manifest does not show it (literal policy: hidden)\n"))
+    assert(why(LiteralPolicy.Numeric, ssn).contains("the manifest does not show it (literal policy: numeric; fingerprintManifest=all shows more, " +
+      "never a value next to a column the contract classifies)\n"))
+    assert(why(LiteralPolicy.All, SensitiveColumns.None).contains("-> people.ssn = 2"))
+  }
 }
+

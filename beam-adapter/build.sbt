@@ -558,7 +558,9 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.getInvaractOpenLineageConfig"),
   ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.setInvaractOpenLineageConfig"),
   ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.getInvaractOpenLineageNamespace"),
-  ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.setInvaractOpenLineageNamespace")
+  ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.setInvaractOpenLineageNamespace"),
+  ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.getInvaractFingerprintKeyEnv"),
+  ProblemFilters.exclude[ReversedMissingMethodProblem]("com.invaract.beamadapter.InvaractBeamOptions.setInvaractFingerprintKeyEnv")
 )
 
 // Line/branch coverage gating (sbt-scoverage), pinned a few points under a real measurement (CLAUDE.md's "Coverage Gating

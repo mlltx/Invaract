@@ -216,6 +216,64 @@ rather than being read as off:
 'spark.invaract.fingerprintManifest' must be numeric, all, hidden, true or false, not 'yes'.
 ```
 
+If the job's own code also chooses a policy (`VerificationOptions(fingerprintManifest = ...)`),
+the stricter of the two holds. A platform that sets `hidden` for every job, or pins it, can't
+be overruled by a job asking for `all`, and a job that asks for `hidden` stays hidden whatever
+the platform's default is.
+
+### Values next to classified data are always hidden
+
+A contract marks the fields that hold personal or other sensitive data with `sensitivityTags`
+(see [Writing a Contract](/guides/writing-a-contract/)). A value the job compares with such a
+field, or computes it with, says something about that data: `dob < DATE '2008-01-01'` gives
+away an age cut-off. So the record never shows those values, whatever the setting, even
+`all`. Here the customers' `dob` field is tagged `pii`:
+
+```yaml
+inputs:
+  - name: customers
+    location: s3://lake/customers
+    schema:
+      fields:
+        - name: dob
+          type: date
+          sensitivityTags: [pii]
+        - name: country
+          type: string
+```
+
+With `fingerprintManifest=all`, the job's age cut-off and its country both changed:
+
+```
+customers_daily: CHANGED - the rows it keeps
+  fingerprint version 6 on both sides
+
+What changed
+  - Rows: the job keeps different rows (this affects every column)
+      customers.dob < <date>
+        a value here changed; the manifest does not show it (it is next to a column the contract classifies)
+      (in filter > condition)
+      customers.country = 'DE'
+        -> customers.country = 'FR'
+      (in filter > condition)
+
+Unchanged: column id; configuration; the datasets read and written
+```
+
+The country is shown, because `all` allows it and `country` isn't tagged; the date is not. The
+same goes for:
+
+- **A column computed from a tagged one**, through any number of steps: if `age` is computed
+  from `dob` and `band` from `age`, a filter `band > 3` hides its `3`.
+- **An output field the contract tags**: every value in the expression that computes it is
+  hidden, whatever it reads.
+- **Everything else in the same expression**: in `dob < DATE '2008-01-01' AND country = 'DE'`,
+  written as one condition, `'DE'` is hidden too. A value is shown again as soon as it is in
+  an expression of its own, such as a second `filter`.
+
+A value hidden in one place is hidden everywhere it appears in that run's record. Your
+contract decides all of this; there is nothing else to set.
+
 <Aside type="tip">
 Events go wherever your notification sink sends them, so decide what may be shown there
 before choosing `all`. The default keeps a job's string constants, such as a customer
@@ -227,9 +285,59 @@ A hidden value is not shown, but its hash is still published, because that is ho
 to it is found. A hash can't be turned back into its value, but a value can be guessed and
 checked against it: a short or predictable one (a status such as `'complete'`, a country
 code, one of a known list of email addresses) can be found that way, from the manifest or
-even from the fingerprint alone. Keep secrets and personal data out of a job's code, in
-its data or its configuration, rather than relying on `hidden` to protect them.
+even from the fingerprint alone. [Key your fingerprints](#key-your-fingerprints) to stop
+that, and keep secrets out of a job's code in any case: in its data or its configuration.
 </Aside>
+
+### Key your fingerprints
+
+A keyed fingerprint makes every hash with a secret key (HMAC-SHA256 instead of plain
+SHA-256). Without the key, nobody can check a guess against a hidden value, or match a
+fingerprint against one they compute themselves. Changes are found exactly as before.
+
+1. **Make a key** of at least 32 characters, and keep it where you keep other secrets:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. **Give it to the job in an environment variable** on the Spark driver, and name that
+   variable in the job's configuration. The configuration holds the variable's name, never
+   the key:
+
+   ```bash
+   export INVARACT_FINGERPRINT_KEY=...   # from your secret store
+   spark-submit \
+     --conf spark.invaract.fingerprintManifest=true \
+     --conf spark.invaract.fingerprintKeyEnv=INVARACT_FINGERPRINT_KEY \
+     ...
+   ```
+
+Each hash then names the key it was made with, by an id that tells keys apart and gives
+nothing of the key away:
+
+```json
+{"version": 6, "algorithm": "HMAC-SHA256/7a6b0bee", "value": "0522b823d324262142a5aa5de059f78c47b1488189cecc72128f870d1ff17103"}
+```
+
+Runs compare only with runs made with the same key. `./dev/fingerprint-diff` refuses to
+compare two runs hashed differently, with exit status `2`, rather than report that
+everything changed:
+
+```
+BEFORE's hashes are not keyed (SHA-256) and AFTER's are keyed with the key 7a6b0bee, so every hash differs whatever changed: nothing was compared.
+  Compare two runs fingerprinted the same way: both with the same key (the fingerprintKeyEnv setting), or both without one.
+```
+
+So when you start keying, or change the key, start a new baseline. Keyed, a function's code
+identity (see [the code level](/guides/fingerprinting-transformations/)) is published as its
+keyed hash too, `hmac:...` instead of `jvm:...`, so it can't be matched against a known build.
+
+A variable that is not set, or a key that is too short, stops the job when it starts:
+
+```
+'spark.invaract.fingerprintKeyEnv' names the environment variable 'INVARACT_FINGERPRINT_KEY', which is not set.
+```
 
 ## Without the record
 
@@ -266,6 +374,23 @@ column's own fingerprint. Turn the record on when you want the full report.
 
 # fail only when the rows or a column's values could be different
 ./dev/fingerprint-diff --fail-on rows baseline.jsonl candidate.jsonl
+```
+
+A CI log is kept, and often readable by more people than your event store. Add
+`--literals hidden` there, so the report says what changed without the values:
+
+```bash
+./dev/fingerprint-diff --fail-on rows --literals hidden baseline.jsonl candidate.jsonl
+```
+
+```
+  - Rows: the job keeps different rows (this affects every column)
+      customers.dob < <date>
+        a value here changed; the manifest does not show it (literal policy: hidden)
+      (in filter > condition)
+      customers.country = <string>
+        a value here changed; the manifest does not show it (literal policy: hidden)
+      (in filter > condition)
 ```
 
 `--fail-on` names the least serious kind of change that should fail the step; anything more
@@ -307,6 +432,7 @@ The other options:
 | `--select TEXT` | When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains `TEXT`, instead of the file's last event. |
 | `--json` | Print the report as JSON, for a dashboard or a review bot. |
 | `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
+| `--literals POLICY` | Show no more values than `POLICY` would: `hidden`, `numeric` or `all`. It never shows more than the runs' records hold. |
 | `--help` | Print the options and exit statuses. |
 
 Each file can be an events file, one event, or a fingerprint saved on its own. A very wide

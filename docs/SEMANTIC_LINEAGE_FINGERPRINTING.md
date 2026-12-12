@@ -1920,6 +1920,35 @@ rewritten at random in these ways, have the same `equivalent` and the same value
 combination of null, negative, zero and positive values. Spark never tells them apart, so the level never claims an
 equivalence Spark does not hold. 100 random conditions with one comparison changed each have another `equivalent`.
 
+## 20. Security hardening
+
+A fingerprint and its manifest leave the job in events, so they are held to what an event may carry.
+
+**Keyed fingerprints.** A plain SHA-256 of a short value can be guessed back: hash every candidate and compare. With
+`fingerprintKeyEnv` naming an environment variable that holds a secret of at least 32 characters (`FingerprintKey`),
+`Digests` computes each node's hash as HMAC-SHA256 under it instead, over exactly the bytes it otherwise hashes, so the
+tree, its sharing and every comparison are unchanged; only the values differ. Each `Fingerprint.algorithm` is then
+`HMAC-SHA256/<id>`, the id the first 8 hex digits of the key's own MAC of a fixed text: it tells keys apart and gives
+nothing of the key away. A function's code identity (section 18) is replaced by its MAC (`hmac:<32 hex>`) in the tree
+and in the code level's lists, so a known build cannot be matched against it. Runs compare only with runs keyed alike;
+`FingerprintDiffCommand` refuses two whose algorithms differ rather than report everything changed. The key is read on
+the driver, through `ConfigSource`, so every adapter's configuration surface reaches it (Beam: `--invaractFingerprintKeyEnv`;
+Python: `INVARACT_FINGERPRINT_KEY_ENV`); one set in code (`VerificationOptions.fingerprintKey`) yields to the
+configuration's. An unset variable or a short key stops the job at setup.
+
+**Classified literals, restrictive policy, `--literals`:** docs/FINGERPRINT_CHANGE_REPORTS.md, section 7.
+
+**Credentials.** `Locations.withoutCredentials` strips user information and secret query parameters (signed URLs,
+SAS tokens, passwords) from a location; `JsonText.writeString`, the one place every event's strings are written, and
+`ContractViolationException` scrub every embedded URL, and `ContractParser.write` scrubs a drafted contract. Location
+matching compares the stripped forms. The hashed canonical form is not changed (that would move every fingerprint), so
+a rotated credential still moves `overall` and the input hashes, though it is never shown.
+
+**Sinks.** `PlainHttp` refuses, at setup, a bearer token or a credential-named header over plain `http://` to another
+machine (the HTTP sink and the OpenLineage transport), unless `allowPlainHttpCredentials=true`. `OwnerOnly` creates
+event files (the file sink, its dead letter, OpenLineage's file transport) as `rw-------`; `HadoopFsNotificationSink`
+sets `600` where the file system has permissions.
+
 ## Non-goals (explicit)
 
 Restated from the top of this document, because they bound every

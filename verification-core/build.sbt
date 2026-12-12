@@ -187,7 +187,8 @@ mimaBinaryIssueFilters ++= Seq(
   // `runtimeDataQuality` flag and CheckedWrite a trailing `dataChecks` (what the adapter found in the written data). A new
   // case class field changes `apply`/`copy`/the constructor and `unapply`'s tuple. Nothing has been released and no
   // consumers exist outside this repository; these are the lines MiMa's output suggests for such a change. The same
-  // lines cover VerificationOptions' later trailing `fingerprintManifest` (docs/FINGERPRINT_CHANGE_REPORTS.md).
+  // lines cover VerificationOptions' later trailing `fingerprintManifest` (docs/FINGERPRINT_CHANGE_REPORTS.md) and
+  // `fingerprintKey` (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.apply"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.this"),
@@ -198,6 +199,14 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.CheckedWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.CheckedWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.CheckedWrite$"),
+  // Deliberate break, `fingerprint-diff --literals`: FingerprintDiffCommand.Arguments, the command line parsed, gained a
+  // trailing `literals`. It is the command's own input, built by `parse`, not something a caller constructs; nothing has
+  // been released. The lines MiMa's output suggests for a new case class field.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Arguments$"),
   // Deliberate break, MERGE lineage: CheckedWrite also gained a trailing `lineagePlan` (the plan column lineage is
   // traced through when it is not the checked one: a MERGE's clauses, docs/OPENLINEAGE.md section 11), covered by the
   // same filters above.

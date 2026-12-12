@@ -326,10 +326,22 @@ Where the build follows the plan, the plan above is the description. Where it do
   the JVM giving up (out of memory, a `JAVA_OPTS` it cannot start with) into 2 as well.
 - **Computing one never fails a write.** `VerificationPipeline.fingerprintSafely`: a manifest that cannot be built
   leaves the fingerprint without one, a fingerprint that cannot be computed leaves none, each said at WARN.
-- **Hidden values are not encrypted.** A hidden literal's node id is a hash of its value alone, which a guess can be
-  checked against, as it can against the fingerprint itself: the user guide says so, and to keep secrets out of a
-  job's code. A keyed hash (a per-deployment secret) would close it, at the cost of fingerprints comparable only within
-  one deployment; not done.
+- **Hidden values are not encrypted, unless keyed.** A hidden literal's node id is a hash of its value alone, which a
+  guess can be checked against, as it can against the fingerprint itself. `fingerprintKeyEnv` closes it: every hash an
+  HMAC-SHA256 under a per-deployment secret (`FingerprintKey`; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20), at
+  the cost of fingerprints comparable only between runs keyed alike. `fingerprint-diff` refuses (status 2) two runs
+  whose `algorithm`s differ.
+- **Literals and data classification.** Whatever the policy, a literal is hidden when its expression reads a field the
+  contract tags (`sensitivityTags`), a column computed from one, or computes an output field the contract tags
+  (`SensitiveColumns`, from `SensitivityLineage.sensitiveColumns`). The unit is an expression directly under a plan
+  node (a projected column, a condition, a sort key, all of an aggregate's grouping keys) or a non-plan root (a
+  column's expression and lineage, which carry its grouping and partitioning): coarse on purpose, since over-hiding
+  costs a reader a value and under-hiding leaks one. Derived columns are found by name, to a fixed point over every
+  `NamedExpr`/`Alias`. A value hidden anywhere is hidden everywhere in that manifest (`FingerprintManifest.Builder`
+  decides before it stores a node). The hashes do not change. Where both a job's code and its configuration choose a
+  policy, the more restrictive holds (`LiteralPolicy.mostRestrictive`), so a pinned `hidden` caps the job.
+  `fingerprint-diff --literals` narrows a report the same way after the fact (`FingerprintManifest.restrict`, which
+  also drops what only the hidden values held).
 - **Readable reports.** A column is named after its dataset without a file's format suffix
   (`orders.amount` for `/data/orders.csv`); keys whose order means nothing (grouping, partitioning)
   print alphabetically; an expression with more than one changed part is reported whole (`a AND b ->

@@ -446,6 +446,18 @@ BEFORE (mixed.jsonl): its fingerprint can't be read: the manifest's root code is
   The file may have been cut short or edited; compare a file as the run wrote it.
 ```
 
+Two runs whose hashes were made differently, one with a
+[fingerprint key](/guides/finding-what-changed/#key-your-fingerprints) and one without, or
+with two different keys, can't be compared: every hash differs whatever changed.
+
+```
+BEFORE's hashes are not keyed (SHA-256) and AFTER's are keyed with the key 7a6b0bee, so every hash differs whatever changed: nothing was compared.
+  Compare two runs fingerprinted the same way: both with the same key (the fingerprintKeyEnv setting), or both without one.
+```
+
+Compare runs made with the same key. After you start keying, or change the key, the first
+keyed run is your new baseline.
+
 A very wide job's events can need more memory than Java takes by default:
 
 ```
@@ -486,6 +498,41 @@ Note: the AFTER run (2026-12-10 14:55:08 UTC) is older than the BEFORE run (2026
 There are two other notes. One says when BEFORE and AFTER are the same file, so the report
 compares a run with itself. The other says when the two runs were checked against different
 contracts, which usually means a file shared by several jobs needs `--select` to pick one.
+
+## A sink stops the job with "would send … over plain http"
+
+```
+HttpNotificationSink would send Authorization over plain http to collector.example, where anyone on the network path can read it. Use an https:// URL, or set allowPlainHttpCredentials=true if the connection is protected another way (a service mesh's TLS, a tunnel).
+```
+
+The notification sink (or the OpenLineage settings, which say `the OpenLineage http transport
+would send ...`) has a bearer token, an API key or a credential header to send, and its URL
+is plain `http://` to another machine. Anyone who can see that network traffic could read
+the credential. Change the URL to `https://`. If the connection is already encrypted another
+way, such as a service mesh's TLS or a tunnel, add `allowPlainHttpCredentials=true` to the
+sink's properties (`sink.property.allowPlainHttpCredentials=true`) or to the OpenLineage
+settings file. See [Notification sinks](/guides/notification-sinks/#built-in-sinks).
+
+In dry-run mode the job is not stopped: the sink is set aside, events go to the log instead,
+and a warning gives the same reason.
+
+## The job stops with "'spark.invaract.fingerprintKeyEnv' names the environment variable"
+
+```
+'spark.invaract.fingerprintKeyEnv' names the environment variable 'INVARACT_FINGERPRINT_KEY', which is not set.
+```
+
+The setting names an environment variable that holds the fingerprint key, and the driver
+doesn't have that variable. Set it where the driver runs (in cluster mode, through your
+cluster's way of passing secrets to the driver, such as
+`spark.kubernetes.driver.secretKeyRef.*` or `spark.yarn.appMasterEnv.*`). A key that is too
+short says so:
+
+```
+'spark.invaract.fingerprintKeyEnv' names the environment variable 'INVARACT_FINGERPRINT_KEY', but a fingerprint key needs at least 32 characters, and this one has 12; make a random one with: openssl rand -hex 32.
+```
+
+See [Key your fingerprints](/guides/finding-what-changed/#key-your-fingerprints).
 
 ## Still stuck
 
