@@ -207,13 +207,17 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Arguments$"),
-  // The same for `--verify`, and FingerprintDiffCommand.Run, one run as a file gives it, gaining the event it was read from
-  // (a signature covers the event: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
+  // The same for `--verify`, and FingerprintDiffCommand.Run, one run as a file gives it, now holding the event it was read
+  // from in place of its contract and timestamp, which it reads from the event (a signature covers the event:
+  // docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.apply"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Run.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Run$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.copy$default$3"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.<init>$default$3"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.apply$default$3"),
   // Deliberate break, MERGE lineage: CheckedWrite also gained a trailing `lineagePlan` (the plan column lineage is
   // traced through when it is not the checked one: a MERGE's clauses, docs/OPENLINEAGE.md section 11), covered by the
   // same filters above.
