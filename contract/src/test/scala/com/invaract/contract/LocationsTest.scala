@@ -85,4 +85,77 @@ class LocationsTest extends AnyFunSuite {
       "file:/data/orders", "  /data  ", "hdfs://nn:8020/x", "/").foreach(l => assert(isAbsolute(l), l))
     List("orders", "sales/orders", "./orders", "file:orders", "c:data", "ab:/x", "", "gold.orders").foreach(l => assert(!isAbsolute(l), l))
   }
+
+  // -- credentials ---------------------------------------------------------------------------------------------------
+
+  import Locations.{scrub, withoutCredentials}
+
+  test("withoutCredentials: any URL's user and password go, a bare user (a token in the user's place) too") {
+    assert(withoutCredentials("s3a://AKIA123:s3cr3t@bucket/orders") == "s3a://bucket/orders")
+    assert(withoutCredentials("https://user:pass@host:8443/x/y.csv") == "https://host:8443/x/y.csv")
+    assert(withoutCredentials("https://ghp_token@github.com/org/repo") == "https://github.com/org/repo")
+    assert(withoutCredentials("mongodb://u:p@db1,db2/app") == "mongodb://db1,db2/app")
+    // a password already masked says who connects and nothing secret, so it is left as written
+    assert(withoutCredentials("postgresql://loader:***@db.internal/warehouse") == "postgresql://loader:***@db.internal/warehouse")
+    assert(withoutCredentials("postgresql://loader:x***@db/w") == "postgresql://db/w", "only a password that is all mask")
+  }
+
+  test("withoutCredentials: an Azure URL keeps its container, and a registry reference its id, which are what precede their @") {
+    Seq("abfss://c@acct.dfs.core.windows.net/x", "abfs://c@acct/x", "wasbs://c@acct/x", "wasb://c@acct/x", "ABFSS://c@acct/x",
+      "registry://orders@1.0.0", "registry://orders@latest")
+      .foreach(l => assert(withoutCredentials(l) == l, l))
+  }
+
+  test("withoutCredentials: an @ that is not before the host is kept: in a path, in a query, in a plain path") {
+    Seq("s3://bucket/a@b/c", "https://host/x?email=a@b.com", "/data/a@b", "C:/data/x", "orders", "hdfs://nn:8020/data")
+      .foreach(l => assert(withoutCredentials(l) == l, l))
+  }
+
+  test("withoutCredentials: a signed URL loses its signature and credential parameters, whatever their case, and keeps the rest") {
+    assert(withoutCredentials("https://b.s3.amazonaws.com/k.csv?X-Amz-Algorithm=AWS4&X-Amz-Credential=AK%2F1&X-Amz-Date=20261212" +
+      "&X-Amz-Security-Token=t&X-Amz-Signature=abc") == "https://b.s3.amazonaws.com/k.csv?X-Amz-Algorithm=AWS4&X-Amz-Date=20261212")
+    assert(withoutCredentials("https://acct.blob.core.windows.net/c/b.parquet?sv=2020-08-04&sp=r&SIG=abc") ==
+      "https://acct.blob.core.windows.net/c/b.parquet?sv=2020-08-04&sp=r")
+    assert(withoutCredentials("https://storage.googleapis.com/b/o?X-Goog-Credential=c&x-goog-signature=s&alt=media") ==
+      "https://storage.googleapis.com/b/o?alt=media")
+    Seq("sig", "signature", "token", "access_token", "accesstoken", "sas", "password", "passwd", "pwd", "secret", "client_secret",
+      "api_key", "apikey", "key", "x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature", "x-goog-credential")
+      .foreach(p => assert(withoutCredentials(s"https://h/x?a=1&$p=v") == "https://h/x?a=1", p))
+    assert(withoutCredentials("https://h/x?keyword=v&tokens=w") == "https://h/x?keyword=v&tokens=w", "a name that only starts like one stays")
+  }
+
+  test("withoutCredentials: a query left empty goes with its ?, a fragment stays, a parameter with no value counts by its name") {
+    assert(withoutCredentials("https://h/x?token=1") == "https://h/x")
+    assert(withoutCredentials("https://h/x?token=1#part") == "https://h/x#part")
+    assert(withoutCredentials("https://h/x?a=1&key=2#f") == "https://h/x?a=1#f")
+    assert(withoutCredentials("https://h/x?token") == "https://h/x")
+    assert(withoutCredentials("https://u:p@h/x?a=1&sig=2") == "https://h/x?a=1", "both at once")
+    assert(withoutCredentials("https://h/x#frag?token=1") == "https://h/x#frag?token=1", "a ? after the # is the fragment's")
+  }
+
+  test("withoutCredentials: a JDBC URL goes through its own rules") {
+    assert(withoutCredentials("jdbc:postgresql://u:p@db:5432/app/orders") == Locations.withoutJdbcCredentials("jdbc:postgresql://u:p@db:5432/app/orders"))
+    assert(withoutCredentials("JDBC:mysql://db/app?user=a&password=b/orders") == "JDBC:mysql://db/app/orders")
+  }
+
+  test("canonical compares a location without its credentials: it matches the same place declared without them") {
+    assert(canonical("s3a://AKIA:secret@bucket/orders") == canonical("s3://bucket/orders"))
+    assert(canonical("https://h/x.csv?X-Amz-Signature=a") == canonical("https://h/x.csv"))
+    assert(canonical("abfss://c@acct/x") != canonical("abfss://d@acct/x"), "an Azure container still tells places apart")
+  }
+
+  test("scrub: every URL in a text loses its credentials; the text around it, and quotes, stay") {
+    assert(scrub("wrote 's3a://k:s@b/x' and \"https://u:p@h/y?sig=1\", then <jdbc:postgresql://db/app?password=x/t>") ==
+      "wrote 's3a://b/x' and \"https://h/y\", then <jdbc:postgresql://db/app/t>")
+    assert(scrub("read jdbc:oracle:thin:scott/tiger@db:1521:orcl/orders done") == "read jdbc:oracle:thin:@db:1521:orcl/orders done",
+      "a JDBC URL with no :// is found too")
+    assert(scrub("JDBC:mysql://db/app?user=a/orders") == "JDBC:mysql://db/app/orders")
+  }
+
+  test("scrub: a text with no URL is returned as it is, the same string, unread") {
+    val plain = "orders: 3 violations; contact ops@example.com"
+    assert(scrub(plain) eq plain)
+    val clean = "read s3://bucket/orders"
+    assert(scrub(clean) == clean)
+  }
 }

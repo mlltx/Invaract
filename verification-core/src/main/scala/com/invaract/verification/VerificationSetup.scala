@@ -108,11 +108,7 @@ object VerificationSetup {
     * ignored: the service would refuse the request anyway, or the platform meant a service it did not name. */
   private def locationService(config: ConfigSource, environment: String => Option[String]): Option[HttpLocationResolver] = {
     val tokenSetting = config.describe(InvaractConf.LocationTokenEnv)
-    val token = config.get(InvaractConf.LocationTokenEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
-      environment(variable).filter(_.trim.nonEmpty).getOrElse(
-        throw new LocationResolutionException(s"'$tokenSetting' names the environment variable '$variable', which is not set.")
-      )
-    }
+    val token = ConfigSource.secret(config, InvaractConf.LocationTokenEnv, environment, new LocationResolutionException(_))(Right(_))
     config.get(InvaractConf.LocationUrl).map(_.trim).filter(_.nonEmpty) match {
       case Some(url) => Some(new HttpLocationResolver(url, token.map(_.trim)))
       case None if token.isDefined =>
@@ -149,17 +145,24 @@ object VerificationSetup {
     * never be silently turned off by a key's mere absence.
     */
   def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions = {
+    // A key the configuration names wins over one the code set: the configuration is what a platform can pin. A variable
+    // that is unset, or holds too short a key, stops the job here rather than publish hashes not keyed as intended.
+    val configuredKey = ConfigSource.secret(config, InvaractConf.FingerprintKeyEnv, config.environment, new IllegalArgumentException(_))(
+      com.invaract.fingerprint.FingerprintKey(_))
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
-    // The caller's own choice of literal policy wins. A value that names no policy is refused, as a flag's is, rather
-    // than read as off.
+    // Either side turns the manifest on; where both choose a literal policy, the more restrictive holds, so a job's own
+    // code cannot show more than its configuration - which a platform can pin - allows, nor the other way round. A value
+    // that names no policy is refused, as a flag's is, rather than read as off.
     import com.invaract.fingerprint.LiteralPolicy
     val policies = LiteralPolicy.Values.map(p => p.name -> Option(p)) ++ List("true" -> Option(LiteralPolicy.Numeric), "false" -> None)
-    val manifest = options.fingerprintManifest.orElse(ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten)
+    val configured = ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten
+    val manifest = (options.fingerprintManifest.toList ++ configured).reduceOption(LiteralPolicy.mostRestrictive)
     options.copy(
       rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
       rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
       fingerprintManifest = manifest,
+      fingerprintKey = configuredKey.orElse(options.fingerprintKey),
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality)

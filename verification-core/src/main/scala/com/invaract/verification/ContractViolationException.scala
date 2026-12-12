@@ -12,4 +12,6 @@ package com.invaract.verification
   * to answer all four of: what the contract expected, what the plan
   * contains, why it violates the contract, and how to correct it.
   */
-class ContractViolationException(val result: VerificationResult, message: String) extends RuntimeException(message)
+// The message reaches the driver's log and the engine's UI: a credential a location carries is taken out of it.
+class ContractViolationException(val result: VerificationResult, message: String)
+    extends RuntimeException(com.invaract.contract.Locations.scrub(message))

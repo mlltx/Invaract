@@ -87,7 +87,7 @@ class FingerprintDiffSpec extends AnyFunSuite {
   test("a hidden value changed: the report says a value changed it cannot show, and how to show it") {
     val r = diff(Job(), Job(status = "refunded"))
     assert(r.rows == List(Edit(List("filter", "condition"), Some("orders.status = <string>"), Some("orders.status = <string>"), Some("Comparison"))))
-    assert(r.render().contains("a value here changed; the manifest does not show it (literal policy: numeric, fingerprintManifest=all shows every value)"))
+    assert(r.render().contains("a value here changed; the manifest does not show it (literal policy: numeric; fingerprintManifest=all shows more, never a value next to a column the contract classifies)"))
     val all = FingerprintDiff.diff(Job().fp(LiteralPolicy.All), Job(status = "refunded").fp(LiteralPolicy.All))
     assert(all.rows.head.before.contains("orders.status = 'paid'") && all.rows.head.after.contains("orders.status = 'refunded'"))
   }

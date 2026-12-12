@@ -187,7 +187,8 @@ mimaBinaryIssueFilters ++= Seq(
   // `runtimeDataQuality` flag and CheckedWrite a trailing `dataChecks` (what the adapter found in the written data). A new
   // case class field changes `apply`/`copy`/the constructor and `unapply`'s tuple. Nothing has been released and no
   // consumers exist outside this repository; these are the lines MiMa's output suggests for such a change. The same
-  // lines cover VerificationOptions' later trailing `fingerprintManifest` (docs/FINGERPRINT_CHANGE_REPORTS.md).
+  // lines cover VerificationOptions' later trailing `fingerprintManifest` (docs/FINGERPRINT_CHANGE_REPORTS.md) and
+  // `fingerprintKey` (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.apply"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationOptions.this"),
@@ -198,6 +199,25 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.CheckedWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.CheckedWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.CheckedWrite$"),
+  // Deliberate break, `fingerprint-diff --literals`: FingerprintDiffCommand.Arguments, the command line parsed, gained a
+  // trailing `literals`. It is the command's own input, built by `parse`, not something a caller constructs; nothing has
+  // been released. The lines MiMa's output suggests for a new case class field.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Arguments$"),
+  // The same for `--verify`, and FingerprintDiffCommand.Run, one run as a file gives it, now holding the event it was read
+  // from in place of its contract and timestamp, which it reads from the event (a signature covers the event:
+  // docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Run.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Run$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.copy$default$3"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.<init>$default$3"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.apply$default$3"),
   // Deliberate break, MERGE lineage: CheckedWrite also gained a trailing `lineagePlan` (the plan column lineage is
   // traced through when it is not the checked one: a MERGE's clauses, docs/OPENLINEAGE.md section 11), covered by the
   // same filters above.
@@ -298,6 +318,14 @@ Test / javaOptions ++= Seq(
 // spark-adapter (violation/remediation wording is human-readable text).
 strykerMutate := Seq("src/main/scala/**/*.scala")
 strykerExcludedMutations := Seq("StringLiteral")
+// OpenLineagePerformanceSpec asserts wall-clock budgets on the job's thread (what publishing costs a check, that a full
+// queue never waits). Under Stryker the code is instrumented for coverage - JsonText, which builds and writes every
+// OpenLineage event, at every expression of its per-character loop - and the whole suite shares one runner JVM, so those
+// budgets are blown intermittently and Stryker's initial test run fails whenever JsonText is among the files mutated
+// (reproduced locally: about two runs in three; none in four with the spec left out). Wall-clock time under
+// instrumentation measures the instrumentation, so the spec is left out of mutation runs only: it runs, and gates, in
+// every `sbt test`.
+strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec")
 strykerThresholdsHigh := 90
 strykerThresholdsLow := 80
 strykerThresholdsBreak := 70

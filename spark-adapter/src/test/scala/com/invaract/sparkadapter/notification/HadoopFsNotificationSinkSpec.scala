@@ -69,6 +69,22 @@ class HadoopFsNotificationSinkSpec extends AnyFunSuite {
     }
   }
 
+  test("each event's file is its owner's alone, where the file system has permissions") {
+    assume(java.nio.file.FileSystems.getDefault.supportedFileAttributeViews.contains("posix"), "a file system with POSIX permissions")
+    val dir = Files.createTempDirectory("invaract-hadoopfs-owner")
+    try {
+      val sink = new HadoopFsNotificationSink
+      sink.configure(Map("path" -> dir.toUri.toString))
+      sink.publish(sampleEvent)
+      val events = Files.list(dir).toArray.map(_.asInstanceOf[java.nio.file.Path]).filterNot(_.getFileName.toString.startsWith("."))
+      assert(events.length == 1)
+      assert(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(events.head)) == "rw-------")
+      assert(new String(Files.readAllBytes(events.head), "UTF-8").contains("\"demo@1.0.0\""), "written after the permission is set")
+    } finally {
+      Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(p => Files.deleteIfExists(p))
+    }
+  }
+
   test("publish never overwrites a previous event's file, even for two events with the same timestamp and type") {
     val dir = Files.createTempDirectory("invaract-hadoopfs-sink-test")
     try {

@@ -4,6 +4,7 @@
 package com.invaract.verification.openlineage
 
 import com.invaract.verification.{ConfigSource, InvaractConf}
+import com.invaract.verification.notification.PlainHttp
 
 import java.io.{File, FileInputStream, InputStreamReader}
 import java.nio.charset.StandardCharsets
@@ -87,7 +88,7 @@ object OpenLineageSettings {
     "parent.runId", "parent.job.namespace", "parent.job.name", "queue.capacity", "retry.maxAttempts",
     "retry.initialBackoffMs", "retry.maxBackoffMs", "circuit.failures", "circuit.cooldownMs", "deadLetter.path",
     "maxEventBytes", "shutdownTimeoutMs", "facets.disabled", "schema.maxFields", "columnLineage.maxFields", "columnLineage.nestedFields",
-    "columnLineage.datasetLineageEnabled", "failuresOnly", "emission"
+    "columnLineage.datasetLineageEnabled", "failuresOnly", "emission", "allowPlainHttpCredentials"
   )
 
   /** The settings `config` asks for, or `None` when OpenLineage is not asked for (neither `openLineageUrl` nor
@@ -156,6 +157,8 @@ object OpenLineageSettings {
           if (ClientHeaders.contains(name.toLowerCase)) fail(s"'header.$name' is set by the HTTP client itself and cannot be configured")
           if (TransportHeaders.contains(name.toLowerCase)) fail(s"'header.$name' is set by the transport (JSON, and gzip with compression=gzip) and cannot be configured")
         }
+        val credentials = apiKey.map(_ => "Authorization").toList ++ headers.keys.filter(PlainHttp.credentialHeader)
+        PlainHttp.refusal("the OpenLineage http transport", base, credentials, flag(PlainHttp.AllowKey)).foreach(fail)
         val gzip = text("compression").map(_.toLowerCase) match {
           case None | Some("none") => false
           case Some("gzip")        => true

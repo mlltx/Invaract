@@ -80,7 +80,9 @@ object ContractParser {
     * read — the inverse of this object's parsing direction. Round-trips
     * through the same document shape `parseContract` expects: a contract
     * parsed and then written back (with no changes in between) always
-    * parses again to an equal `Contract`.
+    * parses again to an equal `Contract` - save for a credential a URL in it carries (`Locations.scrub`: a location's
+    * `user:password@`, a signed URL's signature, a JDBC password), which is never written: what this writes is shown
+    * to people, logged and committed.
     *
     * Exists for callers that build a `Contract` programmatically and need
     * to hand a human something they can save and edit — e.g. `spark-adapter`'s
@@ -92,7 +94,7 @@ object ContractParser {
   def write(contract: Contract): String = {
     val options = new DumperOptions()
     options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK)
-    new Yaml(options).dump(contractToJava(contract))
+    Locations.scrub(new Yaml(options).dump(contractToJava(contract)))
   }
 
   // -- Contract -> YAML-dumpable Java structures --------------------------

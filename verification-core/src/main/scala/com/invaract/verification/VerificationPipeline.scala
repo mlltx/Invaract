@@ -6,7 +6,7 @@ package com.invaract.verification
 import scala.util.control.NonFatal
 
 import com.invaract.contract.{Contract, ContractValidator, LogicalSchema}
-import com.invaract.fingerprint.{LiteralPolicy, TransformationFingerprint, TransformationFingerprinter}
+import com.invaract.fingerprint.{LiteralPolicy, SensitiveColumns, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.ir
 import com.invaract.ir.PlanPrinter
 import com.invaract.verification.notification.{CatalogInfo, ContractValidationEvent, JobInfo, LineageDataset, NotificationSink, WriteLineage}
@@ -228,7 +228,9 @@ object VerificationPipeline {
         // happened upstream of the boundary - so it is logged once per check,
         // at WARN, rather than left for a reader of the hash alone to discover.
         fingerprintCaveat(unresolvedBoundaryTypes(planFacts.unknownPlans, checked.lineageBoundaryTypes), checked.resolutionNotes).foreach(logger.warn)
-        fingerprintSafely(manifest => TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, manifest),
+        // A manifest hides every literal next to a column the contract classifies, whatever its literal policy.
+        fingerprintSafely(manifest => TransformationFingerprinter.fingerprint(checked.plan, mutation, checked.configuration, manifest,
+          manifest.fold(SensitiveColumns.None)(_ => SensitivityLineage.sensitiveColumns(planFacts, contract)), options.fingerprintKey),
           options.fingerprintManifest)
       } else None
 

@@ -110,6 +110,10 @@ final case class ConfigurationFingerprint(fingerprint: Fingerprint, settings: Li
   * `manifest` is the canonical trees all of the above were hashed from, with every node's hash
   * (`FingerprintManifest`), when one was asked for: what `FingerprintDiff` compares two runs with. `None` otherwise;
   * `toMap` then has no `manifest` key at all, so an event without one is as it was.
+  *
+  * `attestation` is a signature over the fingerprint, its manifest and the run it was published for, made with a key the
+  * platform holds (`FingerprintAttestation`), when the deployment signs its fingerprints. `None` otherwise, and `toMap`
+  * then has no `attestation` key.
   */
 final case class TransformationFingerprint(
   version: Int,
@@ -121,7 +125,8 @@ final case class TransformationFingerprint(
   configuration: Option[ConfigurationFingerprint] = None,
   code: Option[CodeFingerprint] = None,
   equivalent: Option[Fingerprint] = None,
-  manifest: Option[FingerprintManifest] = None
+  manifest: Option[FingerprintManifest] = None,
+  attestation: Option[FingerprintAttestation] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "version" -> version,
@@ -133,7 +138,14 @@ final case class TransformationFingerprint(
     "inputs" -> inputs.map { case (k, v) => k -> v.toMap },
     "outputs" -> outputs.map { case (k, v) => k -> v.toMap },
     "rowMutation" -> rowMutation.map(_.toMap)
-  ) ++ manifest.map(m => "manifest" -> m.toMap)
+  ) ++ manifest.map(m => "manifest" -> m.toMap) ++ attestation.map(a => "attestation" -> a.toMap)
+}
+
+/** A signature over a published fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20): `algorithm` is the
+  * signature algorithm (`SHA256withECDSA`, `SHA256withRSA`, `Ed25519`), `signature` its value in base64. What is signed,
+  * and how it is checked, is `verification-core`'s `FingerprintSigning`. */
+final case class FingerprintAttestation(algorithm: String, signature: String) {
+  def toMap: Map[String, Any] = Map("algorithm" -> algorithm, "signature" -> signature)
 }
 
 /** The single entry point this module exists to provide: turn a real
@@ -161,38 +173,55 @@ object TransformationFingerprinter {
   /** The same, with the manifest of the trees it hashed (`TransformationFingerprint.manifest`) when `manifest` names
     * the literal policy to show its literals under. */
   def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]],
-                  manifest: Option[LiteralPolicy]): TransformationFingerprint = {
-    val builder = manifest.map(new FingerprintManifest.Builder(_))
-    // by name: no root's name is built when no manifest is asked for
-    def keep(name: => String, node: CanonicalNode, digests: Digests): Unit = builder.foreach(_.add(name, node, digests))
+                  manifest: Option[LiteralPolicy]): TransformationFingerprint =
+    fingerprint(plan, rowMutation, configuration, manifest, SensitiveColumns.None, None)
+
+  /** The same, the manifest hiding every literal in an expression that reads one of `sensitive`'s columns, whatever
+    * the literal policy (`SensitiveColumns`; the fingerprint's hashes do not depend on it), and every hash keyed by
+    * `key` when there is one (`FingerprintKey`: HMAC-SHA256, each `algorithm` naming the key, each function's code
+    * identity its MAC). */
+  def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]],
+                  manifest: Option[LiteralPolicy], sensitive: SensitiveColumns, key: Option[FingerprintKey]): TransformationFingerprint = {
+    // Column references are marked only for a manifest: no fingerprint without one pays for it.
+    val (classified, marks) =
+      if (manifest.isDefined && (sensitive ne SensitiveColumns.None)) (sensitive, SensitiveMarks()) else (SensitiveColumns.None, SensitiveMarks.none)
+    val builder = manifest.map(new FingerprintManifest.Builder(_, marks, classified.lowercaseOutputs))
+    // by name: no root's name is built when no manifest is asked for. `classifiedOutput` for the roots of an output
+    // column the contract classifies, whose every literal the manifest hides.
+    def keep(name: => String, node: CanonicalNode, digests: Digests, classifiedOutput: Boolean = false): Unit =
+      builder.foreach(_.add(name, node, digests, classifiedOutput))
     /** `node`'s fingerprint, its tree kept in the manifest as `name`. */
-    def kept(name: String, node: CanonicalNode, digests: Digests): Fingerprint = { keep(name, node, digests); digests.fingerprint(node) }
+    def kept(name: String, node: CanonicalNode, digests: Digests, classifiedOutput: Boolean = false): Fingerprint = {
+      keep(name, node, digests, classifiedOutput); digests.fingerprint(node)
+    }
     /** A plan's tree with the row mutation's beside it, when the write has one. */
     def withMutation(planNode: CanonicalNode, rm: Option[CanonicalNode]): CanonicalNode =
       rm.fold(planNode)(m => CTag("Transformation", List(planNode, m)))
     val scopeInfo = Canonicalizer.buildScopeInfo(plan)
     val substitution = scopeInfo.substitution
+    def canonOf(logical: Boolean = false, withCode: Boolean = false, equivalent: Boolean = false) =
+      new Canonicalizer.Canon(substitution, logical, withCode, equivalent, classified, marks, key)
 
     // One canonicalisation and one set of hashes for the whole fingerprint: what the plan, its columns and the
     // combined hashes share is made and hashed once.
-    val canon = new Canonicalizer.Canon(substitution)
+    val canon = canonOf()
     val planNode = canon.plan(plan)
     val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, canon.expr))
     val overall = kept("overall", withMutation(planNode, rowMutationNode), canon.digests)
     val rowMutationFingerprint = rowMutationNode.map(kept("rowMutation", _, canon.digests))
-    val logical = new Canonicalizer.Canon(substitution, logical = true)
+    val logical = canonOf(logical = true)
     val logicNode = withMutation(logical.plan(plan), rowMutationNode)
     val logic = kept("logic", logicNode, logical.digests)
 
     // The equivalent level: canonicalised again, with the rewrites Spark treats as the same expression undone.
-    val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true)
+    val equivalence = canonOf(logical = true, equivalent = true)
     val equivalentFingerprint = kept("equivalent",
       withMutation(equivalence.plan(plan), rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))), equivalence.digests)
 
     // The code level: canonicalised again, with each function's code, only when a function has any - otherwise it is
     // the canonical form already hashed, and `code` is `logic` (and each column's `combined`).
     val withCode = canon.functions.exists(_._3.isDefined)
-    lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true)
+    lazy val coded = canonOf(logical = true, withCode = true)
 
     val inputs = scopeInfo.reads.map { r =>
       r.inputKey -> kept(s"input/${r.inputKey}", CTag("Read", List(CanonicalNode.stringLeaf(r.location))), canon.digests)
@@ -208,15 +237,16 @@ object TransformationFingerprinter {
       val exprNode = resolvedExprOpt.map(canon.expr).getOrElse(CTag("NoExpression"))
       val lineageNode = Canonicalizer.canonicalizeLineage(columnLineage, substitution)
 
-      val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests)
-      val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests)
+      val classifiedColumn = classified.lowercaseOutputs(name.toLowerCase(java.util.Locale.ROOT))
+      val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests, classifiedColumn)
+      val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests, classifiedColumn)
       val combinedNode = CTag("Combined", List(exprNode, lineageNode))
-      val combinedFingerprint = kept(s"output/$name/combined", combinedNode, canon.digests)
+      val combinedFingerprint = kept(s"output/$name/combined", combinedNode, canon.digests, classifiedColumn)
       val nonDeterministic = resolvedExprOpt.flatMap(nonDeterminism.classify)
       val codeFingerprint =
         if (withCode) kept(s"output/$name/code",
-          CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests)
-        else { keep(s"output/$name/code", combinedNode, canon.digests); combinedFingerprint }
+          CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests, classifiedColumn)
+        else { keep(s"output/$name/code", combinedNode, canon.digests, classifiedColumn); combinedFingerprint }
 
       name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic, Some(codeFingerprint))
     }.toMap
@@ -294,7 +324,13 @@ object TransformationFingerprinter {
       configuration <- optional(m, "configuration")(withLists(_, "configuration")((f, c) => ConfigurationFingerprint(f, texts(c.getOrElse("settings", Nil)))))
       code <- optional(m, "code")(withLists(_, "code")((f, c) => CodeFingerprint(f, texts(c.getOrElse("functions", Nil)), texts(c.getOrElse("unidentified", Nil)))))
       manifest <- optional(m, "manifest")(FingerprintManifest.fromMap)
-      read = TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest)
+      attestation <- optional(m, "attestation")(v => obj(v, "the attestation").flatMap { a =>
+        for {
+          algorithm <- present(a, "algorithm").map(String.valueOf).toRight("the attestation has no algorithm")
+          signature <- present(a, "signature").map(String.valueOf).toRight("the attestation has no signature")
+        } yield FingerprintAttestation(algorithm, signature)
+      })
+      read = TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest, attestation)
       _ <- manifest.flatMap(mismatch(read, _)).toLeft(())
     } yield read
   }

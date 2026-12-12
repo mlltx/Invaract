@@ -202,6 +202,7 @@ The configuration file (keys without a prefix):
 | `endpoint` | `api/v1/lineage` | path under `url` |
 | `apiKeyEnv` | `OPENLINEAGE_API_KEY` | environment variable holding a bearer token; never the token itself |
 | `header.<Name>` | | extra request headers |
+| `allowPlainHttpCredentials` | `false` | `true` allows the API key or a credential-named header over plain `http://` to another machine (`PlainHttp`); otherwise refused at setup |
 | `compression` | `none` | `gzip` |
 | `timeoutMs` | `5000` | per request |
 | `path` | | the `file` transport's file (one event per line) |
