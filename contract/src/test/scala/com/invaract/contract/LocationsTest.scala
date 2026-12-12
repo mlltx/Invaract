@@ -95,6 +95,9 @@ class LocationsTest extends AnyFunSuite {
     assert(withoutCredentials("https://user:pass@host:8443/x/y.csv") == "https://host:8443/x/y.csv")
     assert(withoutCredentials("https://ghp_token@github.com/org/repo") == "https://github.com/org/repo")
     assert(withoutCredentials("mongodb://u:p@db1,db2/app") == "mongodb://db1,db2/app")
+    // a password already masked says who connects and nothing secret, so it is left as written
+    assert(withoutCredentials("postgresql://loader:***@db.internal/warehouse") == "postgresql://loader:***@db.internal/warehouse")
+    assert(withoutCredentials("postgresql://loader:x***@db/w") == "postgresql://db/w", "only a password that is all mask")
   }
 
   test("withoutCredentials: an Azure URL keeps its container, and a registry reference its id, which are what precede their @") {

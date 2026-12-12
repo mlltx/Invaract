@@ -15,6 +15,9 @@ class NotificationJsonSpec extends AnyFunSuite {
     val json = NotificationJson.toJson(event)
     assert(!json.contains("AKIA1") && !json.contains("s3cr3t") && json.contains("\"s3a://bucket/raw\""), json)
     assert(json.contains("\"registry://c@1.0.0\""))
+    // a password the Python package already masked is left as it published it: who connects, nothing secret
+    val masked = NotificationJson.toJson(event.copy(metadata = Map("target" -> "postgresql://loader:***@db.internal/warehouse")))
+    assert(masked.contains("\"postgresql://loader:***@db.internal/warehouse\""), masked)
     assert(json.contains("\"eventId\": \"" + NotificationJson.eventIdOf(event) + "\""))
     assert(NotificationJson.anyToJson(Map("location" -> "postgresql://etl:pw@db/app")) == "{\"location\": \"postgresql://etl:pw@db/app\"}")
   }

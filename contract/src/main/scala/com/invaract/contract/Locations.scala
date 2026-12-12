@@ -66,7 +66,9 @@ object Locations {
     if (location.regionMatches(true, 0, "jdbc:", 0, 5)) withoutJdbcCredentials(location)
     else location match {
       case UrlScheme(scheme, rest) =>
-        val authority = if (rest.indexOf('@') < 0 || NotUserInfo(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
+        val authority =
+          if (rest.indexOf('@') < 0 || NotUserInfo(scheme.toLowerCase) || MaskedUserInfo.findPrefixOf(rest).isDefined) rest
+          else UrlUserInfo.replaceFirstIn(rest, "")
         s"$scheme://${withoutSecretParameters(authority)}"
       case _ => location
     }
@@ -80,6 +82,10 @@ object Locations {
   def scrub(text: String): String =
     if (text.indexOf("://") < 0 && text.indexOf("jdbc:") < 0 && text.indexOf("JDBC:") < 0) text
     else EmbeddedUrl.replaceAllIn(text, m => scala.util.matching.Regex.quoteReplacement(withoutCredentials(m.matched)))
+
+  /** `user:***@`: a password already masked (as the Python package publishes a connection string), which says who
+    * connects and nothing secret. */
+  private val MaskedUserInfo = """^[^/@?#:]*:\*\*\*@""".r
 
   /** A URL's `user[:password]@`: what precedes the first `@` before any `/`, `?` or `#`. */
   private val UrlUserInfo = "^[^/@?#]*@".r
