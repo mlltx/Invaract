@@ -1939,8 +1939,11 @@ configuration's. An unset variable or a short key stops the job at setup.
 **Classified literals, restrictive policy, `--literals`:** docs/FINGERPRINT_CHANGE_REPORTS.md, section 7.
 
 **Credentials.** `Locations.withoutCredentials` strips user information and secret query parameters (signed URLs,
-SAS tokens, passwords) from a location; `JsonText.writeString`, the one place every event's strings are written, and
-`ContractViolationException` scrub every embedded URL, and `ContractParser.write` scrubs a drafted contract. Location
+SAS tokens, passwords) from a location. What is published is scrubbed as a whole text, every embedded URL in any
+field or key: `NotificationJson.toJson` (every sink's events) and `JsonText.published` (OpenLineage events), along
+with `ContractViolationException`'s message and `ContractParser.write`'s drafted contract. `anyToJson` and
+`JsonText.render` are not: the Python checker's replies are rendered with them, and a job acts on what they say (a
+`registry://<id>@<version>` reference, which `withoutCredentials` also leaves alone, or a location to write to). Location
 matching compares the stripped forms. The hashed canonical form is not changed (that would move every fingerprint), so
 a rotated credential still moves `overall` and the input hashes, though it is never shown.
 
