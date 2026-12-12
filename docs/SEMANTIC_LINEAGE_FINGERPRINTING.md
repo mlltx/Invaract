@@ -1938,6 +1938,28 @@ configuration's. An unset variable or a short key stops the job at setup.
 
 **Classified literals, restrictive policy, `--literals`:** docs/FINGERPRINT_CHANGE_REPORTS.md, section 7.
 
+**Signed fingerprints.** With `fingerprintSigningKeyEnv` naming an environment variable that holds a PEM PKCS#8 private
+key (EC, RSA or Ed25519), every sink `AttachSetup` builds (`strictSink`, `lenientSink`, `withOpenLineage`, so a sink a job's
+code gives too) is wrapped in `SigningNotificationSink`. It signs each event that carries a fingerprint (validation and
+inference events) and puts the signature in `TransformationFingerprint.attestation`. What is signed is
+`FingerprintSigning.statement`: the event's type, contract, timestamp, run id, write key or location and job, and the
+SHA-256 of the fingerprint's canonical JSON without its attestation, every string as published (`JsonText.scrubbed`,
+which `NotificationJson.toJson` applies per string, so the signer and a reader of the published JSON hash the same
+text). Binding the run is what stops an insider with write access to the event store from copying an older signed
+fingerprint over a newer one. `fingerprint-diff --verify <public key>` recomputes the statement from the parsed event
+and its fingerprint (`fromMap`, whose round trip is exact) and refuses (status 2) a run that is unsigned, changed, or a
+bare fingerprint. Signing proves who published, not what the job should have done: whoever reads the key where jobs run
+can sign anything, which docs-site's "Fingerprint Security" page says.
+
+**Manifest ids.** Ids stay 64 bits: the report's verdict (severity, which levels and columns changed) rests on the
+fingerprints' full 256-bit hashes, and the ids only decide where a change is shown; doubling them would grow a manifest
+by about half. What 64 bits cannot rule out is two different nodes of one manifest sharing an id, by chance (about once
+in ten billion million-node manifests) or by a job built to collide (about 2^32 hashes, unkeyed). The builder checks each
+id against its node's full hash and throws `FingerprintManifest.IdCollision` rather than store one node in the other's
+place; `VerificationPipeline.fingerprintSafely` then publishes the fingerprint without its manifest, with a WARN. A
+collision crafted across two runs' manifests can at most hide where a change is; keyed fingerprints make crafting either
+infeasible.
+
 **Credentials.** `Locations.withoutCredentials` strips user information and secret query parameters (signed URLs,
 SAS tokens, passwords) from a location. What is published is scrubbed as a whole text, every embedded URL in any
 field or key: `NotificationJson.toJson` (every sink's events) and `JsonText.published` (OpenLineage events), along

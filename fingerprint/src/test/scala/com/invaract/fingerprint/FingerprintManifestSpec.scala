@@ -166,6 +166,22 @@ class FingerprintManifestSpec extends AnyFunSuite {
     assert(shows(All, "String", "string") && !shows(NoLiterals, "Int", "integer"))
   }
 
+  test("two different nodes sharing an id are never stored as one: the manifest is not built") {
+    def build(idOf: (Digests, CanonicalNode) => String, policy: LiteralPolicy = LiteralPolicy.All) = {
+      val canon = new Canonicalizer.Canon(Map.empty)
+      val builder = new FingerprintManifest.Builder(policy, idOf = idOf)
+      builder.add("overall", canon.plan(job()), canon.digests)
+      builder.result(Map.empty)
+    }
+    // one hexadecimal digit: sixteen ids for well over sixteen different nodes
+    val collided = intercept[FingerprintManifest.IdCollision](build((d, n) => d.id(n).take(1)))
+    assert(collided.id.length == 1)
+    assert(collided.getMessage == s"two different parts of the plan share the manifest id ${collided.id}, so the manifest would show one in the other's place")
+    // a hidden value's id is checked too
+    intercept[FingerprintManifest.IdCollision](build((d, n) => d.id(n).take(1), LiteralPolicy.NoLiterals))
+    assert(build((d, n) => d.id(n)).nodes.size > 16, "the same nodes under full ids: no two differ under one")
+  }
+
   test("restrict shows no more than a narrower policy would have, and never more than the manifest did") {
     import LiteralPolicy._
     val all = fp(policy = All).manifest.get

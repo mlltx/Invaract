@@ -277,7 +277,7 @@ Where the build follows the plan, the plan above is the description. Where it do
   (`FingerprintManifest.id`), and so is each root: a root is the start of the hash the fingerprint publishes
   for that level, and `node` takes either. A node is only ever compared with one other manifest's nodes, where
   a collision between two manifests of a million nodes each has odds of about one in ten billion. It more than
-  halved the size, which is mostly ids.
+  halved the size, which is mostly ids. A collision within one manifest is detected and withholds the manifest (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
 - **Built once per distinct subtree.** The builder stores nodes by content, so a subtree already recorded
   (under another root: `logic`, `equivalent`, `code` and every column share most of their trees) is not walked
   again, and each node's id is computed once, from the hash already in `Digests`' memo.

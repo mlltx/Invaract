@@ -329,7 +329,9 @@ BEFORE's hashes are not keyed (SHA-256) and AFTER's are keyed with the key 7a6b0
   Compare two runs fingerprinted the same way: both with the same key (the fingerprintKeyEnv setting), or both without one.
 ```
 
-So when you start keying, or change the key, start a new baseline. Keyed, a function's code
+So when you start keying, or change the key, start a new baseline. To show that a fingerprint
+hasn't been changed since it was published, sign it as well; see
+[Fingerprint Security](/concepts/fingerprint-security/#sign-your-fingerprints). Keyed, a function's code
 identity (see [the code level](/guides/fingerprinting-transformations/)) is published as its
 keyed hash too, `hmac:...` instead of `jvm:...`, so it can't be matched against a known build.
 
@@ -433,6 +435,7 @@ The other options:
 | `--json` | Print the report as JSON, for a dashboard or a review bot. |
 | `--title NAME` | Name the report yourself (by default it is named after the contract the second run was checked against). |
 | `--literals POLICY` | Show no more values than `POLICY` would: `hidden`, `numeric` or `all`. It never shows more than the runs' records hold. |
+| `--verify KEY` | Compare only runs whose fingerprints are signed by the private key matching the public key in the file `KEY`; see [Sign your fingerprints](/concepts/fingerprint-security/#sign-your-fingerprints). |
 | `--help` | Print the options and exit statuses. |
 
 Each file can be an events file, one event, or a fingerprint saved on its own. A very wide

@@ -458,6 +458,19 @@ BEFORE's hashes are not keyed (SHA-256) and AFTER's are keyed with the key 7a6b0
 Compare runs made with the same key. After you start keying, or change the key, the first
 keyed run is your new baseline.
 
+With `--verify`, a run whose fingerprint can't be shown to be the one published is refused:
+
+```
+BEFORE (baseline.jsonl): its signature does not match the public key: the event was changed after it was signed, or signed with another key.
+```
+
+The event was edited after it was published, its fingerprint was copied from another run's
+event, or `--verify` was given the wrong public key. Check the key first; if it is the right
+one, the event store has been changed, and the run can't be trusted. A run published before
+signing was turned on says `its fingerprint is not signed`, and a fingerprint saved on its own
+(not inside an event) can't be checked at all, because the signature covers the event.
+See [Fingerprint Security](/concepts/fingerprint-security/#sign-your-fingerprints).
+
 A very wide job's events can need more memory than Java takes by default:
 
 ```
@@ -533,6 +546,16 @@ short says so:
 ```
 
 See [Key your fingerprints](/guides/finding-what-changed/#key-your-fingerprints).
+
+`spark.invaract.fingerprintSigningKeyEnv`, the variable holding the key fingerprints are signed
+with, stops the job the same way when the variable isn't set, or doesn't hold a PEM private key:
+
+```
+'spark.invaract.fingerprintSigningKeyEnv' names the environment variable 'INVARACT_SIGNING_KEY', but it holds no private key in PEM form (-----BEGIN PRIVATE KEY----- ... -----END PRIVATE KEY-----); make one with: openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256.
+```
+
+A public key given by mistake gives this message too. See
+[Sign your fingerprints](/concepts/fingerprint-security/#sign-your-fingerprints).
 
 ## Still stuck
 

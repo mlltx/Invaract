@@ -30,6 +30,7 @@ SETTINGS = {
     "rejectUndeclaredFields": "true: a column the contract does not declare is refused.",
     "computeFingerprint": "true: compute a semantic fingerprint (not computed for Python jobs: a warning is logged, the run goes on).",
     "fingerprintManifest": "numeric, all or hidden: publish the fingerprint's manifest (not computed for Python jobs: a warning is logged, the run goes on).",
+    "fingerprintSigningKeyEnv": "Name of the environment variable holding the PEM private key published fingerprints are signed with (the name, never the key; not computed for Python jobs).",
     "fingerprintKeyEnv": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; not computed for Python jobs).",
     "staticDataQuality": "true: prove the contract's value constraints (unsupported for Python jobs, so a run with it is refused).",
     "roleConsistency": "true: check each input's declared role (unsupported for Python jobs, so a run with it is refused).",

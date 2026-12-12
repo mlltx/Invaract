@@ -25,6 +25,7 @@ SETTINGS = {
     "reject_undeclared_fields": "true: an output column the contract does not declare is blocked.",
     "compute_fingerprint": "true: compute a semantic fingerprint (declared unsupported for Python pipelines, so none is computed and a warning says so).",
     "fingerprint_manifest": "numeric, all or hidden: publish the fingerprint's manifest (no fingerprint is computed for Python pipelines, so none is published and a warning says so).",
+    "fingerprint_signing_key_env": "Name of the environment variable holding the PEM private key published fingerprints are signed with (the name, never the key; no fingerprint is computed for Python pipelines).",
     "fingerprint_key_env": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; no fingerprint is computed for Python pipelines).",
     "static_data_quality": "true: prove the contract's value constraints (declared unsupported for Python pipelines, so a run with it is refused).",
     "role_consistency": "true: check each input's declared role (declared unsupported for Python pipelines, so a run with it is refused).",

@@ -45,7 +45,7 @@ object NotificationJson {
     val content = fields(event)
     // Published: a credential a location carries is taken out of every field (`Locations.scrub`). `anyToJson` leaves
     // text as it is, for what is not published (the Python checker's replies, which a job acts on).
-    com.invaract.contract.Locations.scrub(anyToJson(content + ("schemaVersion" -> SchemaVersion, "eventId" -> sha256Hex(canonicalJson(content)))))
+    anyToJson(JsonText.scrubbed(content + ("schemaVersion" -> SchemaVersion, "eventId" -> sha256Hex(canonicalJson(content)))))
   }
 
   /** `eventId` for `event`, exactly as `toJson` embeds it. */
@@ -54,7 +54,7 @@ object NotificationJson {
   private def sha256Hex(text: String): String =
     java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8")).map("%02x".format(_)).mkString
 
-  private def fields(event: NotificationEvent): Map[String, Any] = event match {
+  private[invaract] def fields(event: NotificationEvent): Map[String, Any] = event match {
     case e: ContractValidationEvent =>
       Map(
         "eventType" -> e.eventType,

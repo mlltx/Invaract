@@ -12,7 +12,7 @@ import scala.collection.JavaConverters._
 import scala.util.Try
 
 import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, LiteralPolicy, Severity, TransformationFingerprint, TransformationFingerprinter}
-import com.invaract.verification.notification.NotificationJson
+import com.invaract.verification.notification.{FingerprintSigning, NotificationJson}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
 
@@ -22,7 +22,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
   * file that carries a fingerprint (and contains `--select`'s text, when given).
   *
   * {{{
-  * fingerprint-diff [--select TEXT] [--json] [--fail-on LEVEL] [--title NAME] [--literals POLICY] BEFORE AFTER
+  * fingerprint-diff [--select TEXT] [--json] [--fail-on LEVEL] [--title NAME] [--literals POLICY] [--verify KEY] BEFORE AFTER
   * }}}
   *
   * Exit status: 0 when the report is below `--fail-on` (or no `--fail-on`: without it the command only reports), 1 when
@@ -46,7 +46,7 @@ object FingerprintDiffCommand {
   /** `--fail-on`'s levels as a person reads them: least serious first. */
   private val Levels = "any, datasets, configuration, dependencies, function, rows, value"
 
-  private val Options = List("--select", "--json", "--fail-on", "--title", "--literals", "--help")
+  private val Options = List("--select", "--json", "--fail-on", "--title", "--literals", "--verify", "--help")
 
   /** `--literals`'s names: the literal policies, as a setting spells them. */
   private val Policies = LiteralPolicy.Values.map(_.name)
@@ -54,9 +54,10 @@ object FingerprintDiffCommand {
   /** @param title the report's name; without `--title`, the contract the AFTER run was checked against, else `--select`'s
     *   text, else "the job"
   * @param literals with `--literals`, the most the report shows of the runs' literal values: less than their manifests
-  *   show, never more (`FingerprintManifest.restrict`) - `hidden` for a report a CI log keeps */
+  *   show, never more (`FingerprintManifest.restrict`) - `hidden` for a report a CI log keeps
+  * @param verify with `--verify`, the public key file both runs' fingerprints must be signed by (`FingerprintSigning`) */
   final case class Arguments(before: String, after: String, select: Option[String], json: Boolean, failOn: Option[Severity], title: Option[String],
-                             literals: Option[LiteralPolicy] = None)
+                             literals: Option[LiteralPolicy] = None, verify: Option[String] = None)
 
   val Usage: String =
     """fingerprint-diff: what changed between two runs of a job, from the events they published.
@@ -75,6 +76,8 @@ object FingerprintDiffCommand {
       |  --literals POLICY show no more literal values than POLICY would: hidden (none), numeric (numbers,
       |                    dates and times), or all; never more than the runs published. Use hidden where the
       |                    report is kept, such as a CI log
+      |  --verify KEY      compare only runs whose fingerprints are signed by the private key matching
+      |                    the public key in the file KEY (PEM): not changed since they were published
       |  --help            print this and stop
       |
       |exit status: 0 the report (and nothing as serious as --fail-on), 1 a change at --fail-on or above,
@@ -133,6 +136,8 @@ object FingerprintDiffCommand {
           }
         case "--select" :: _  => Left("--select needs the text to look for, as in: --select orders_daily")
         case "--title" :: _   => Left("--title needs the report's name, as in: --title nightly")
+        case "--verify" :: key :: tail if !key.startsWith("--") => go(tail, files, a.copy(verify = Some(key)))
+        case "--verify" :: _ => Left("--verify needs the public key file the runs were signed for, as in: --verify signing.pub")
         case "--literals" :: _ => Left(s"--literals needs a policy, as in: --literals hidden\n  The policies: ${Policies.mkString(", ")}.")
         case "--fail-on" :: _ => Left(s"--fail-on needs a level, as in: --fail-on rows\n  The levels, least serious first: $Levels.")
         case flag :: _ if flag.startsWith("-") && flag.length > 1 =>
@@ -158,7 +163,8 @@ object FingerprintDiffCommand {
 
   /** One run as a file gives it: its fingerprint, the id of the contract it was checked against (`orders_daily` of
     * `orders_daily@1.0.0`) and when it was checked, when its event says. */
-  final case class Run(fingerprint: TransformationFingerprint, contract: Option[String], timestamp: Option[Long] = None)
+  final case class Run(fingerprint: TransformationFingerprint, contract: Option[String], timestamp: Option[Long] = None,
+                       event: Option[Map[String, Any]] = None)
 
   private def load(document: String): Option[Map[String, Any]] =
     Try(yaml.load[Any](document)).toOption.collect { case m: java.util.Map[_, _] => m.asScala.map { case (k, v) => k.toString -> v }.toMap }
@@ -179,11 +185,11 @@ object FingerprintDiffCommand {
       select.forall(s => (event - "fingerprints").values.exists(v => String.valueOf(v).contains(s)))
     documents.flatMap(load).collectFirst {
       case event if event.get("fingerprints").exists(_ != null) && selected(event) =>
-        (event("fingerprints"), contractOf(event).map(_.split('@').head), event.get("timestamp").collect { case t: Number => t.longValue })
-      case fingerprint if fingerprint.contains("overall") && fingerprint.contains("version") => (fingerprint, None, None)
+        (event("fingerprints"), contractOf(event).map(_.split('@').head), event.get("timestamp").collect { case t: Number => t.longValue }, Some(event))
+      case fingerprint if fingerprint.contains("overall") && fingerprint.contains("version") => (fingerprint, None, None, None)
     } match {
-      case Some((fingerprint, contract, timestamp)) =>
-        TransformationFingerprinter.fromMap(fingerprint).map(Run(_, contract, timestamp)).left.map(problem =>
+      case Some((fingerprint, contract, timestamp, event)) =>
+        TransformationFingerprinter.fromMap(fingerprint).map(Run(_, contract, timestamp, event)).left.map(problem =>
           s"its fingerprint can't be read: $problem.\n  The file may have been cut short or edited; compare a file as the run wrote it.")
       case None => Left(whyNoRun(text, lines, eventLines, select))
     }
@@ -252,13 +258,27 @@ object FingerprintDiffCommand {
       case Left("")      => Outcome("", Usage, 2)
       case Left(problem) => Outcome("", s"$problem\n$SeeHelp", 2)
       case Right(a) =>
+        val key = a.verify.map(path => read(path).flatMap(FingerprintSigning.verifyingKey).left.map(problem => s"--verify ($path): $problem"))
         def side(label: String, path: String): Either[String, Run] =
-          read(path).flatMap(runIn(_, a.select)).left.map(problem => s"$label ($path): $problem")
-        (for { before <- side("BEFORE", a.before); after <- side("AFTER", a.after) } yield (before, after)) match {
+          read(path).flatMap(runIn(_, a.select)).flatMap(r => key.fold[Either[String, Run]](Right(r))(_.flatMap(signedBy(r, _)))).left
+            .map(problem => s"$label ($path): $problem")
+        (for { _ <- key.getOrElse(Right(())); before <- side("BEFORE", a.before); after <- side("AFTER", a.after) } yield (before, after)) match {
           case Left(problem) => Outcome("", problem, 2)
           case Right((before, after)) =>
             unlike(before.fingerprint, after.fingerprint).fold(compare(a, before, after))(why => Outcome("", why, 2))
         }
+    }
+
+  /** `run`, if its fingerprint is signed by the private key matching `key`; otherwise why not. */
+  private[verification] def signedBy(run: Run, key: FingerprintSigning.VerifyingKey): Either[String, Run] =
+    (run.event, run.fingerprint.attestation) match {
+      case (None, _) =>
+        Left("it is a fingerprint saved on its own: a signature covers the event it was published in, so give the events file.")
+      case (_, None) =>
+        Left("its fingerprint is not signed.\n  Sign runs with the fingerprintSigningKeyEnv setting, and compare runs made after that.")
+      case (Some(event), Some(attestation)) if key.verifies(FingerprintSigning.statement(event, run.fingerprint), attestation) => Right(run)
+      case _ =>
+        Left("its signature does not match the public key: the event was changed after it was signed, or signed with another key.")
     }
 
   /** Why two runs cannot be compared, if they cannot: their hashes were made differently - one keyed and one not, or

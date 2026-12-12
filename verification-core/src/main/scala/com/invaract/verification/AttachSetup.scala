@@ -4,7 +4,7 @@
 package com.invaract.verification
 
 import com.invaract.contract.{Contract, ContractParser, ContractValidator, ValidationIssue}
-import com.invaract.verification.notification.{NotificationConfig, NotificationSink, NotificationSinkFactory, SafeNotificationSink, TeeNotificationSink}
+import com.invaract.verification.notification.{FingerprintSigning, NotificationConfig, NotificationSink, NotificationSinkFactory, SafeNotificationSink, SigningNotificationSink, TeeNotificationSink}
 import com.invaract.verification.openlineage.{OpenLineageSettings, OpenLineageSink}
 
 import org.slf4j.LoggerFactory
@@ -85,7 +85,26 @@ object AttachSetup {
   /** The sinks the settings name - `notifyConfig`'s, and OpenLineage's (`openLineageUrl`/`openLineageConfig`) - failing
     * loudly if one cannot be built. */
   def strictSink(config: ConfigSource): Option[NotificationSink] =
-    combine(config.get(InvaractConf.NotifyConfig).flatMap(path => NotificationSinkFactory.create(notificationConfig(config, path))), openLineageSink(config))
+    signed(combine(config.get(InvaractConf.NotifyConfig).flatMap(path => NotificationSinkFactory.create(notificationConfig(config, path))),
+      openLineageSink(config)), signingKey(config))
+
+  /** The key `fingerprintSigningKeyEnv` names (`FingerprintSigning`), or `None` when it names none; throws
+    * `IllegalArgumentException` naming the setting when the variable is not set or holds no key it can use. */
+  def signingKey(config: ConfigSource): Option[FingerprintSigning.SigningKey] =
+    config.get(InvaractConf.FingerprintSigningKeyEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
+      val setting = config.describe(InvaractConf.FingerprintSigningKeyEnv)
+      val pem = config.environment(variable).filter(_.trim.nonEmpty).getOrElse(
+        throw new IllegalArgumentException(s"'$setting' names the environment variable '$variable', which is not set."))
+      FingerprintSigning.signingKey(pem).fold(why => throw new IllegalArgumentException(s"'$setting' names the environment variable '$variable', but $why."), k => k)
+    }
+
+  /** `sink` signing every fingerprint it publishes with `key`, unless it does already. */
+  private def signed(sink: Option[NotificationSink], key: Option[FingerprintSigning.SigningKey]): Option[NotificationSink] =
+    (sink, key) match {
+      case (Some(s: SigningNotificationSink), _) => Some(s)
+      case (Some(s), Some(k))                    => Some(new SigningNotificationSink(s, k))
+      case _                                     => sink
+    }
 
   /** The OpenLineage sink the settings ask for (docs/OPENLINEAGE.md), or `None`; throws `IllegalArgumentException` naming the
     * setting for one it cannot use. One per distinct set of settings in a process, so a job building several sessions
@@ -100,14 +119,17 @@ object AttachSetup {
   /** `sink` with the OpenLineage sink the settings in `config` ask for joined to it, for an adapter installed in code with a
     * sink of its own (Spark's `forContract`): OpenLineage is still attached through configuration alone. A `sink` that already
     * carries that OpenLineage sink (one `strictSink` built) is returned as it is, so no event is published twice. */
-  def withOpenLineage(sink: Option[NotificationSink], config: ConfigSource): Option[NotificationSink] =
-    openLineageSink(config) match {
+  def withOpenLineage(sink: Option[NotificationSink], config: ConfigSource): Option[NotificationSink] = {
+    val joined = openLineageSink(config) match {
       case Some(openLineage) if !sink.exists(carries(_, openLineage)) => combine(sink, Some(openLineage))
       case _                                                          => sink
     }
+    signed(joined, signingKey(config))
+  }
 
   private def carries(sink: NotificationSink, member: NotificationSink): Boolean = sink match {
     case same if same eq member  => true
+    case s: SigningNotificationSink => carries(s.inner, member)
     case tee: TeeNotificationSink => tee.members.exists(carries(_, member))
     case _                        => false
   }
@@ -152,7 +174,14 @@ object AttachSetup {
           logger.warn(s"Invaract dry-run mode: could not set up OpenLineage publishing ($e); continuing without it. The job is not affected.")
           None
       }
-    combine(lenientNotifySink(config), openLineage)
+    val key =
+      try signingKey(config)
+      catch {
+        case NonFatal(e) =>
+          logger.warn(s"Invaract dry-run mode: could not read the fingerprint signing key (${e.getMessage}); publishing unsigned. The job is not affected.")
+          None
+      }
+    signed(combine(lenientNotifySink(config), openLineage), key)
   }
 
   private def lenientNotifySink(config: ConfigSource): Option[NotificationSink] =

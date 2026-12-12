@@ -116,7 +116,16 @@
         "inputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/Fingerprint" } },
         "outputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/OutputFingerprint" } },
         "rowMutation": { "oneOf": [{ "$ref": "#/$defs/Fingerprint" }, { "type": "null" }] },
-        "manifest": { "$ref": "#/$defs/FingerprintManifest" }
+        "manifest": { "$ref": "#/$defs/FingerprintManifest" },
+        "attestation": {
+          "description": "A signature over the fingerprint, its manifest and the run it was published for, made with the key `fingerprintSigningKeyEnv` names. Checked with `fingerprint-diff --verify`.",
+          "type": "object",
+          "required": ["algorithm", "signature"],
+          "properties": {
+            "algorithm": { "type": "string", "description": "`SHA256withECDSA`, `SHA256withRSA` or `Ed25519`." },
+            "signature": { "type": "string", "description": "The signature, in base64." }
+          }
+        }
       }
     },
     "DataQualityCheckResult": {

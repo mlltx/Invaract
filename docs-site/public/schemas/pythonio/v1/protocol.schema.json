@@ -279,6 +279,7 @@
         "rejectUndeclaredFields": { "type": "string", "description": "`true`: a column the contract does not declare is refused." },
         "computeFingerprint": { "type": "string" },
         "fingerprintManifest": { "type": "string" },
+        "fingerprintSigningKeyEnv": { "type": "string", "description": "Name of the environment variable holding the PEM private key published fingerprints are signed with: the name, never the key." },
         "fingerprintKeyEnv": { "type": "string", "description": "Name of the environment variable holding the key fingerprint hashes are keyed with: the name, never the key." },
         "staticDataQuality": { "type": "string" },
         "roleConsistency": { "type": "string" },

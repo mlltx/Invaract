@@ -110,6 +110,10 @@ final case class ConfigurationFingerprint(fingerprint: Fingerprint, settings: Li
   * `manifest` is the canonical trees all of the above were hashed from, with every node's hash
   * (`FingerprintManifest`), when one was asked for: what `FingerprintDiff` compares two runs with. `None` otherwise;
   * `toMap` then has no `manifest` key at all, so an event without one is as it was.
+  *
+  * `attestation` is a signature over the fingerprint, its manifest and the run it was published for, made with a key the
+  * platform holds (`FingerprintAttestation`), when the deployment signs its fingerprints. `None` otherwise, and `toMap`
+  * then has no `attestation` key.
   */
 final case class TransformationFingerprint(
   version: Int,
@@ -121,7 +125,8 @@ final case class TransformationFingerprint(
   configuration: Option[ConfigurationFingerprint] = None,
   code: Option[CodeFingerprint] = None,
   equivalent: Option[Fingerprint] = None,
-  manifest: Option[FingerprintManifest] = None
+  manifest: Option[FingerprintManifest] = None,
+  attestation: Option[FingerprintAttestation] = None
 ) {
   def toMap: Map[String, Any] = Map(
     "version" -> version,
@@ -133,7 +138,14 @@ final case class TransformationFingerprint(
     "inputs" -> inputs.map { case (k, v) => k -> v.toMap },
     "outputs" -> outputs.map { case (k, v) => k -> v.toMap },
     "rowMutation" -> rowMutation.map(_.toMap)
-  ) ++ manifest.map(m => "manifest" -> m.toMap)
+  ) ++ manifest.map(m => "manifest" -> m.toMap) ++ attestation.map(a => "attestation" -> a.toMap)
+}
+
+/** A signature over a published fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20): `algorithm` is the
+  * signature algorithm (`SHA256withECDSA`, `SHA256withRSA`, `Ed25519`), `signature` its value in base64. What is signed,
+  * and how it is checked, is `verification-core`'s `FingerprintSigning`. */
+final case class FingerprintAttestation(algorithm: String, signature: String) {
+  def toMap: Map[String, Any] = Map("algorithm" -> algorithm, "signature" -> signature)
 }
 
 /** The single entry point this module exists to provide: turn a real
@@ -305,7 +317,13 @@ object TransformationFingerprinter {
       configuration <- optional(m, "configuration")(withLists(_, "configuration")((f, c) => ConfigurationFingerprint(f, texts(c.getOrElse("settings", Nil)))))
       code <- optional(m, "code")(withLists(_, "code")((f, c) => CodeFingerprint(f, texts(c.getOrElse("functions", Nil)), texts(c.getOrElse("unidentified", Nil)))))
       manifest <- optional(m, "manifest")(FingerprintManifest.fromMap)
-      read = TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest)
+      attestation <- optional(m, "attestation")(v => obj(v, "the attestation").flatMap { a =>
+        for {
+          algorithm <- present(a, "algorithm").map(String.valueOf).toRight("the attestation has no algorithm")
+          signature <- present(a, "signature").map(String.valueOf).toRight("the attestation has no signature")
+        } yield FingerprintAttestation(algorithm, signature)
+      })
+      read = TransformationFingerprint(version, overall, inputs, outputs, rowMutation, logic, configuration, code, equivalent, manifest, attestation)
       _ <- manifest.flatMap(mismatch(read, _)).toLeft(())
     } yield read
   }

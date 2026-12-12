@@ -41,7 +41,22 @@ private[invaract] object JsonText {
     * (`s3a://key:secret@bucket`, a pre-signed URL's signature, a JDBC password) taken out, whatever field, key or
     * message it reached (`Locations.scrub`). `render` itself leaves text as it is: the Python checker's replies are
     * rendered with it, and a job uses what they say. */
-  def published(value: Any): String = com.invaract.contract.Locations.scrub(render(value))
+  def published(value: Any): String = render(scrubbed(value))
+
+  /** `value` with every string in it, key or value, at any depth, as published (`Locations.scrub`): what `published`
+    * renders, and what a signature over a published fingerprint covers (`FingerprintSigning`), so the signer and a reader
+    * of the published text see the same strings. */
+  def scrubbed(value: Any): Any = value match {
+    case s: String              => com.invaract.contract.Locations.scrub(s)
+    case Obj(entries)           => Obj(entries.map { case (k, v) => scrubbed(k).toString -> scrubbed(v) })
+    case m: Map[_, _]           => m.map { case (k, v) => scrubbed(String.valueOf(k)) -> scrubbed(v) }
+    case m: java.util.Map[_, _] => m.asScala.toList.map { case (k, v) => scrubbed(String.valueOf(k)) -> scrubbed(v) }.toMap
+    case Some(v)                => Some(scrubbed(v))
+    case l: Seq[_]              => l.map(scrubbed)
+    case l: Set[_]              => l.toList.map(scrubbed)
+    case l: java.util.List[_]   => l.asScala.toList.map(scrubbed)
+    case other                  => other
+  }
 
   def quote(s: String): String = {
     val sb = new java.lang.StringBuilder(s.length + 2)

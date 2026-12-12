@@ -97,6 +97,9 @@ object InvaractConf {
   /** Name of the environment variable holding the key every fingerprint hash is keyed with (`FingerprintKey`, at least 32
     * characters): the name, so the key itself never appears in a job's configuration. Unset, hashes are plain SHA-256. */
   val FingerprintKeyEnv = "fingerprintKeyEnv"
+  /** Name of the environment variable holding the PEM private key (EC, RSA or Ed25519) every published fingerprint is
+    * signed with (`FingerprintSigning`): the name, so the key itself never appears in a job's configuration. */
+  val FingerprintSigningKeyEnv = "fingerprintSigningKeyEnv"
   val StaticDataQuality = "staticDataQuality"
   val RoleConsistency = "roleConsistency"
   /** `"true"` checks the values each write puts in an output against its fields' declared constraints (`RuntimeDataQuality`). */
@@ -148,7 +151,7 @@ object InvaractConf {
     * flags) checks its spelling against this list in its tests, so a setting added here cannot be left unreachable on one engine. */
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
-    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
+    RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
     JobId, JobAttributes, ContractMetadata
   )
 }

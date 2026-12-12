@@ -149,7 +149,7 @@ object VerificationSetup {
     * never be silently turned off by a key's mere absence.
     */
   def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions =
-    resolveVerificationOptions(options, config, name => Option(System.getenv(name)))
+    resolveVerificationOptions(options, config, config.environment)
 
   /** The same, reading `fingerprintKeyEnv`'s environment variable from `environment`. A key the configuration names wins
     * over one the code set: the configuration is what a platform can pin. A variable that is unset, or holds too short a

@@ -207,6 +207,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Arguments.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Arguments$"),
+  // The same for `--verify`, and FingerprintDiffCommand.Run, one run as a file gives it, gaining the event it was read from
+  // (a signature covers the event: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.FingerprintDiffCommand#Run.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.FingerprintDiffCommand#Run.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.FingerprintDiffCommand$Run$"),
   // Deliberate break, MERGE lineage: CheckedWrite also gained a trailing `lineagePlan` (the plan column lineage is
   // traced through when it is not the checked one: a MERGE's clauses, docs/OPENLINEAGE.md section 11), covered by the
   // same filters above.

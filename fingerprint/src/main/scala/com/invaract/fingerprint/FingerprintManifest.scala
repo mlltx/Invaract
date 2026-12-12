@@ -194,6 +194,12 @@ object FingerprintManifest {
   val IdLength = 16
   def id(hash: String): String = hash.take(IdLength)
 
+  /** Two different nodes of one manifest whose ids are the same: about once in ten billion manifests of a million nodes
+    * by chance, or a job made to collide on purpose. The manifest is not built - it would show one node in the other's
+    * place - and the fingerprint, whose hashes are full length, is published without it. */
+  final class IdCollision(val id: String) extends RuntimeException(
+    s"two different parts of the plan share the manifest id $id, so the manifest would show one in the other's place")
+
   /** Collects the nodes of each root as a fingerprint is computed: `add` is given each canonical tree with the `Digests`
     * that hashed it, so no node is hashed twice; `result` then decides which literals to hide and stores the nodes.
     * Nodes are stored by content, so a subtree already recorded - under another root, or as an equal copy elsewhere -
@@ -203,39 +209,48 @@ object FingerprintManifest {
     * @param sensitiveOutputs the output columns the contract classifies, by lowercased name
     */
   private[fingerprint] final class Builder(literals: LiteralPolicy, marks: java.util.Set[CanonicalNode] = SensitiveMarks.none,
-                                           sensitiveOutputs: Set[String] = Set.empty) {
+                                           sensitiveOutputs: Set[String] = Set.empty,
+                                           idOf: (Digests, CanonicalNode) => String = (d, n) => d.id(n)) {
     private val roots = scala.collection.mutable.LinkedHashMap.empty[String, String]
     private val trees = scala.collection.mutable.ListBuffer.empty[(String, CanonicalNode, Digests)]
 
     def add(name: String, root: CanonicalNode, digests: Digests): Unit = {
-      roots(name) = digests.id(root)
+      roots(name) = idOf(digests, root)
       trees += ((name, root, digests))
     }
 
     def result(sources: Map[String, String]): FingerprintManifest = {
-      val hidden = if (marks.isEmpty && sensitiveOutputs.isEmpty) Set.empty[String] else Classified.hiddenValues(trees.toList, marks, sensitiveOutputs)
+      val hidden = if (marks.isEmpty && sensitiveOutputs.isEmpty) Set.empty[String] else Classified.hiddenValues(trees.toList, marks, sensitiveOutputs, idOf)
       val nodes = scala.collection.mutable.HashMap.empty[String, ManifestNode]
+      // each id's full hash: two different nodes sharing an id would otherwise be stored as one
+      val full = scala.collection.mutable.HashMap.empty[String, Array[Byte]]
+      def claim(id: String, hash: Array[Byte]): Boolean = full.get(id) match {
+        case None                                            => full(id) = hash; true
+        case Some(known) if java.util.Arrays.equals(known, hash) => false
+        case Some(_)                                         => throw new FingerprintManifest.IdCollision(id)
+      }
       val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
       trees.foreach { case (_, root, digests) =>
         val stack = scala.collection.mutable.Stack[CanonicalNode](root)
         while (stack.nonEmpty) {
           val node = stack.pop()
           if (seen.add(node)) {
-            val hash = digests.id(node)
+            val hash = idOf(digests, node)
             // recorded already: with its whole subtree, or, for a hidden value, deliberately without it
-            if (!nodes.contains(hash)) node match {
+            if (claim(hash, digests.of(node))) node match {
               case CLeaf(bytes) =>
                 nodes(hash) = ManifestNode(None, Nil, Some(display(bytes)))
               case CTag("Literal", (value @ CTag(kind, _)) :: (literalType @ CLeaf(typeBytes)) :: Nil)
-                  if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) || hidden(digests.id(value)) =>
+                  if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) || hidden(idOf(digests, value)) =>
                 // The value is kept as one opaque node, its kind and no more: its hash tells a change apart, and nothing
                 // below it can be looked up. A value hidden once is hidden wherever the same value appears.
-                val valueHash = digests.id(value)
-                nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, digests.id(literalType)), None)
+                val valueHash = idOf(digests, value)
+                nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, idOf(digests, literalType)), None)
+                claim(valueHash, digests.of(value))
                 nodes(valueHash) = ManifestNode(Some(kind), Nil, None)
                 stack.push(literalType)
               case CTag(tag, fields) =>
-                nodes(hash) = ManifestNode(Some(tag), fields.map(digests.id), None)
+                nodes(hash) = ManifestNode(Some(tag), fields.map(idOf(digests, _)), None)
                 fields.foreach(stack.push)
             }
           }
@@ -271,7 +286,7 @@ object FingerprintManifest {
 
     /** The ids of the literal values to hide, from every tree the manifest keeps. */
     def hiddenValues(trees: List[(String, CanonicalNode, Digests)], marks: java.util.Set[CanonicalNode],
-                     sensitiveOutputs: Set[String]): Set[String] = {
+                     sensitiveOutputs: Set[String], idOf: (Digests, CanonicalNode) => String): Set[String] = {
       // `output/<column>/<level>`: a column's name can hold a `/` itself
       def forced(name: String): Boolean = name.startsWith("output/") && {
         val rest = name.stripPrefix("output/")
@@ -354,7 +369,7 @@ object FingerprintManifest {
           while (stack.nonEmpty) {
             val node = stack.pop()
             if (walked.add(node)) node match {
-              case CTag("Literal", (value @ CTag(_, _)) :: _) => hidden += digests.id(value)
+              case CTag("Literal", (value @ CTag(_, _)) :: _) => hidden += idOf(digests, value)
               case CTag(_, children) => children.foreach(stack.push)
               case _ => ()
             }
