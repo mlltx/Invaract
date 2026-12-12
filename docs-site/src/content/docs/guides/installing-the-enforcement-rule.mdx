@@ -184,7 +184,7 @@ starts with the same four-part explanation; this is a real one, from a job writi
 its contract does not declare (trimmed before the Java stack trace):
 
 ```
-An error occurred while calling o35.parquet.
+An error occurred while calling o36.parquet.
 : com.invaract.verification.ContractViolationException: Contract violation: 'orders_report@1.0.0' rejected this transformation. Write aborted.
 
 What the contract expects:
@@ -193,7 +193,7 @@ What the contract expects:
 What the plan contains:
   Write(file:/tmp/invaract-pyspark/undeclared, format=parquet, saveMode=overwrite)
   └─ Project
-     ├─ UnknownPlan(Range: Range (0, 3, step=1, splits=Some(1)))
+     ├─ UnknownPlan(Range (1 column(s)))
      └─ order_id = id
 
 Why it violates the contract (1 violation):

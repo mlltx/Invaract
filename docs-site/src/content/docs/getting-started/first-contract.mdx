@@ -79,13 +79,13 @@ job.
      └─ Project
         ├─ Project
         │  ├─ Read(file:/.../demo/input/sample.csv)
-        │  ├─ id = id
-        │  ├─ value = value
-        │  └─ value_squared = (value * value)
-        ├─ id = id
-        ├─ value = value
+        │  ├─ id = file:/.../demo/input/sample.csv.id
+        │  ├─ value = file:/.../demo/input/sample.csv.value
+        │  └─ value_squared = (file:/.../demo/input/sample.csv.value * file:/.../demo/input/sample.csv.value)
+        ├─ id = file:/.../demo/input/sample.csv.id
+        ├─ value = file:/.../demo/input/sample.csv.value
         ├─ value_squared = value_squared
-        └─ value_tier = CASE WHEN value > 50 THEN high ELSE low END
+        └─ value_tier = CASE WHEN file:/.../demo/input/sample.csv.value > 50 THEN <hidden string> ELSE <hidden string> END
 
    Why it violates the contract (1 violation):
      1. [MISSING_OUTPUT_FIELD] required field 'customer_name' is absent from the actual OUTPUT schema
@@ -93,6 +93,10 @@ job.
    How to correct it:
      1. Add a 'customer_name' column (type 'string') to the output, or mark it optional in the contract if it isn't always produced.
    ```
+
+   Under "What the plan contains", numbers are shown as written but text values read
+   `<hidden string>`: the message reaches logs and the Spark UI, so it never prints text,
+   dates or anything next to a field the contract tags as sensitive.
 
 5. ### Confirm nothing was written
 
