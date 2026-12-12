@@ -44,6 +44,7 @@ class FingerprintKeySpec extends AnyFunSuite {
     assert(key.id != other.id)
     assert(key.toString == s"FingerprintKey(${key.id})" && !key.toString.contains(secret))
     assert(key.algorithm == s"HMAC-SHA256/${key.id}")
+    assert(FingerprintKey.idOf(key.algorithm).contains(key.id) && FingerprintKey.idOf("SHA-256").isEmpty)
   }
 
   test("keyed, every hash is an HMAC under the key, and the algorithm says which key") {

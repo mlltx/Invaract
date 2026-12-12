@@ -329,11 +329,10 @@ object FingerprintManifest {
             case CTag("ColumnRef", nameLeaf :: _) =>
               summaries.put(node, Summary(marks.contains(node), text(nameLeaf).toSet))
             case CTag(tag, children) if childrenDone =>
-              // summarised before its parent (post-order); a child with no names adds none
+              // summarised before its parent (post-order); a child with no names holds no reference, marked or not
               val inner = children.foldLeft(Empty) { (acc, c) =>
                 val s = summaries.get(c)
-                if (s.names.isEmpty) (if (s.marked && !acc.marked) acc.copy(marked = true) else acc)
-                else Summary(acc.marked || s.marked, if (acc.names.isEmpty) s.names else acc.names ++ s.names)
+                if (s.names.isEmpty) acc else Summary(acc.marked || s.marked, acc.names ++ s.names)
               }
               val own = (tag, children) match {
                 case ("NamedExpr" | "Alias", nameLeaf :: value :: Nil) =>
