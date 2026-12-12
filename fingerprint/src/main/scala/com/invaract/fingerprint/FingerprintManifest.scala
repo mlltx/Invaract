@@ -311,8 +311,8 @@ object FingerprintManifest {
               summaries.put(node, Summary(marks.contains(node), text(nameLeaf).toSet))
             case CTag(tag, children) if childrenDone =>
               val inner = children.foldLeft(Empty) { (acc, c) =>
-                val s = summaries.get(c)
-                if (s == null) acc else Summary(acc.marked || s.marked, acc.names ++ s.names)
+                val s = summaries.get(c) // summarised before its parent: post-order
+                Summary(acc.marked || s.marked, acc.names ++ s.names)
               }
               val own = (tag, children) match {
                 case ("NamedExpr" | "Alias", nameLeaf :: value :: Nil) =>

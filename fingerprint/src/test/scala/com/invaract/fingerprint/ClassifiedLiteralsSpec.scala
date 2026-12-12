@@ -169,5 +169,40 @@ class ClassifiedLiteralsSpec extends AnyFunSuite {
       "never a value next to a column the contract classifies)\n"))
     assert(why(LiteralPolicy.All, SensitiveColumns.None).contains("-> people.ssn = 2"))
   }
+
+  test("an output column is recognised whatever the case of its name in the plan") {
+    val plan = write(Project(Read(DatasetRef(people)), List(NamedExpr("Email", Function("concat", List(col("user"), str("@x")))))))
+    assert(shown(manifest(plan, new SensitiveColumns(_ => false, Set("email")))).isEmpty)
+    // 13 is in no expression naming the column, only in what the column's value depends on: its root's
+    val grouped = write(Aggregate(Read(DatasetRef(people)), List(Arithmetic("%", List(col("qty"), int(13)))),
+      List(NamedExpr("Email", AggregateCall("count", col("qty"))))))
+    assert(shown(manifest(grouped, new SensitiveColumns(_ => false, Set("email")))).isEmpty)
+    assert(shown(manifest(grouped, SensitiveColumns.None)) == Set("13"))
+  }
+
+  test("a classified output whose expression another output shares hides it, whichever is listed first") {
+    def plan(first: String, second: String) = write(Project(
+      Project(Read(DatasetRef(people)), List(NamedExpr("a", Function("concat", List(col("user"), str("@x")))))),
+      List(NamedExpr(first, ColumnReference(ColumnRef("a", None))), NamedExpr(second, ColumnReference(ColumnRef("a", None))))))
+    assert(shown(manifest(plan("b", "a"), new SensitiveColumns(_ => false, Set("b")))).isEmpty)
+    assert(shown(manifest(plan("a", "b"), new SensitiveColumns(_ => false, Set("b")))).isEmpty)
+    assert(shown(manifest(plan("b", "a"), SensitiveColumns.None)) == Set("@x"))
+  }
+
+  test("a column named as a classified output is classified where it is defined, even if the job then drops it") {
+    val plan = write(Project(
+      Project(Read(DatasetRef(people)), List(NamedExpr("email", Function("concat", List(col("user"), str("@x")))), NamedExpr("id", col("id")))),
+      List(NamedExpr("id", ColumnReference(ColumnRef("id", None))))))
+    assert(shown(manifest(plan, new SensitiveColumns(_ => false, Set("email")))).isEmpty)
+    assert(shown(manifest(plan, SensitiveColumns.None)) == Set("@x"))
+  }
+
+  test("an expression reading a classified column and an unclassified one is classified; one reading neither, or nothing, is not") {
+    val plan = write(Filter(Filter(Project(Read(DatasetRef(people)), List(
+      NamedExpr("age", Function("years_since", List(col("dob")))), NamedExpr("qty", col("qty")), NamedExpr("k", int(77)))),
+      Comparison(">", Arithmetic("+", List(ColumnReference(ColumnRef("age", None)), ColumnReference(ColumnRef("qty", None)))), int(3))),
+      Comparison(">", ColumnReference(ColumnRef("qty", None)), int(5))))
+    assert(shown(manifest(plan, new SensitiveColumns(classified("dob"), Set.empty))) == Set("5", "77"))
+  }
 }
 
