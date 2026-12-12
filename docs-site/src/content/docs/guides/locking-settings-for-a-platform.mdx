@@ -18,26 +18,33 @@ inside that process can stop an author who sets out to defeat a check. What this
 promise:
 
 1. **Invaract is never missing by accident.** A misspelt class name or a missing jar stops
-   the job before it runs, and a job that sets its own `spark.sql.extensions` keeps Invaract.
-2. **A setting the platform pins cannot be changed** through any Spark configuration call the
-   job makes: `SparkSession.builder.config(...)`, `spark.conf.set(...)`, or its own
-   `--conf`.
+   the job before it runs, and a job that sets its own `spark.plugins` or
+   `spark.sql.extensions` keeps Invaract.
+2. **The job's configuration cannot change Invaract's settings.** While a pinned file is in
+   force, it is the only place Invaract reads its settings from: nothing the job sets through
+   `SparkSession.builder.config(...)`, `spark.conf.set(...)` or its own `--conf` is used.
 3. Anything else a job's code does (installing its own check rule in code, editing the
    pinned file it can reach) is outside what Invaract can see; keep the pinned file somewhere
    the job's user cannot write.
 
 <Steps>
 
-1. ### Attach Invaract with `spark.plugins`
+1. ### Attach Invaract with `spark.plugins.defaultList`
 
    ```bash
    spark-submit \
      --jars invaract-spark-adapter-0.11.0.jar \
-     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
 
-   Spark refuses to start an application whose `spark.plugins` names a class it cannot load,
+   `spark.plugins.defaultList` is the plugin list Spark keeps for administrators: it adds it
+   to whatever `spark.plugins` the job ends up with. A job that sets its own `spark.plugins`
+   in code (GPU jobs do, for the RAPIDS plugin) replaces the `spark.plugins` given on the
+   command line, and Invaract with it, but not this list. If the list is already in use,
+   add Invaract to it with a comma.
+
+   Spark refuses to start an application whose plugin list names a class it cannot load,
    so a missing jar or a typo fails the job at once. The plugin runs before any Spark
    session exists and adds Invaract to the job's `spark.sql.extensions`, logging a warning
    when the job's configuration had left it out:
@@ -58,8 +65,12 @@ promise:
    spark.invaract.orgPolicy=/policies/org.yaml
    ```
 
-   Pin `spark.invaract.dryRun=false` explicitly: otherwise a job could set it to `true` and
-   be reported on rather than enforced.
+   Put every Invaract setting the job needs in this file. While the file is in force,
+   Invaract reads its settings from it and from nowhere else: a setting it leaves out is
+   unset, whatever the job's configuration or `spark-submit --conf` say. A job therefore
+   cannot loosen the check through a setting you did not think to pin, such as pointing
+   `spark.invaract.registryUrl` at its own registry or `spark.invaract.notifyConfig` at its own
+   sink.
 
 3. ### Point the driver at it
 
@@ -75,9 +86,15 @@ promise:
 
 </Steps>
 
-Invaract then reads each pinned setting from the file, whatever the job's configuration
-says. The plugin also writes the pinned values back into the application's configuration,
-with a warning naming each setting the job had changed (the values are not logged).
+Invaract then reads its settings from the file alone. The plugin also writes the pinned
+values back into the application's configuration, with a warning naming each setting the job
+had changed. When the job's session holds an Invaract setting the file does not hold with
+the same value, Invaract ignores it and says so once, naming the settings and never their
+values:
+
+```
+Invaract: INVARACT_PINNED_CONF is in force, so Invaract reads its settings from that file alone and ignores spark.invaract.dryRun, spark.invaract.notifyConfig, set by the job's configuration. Add a setting to the file to use it.
+```
 
 <Aside type="caution" title="A pinned file must be readable and correct">
 If the file named by `INVARACT_PINNED_CONF` cannot be read, or names a key Invaract does not
@@ -86,4 +103,5 @@ and the file.
 </Aside>
 
 `spark.invaract.job.metadata.*` and `spark.invaract.contract.metadata.*`, the labels
-[dry-run reporting](/guides/dry-run-mode/) attaches to its events, cannot be pinned.
+[dry-run reporting](/guides/dry-run-mode/) attaches to its events, cannot be pinned: they are
+read from the job's configuration either way.

@@ -60,6 +60,25 @@ class VersionCompatibilityGuardSpec extends AnyFunSuite with BeforeAndAfterAll {
     )
   }
 
+  test("unverified: a release, described with the verified ones in order; nothing for a verified one or an empty list") {
+    val found = VersionCompatibilityGuard.unverified("Spark", "3.5.1", Set("3.5.9", "3.5.6"))
+    assert(found.map(_.describe).contains("Spark 3.5.1 (verified: 3.5.6, 3.5.9)"))
+    assert(found.map(_.warning) == VersionCompatibilityGuard.unverifiedWarning("Spark", "3.5.1", Set("3.5.9", "3.5.6")))
+    assert(VersionCompatibilityGuard.unverified("Spark", "3.5.9", Set("3.5.9")).isEmpty)
+    assert(VersionCompatibilityGuard.unverified("Spark", "3.5.9", Set.empty).isEmpty)
+  }
+
+  test("check finds nothing unverified on this build's own releases, so even requireVerifiedVersions lets enforcement start") {
+    assert(VersionCompatibilityGuard.check(spark) == Nil)
+    val strict = spark.newSession()
+    strict.conf.set("spark.invaract.requireVerifiedVersions", "true")
+    VersionCompatibilityGuard.checkBeforeEnforcing(strict) // must not throw
+    strict.conf.set("spark.invaract.requireVerifiedVersions", "maybe")
+    intercept[IllegalArgumentException](
+      com.invaract.verification.AttachSetup.requireVerifiedVersions(SparkConfigSource(strict), List("Spark 0.0.1 (verified: 3.5.9)"))
+    )
+  }
+
   // --- checkReflectiveLibrary: the shared Delta/Iceberg detection path ---
 
   test("checkReflectiveLibrary: a class not on the classpath produces no warning") {

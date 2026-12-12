@@ -52,7 +52,7 @@ class SparkConfigSourceSpec extends AnyFunSuite {
     } finally spark.stop()
   }
 
-  test("a pinned setting wins over the session's; an unpinned one is the session's; a pinned one the session lacks is found") {
+  test("while a pin file is in force it is the only source: a pinned setting wins, an unpinned one is unset whatever the session says") {
     val spark = SparkSession
       .builder()
       .master("local[1]")
@@ -67,11 +67,42 @@ class SparkConfigSourceSpec extends AnyFunSuite {
         assert(source.get(InvaractConf.DryRun).contains("false"))
         spark.conf.set("spark.invaract.dryRun", "true")
         assert(source.get(InvaractConf.DryRun).contains("false"), "nor can the job change it later")
-        assert(source.get(InvaractConf.LocationMap).contains("/m.properties"))
+        assert(source.get(InvaractConf.LocationMap).isEmpty, "the session's own setting is not read")
         assert(source.get(InvaractConf.OrgPolicy).contains("/p.yaml"))
       }
-      assert(SparkConfigSource(spark).get(InvaractConf.DryRun).contains("true"), "with nothing pinned, the session's")
+      PinnedSettings.withPinsForTest(Map.empty) {
+        assert(SparkConfigSource(spark).get(InvaractConf.DryRun).isEmpty, "a pin file that pins nothing leaves every setting unset")
+      }
+      val unpinned = SparkConfigSource(spark)
+      assert(unpinned.get(InvaractConf.DryRun).contains("true"), "with no pin file, the session's")
+      assert(unpinned.get(InvaractConf.LocationMap).contains("/m.properties"))
     } finally spark.stop()
+  }
+
+  test("check warns, once per session, about the settings a pin file in force makes Invaract ignore, naming them and not their values") {
+    val spark = SparkSession.builder().master("local[1]").appName("SparkConfigSourceSpec").config("spark.ui.enabled", "false").getOrCreate()
+    try {
+      def session(settings: (String, String)*) = { val s = spark.newSession(); settings.foreach { case (k, v) => s.conf.set(k, v) }; s }
+      val logger = SparkSettingNames.getClass.getName
+      def warnings(body: => Unit) = LogCapture.messages(logger, org.apache.logging.log4j.Level.WARN)(body)._2
+      val pinned = Map("spark.invaract.dryRun" -> "false")
+      val noisy = session("spark.invaract.dryRun" -> "false", "spark.invaract.locationMap" -> "/secret/m.properties", "spark.invaract.contract" -> "/c.yaml")
+      val warned = warnings(PinnedSettings.withPinsForTest(pinned) { SparkSettingNames.check(noisy, enforcing = true); SparkSettingNames.check(noisy, enforcing = true) })
+      assert(warned == List(SparkSettingNames.ignoredMessage(List("spark.invaract.contract", "spark.invaract.locationMap"))), warned)
+      assert(!warned.head.contains("/secret"), "values are not logged")
+      val quiet = session("spark.invaract.dryRun" -> "false")
+      assert(warnings(PinnedSettings.withPinsForTest(pinned)(SparkSettingNames.check(quiet, enforcing = true))).isEmpty, "a session holding only the pinned values")
+      val free = session("spark.invaract.locationMap" -> "/m.properties")
+      assert(warnings(SparkSettingNames.check(free, enforcing = true)).isEmpty, "no pin file in force")
+    } finally spark.stop()
+  }
+
+  test("the warning about ignored settings") {
+    assert(
+      SparkSettingNames.ignoredMessage(List("spark.invaract.a", "spark.invaract.b")) ==
+        "Invaract: INVARACT_PINNED_CONF is in force, so Invaract reads its settings from that file alone and ignores " +
+        "spark.invaract.a, spark.invaract.b, set by the job's configuration. Add a setting to the file to use it."
+    )
   }
 
   test("the settings Invaract reads are known; nothing else under spark.invaract. is") {

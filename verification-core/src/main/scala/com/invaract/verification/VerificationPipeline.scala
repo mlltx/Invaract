@@ -586,6 +586,27 @@ object VerificationPipeline {
       case _ => None
     }
 
+  /** The literal types a refusal shows the value of: numbers and true/false. */
+  private[verification] val ShownLiteralTypes: Set[String] = Set("integer", "long", "short", "byte", "double", "float", "decimal", "boolean")
+
+  /** How the plan in a refusal shows a literal: `NULL`, a number or true/false as written, any other value (text, a date,
+    * a time, bytes) as `<hidden TYPE>`, and every value in an expression that refers to a column the contract classifies
+    * (`sensitivityTags`: an input's, traced through the plan, or one named as a classified output), or is written as one,
+    * hidden too. A name shared with a classified output is enough: hiding too much costs a clue, showing too much a secret. A refusal reaches the driver's log, the Spark UI and whatever
+    * runs the job, and the values a job compares or computes with can be personal data or a secret.
+    */
+  private[verification] def shownLiteral(sensitive: SensitiveColumns)(literal: ir.Literal, whole: ir.Expr): String = {
+    def classifiedOutput(name: String) = sensitive.outputs.exists(_.equalsIgnoreCase(name))
+    val writtenAsClassified = whole match {
+      case ir.Alias(name, _) => classifiedOutput(name)
+      case _                 => false
+    }
+    val classified = writtenAsClassified || whole.references.exists(r => sensitive.column(r) || classifiedOutput(r.name))
+    if (literal.value == null) "NULL"
+    else if (!classified && ShownLiteralTypes.contains(literal.literalType)) String.valueOf(literal.value)
+    else s"<hidden ${literal.literalType}>"
+  }
+
   /** The complete, human-readable explanation a `ContractViolationException`
     * carries: what the contract expected, what the plan contains, why it
     * violates the contract, and how to correct it - a developer reading only
@@ -615,7 +636,8 @@ object VerificationPipeline {
     }
 
     sb.append("\nWhat the plan contains:\n")
-    PlanPrinter.render(plan).linesIterator.foreach(line => sb.append("  ").append(line).append("\n"))
+    val literal = shownLiteral(SensitivityLineage.sensitiveColumns(plan, contract)) _
+    PlanPrinter.render(plan, literal).linesIterator.foreach(line => sb.append("  ").append(line).append("\n"))
 
     sb.append(s"\nWhy it violates the contract (${result.violations.size} " + (if (result.violations.size == 1) "violation" else "violations") + "):\n")
     result.violations.zipWithIndex.foreach { case (v, i) =>

@@ -80,7 +80,8 @@ object PythonIoConformanceAdapter {
   /** The settings a Python job has no use for (`PythonIoConfigSource.NotApplicable`), each with why. */
   val Inapplicable: Map[String, String] = Map(
     InvaractConf.FailOnMissingOutput -> "a Python job's declared output that is never written always fails its run",
-    InvaractConf.TrustedSteps -> "a Python job has no steps to trust: the package sees only its reads and writes"
+    InvaractConf.TrustedSteps -> "a Python job has no steps to trust: the package sees only its reads and writes",
+    InvaractConf.RequireVerifiedVersions -> "a plain Python job runs on no engine whose release could be unverified"
   )
 
   /** The `open` the package sends for a job run with `settings`. */

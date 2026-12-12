@@ -350,8 +350,9 @@ private[pythonioadapter] final class PythonIoConfigSource(settings: Map[String, 
 
 private[pythonioadapter] object PythonIoConfigSource {
 
-  /** Settings for what this adapter does not have: a missing output always fails a run, and there are no steps to trust. */
-  val NotApplicable: Set[String] = Set(InvaractConf.FailOnMissingOutput, InvaractConf.TrustedSteps)
+  /** Settings for what this adapter does not have: a missing output always fails a run, there are no steps to trust, and
+    * there is no engine whose release could be unverified. */
+  val NotApplicable: Set[String] = Set(InvaractConf.FailOnMissingOutput, InvaractConf.TrustedSteps, InvaractConf.RequireVerifiedVersions)
 
   /** Every setting a run can be given. */
   val Known: Set[String] = InvaractConf.All.toSet -- NotApplicable

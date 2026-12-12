@@ -162,6 +162,7 @@ so a switch is `--invaract_dry_run=true`):
 | `--invaract_reject_undeclared_inputs=true`, `--invaract_reject_undeclared_fields=true` | Stricter checking of reads and columns. |
 | `--invaract_trusted_steps` | Steps that end the pipeline without a write that a platform trusts (see below). |
 | `--invaract_registry_url`, `--invaract_registry_client_class` | The contract registry. |
+| `--invaract_require_verified_versions` | Has no effect on a Python pipeline: the checker isn't told which Beam release built it (a warning says so). |
 
 And how the checker is run:
 

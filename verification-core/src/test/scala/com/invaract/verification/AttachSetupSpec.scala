@@ -202,4 +202,19 @@ class AttachSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     )
     assert(AttachSetup.select(config(InvaractConf.Contract -> contractPath, InvaractConf.NotifyConfig -> off)).sink.isEmpty)
   }
+
+  test("requireVerifiedVersions: refuses an unverified release only when the setting is true, naming the setting and each release") {
+    val unverified = List("Spark 3.5.1 (verified: 3.5.6, 3.5.9)", "Iceberg 1.2.0 (verified: 1.11.0)")
+    val strict = ConfigSource.fromMap(Map(InvaractConf.RequireVerifiedVersions -> "true"))
+    val e = intercept[IllegalStateException](AttachSetup.requireVerifiedVersions(strict, unverified))
+    assert(
+      e.getMessage ==
+        "Invaract will not enforce on a release its CI has not verified, as 'requireVerifiedVersions=true' asks: " +
+        "Spark 3.5.1 (verified: 3.5.6, 3.5.9); Iceberg 1.2.0 (verified: 1.11.0). Run the job on a verified release, or set it to false to enforce with a warning."
+    )
+    AttachSetup.requireVerifiedVersions(strict, Nil) // every release verified
+    AttachSetup.requireVerifiedVersions(ConfigSource.fromMap(Map(InvaractConf.RequireVerifiedVersions -> "false")), unverified)
+    AttachSetup.requireVerifiedVersions(ConfigSource.empty, unverified) // unset: the adapter's warning is all there is
+    intercept[IllegalArgumentException](AttachSetup.requireVerifiedVersions(ConfigSource.fromMap(Map(InvaractConf.RequireVerifiedVersions -> "yes")), unverified))
+  }
 }

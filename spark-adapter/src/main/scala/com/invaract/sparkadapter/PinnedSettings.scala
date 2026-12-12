@@ -15,8 +15,12 @@ import scala.util.control.NonFatal
   * on `spark.invaract.dryRun`, swap `spark.invaract.contract` for its own, or empty `spark.invaract.orgPolicy`.
   *
   * The environment variable `INVARACT_PINNED_CONF` names a `.properties` file of settings spelt as on Spark
-  * (`spark.invaract.contract=...`). `SparkConfigSource` looks every key up here first. An environment variable is the
-  * one input a job's Spark calls cannot overwrite, and every scheduler can set it for the driver
+  * (`spark.invaract.contract=...`). While one is named, it is the only source of Invaract's settings (`inForce`):
+  * `SparkConfigSource` reads every key from it and from nowhere else, so a setting the file leaves out is unset, whatever
+  * the job's Spark configuration says. Pinning some settings and leaving the rest to the job would let it loosen the check
+  * through any setting the platform did not think of (`registryUrl`, `registryClientClass`, `locationMap`,
+  * `notifyConfig`, ...). An environment variable is the one input a job's Spark calls cannot overwrite, and every
+  * scheduler can set it for the driver
   * (`spark.yarn.appMasterEnv.INVARACT_PINNED_CONF`, `spark.kubernetes.driverEnv.INVARACT_PINNED_CONF`,
   * `spark-env.sh`). A JVM system property is deliberately not read: job code can set one.
   *
@@ -55,14 +59,31 @@ private[sparkadapter] object PinnedSettings {
 
   private lazy val fromEnvironment: Map[String, String] = load(sys.env)
 
+  /** Whether `env` names a pin file. */
+  private[sparkadapter] def named(env: Map[String, String]): Boolean = env.get(EnvVar).exists(_.trim.nonEmpty)
+
+  private lazy val namedByEnvironment: Boolean = named(sys.env)
+
   @volatile private var testOverride: Option[Map[String, String]] = None
 
   /** The pinned settings of this driver. */
   def current: Map[String, String] = testOverride.getOrElse(fromEnvironment)
 
+  /** Whether a pin file is in force: then its settings are the only ones Invaract reads. */
+  def inForce: Boolean = testOverride.isDefined || namedByEnvironment
+
   def get(key: String): Option[String] = current.get(key)
 
-  /** `body` with `pins` in place of the environment's. */
+  /** The settings in `conf` (a session's) that Invaract ignores because a pin file is in force: each one Invaract reads
+    * (`SparkSettingNames.Known`) that the file does not hold with the same value, in key order; nothing when no pin file
+    * is in force. The per-key metadata families are read from the session either way, and a key Invaract does not read
+    * is `SparkSettingNames.unknown`'s to report.
+    */
+  def ignored(conf: Map[String, String]): List[String] =
+    if (!inForce) Nil
+    else conf.toList.collect { case (k, v) if SparkSettingNames.Known.contains(k) && !get(k).contains(v) => k }.sorted
+
+  /** `body` with a pin file holding `pins` in force, in place of the environment's. */
   private[sparkadapter] def withPinsForTest[T](pins: Map[String, String])(body: => T): T = {
     val previous = testOverride
     testOverride = Some(pins)

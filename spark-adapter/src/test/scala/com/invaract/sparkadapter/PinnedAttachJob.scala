@@ -7,9 +7,11 @@ import com.invaract.verification.ContractViolationException
 import org.apache.spark.sql.SparkSession
 
 /** A job that tries to shed Invaract, run in a JVM of its own by `InvaractSparkPluginJobSpec`: its own code sets
-  * `spark.sql.extensions` (as the Delta quick-start says to) and `spark.invaract.dryRun=true`. The platform attaches
-  * Invaract with `spark.plugins` (`plugins`, the first argument) and pins the contract and `dryRun=false` through
-  * `INVARACT_PINNED_CONF`. Exits 3 when Invaract refuses the write, 0 when the write lands.
+  * `spark.plugins` (to `plugins`, the first argument), `spark.sql.extensions` (as the Delta quick-start says to),
+  * `spark.invaract.dryRun=true`, and a `spark.invaract.notifyConfig` naming no file (which enforcement would fail the job
+  * over, were it read). The platform attaches Invaract with `spark.plugins` or `spark.plugins.defaultList` and pins the
+  * contract and `dryRun=false` through `INVARACT_PINNED_CONF`. Exits 3 when Invaract refuses the write, 0 when the write
+  * lands.
   */
 object PinnedAttachJob {
   def main(args: Array[String]): Unit = {
@@ -21,6 +23,7 @@ object PinnedAttachJob {
       .config("spark.plugins", plugins)
       .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
       .config("spark.invaract.dryRun", "true")
+      .config("spark.invaract.notifyConfig", "/no/such/notify.properties")
       .config("spark.ui.enabled", "false")
       .getOrCreate()
     val status =

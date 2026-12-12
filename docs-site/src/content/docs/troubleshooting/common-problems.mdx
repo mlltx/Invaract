@@ -271,9 +271,36 @@ Iceberg), which replaces the list `spark-submit` gave. Attach Invaract with
 cannot load stops the job, and the plugin adds Invaract to whatever extensions the job sets.
 See [Install the Enforcement Rule on Spark](/guides/installing-the-enforcement-rule/).
 
+A job's own code can replace `spark.plugins` too (GPU jobs set it for the RAPIDS plugin), and
+Invaract goes with it, silently. A platform attaching Invaract to jobs it does not own uses
+`--conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin`, which the
+job's `spark.plugins` does not replace.
+
 If Invaract is installed but only reports (`CONTRACT_INFERENCE` events, no blocking), the job's
-configuration has turned on `spark.invaract.dryRun`. A platform can stop that by pinning the
-setting: see [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
+configuration has turned on `spark.invaract.dryRun`. A platform can stop that by giving
+Invaract its settings in a file the job cannot change: see
+[Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
+
+## Spark: "INVARACT_PINNED_CONF is in force … ignores spark.invaract.…"
+
+```
+WARN SparkSettingNames$: Invaract: INVARACT_PINNED_CONF is in force, so Invaract reads its settings from that file alone and ignores spark.invaract.notifyConfig, set by the job's configuration. Add a setting to the file to use it.
+```
+
+The driver's `INVARACT_PINNED_CONF` names a pinned-settings file, so Invaract reads its
+settings from that file alone. The settings named came from the job's configuration (its
+`spark-submit --conf`, its `SparkSession.builder.config(...)` or a `spark.conf.set(...)`) and
+are not used. If one of them is meant to apply, add it to the pinned file; a setting set by
+`spark-submit --conf` is ignored too while the file is in force.
+
+## Spark: "Invaract will not enforce on a release its CI has not verified"
+
+`spark.invaract.requireVerifiedVersions=true` is set and the job runs on a Spark, Delta Lake
+or Iceberg release that is not in Invaract's
+[verified-version list](/reference/spark-version-support/), which the message names. Run the
+job on a verified release, or set the setting to `false` to enforce with a warning instead.
+On Beam the same setting (`--invaractRequireVerifiedVersions`) refuses a Java pipeline built
+with an unverified Beam release.
 
 ## Beam: the pipeline runs, but nothing is checked
 

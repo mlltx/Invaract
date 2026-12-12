@@ -97,7 +97,7 @@ object ContractEnforcementRule {
   private def withoutSink(contract: Contract, options: VerificationOptions): SparkSession => LogicalPlan => Unit =
     session => {
       SparkSettingNames.check(session, enforcing = true)
-      VersionCompatibilityGuard.check(session)
+      VersionCompatibilityGuard.checkBeforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
@@ -131,7 +131,7 @@ object ContractEnforcementRule {
   private def withSink(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
     session => {
       SparkSettingNames.check(session, enforcing = true)
-      VersionCompatibilityGuard.check(session)
+      VersionCompatibilityGuard.checkBeforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val applicationId = Some(session.sparkContext.applicationId)

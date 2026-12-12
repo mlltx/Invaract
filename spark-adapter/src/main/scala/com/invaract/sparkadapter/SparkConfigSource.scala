@@ -16,12 +16,13 @@ import org.apache.spark.sql.SparkSession
 private[sparkadapter] object SparkConfigSource {
   val Prefix = "spark.invaract."
 
-  /** A setting the platform pinned (`PinnedSettings`) first, then the session's. A setting that names a file may name
-    * it by any Hadoop file system URI: it reads as a local copy (`RemoteFiles`). */
+  /** The session's setting or, while a pin file is in force (`PinnedSettings.inForce`), the file's and nothing else. A
+    * setting that names a file may name it by any Hadoop file system URI: it reads as a local copy (`RemoteFiles`). */
   def apply(session: SparkSession): ConfigSource = new ConfigSource {
     def get(name: String): Option[String] = {
       val key = Prefix + name
-      PinnedSettings.get(key).orElse(session.conf.getOption(key)).map(RemoteFiles.localizeSetting(name, key, _, session))
+      val value = if (PinnedSettings.inForce) PinnedSettings.get(key) else session.conf.getOption(key)
+      value.map(RemoteFiles.localizeSetting(name, key, _, session))
     }
     override def describe(name: String): String = Prefix + name
     override def environment(name: String): Option[String] =
@@ -91,14 +92,23 @@ private[sparkadapter] object SparkSettingNames {
   // Sessions already checked, so a session's settings are read once, not on every rule built for it.
   private val checked = java.util.Collections.synchronizedMap(new java.util.WeakHashMap[SparkSession, java.lang.Boolean]())
 
-  /** Refuses (enforcement) or warns about (dry-run, which never stops a job) the unknown keys in `session`'s settings.
-    * A refusal is not remembered: Spark builds the rule again for the next query, which is refused the same way.
+  /** Refuses (enforcement) or warns about (dry-run, which never stops a job) the unknown keys in `session`'s settings,
+    * and warns about the ones a pin file in force makes Invaract ignore (`PinnedSettings.ignored`). A refusal is not
+    * remembered: Spark builds the rule again for the next query, which is refused the same way.
     */
   def check(session: SparkSession, enforcing: Boolean): Unit =
     if (!checked.containsKey(session)) {
-      val found = unknown(session.conf.getAll)
+      val conf = session.conf.getAll
+      val found = unknown(conf)
       if (found.nonEmpty && enforcing) throw new IllegalArgumentException(describe(found))
       if (found.nonEmpty) logger.warn(describe(found) + "\nDry-run mode carries on; these settings have no effect.")
+      val ignored = PinnedSettings.ignored(conf)
+      if (ignored.nonEmpty) logger.warn(ignoredMessage(ignored))
       checked.put(session, java.lang.Boolean.TRUE)
     }
+
+  /** The warning for the settings a pin file in force makes Invaract ignore: their names, never their values. */
+  def ignoredMessage(keys: List[String]): String =
+    s"Invaract: ${PinnedSettings.EnvVar} is in force, so Invaract reads its settings from that file alone and ignores " +
+      keys.mkString(", ") + ", set by the job's configuration. Add a setting to the file to use it."
 }

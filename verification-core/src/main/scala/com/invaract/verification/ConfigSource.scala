@@ -124,6 +124,10 @@ object InvaractConf {
   /** Comma-separated names of the steps a platform trusts not to move governed data (`TrustedSteps`): a step that ends a job
     * without being a write the adapter recognises is not refused when named here. `*` stands for any run of characters. */
   val TrustedSteps = "trustedSteps"
+  /** `"true"` refuses to enforce on an engine or library release Invaract's CI has not verified, where an adapter only warns
+    * by default (`AttachSetup.requireVerifiedVersions`): a release whose plans the adapter may misread is refused rather than
+    * checked. Dry-run mode, which never stops a job, still only warns. */
+  val RequireVerifiedVersions = "requireVerifiedVersions"
 
   // What `AttachSetup` reads to decide what a job is attached to, and how.
   /** The contract to enforce: a file path, or a `registry://<id>@<version>` reference (`ContractReference`). */
@@ -164,6 +168,6 @@ object InvaractConf {
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
     RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
-    JobId, JobAttributes, ContractMetadata
+    RequireVerifiedVersions, JobId, JobAttributes, ContractMetadata
   )
 }

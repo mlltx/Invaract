@@ -299,6 +299,14 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(result.diagnostics.exists(_.message.toLowerCase.contains("checkpoint")), s"expected a checkpoint-mentioning diagnostic, got ${result.diagnostics}")
   }
 
+  test("a plan node with no translation is described by its kind and column count, never by Spark's rendering of it") {
+    // Spark renders a Range as "Range (0, 987654, step=1, splits=...)": the values a job works with
+    def opaqueIn(p: com.invaract.ir.Plan): List[UnknownPlan] =
+      (p match { case u: UnknownPlan => List(u); case _ => Nil }) ++ p.children.flatMap(opaqueIn)
+    val opaque = opaqueIn(SparkPlanAdapter.translate(spark.range(0, 987654).toDF("n").queryExecution.analyzed).plan)
+    assert(opaque.map(u => u.sourceType -> u.description) == List("Range" -> "Range (1 column(s))"), opaque)
+  }
+
   test("only a genuinely checkpointed LogicalRDD is a lineage boundary: local checkpoints are, RDD-backed and lazy-unmaterialized ones are not") {
     spark.sparkContext.setCheckpointDir(Files.createTempDirectory("invaract-spark-adapter-checkpoint-kinds").toString)
     def sourceTypeOf(df: org.apache.spark.sql.DataFrame): String = SparkPlanAdapter.translate(df.queryExecution.analyzed).plan match {
