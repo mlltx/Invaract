@@ -66,13 +66,14 @@ object Locations {
     if (location.regionMatches(true, 0, "jdbc:", 0, 5)) withoutJdbcCredentials(location)
     else location match {
       case UrlScheme(scheme, rest) =>
-        val authority = if (AzureContainerSchemes(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
+        val authority = if (NotUserInfo(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
         s"$scheme://${withoutSecretParameters(authority)}"
       case _ => location
     }
 
-  /** Azure storage URLs, where what precedes the `@` is the container, not a credential (`abfss://container@account...`). */
-  private val AzureContainerSchemes = Set("abfs", "abfss", "wasb", "wasbs")
+  /** Schemes where what precedes the `@` is not a credential: an Azure storage URL's container
+    * (`abfss://container@account...`), and a registry contract reference's id (`registry://<id>@<version>`). */
+  private val NotUserInfo = Set("abfs", "abfss", "wasb", "wasbs", "registry")
 
   /** `text` with every URL in it (`scheme://...` or `jdbc:...`, up to a space, a quote or an angle bracket) passed
     * through `withoutCredentials`: for what is not one location but mentions some, such as a violation's message. */

@@ -43,7 +43,9 @@ object NotificationJson {
     */
   def toJson(event: NotificationEvent): String = {
     val content = fields(event)
-    anyToJson(content + ("schemaVersion" -> SchemaVersion, "eventId" -> sha256Hex(canonicalJson(content))))
+    // Published: a credential a location carries is taken out of every field (`Locations.scrub`). `anyToJson` leaves
+    // text as it is, for what is not published (the Python checker's replies, which a job acts on).
+    com.invaract.contract.Locations.scrub(anyToJson(content + ("schemaVersion" -> SchemaVersion, "eventId" -> sha256Hex(canonicalJson(content)))))
   }
 
   /** `eventId` for `event`, exactly as `toJson` embeds it. */

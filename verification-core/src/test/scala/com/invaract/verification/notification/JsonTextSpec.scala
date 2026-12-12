@@ -102,8 +102,8 @@ class JsonTextSpec extends AnyFunSuite with ScalaCheckDrivenPropertyChecks {
     assert(parsed.get("metadata").get("ratio").isNull && parsed.get("metadata").get("big").isNull && parsed.get("metadata").get("ok").asDouble() == 1.5)
   }
 
-  test("no credential a location carries is ever written, in a value or a key, however deep") {
-    val text = JsonText.render(obj(
+  test("no credential a location carries is ever published, in a value or a key, however deep") {
+    val text = JsonText.published(obj(
       "location" -> "s3a://AKIA123:s3cr3t@bucket/orders",
       "message" -> "read https://h/x.csv?X-Amz-Signature=abc and jdbc:postgresql://db/app?password=pw/t",
       "nested" -> Map("s3a://k:s@bucket/raw#0" -> List("https://u:p@h/y?sig=1&sv=2"))
@@ -111,6 +111,9 @@ class JsonTextSpec extends AnyFunSuite with ScalaCheckDrivenPropertyChecks {
     Seq("AKIA123", "s3cr3t", "X-Amz-Signature", "abc", "password", "pw/", "k:s@", "u:p@", "sig=1").foreach(secret =>
       assert(!text.contains(secret), s"$secret in $text"))
     assert(text.contains("\"s3a://bucket/orders\"") && text.contains("\"s3a://bucket/raw#0\"") && text.contains("https://h/y?sv=2"), text)
-    assert(JsonText.quote("abfss://c@acct/x") == "\"abfss://c@acct/x\"", "an Azure container is not a credential")
+    assert(JsonText.published("abfss://c@acct/x") == "\"abfss://c@acct/x\"", "an Azure container is not a credential")
+    assert(JsonText.published("registry://orders@1.0.0") == "\"registry://orders@1.0.0\"", "nor a registry reference's id")
+    // what is not published (the Python checker's replies, which a job acts on) is left as it is
+    assert(JsonText.render(obj("location" -> "s3a://AKIA123:s3cr3t@bucket/orders")).contains("AKIA123:s3cr3t@"))
   }
 }

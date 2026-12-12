@@ -48,7 +48,7 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
     val hidden = run("--literals", "hidden", "b", "a")(read)
     assert(hidden.status == 0 && hidden.out.startsWith("orders_daily: CHANGED - 1 column\n"), hidden)
     assert(!hidden.out.contains("0.9"), "no value at all")
-    assert(hidden.out.contains("a value here changed; the manifest does not show it (literal policy: hidden;"))
+    assert(hidden.out.contains("a value here changed; the manifest does not show it (literal policy: hidden)\n"))
     val json = run("--json", "--literals", "HIDDEN", "b", "a")(read)
     assert(json.status == 0 && !json.out.contains("0.9") && json.out.contains("\"orders.amount * <decimal>\""), json)
     val numeric = run("--literals", "numeric", "b", "a")(read)

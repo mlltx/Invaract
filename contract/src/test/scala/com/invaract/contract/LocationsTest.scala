@@ -97,8 +97,9 @@ class LocationsTest extends AnyFunSuite {
     assert(withoutCredentials("mongodb://u:p@db1,db2/app") == "mongodb://db1,db2/app")
   }
 
-  test("withoutCredentials: an Azure URL keeps its container, which is what precedes its @") {
-    Seq("abfss://c@acct.dfs.core.windows.net/x", "abfs://c@acct/x", "wasbs://c@acct/x", "wasb://c@acct/x", "ABFSS://c@acct/x")
+  test("withoutCredentials: an Azure URL keeps its container, and a registry reference its id, which are what precede their @") {
+    Seq("abfss://c@acct.dfs.core.windows.net/x", "abfs://c@acct/x", "wasbs://c@acct/x", "wasb://c@acct/x", "ABFSS://c@acct/x",
+      "registry://orders@1.0.0", "registry://orders@latest")
       .foreach(l => assert(withoutCredentials(l) == l, l))
   }
 

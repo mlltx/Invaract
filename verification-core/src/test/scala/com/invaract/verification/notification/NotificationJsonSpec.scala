@@ -10,6 +10,15 @@ import org.scalatest.funsuite.AnyFunSuite
 
 class NotificationJsonSpec extends AnyFunSuite {
 
+  test("an event never carries a credential; anyToJson, for what is not published, leaves text as it is") {
+    val event = ContractValidationEvent("c@1", "FAILED", Nil, 1L, Map("read" -> "s3a://AKIA1:s3cr3t@bucket/raw", "contract" -> "registry://c@1.0.0"))
+    val json = NotificationJson.toJson(event)
+    assert(!json.contains("AKIA1") && !json.contains("s3cr3t") && json.contains("\"s3a://bucket/raw\""), json)
+    assert(json.contains("\"registry://c@1.0.0\""))
+    assert(json.contains("\"eventId\": \"" + NotificationJson.eventIdOf(event) + "\""))
+    assert(NotificationJson.anyToJson(Map("location" -> "postgresql://etl:pw@db/app")) == "{\"location\": \"postgresql://etl:pw@db/app\"}")
+  }
+
   test("anyToJson renders every value shape a NotificationEvent can carry") {
     assert(NotificationJson.anyToJson("hello") == "\"hello\"")
     assert(NotificationJson.anyToJson(42) == "42")

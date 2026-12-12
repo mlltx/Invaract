@@ -37,6 +37,12 @@ private[invaract] object JsonText {
     sb.toString
   }
 
+  /** `render` for what is published (an OpenLineage event): every credential a location carries
+    * (`s3a://key:secret@bucket`, a pre-signed URL's signature, a JDBC password) taken out, whatever field, key or
+    * message it reached (`Locations.scrub`). `render` itself leaves text as it is: the Python checker's replies are
+    * rendered with it, and a job uses what they say. */
+  def published(value: Any): String = com.invaract.contract.Locations.scrub(render(value))
+
   def quote(s: String): String = {
     val sb = new java.lang.StringBuilder(s.length + 2)
     writeString(s, sb)
@@ -95,11 +101,7 @@ private[invaract] object JsonText {
 
   private val Hex = "0123456789abcdef"
 
-  // Every string Invaract publishes goes through here, an event's or an OpenLineage event's, its keys included: a
-  // credential a location carries (`s3a://key:secret@bucket`, a pre-signed URL's signature, a JDBC password) is taken out
-  // whatever field it reached, `Locations.scrub`.
-  private def writeString(raw: String, sb: java.lang.StringBuilder): Unit = {
-    val s = com.invaract.contract.Locations.scrub(raw)
+  private def writeString(s: String, sb: java.lang.StringBuilder): Unit = {
     sb.append('"')
     var i = 0
     val n = s.length
