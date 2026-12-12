@@ -193,7 +193,10 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     import com.invaract.fingerprint.FingerprintKey
     val env = Map("FP_KEY" -> ("a" * 40), "SHORT" -> "abc", "BLANK" -> "  ").get _
     def resolve(options: VerificationOptions, value: Option[String]) =
-      VerificationSetup.resolveVerificationOptions(options, config(value.map(InvaractConf.FingerprintKeyEnv -> _).toSeq: _*), env)
+      VerificationSetup.resolveVerificationOptions(options, new ConfigSource {
+        def get(name: String): Option[String] = value.filter(_ => name == InvaractConf.FingerprintKeyEnv)
+        override def environment(name: String): Option[String] = env(name)
+      })
     val expected = FingerprintKey("a" * 40).toOption.get.id
     assert(resolve(VerificationOptions(), Some(" FP_KEY ")).fingerprintKey.map(_.id).contains(expected))
     assert(!resolve(VerificationOptions(), Some("FP_KEY")).fingerprintRequested, "a key does not turn fingerprinting on")

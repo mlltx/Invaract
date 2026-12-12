@@ -16,7 +16,7 @@ import com.invaract.fingerprint.{FingerprintAttestation, TransformationFingerpri
   * event store can be shown to be the one a run published: not edited since, and not copied from another run's event.
   *
   * What is signed is `statement`: the run the event is about (its type, contract, timestamp, run, job and write) and a
-  * hash of the fingerprint with its manifest, every string as published (`JsonText.scrubbed`). A signature proves that
+  * hash of the fingerprint with its manifest, every string as published (`JsonText.publishedCanonical`). A signature proves that
   * whoever held the private key published it; it says nothing of whether the job that ran was the one meant to - anyone
   * who can read the key where jobs run can sign what they like. */
 object FingerprintSigning {
@@ -76,24 +76,23 @@ object FingerprintSigning {
     }.find(_ => true)
 
   /** What a signature covers, from an event's fields as `NotificationJson` publishes them (or as a reader parses them back)
-    * and the fingerprint it carries. The same text on both sides: strings as published, the fingerprint by a hash of its
-    * canonical JSON without its attestation. */
+    * and the fingerprint it carries. The same text on both sides: every string as published (`JsonText.publishedCanonical`),
+    * the fingerprint by the hash of its canonical JSON without its attestation. */
   def statement(event: Map[String, Any], fingerprint: TransformationFingerprint): String = {
     def text(v: Any): String = v match {
-      case null | None    => ""
-      case Some(x)        => text(x)
-      case n: Number      => n.longValue.toString
-      case other          => com.invaract.contract.Locations.scrub(String.valueOf(other))
+      case null | None => ""
+      case Some(x)     => text(x)
+      case n: Number   => n.longValue.toString
+      case other       => String.valueOf(other)
     }
-    val job: Map[String, Any] = event.get("job") match {
-      case Some(Some(m: Map[_, _]))       => m.map { case (k, v) => String.valueOf(k) -> v }
-      case Some(m: Map[_, _])             => m.map { case (k, v) => String.valueOf(k) -> v }
-      case Some(m: java.util.Map[_, _])   => scala.collection.JavaConverters.mapAsScalaMap(m).map { case (k, v) => String.valueOf(k) -> v }.toMap
-      case _                              => Map.empty
+    // the job as an event holds it (`JobInfo.toMap`, maybe in an Option) or as a reader parses it back (a Java map)
+    val job: Any => Option[Any] = event.get("job") match {
+      case Some(Some(m: Map[_, _]))     => m.asInstanceOf[Map[Any, Any]].get
+      case Some(m: Map[_, _])           => m.asInstanceOf[Map[Any, Any]].get
+      case Some(m: java.util.Map[_, _]) => k => Option(m.get(k))
+      case _                            => _ => None
     }
-    val content = JsonText.canonical(JsonText.scrubbed(fingerprint.copy(attestation = None).toMap))
-    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(content.getBytes(UTF_8)).map("%02x".format(_)).mkString
-    JsonText.canonical(Map(
+    JsonText.publishedCanonical(Map(
       "statement" -> "invaract-fingerprint-attestation/1",
       "eventType" -> text(event.get("eventType")),
       "contract" -> text(event.get("contract")),
@@ -101,21 +100,24 @@ object FingerprintSigning {
       "runId" -> text(event.get("runId")),
       "writeKey" -> text(event.get("writeKey")),
       "writeLocation" -> text(event.get("writeLocation")),
-      "jobId" -> text(job.get("jobId")),
-      "jobName" -> text(job.get("name")),
-      "jobRunId" -> text(job.get("runId")),
-      "fingerprint" -> digest
+      "jobId" -> text(job("jobId")),
+      "jobName" -> text(job("name")),
+      "jobRunId" -> text(job("runId")),
+      "fingerprint" -> NotificationJson.sha256Hex(JsonText.publishedCanonical(fingerprint.copy(attestation = None).toMap))
     ))
   }
 
   /** `event` with its fingerprint signed by `key`, for an event that carries one; any other as it is. */
   def signed(event: NotificationEvent, key: SigningKey): NotificationEvent = {
-    def attest(fp: TransformationFingerprint) =
-      fp.copy(attestation = Some(FingerprintAttestation(key.algorithm, key.sign(statement(NotificationJson.fields(event), fp)))))
+    // the statement reads the event's own fields; the fingerprint is passed apart, so it is not rendered into them
+    def attest(fields: Map[String, Any], fp: TransformationFingerprint) =
+      fp.copy(attestation = Some(FingerprintAttestation(key.algorithm, key.sign(statement(fields, fp)))))
     event match {
-      case e: ContractValidationEvent if e.fingerprints.isDefined => e.copy(fingerprints = e.fingerprints.map(attest))
-      case e: ContractInferenceEvent if e.fingerprints.isDefined  => e.copy(fingerprints = e.fingerprints.map(attest))
-      case other                                                  => other
+      case e: ContractValidationEvent if e.fingerprints.isDefined =>
+        e.copy(fingerprints = e.fingerprints.map(attest(NotificationJson.fields(e.copy(fingerprints = None)), _)))
+      case e: ContractInferenceEvent if e.fingerprints.isDefined =>
+        e.copy(fingerprints = e.fingerprints.map(attest(NotificationJson.fields(e.copy(fingerprints = None)), _)))
+      case other => other
     }
   }
 }

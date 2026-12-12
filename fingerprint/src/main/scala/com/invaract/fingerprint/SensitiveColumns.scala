@@ -17,6 +17,8 @@ import com.invaract.ir.ColumnRef
   * @param outputs the output columns the contract classifies, by name (compared without regard to case)
   */
 final class SensitiveColumns(val column: ColumnRef => Boolean, val outputs: Set[String]) {
+  private[fingerprint] val lowercaseOutputs: Set[String] = outputs.map(_.toLowerCase(java.util.Locale.ROOT))
+
   override def toString: String = s"SensitiveColumns(outputs = ${outputs.toList.sorted.mkString(", ")})"
 }
 

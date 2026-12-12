@@ -864,8 +864,13 @@ object Canonicalizer {
 /** The canonical column references the canonicalisations of one fingerprint marked as reading a classified column
   * (`SensitiveColumns`), by identity. */
 private[fingerprint] object SensitiveMarks {
-  def apply(): java.util.Set[CanonicalNode] = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
+  def apply(): java.util.Set[CanonicalNode] = IdentitySet()
 
   /** Nothing marked, ever: what a canonicalisation for no manifest adds to. */
   val none: java.util.Set[CanonicalNode] = java.util.Collections.unmodifiableSet(apply())
+}
+
+/** A set of canonical nodes by identity: a node shared by several parents is one member, two equal copies two. */
+private[fingerprint] object IdentitySet {
+  def apply(): java.util.Set[CanonicalNode] = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
 }

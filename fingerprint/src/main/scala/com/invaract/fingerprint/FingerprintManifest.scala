@@ -200,6 +200,19 @@ object FingerprintManifest {
   final class IdCollision(val id: String) extends RuntimeException(
     s"two different parts of the plan share the manifest id $id, so the manifest would show one in the other's place")
 
+  /** Each id's full hash, as nodes are stored: two different nodes whose ids are the same would otherwise be stored as
+    * one (`IdCollision`). */
+  private[fingerprint] final class IdRegistry {
+    private val full = scala.collection.mutable.HashMap.empty[String, Array[Byte]]
+
+    /** Whether `id` is new; `false` for one already claimed by the same hash; `IdCollision` for another hash. */
+    def claim(id: String, hash: Array[Byte]): Boolean = full.get(id) match {
+      case None                                                => full(id) = hash; true
+      case Some(known) if java.util.Arrays.equals(known, hash) => false
+      case Some(_)                                             => throw new IdCollision(id)
+    }
+  }
+
   /** Collects the nodes of each root as a fingerprint is computed: `add` is given each canonical tree with the `Digests`
     * that hashed it, so no node is hashed twice; `result` then decides which literals to hide and stores the nodes.
     * Nodes are stored by content, so a subtree already recorded - under another root, or as an equal copy elsewhere -
@@ -209,48 +222,43 @@ object FingerprintManifest {
     * @param sensitiveOutputs the output columns the contract classifies, by lowercased name
     */
   private[fingerprint] final class Builder(literals: LiteralPolicy, marks: java.util.Set[CanonicalNode] = SensitiveMarks.none,
-                                           sensitiveOutputs: Set[String] = Set.empty,
-                                           idOf: (Digests, CanonicalNode) => String = (d, n) => d.id(n)) {
+                                           sensitiveOutputs: Set[String] = Set.empty) {
     private val roots = scala.collection.mutable.LinkedHashMap.empty[String, String]
-    private val trees = scala.collection.mutable.ListBuffer.empty[(String, CanonicalNode, Digests)]
+    private val trees = scala.collection.mutable.ListBuffer.empty[Classified.Tree]
 
-    def add(name: String, root: CanonicalNode, digests: Digests): Unit = {
-      roots(name) = idOf(digests, root)
-      trees += ((name, root, digests))
+    /** `root`, kept as `name`; `classifiedOutput` for a root of an output column the contract classifies, whose every
+      * literal is hidden. */
+    def add(name: String, root: CanonicalNode, digests: Digests, classifiedOutput: Boolean = false): Unit = {
+      roots(name) = digests.id(root)
+      trees += Classified.Tree(root, digests, classifiedOutput)
     }
 
     def result(sources: Map[String, String]): FingerprintManifest = {
-      val hidden = if (marks.isEmpty && sensitiveOutputs.isEmpty) Set.empty[String] else Classified.hiddenValues(trees.toList, marks, sensitiveOutputs, idOf)
+      val hidden = if (marks.isEmpty && sensitiveOutputs.isEmpty) Set.empty[String] else Classified.hiddenValues(trees.toList, marks, sensitiveOutputs)
       val nodes = scala.collection.mutable.HashMap.empty[String, ManifestNode]
-      // each id's full hash: two different nodes sharing an id would otherwise be stored as one
-      val full = scala.collection.mutable.HashMap.empty[String, Array[Byte]]
-      def claim(id: String, hash: Array[Byte]): Boolean = full.get(id) match {
-        case None                                            => full(id) = hash; true
-        case Some(known) if java.util.Arrays.equals(known, hash) => false
-        case Some(_)                                         => throw new FingerprintManifest.IdCollision(id)
-      }
-      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
-      trees.foreach { case (_, root, digests) =>
+      val ids = new IdRegistry
+      val seen = IdentitySet()
+      trees.foreach { case Classified.Tree(root, digests, _) =>
         val stack = scala.collection.mutable.Stack[CanonicalNode](root)
         while (stack.nonEmpty) {
           val node = stack.pop()
           if (seen.add(node)) {
-            val hash = idOf(digests, node)
+            val hash = digests.id(node)
             // recorded already: with its whole subtree, or, for a hidden value, deliberately without it
-            if (claim(hash, digests.of(node))) node match {
+            if (ids.claim(hash, digests.full(node))) node match {
               case CLeaf(bytes) =>
                 nodes(hash) = ManifestNode(None, Nil, Some(display(bytes)))
               case CTag("Literal", (value @ CTag(kind, _)) :: (literalType @ CLeaf(typeBytes)) :: Nil)
-                  if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) || hidden(idOf(digests, value)) =>
+                  if !LiteralPolicy.shows(literals, kind, new String(typeBytes.toArray, UTF_8)) || (hidden.nonEmpty && hidden(digests.id(value))) =>
                 // The value is kept as one opaque node, its kind and no more: its hash tells a change apart, and nothing
                 // below it can be looked up. A value hidden once is hidden wherever the same value appears.
-                val valueHash = idOf(digests, value)
-                nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, idOf(digests, literalType)), None)
-                claim(valueHash, digests.of(value))
+                val valueHash = digests.id(value)
+                nodes(hash) = ManifestNode(Some("Literal"), List(valueHash, digests.id(literalType)), None)
+                ids.claim(valueHash, digests.full(value))
                 nodes(valueHash) = ManifestNode(Some(kind), Nil, None)
                 stack.push(literalType)
               case CTag(tag, fields) =>
-                nodes(hash) = ManifestNode(Some(tag), fields.map(idOf(digests, _)), None)
+                nodes(hash) = ManifestNode(Some(tag), fields.map(digests.id), None)
                 fields.foreach(stack.push)
             }
           }
@@ -269,6 +277,9 @@ object FingerprintManifest {
     * when it holds a marked reference, refers to or names a column computed from one (`age` from `dob`, through any
     * number of steps), or is the root of a classified output column; every literal in such a unit is hidden. */
   private[fingerprint] object Classified {
+    /** A tree the manifest keeps, with the `Digests` that hashed it; `classifiedOutput` for a classified output's root. */
+    final case class Tree(root: CanonicalNode, digests: Digests, classifiedOutput: Boolean)
+
     private val PlanTags = Set("Read", "Write", "Project", "Filter", "Join", "Aggregate", "Union", "Sort", "Limit", "Window",
       "Generate", "Expand", "UnknownPlan", "Transformation", "RowMutation")
     private def boundary(node: CanonicalNode): Boolean = node match {
@@ -285,19 +296,12 @@ object FingerprintManifest {
     private val Empty = Summary(marked = false, Set.empty)
 
     /** The ids of the literal values to hide, from every tree the manifest keeps. */
-    def hiddenValues(trees: List[(String, CanonicalNode, Digests)], marks: java.util.Set[CanonicalNode],
-                     sensitiveOutputs: Set[String], idOf: (Digests, CanonicalNode) => String): Set[String] = {
-      // `output/<column>/<level>`: a column's name can hold a `/` itself
-      def forced(name: String): Boolean = name.startsWith("output/") && {
-        val rest = name.stripPrefix("output/")
-        sensitiveOutputs(rest.substring(0, rest.lastIndexOf('/')).toLowerCase(java.util.Locale.ROOT))
-      }
-
+    def hiddenValues(trees: List[Tree], marks: java.util.Set[CanonicalNode], sensitiveOutputs: Set[String]): Set[String] = {
       // Every unit, with the Digests of a tree it was found in and whether a classified output's root holds it.
       val units = new java.util.IdentityHashMap[CanonicalNode, (Digests, Boolean)]
-      val visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
-      trees.foreach { case (name, root, digests) =>
-        if (!boundary(root)) units.put(root, (digests, forced(name) || Option(units.get(root)).exists(_._2)))
+      val visited = IdentitySet()
+      trees.foreach { case Tree(root, digests, classifiedOutput) =>
+        if (!boundary(root)) units.put(root, (digests, classifiedOutput || Option(units.get(root)).exists(_._2)))
         val stack = scala.collection.mutable.Stack[CanonicalNode](root)
         while (stack.nonEmpty) {
           val node = stack.pop()
@@ -325,9 +329,11 @@ object FingerprintManifest {
             case CTag("ColumnRef", nameLeaf :: _) =>
               summaries.put(node, Summary(marks.contains(node), text(nameLeaf).toSet))
             case CTag(tag, children) if childrenDone =>
+              // summarised before its parent (post-order); a child with no names adds none
               val inner = children.foldLeft(Empty) { (acc, c) =>
-                val s = summaries.get(c) // summarised before its parent: post-order
-                Summary(acc.marked || s.marked, acc.names ++ s.names)
+                val s = summaries.get(c)
+                if (s.names.isEmpty) (if (s.marked && !acc.marked) acc.copy(marked = true) else acc)
+                else Summary(acc.marked || s.marked, if (acc.names.isEmpty) s.names else acc.names ++ s.names)
               }
               val own = (tag, children) match {
                 case ("NamedExpr" | "Alias", nameLeaf :: value :: Nil) =>
@@ -359,17 +365,18 @@ object FingerprintManifest {
       definitions.foreach { case (name, s) => if (s.marked) taint(name) }
       while (queue.nonEmpty) definedFrom.getOrElse(queue.dequeue(), Nil).foreach { case (_, name) => taint(name) }
 
-      // Every literal value in a unit that reads classified data.
+      // Every literal value in a unit that reads classified data. Hiding does not depend on which unit reaches a
+      // literal, so a node shared by several such units is walked once.
       val hidden = scala.collection.mutable.HashSet.empty[String]
+      val walked = IdentitySet()
       unitList.foreach { case (unit, (digests, isForced)) =>
         val s = summaries.get(unit)
         if (isForced || s.marked || s.names.exists(tainted)) {
           val stack = scala.collection.mutable.Stack[CanonicalNode](unit)
-          val walked = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[CanonicalNode, java.lang.Boolean])
           while (stack.nonEmpty) {
             val node = stack.pop()
             if (walked.add(node)) node match {
-              case CTag("Literal", (value @ CTag(_, _)) :: _) => hidden += idOf(digests, value)
+              case CTag("Literal", (value @ CTag(_, _)) :: _) => hidden += digests.id(value)
               case CTag(_, children) => children.foreach(stack.push)
               case _ => ()
             }

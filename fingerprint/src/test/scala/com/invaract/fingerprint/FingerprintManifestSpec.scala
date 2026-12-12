@@ -167,19 +167,13 @@ class FingerprintManifestSpec extends AnyFunSuite {
   }
 
   test("two different nodes sharing an id are never stored as one: the manifest is not built") {
-    def build(idOf: (Digests, CanonicalNode) => String, policy: LiteralPolicy = LiteralPolicy.All) = {
-      val canon = new Canonicalizer.Canon(Map.empty)
-      val builder = new FingerprintManifest.Builder(policy, idOf = idOf)
-      builder.add("overall", canon.plan(job()), canon.digests)
-      builder.result(Map.empty)
-    }
-    // one hexadecimal digit: sixteen ids for well over sixteen different nodes
-    val collided = intercept[FingerprintManifest.IdCollision](build((d, n) => d.id(n).take(1)))
-    assert(collided.id.length == 1)
-    assert(collided.getMessage == s"two different parts of the plan share the manifest id ${collided.id}, so the manifest would show one in the other's place")
-    // a hidden value's id is checked too
-    intercept[FingerprintManifest.IdCollision](build((d, n) => d.id(n).take(1), LiteralPolicy.NoLiterals))
-    assert(build((d, n) => d.id(n)).nodes.size > 16, "the same nodes under full ids: no two differ under one")
+    val ids = new FingerprintManifest.IdRegistry
+    assert(ids.claim("ab", Array[Byte](1, 2)), "a new id")
+    assert(!ids.claim("ab", Array[Byte](1, 2)), "the same node again, or an equal copy: stored once")
+    assert(ids.claim("cd", Array[Byte](1, 2)), "another id")
+    val collided = intercept[FingerprintManifest.IdCollision](ids.claim("ab", Array[Byte](1, 3)))
+    assert(collided.id == "ab")
+    assert(collided.getMessage == "two different parts of the plan share the manifest id ab, so the manifest would show one in the other's place")
   }
 
   test("restrict shows no more than a narrower policy would have, and never more than the manifest did") {

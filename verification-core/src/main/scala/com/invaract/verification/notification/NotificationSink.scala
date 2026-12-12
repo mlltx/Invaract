@@ -136,14 +136,7 @@ class FileNotificationSink extends NotificationSink {
     )
 
   override def publish(event: NotificationEvent): Unit = {
-    OwnerOnly.create(java.nio.file.Paths.get(path))
-    val writer = new java.io.FileWriter(path, /* append = */ true)
-    try {
-      writer.write(NotificationJson.toJson(event))
-      writer.write("\n")
-    } finally {
-      writer.close()
-    }
+    OwnerOnly.append(java.nio.file.Paths.get(path), (NotificationJson.toJson(event) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
   }
 }
 

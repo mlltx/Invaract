@@ -40,7 +40,7 @@ class PlainHttpSpec extends AnyFunSuite {
     assert(PlainHttp.allowed("S", Map("allowPlainHttpCredentials" -> " TRUE ")))
     assert(!PlainHttp.allowed("S", Map("allowPlainHttpCredentials" -> "false")))
     assert(intercept[IllegalArgumentException](PlainHttp.allowed("S", Map("allowPlainHttpCredentials" -> "1"))).getMessage ==
-      "S's 'allowPlainHttpCredentials' must be true or false, not '1'")
+      "'S's allowPlainHttpCredentials' must be true or false, not '1'.")
   }
 
   test("the HTTP sink refuses a bearer token or a credential header over plain http at setup, and allows what is protected") {
@@ -68,9 +68,9 @@ class PlainHttpSpec extends AnyFunSuite {
       assert(Files.readAllLines(created).size == 1)
       val existing = Files.createFile(dir.resolve("shared.jsonl"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-r-----")))
       Files.write(existing, "x\n".getBytes)
-      OwnerOnly.create(existing)
+      OwnerOnly.append(existing, "y\n".getBytes)
       assert(PosixFilePermissions.toString(Files.getPosixFilePermissions(existing)) == "rw-r-----")
-      assert(new String(Files.readAllBytes(existing)) == "x\n", "never emptied")
+      assert(new String(Files.readAllBytes(existing)) == "x\ny\n", "appended to, never emptied")
     } finally {
       Files.list(dir).forEach(f => Files.delete(f))
       Files.delete(dir)

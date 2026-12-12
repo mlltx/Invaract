@@ -45,11 +45,10 @@ private[verification] object PlainHttp {
         "protected another way (a service mesh's TLS, a tunnel).")
   }
 
-  /** `allowPlainHttpCredentials` as `properties` give it: true or false, anything else refused. */
+  /** `allowPlainHttpCredentials` as `owner`'s `properties` give it: true or false, anything else refused, as any flag is. */
   def allowed(owner: String, properties: Map[String, String]): Boolean =
-    properties.get(AllowKey).map(_.trim.toLowerCase(Locale.ROOT)) match {
-      case None | Some("false") => false
-      case Some("true")         => true
-      case Some(other)          => throw new IllegalArgumentException(s"$owner's '$AllowKey' must be true or false, not '$other'")
-    }
+    com.invaract.verification.ConfigSource.flag(new com.invaract.verification.ConfigSource {
+      def get(name: String): Option[String] = properties.get(name)
+      override def describe(name: String): String = s"$owner's $name"
+    }, AllowKey)
 }

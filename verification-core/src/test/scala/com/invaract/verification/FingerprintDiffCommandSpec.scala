@@ -232,7 +232,8 @@ class FingerprintDiffCommandSpec extends AnyFunSuite {
 
   test("notes: a comparison that ran but may not be the one meant") {
     def r(contract: Option[String], at: Option[Long]) =
-      FingerprintDiffCommand.Run(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None), contract, at)
+      FingerprintDiffCommand.Run(TransformationFingerprinter.fingerprint(job("0.9"), None, None, None),
+        Some(contract.map("contract" -> _).toMap ++ at.map("timestamp" -> _)))
     val args = Arguments("b", "a", None, json = false, None, None)
     assert(FingerprintDiffCommand.notes(args, r(Some("x"), Some(1L)), r(Some("x"), Some(2L))) == Nil, "nothing to note")
     assert(FingerprintDiffCommand.notes(args.copy(after = "b"), r(None, None), r(None, None)) ==

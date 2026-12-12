@@ -66,7 +66,7 @@ object Locations {
     if (location.regionMatches(true, 0, "jdbc:", 0, 5)) withoutJdbcCredentials(location)
     else location match {
       case UrlScheme(scheme, rest) =>
-        val authority = if (NotUserInfo(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
+        val authority = if (rest.indexOf('@') < 0 || NotUserInfo(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
         s"$scheme://${withoutSecretParameters(authority)}"
       case _ => location
     }

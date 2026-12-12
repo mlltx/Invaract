@@ -72,6 +72,9 @@ class HadoopFsNotificationSink extends NotificationSink {
     */
   private[notification] def configurationForTesting: org.apache.hadoop.conf.Configuration = conf
 
+  // each event's file is its owner's alone, where the file system has permissions
+  private val OwnerOnlyPermission = new org.apache.hadoop.fs.permission.FsPermission("600")
+
   /** Pulled out so a test can force a filename collision (by overriding
     * this in an anonymous subclass to return a fixed name) and observe
     * that the second `publish` throws rather than silently replacing the
@@ -79,8 +82,6 @@ class HadoopFsNotificationSink extends NotificationSink {
     * argument actually matter under test, since the real UUID-based name
     * below is deliberately unpredictable from outside.
     */
-  private val OwnerOnlyPermission = new org.apache.hadoop.fs.permission.FsPermission("600")
-
   protected def newFileName(event: NotificationEvent): String =
     s"${event.timestamp}-${event.eventType}-${java.util.UUID.randomUUID()}.json"
 

@@ -185,37 +185,43 @@ object TransformationFingerprinter {
     // Column references are marked only for a manifest: no fingerprint without one pays for it.
     val (classified, marks) =
       if (manifest.isDefined && (sensitive ne SensitiveColumns.None)) (sensitive, SensitiveMarks()) else (SensitiveColumns.None, SensitiveMarks.none)
-    val builder = manifest.map(new FingerprintManifest.Builder(_, marks, classified.outputs.map(_.toLowerCase(java.util.Locale.ROOT))))
-    // by name: no root's name is built when no manifest is asked for
-    def keep(name: => String, node: CanonicalNode, digests: Digests): Unit = builder.foreach(_.add(name, node, digests))
+    val builder = manifest.map(new FingerprintManifest.Builder(_, marks, classified.lowercaseOutputs))
+    // by name: no root's name is built when no manifest is asked for. `classifiedOutput` for the roots of an output
+    // column the contract classifies, whose every literal the manifest hides.
+    def keep(name: => String, node: CanonicalNode, digests: Digests, classifiedOutput: Boolean = false): Unit =
+      builder.foreach(_.add(name, node, digests, classifiedOutput))
     /** `node`'s fingerprint, its tree kept in the manifest as `name`. */
-    def kept(name: String, node: CanonicalNode, digests: Digests): Fingerprint = { keep(name, node, digests); digests.fingerprint(node) }
+    def kept(name: String, node: CanonicalNode, digests: Digests, classifiedOutput: Boolean = false): Fingerprint = {
+      keep(name, node, digests, classifiedOutput); digests.fingerprint(node)
+    }
     /** A plan's tree with the row mutation's beside it, when the write has one. */
     def withMutation(planNode: CanonicalNode, rm: Option[CanonicalNode]): CanonicalNode =
       rm.fold(planNode)(m => CTag("Transformation", List(planNode, m)))
     val scopeInfo = Canonicalizer.buildScopeInfo(plan)
     val substitution = scopeInfo.substitution
+    def canonOf(logical: Boolean = false, withCode: Boolean = false, equivalent: Boolean = false) =
+      new Canonicalizer.Canon(substitution, logical, withCode, equivalent, classified, marks, key)
 
     // One canonicalisation and one set of hashes for the whole fingerprint: what the plan, its columns and the
     // combined hashes share is made and hashed once.
-    val canon = new Canonicalizer.Canon(substitution, sensitive = classified, marks = marks, key = key)
+    val canon = canonOf()
     val planNode = canon.plan(plan)
     val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, canon.expr))
     val overall = kept("overall", withMutation(planNode, rowMutationNode), canon.digests)
     val rowMutationFingerprint = rowMutationNode.map(kept("rowMutation", _, canon.digests))
-    val logical = new Canonicalizer.Canon(substitution, logical = true, sensitive = classified, marks = marks, key = key)
+    val logical = canonOf(logical = true)
     val logicNode = withMutation(logical.plan(plan), rowMutationNode)
     val logic = kept("logic", logicNode, logical.digests)
 
     // The equivalent level: canonicalised again, with the rewrites Spark treats as the same expression undone.
-    val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true, sensitive = classified, marks = marks, key = key)
+    val equivalence = canonOf(logical = true, equivalent = true)
     val equivalentFingerprint = kept("equivalent",
       withMutation(equivalence.plan(plan), rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))), equivalence.digests)
 
     // The code level: canonicalised again, with each function's code, only when a function has any - otherwise it is
     // the canonical form already hashed, and `code` is `logic` (and each column's `combined`).
     val withCode = canon.functions.exists(_._3.isDefined)
-    lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true, sensitive = classified, marks = marks, key = key)
+    lazy val coded = canonOf(logical = true, withCode = true)
 
     val inputs = scopeInfo.reads.map { r =>
       r.inputKey -> kept(s"input/${r.inputKey}", CTag("Read", List(CanonicalNode.stringLeaf(r.location))), canon.digests)
@@ -231,15 +237,16 @@ object TransformationFingerprinter {
       val exprNode = resolvedExprOpt.map(canon.expr).getOrElse(CTag("NoExpression"))
       val lineageNode = Canonicalizer.canonicalizeLineage(columnLineage, substitution)
 
-      val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests)
-      val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests)
+      val classifiedColumn = classified.lowercaseOutputs(name.toLowerCase(java.util.Locale.ROOT))
+      val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests, classifiedColumn)
+      val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests, classifiedColumn)
       val combinedNode = CTag("Combined", List(exprNode, lineageNode))
-      val combinedFingerprint = kept(s"output/$name/combined", combinedNode, canon.digests)
+      val combinedFingerprint = kept(s"output/$name/combined", combinedNode, canon.digests, classifiedColumn)
       val nonDeterministic = resolvedExprOpt.flatMap(nonDeterminism.classify)
       val codeFingerprint =
         if (withCode) kept(s"output/$name/code",
-          CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests)
-        else { keep(s"output/$name/code", combinedNode, canon.digests); combinedFingerprint }
+          CTag("Combined", List(resolvedExprOpt.map(coded.expr).getOrElse(CTag("NoExpression")), lineageNode)), coded.digests, classifiedColumn)
+        else { keep(s"output/$name/code", combinedNode, canon.digests, classifiedColumn); combinedFingerprint }
 
       name -> OutputFingerprint(exprFingerprint, lineageFingerprint, combinedFingerprint, nonDeterministic, Some(codeFingerprint))
     }.toMap

@@ -88,10 +88,13 @@ private[fingerprint] final class Digests(key: Option[FingerprintKey] = None) {
 
   def hex(node: CanonicalNode): String = FingerprintHasher.toHex(of(node))
 
+  /** `node`'s full hash, from the memo when it is already hashed. */
+  def full(node: CanonicalNode): Array[Byte] = memo.get(node).getOrElse(of(node))
+
   /** A manifest's id for `node` (`FingerprintManifest.id`): the first 8 bytes of its hash, from the memo when it is
     * already hashed, as every node is by the time a manifest records it. */
   def id(node: CanonicalNode): String =
-    FingerprintHasher.toHex(memo.get(node).getOrElse(of(node)), FingerprintManifest.IdLength / 2)
+    FingerprintHasher.toHex(full(node), FingerprintManifest.IdLength / 2)
 
   def of(root: CanonicalNode): Array[Byte] = {
     // (node, its fields already hashed?)
@@ -112,7 +115,7 @@ private[fingerprint] final class Digests(key: Option[FingerprintKey] = None) {
   }
 
   private def digest(kind: Byte, bytes: Array[Byte], children: List[Array[Byte]]): Array[Byte] = {
-    put(Array(kind))
+    if (mac != null) mac.update(kind) else md.update(kind)
     put(Encoding.varInt(bytes.length))
     put(bytes)
     if (kind == Encoding.TagKind) {

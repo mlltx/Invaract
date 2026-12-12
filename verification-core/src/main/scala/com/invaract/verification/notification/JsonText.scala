@@ -24,39 +24,20 @@ private[invaract] object JsonText {
   /** `Obj` with the entries whose value is `None` left out: an absent optional field, not `null`. */
   def obj(entries: (String, Any)*): Obj = Obj(entries.filter { case (_, v) => v != None })
 
-  def render(value: Any): String = {
-    val sb = new java.lang.StringBuilder(256)
-    write(value, sb, sortKeys = false)
-    sb.toString
-  }
+  def render(value: Any): String = text(value, sortKeys = false, scrub = false)
 
   /** The same, with every object's keys sorted: equal content gives equal text, however it was built. */
-  def canonical(value: Any): String = {
-    val sb = new java.lang.StringBuilder(256)
-    write(value, sb, sortKeys = true)
-    sb.toString
-  }
+  def canonical(value: Any): String = text(value, sortKeys = true, scrub = false)
 
   /** `render` for what is published (an OpenLineage event): every credential a location carries
-    * (`s3a://key:secret@bucket`, a pre-signed URL's signature, a JDBC password) taken out, whatever field, key or
-    * message it reached (`Locations.scrub`). `render` itself leaves text as it is: the Python checker's replies are
-    * rendered with it, and a job uses what they say. */
-  def published(value: Any): String = render(scrubbed(value))
+    * (`s3a://key:secret@bucket`, a pre-signed URL's signature, a JDBC password) taken out of each string as it is
+    * written, whatever field, key or message it reached (`Locations.scrub`). `render` itself leaves text as it is: the
+    * Python checker's replies are rendered with it, and a job uses what they say. */
+  def published(value: Any): String = text(value, sortKeys = false, scrub = true)
 
-  /** `value` with every string in it, key or value, at any depth, as published (`Locations.scrub`): what `published`
-    * renders, and what a signature over a published fingerprint covers (`FingerprintSigning`), so the signer and a reader
-    * of the published text see the same strings. */
-  def scrubbed(value: Any): Any = value match {
-    case s: String              => com.invaract.contract.Locations.scrub(s)
-    case Obj(entries)           => Obj(entries.map { case (k, v) => scrubbed(k).toString -> scrubbed(v) })
-    case m: Map[_, _]           => m.map { case (k, v) => scrubbed(String.valueOf(k)) -> scrubbed(v) }
-    case m: java.util.Map[_, _] => m.asScala.toList.map { case (k, v) => scrubbed(String.valueOf(k)) -> scrubbed(v) }.toMap
-    case Some(v)                => Some(scrubbed(v))
-    case l: Seq[_]              => l.map(scrubbed)
-    case l: Set[_]              => l.toList.map(scrubbed)
-    case l: java.util.List[_]   => l.asScala.toList.map(scrubbed)
-    case other                  => other
-  }
+  /** `canonical` with every string as `published` writes it: what a signature over a published fingerprint covers
+    * (`FingerprintSigning`), so the signer and a reader of the published text hash the same text. */
+  def publishedCanonical(value: Any): String = text(value, sortKeys = true, scrub = true)
 
   def quote(s: String): String = {
     val sb = new java.lang.StringBuilder(s.length + 2)
@@ -64,55 +45,67 @@ private[invaract] object JsonText {
     sb.toString
   }
 
-  private def write(value: Any, sb: java.lang.StringBuilder, sortKeys: Boolean): Unit = value match {
-    case null                    => sb.append("null")
-    case s: String               => writeString(s, sb)
-    case Obj(entries)            => writeObject(entries, sb, sortKeys)
-    case m: Map[_, _]            => writeObject(m.toSeq.map { case (k, v) => String.valueOf(k) -> v }, sb, sortKeys)
-    case m: java.util.Map[_, _]  => writeObject(m.asScala.toSeq.map { case (k, v) => String.valueOf(k) -> v }, sb, sortKeys)
-    case Some(v)                 => write(v, sb, sortKeys)
-    case None                    => sb.append("null")
-    case b: Boolean              => sb.append(b)
-    case d: Double               => writeDouble(d, sb)
-    case f: Float                => writeDouble(f.toDouble, sb)
-    case n: java.lang.Double     => writeDouble(n.doubleValue, sb)
-    case n: java.lang.Float      => writeDouble(n.doubleValue, sb)
-    case n: BigDecimal           => sb.append(n.bigDecimal.toPlainString)
-    case n: java.math.BigDecimal => sb.append(n.toPlainString)
-    case n: Number               => sb.append(n.toString)
-    case it: Iterable[_]         => writeArray(it.iterator, sb, sortKeys)
-    case a: Array[_]             => writeArray(a.iterator, sb, sortKeys)
-    case it: java.lang.Iterable[_] => writeArray(it.iterator.asScala, sb, sortKeys)
-    case other                   => writeString(other.toString, sb)
+  private def text(value: Any, sortKeys: Boolean, scrub: Boolean): String = {
+    val sb = new java.lang.StringBuilder(256)
+    new Writer(sb, sortKeys, scrub).write(value)
+    sb.toString
+  }
+
+  private final class Writer(sb: java.lang.StringBuilder, sortKeys: Boolean, scrub: Boolean) {
+    private def string(s: String): String = if (scrub) com.invaract.contract.Locations.scrub(s) else s
+
+    def write(value: Any): Unit = value match {
+      case null                    => sb.append("null")
+      case s: String               => writeString(string(s), sb)
+      case Obj(entries)            => writeObject(entries)
+      case m: Map[_, _]            => writeObject(m.toSeq.map { case (k, v) => String.valueOf(k) -> v })
+      case m: java.util.Map[_, _]  => writeObject(m.asScala.toSeq.map { case (k, v) => String.valueOf(k) -> v })
+      case Some(v)                 => write(v)
+      case None                    => sb.append("null")
+      case b: Boolean              => sb.append(b)
+      case d: Double               => writeDouble(d, sb)
+      case f: Float                => writeDouble(f.toDouble, sb)
+      case n: java.lang.Double     => writeDouble(n.doubleValue, sb)
+      case n: java.lang.Float      => writeDouble(n.doubleValue, sb)
+      case n: BigDecimal           => sb.append(n.bigDecimal.toPlainString)
+      case n: java.math.BigDecimal => sb.append(n.toPlainString)
+      case n: Number               => sb.append(n.toString)
+      case it: Iterable[_]         => writeArray(it.iterator)
+      case a: Array[_]             => writeArray(a.iterator)
+      case it: java.lang.Iterable[_] => writeArray(it.iterator.asScala)
+      case other                   => writeString(string(other.toString), sb)
+    }
+
+    // keys are scrubbed before they are sorted, so the order is the published keys' order
+    private def writeObject(entries: Seq[(String, Any)]): Unit = {
+      val keyed = if (scrub) entries.map { case (k, v) => string(k) -> v } else entries
+      val ordered = if (sortKeys) keyed.sortBy(_._1) else keyed
+      sb.append('{')
+      var first = true
+      ordered.foreach { case (k, v) =>
+        if (!first) sb.append(',')
+        first = false
+        writeString(k, sb)
+        sb.append(':')
+        write(v)
+      }
+      sb.append('}')
+    }
+
+    private def writeArray(items: Iterator[_]): Unit = {
+      sb.append('[')
+      var first = true
+      items.foreach { item =>
+        if (!first) sb.append(',')
+        first = false
+        write(item)
+      }
+      sb.append(']')
+    }
   }
 
   private def writeDouble(d: Double, sb: java.lang.StringBuilder): Unit =
     if (d.isNaN || d.isInfinite) sb.append("null") else sb.append(d)
-
-  private def writeObject(entries: Seq[(String, Any)], sb: java.lang.StringBuilder, sortKeys: Boolean): Unit = {
-    val ordered = if (sortKeys) entries.sortBy(_._1) else entries
-    sb.append('{')
-    var first = true
-    ordered.foreach { case (k, v) =>
-      if (!first) sb.append(',')
-      first = false
-      writeString(k, sb)
-      sb.append(':')
-      write(v, sb, sortKeys)
-    }
-    sb.append('}')
-  }
-
-  private def writeArray(items: Iterator[_], sb: java.lang.StringBuilder, sortKeys: Boolean): Unit = {
-    sb.append('[')
-    var first = true
-    items.foreach { item =>
-      if (!first) sb.append(',')
-      first = false
-      write(item, sb, sortKeys)
-    }
-    sb.append(']')
-  }
 
   private val Hex = "0123456789abcdef"
 

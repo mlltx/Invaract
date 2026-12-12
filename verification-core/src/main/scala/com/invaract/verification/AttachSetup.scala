@@ -91,12 +91,7 @@ object AttachSetup {
   /** The key `fingerprintSigningKeyEnv` names (`FingerprintSigning`), or `None` when it names none; throws
     * `IllegalArgumentException` naming the setting when the variable is not set or holds no key it can use. */
   def signingKey(config: ConfigSource): Option[FingerprintSigning.SigningKey] =
-    config.get(InvaractConf.FingerprintSigningKeyEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
-      val setting = config.describe(InvaractConf.FingerprintSigningKeyEnv)
-      val pem = config.environment(variable).filter(_.trim.nonEmpty).getOrElse(
-        throw new IllegalArgumentException(s"'$setting' names the environment variable '$variable', which is not set."))
-      FingerprintSigning.signingKey(pem).fold(why => throw new IllegalArgumentException(s"'$setting' names the environment variable '$variable', but $why."), k => k)
-    }
+    ConfigSource.secret(config, InvaractConf.FingerprintSigningKeyEnv, config.environment, new IllegalArgumentException(_))(FingerprintSigning.signingKey)
 
   /** `sink` signing every fingerprint it publishes with `key`, unless it does already. */
   private def signed(sink: Option[NotificationSink], key: Option[FingerprintSigning.SigningKey]): Option[NotificationSink] =

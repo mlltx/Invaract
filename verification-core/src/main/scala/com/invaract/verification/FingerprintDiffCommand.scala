@@ -11,7 +11,7 @@ import java.time.format.DateTimeFormatter
 import scala.collection.JavaConverters._
 import scala.util.Try
 
-import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, LiteralPolicy, Severity, TransformationFingerprint, TransformationFingerprinter}
+import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, FingerprintKey, LiteralPolicy, Severity, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.verification.notification.{FingerprintSigning, NotificationJson}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -161,10 +161,14 @@ object FingerprintDiffCommand {
     new Yaml(new SafeConstructor(options))
   }
 
-  /** One run as a file gives it: its fingerprint, the id of the contract it was checked against (`orders_daily` of
-    * `orders_daily@1.0.0`) and when it was checked, when its event says. */
-  final case class Run(fingerprint: TransformationFingerprint, contract: Option[String], timestamp: Option[Long] = None,
-                       event: Option[Map[String, Any]] = None)
+  /** One run as a file gives it: its fingerprint, and the event it was published in (`None` for a fingerprint saved on
+    * its own). */
+  final case class Run(fingerprint: TransformationFingerprint, event: Option[Map[String, Any]] = None) {
+    /** The id of the contract it was checked against (`orders_daily` of `orders_daily@1.0.0`), when its event says. */
+    def contract: Option[String] = event.flatMap(contractOf).map(_.split('@').head)
+    /** When it was checked, when its event says. */
+    def timestamp: Option[Long] = event.flatMap(_.get("timestamp")).collect { case t: Number => t.longValue }
+  }
 
   private def load(document: String): Option[Map[String, Any]] =
     Try(yaml.load[Any](document)).toOption.collect { case m: java.util.Map[_, _] => m.asScala.map { case (k, v) => k.toString -> v }.toMap }
@@ -185,11 +189,11 @@ object FingerprintDiffCommand {
       select.forall(s => (event - "fingerprints").values.exists(v => String.valueOf(v).contains(s)))
     documents.flatMap(load).collectFirst {
       case event if event.get("fingerprints").exists(_ != null) && selected(event) =>
-        (event("fingerprints"), contractOf(event).map(_.split('@').head), event.get("timestamp").collect { case t: Number => t.longValue }, Some(event))
-      case fingerprint if fingerprint.contains("overall") && fingerprint.contains("version") => (fingerprint, None, None, None)
+        (event("fingerprints"), Some(event))
+      case fingerprint if fingerprint.contains("overall") && fingerprint.contains("version") => (fingerprint, None)
     } match {
-      case Some((fingerprint, contract, timestamp, event)) =>
-        TransformationFingerprinter.fromMap(fingerprint).map(Run(_, contract, timestamp, event)).left.map(problem =>
+      case Some((fingerprint, event)) =>
+        TransformationFingerprinter.fromMap(fingerprint).map(Run(_, event)).left.map(problem =>
           s"its fingerprint can't be read: $problem.\n  The file may have been cut short or edited; compare a file as the run wrote it.")
       case None => Left(whyNoRun(text, lines, eventLines, select))
     }
@@ -258,11 +262,12 @@ object FingerprintDiffCommand {
       case Left("")      => Outcome("", Usage, 2)
       case Left(problem) => Outcome("", s"$problem\n$SeeHelp", 2)
       case Right(a) =>
-        val key = a.verify.map(path => read(path).flatMap(FingerprintSigning.verifyingKey).left.map(problem => s"--verify ($path): $problem"))
-        def side(label: String, path: String): Either[String, Run] =
-          read(path).flatMap(runIn(_, a.select)).flatMap(r => key.fold[Either[String, Run]](Right(r))(_.flatMap(signedBy(r, _)))).left
+        val key: Either[String, Option[FingerprintSigning.VerifyingKey]] = a.verify.fold[Either[String, Option[FingerprintSigning.VerifyingKey]]](Right(None))(
+          path => read(path).flatMap(FingerprintSigning.verifyingKey).map(Some(_)).left.map(problem => s"--verify ($path): $problem"))
+        def side(label: String, path: String, k: Option[FingerprintSigning.VerifyingKey]): Either[String, Run] =
+          read(path).flatMap(runIn(_, a.select)).flatMap(r => k.fold[Either[String, Run]](Right(r))(signedBy(r, _))).left
             .map(problem => s"$label ($path): $problem")
-        (for { _ <- key.getOrElse(Right(())); before <- side("BEFORE", a.before); after <- side("AFTER", a.after) } yield (before, after)) match {
+        (for { k <- key; before <- side("BEFORE", a.before, k); after <- side("AFTER", a.after, k) } yield (before, after)) match {
           case Left(problem) => Outcome("", problem, 2)
           case Right((before, after)) =>
             unlike(before.fingerprint, after.fingerprint).fold(compare(a, before, after))(why => Outcome("", why, 2))
@@ -285,7 +290,7 @@ object FingerprintDiffCommand {
     * with two keys (`FingerprintKey`) - so every hash differs whatever changed, and a report would say all of it did. */
   private[verification] def unlike(before: TransformationFingerprint, after: TransformationFingerprint): Option[String] = {
     def how(algorithm: String) =
-      if (algorithm.startsWith("HMAC-SHA256/")) s"keyed with the key ${algorithm.stripPrefix("HMAC-SHA256/")}" else s"not keyed ($algorithm)"
+      FingerprintKey.idOf(algorithm).fold(s"not keyed ($algorithm)")(id => s"keyed with the key $id")
     val (b, af) = (before.overall.algorithm, after.overall.algorithm)
     if (b == af) None
     else Some(s"BEFORE's hashes are ${how(b)} and AFTER's are ${how(af)}, so every hash differs whatever changed: nothing was compared.\n" +

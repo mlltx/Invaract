@@ -108,11 +108,7 @@ object VerificationSetup {
     * ignored: the service would refuse the request anyway, or the platform meant a service it did not name. */
   private def locationService(config: ConfigSource, environment: String => Option[String]): Option[HttpLocationResolver] = {
     val tokenSetting = config.describe(InvaractConf.LocationTokenEnv)
-    val token = config.get(InvaractConf.LocationTokenEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
-      environment(variable).filter(_.trim.nonEmpty).getOrElse(
-        throw new LocationResolutionException(s"'$tokenSetting' names the environment variable '$variable', which is not set.")
-      )
-    }
+    val token = ConfigSource.secret(config, InvaractConf.LocationTokenEnv, environment, new LocationResolutionException(_))(Right(_))
     config.get(InvaractConf.LocationUrl).map(_.trim).filter(_.nonEmpty) match {
       case Some(url) => Some(new HttpLocationResolver(url, token.map(_.trim)))
       case None if token.isDefined =>
@@ -148,21 +144,11 @@ object VerificationSetup {
     * that left a flag at its default, and code that deliberately opted in can
     * never be silently turned off by a key's mere absence.
     */
-  def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions =
-    resolveVerificationOptions(options, config, config.environment)
-
-  /** The same, reading `fingerprintKeyEnv`'s environment variable from `environment`. A key the configuration names wins
-    * over one the code set: the configuration is what a platform can pin. A variable that is unset, or holds too short a
-    * key, stops the job here rather than publish hashes that are not keyed as intended. */
-  private[verification] def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource,
-                                                       environment: String => Option[String]): VerificationOptions = {
-    val keySetting = config.describe(InvaractConf.FingerprintKeyEnv)
-    val configuredKey = config.get(InvaractConf.FingerprintKeyEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
-      val secret = environment(variable).filter(_.trim.nonEmpty).getOrElse(
-        throw new IllegalArgumentException(s"'$keySetting' names the environment variable '$variable', which is not set."))
-      com.invaract.fingerprint.FingerprintKey(secret).fold(
-        why => throw new IllegalArgumentException(s"'$keySetting' names the environment variable '$variable', but $why."), identity)
-    }
+  def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions = {
+    // A key the configuration names wins over one the code set: the configuration is what a platform can pin. A variable
+    // that is unset, or holds too short a key, stops the job here rather than publish hashes not keyed as intended.
+    val configuredKey = ConfigSource.secret(config, InvaractConf.FingerprintKeyEnv, config.environment, new IllegalArgumentException(_))(
+      com.invaract.fingerprint.FingerprintKey(_))
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
     // Either side turns the manifest on; where both choose a literal policy, the more restrictive holds, so a job's own
     // code cannot show more than its configuration - which a platform can pin - allows, nor the other way round. A value

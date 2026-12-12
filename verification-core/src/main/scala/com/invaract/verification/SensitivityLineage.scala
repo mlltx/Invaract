@@ -86,12 +86,16 @@ object SensitivityLineage {
     val outputs = contract.outputs.flatMap(_.schema.fields.filter(_.sensitivityTags.nonEmpty).map(_.name)).toSet
     if (byName.isEmpty && outputs.isEmpty) SensitiveColumns.None
     else {
-      // a plan refers to the same few qualifiers many times: each is resolved once
-      val names = scala.collection.mutable.HashMap.empty[String, List[String]]
-      def namesOf(qualifier: String) = names.getOrElseUpdate(qualifier, facts.namesOf(facts.locationResolver(qualifier)))
+      // every canonicalisation asks of each column reference, and a plan refers to the same few: each is answered once
+      val answers = scala.collection.mutable.HashMap.empty[(String, String), Boolean]
       new SensitiveColumns(
-        ref => ref.qualifier.exists(q => byName.get(ref.name.toLowerCase(java.util.Locale.ROOT))
-          .exists(_.exists(dataset => LocationMatching.matchesAny(dataset.location, namesOf(q))))),
+        ref => ref.qualifier.exists { q =>
+          val name = ref.name.toLowerCase(java.util.Locale.ROOT)
+          byName.contains(name) && answers.getOrElseUpdate((q, name), {
+            val names = facts.namesOf(facts.locationResolver(q))
+            byName(name).exists(dataset => LocationMatching.matchesAny(dataset.location, names))
+          })
+        },
         outputs)
     }
   }

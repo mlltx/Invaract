@@ -30,17 +30,26 @@ final class FingerprintKey private (secret: Array[Byte]) {
   val id: String = FingerprintHasher.toHex(mac().doFinal("invaract fingerprint key id".getBytes(UTF_8)), 4)
 
   /** What a fingerprint's `algorithm` says of the hashes this key made. */
-  val algorithm: String = s"HMAC-SHA256/$id"
+  val algorithm: String = FingerprintKey.Prefix + id
 
   /** A function's code identity as a keyed fingerprint publishes it: its MAC, so a known build cannot be matched against
     * it without the key. */
-  private[fingerprint] def code(identity: String): String = "hmac:" + FingerprintHasher.toHex(mac().doFinal(identity.getBytes(UTF_8)), 16)
+  private[fingerprint] def code(identity: String): String =
+    codes.computeIfAbsent(identity, i => "hmac:" + FingerprintHasher.toHex(mac().doFinal(i.getBytes(UTF_8)), 16))
+
+  // a job's functions are few, and each is met by several canonicalisations
+  private val codes = new java.util.concurrent.ConcurrentHashMap[String, String]
 
   override def toString: String = s"FingerprintKey($id)"
 }
 
 object FingerprintKey {
   private val MacAlgorithm = "HmacSHA256"
+
+  private val Prefix = "HMAC-SHA256/"
+
+  /** The id of the key a fingerprint's `algorithm` names (`HMAC-SHA256/<id>`); `None` for one not keyed (`SHA-256`). */
+  def idOf(algorithm: String): Option[String] = if (algorithm.startsWith(Prefix)) Some(algorithm.stripPrefix(Prefix)) else None
 
   /** The fewest characters a key may have: 32, as `openssl rand -hex 16` gives - 128 bits, when random. */
   val MinLength = 32
