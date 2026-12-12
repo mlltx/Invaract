@@ -11,7 +11,7 @@ import java.time.format.DateTimeFormatter
 import scala.collection.JavaConverters._
 import scala.util.Try
 
-import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, Severity, TransformationFingerprint, TransformationFingerprinter}
+import com.invaract.fingerprint.{ChangeReport, FingerprintDiff, LiteralPolicy, Severity, TransformationFingerprint, TransformationFingerprinter}
 import com.invaract.verification.notification.NotificationJson
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -22,7 +22,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor
   * file that carries a fingerprint (and contains `--select`'s text, when given).
   *
   * {{{
-  * fingerprint-diff [--select TEXT] [--json] [--fail-on LEVEL] [--title NAME] BEFORE AFTER
+  * fingerprint-diff [--select TEXT] [--json] [--fail-on LEVEL] [--title NAME] [--literals POLICY] BEFORE AFTER
   * }}}
   *
   * Exit status: 0 when the report is below `--fail-on` (or no `--fail-on`: without it the command only reports), 1 when
@@ -46,11 +46,17 @@ object FingerprintDiffCommand {
   /** `--fail-on`'s levels as a person reads them: least serious first. */
   private val Levels = "any, datasets, configuration, dependencies, function, rows, value"
 
-  private val Options = List("--select", "--json", "--fail-on", "--title", "--help")
+  private val Options = List("--select", "--json", "--fail-on", "--title", "--literals", "--help")
+
+  /** `--literals`'s names: the literal policies, as a setting spells them. */
+  private val Policies = LiteralPolicy.Values.map(_.name)
 
   /** @param title the report's name; without `--title`, the contract the AFTER run was checked against, else `--select`'s
-    *   text, else "the job" */
-  final case class Arguments(before: String, after: String, select: Option[String], json: Boolean, failOn: Option[Severity], title: Option[String])
+    *   text, else "the job"
+  * @param literals with `--literals`, the most the report shows of the runs' literal values: less than their manifests
+  *   show, never more (`FingerprintManifest.restrict`) - `hidden` for a report a CI log keeps */
+  final case class Arguments(before: String, after: String, select: Option[String], json: Boolean, failOn: Option[Severity], title: Option[String],
+                             literals: Option[LiteralPolicy] = None)
 
   val Usage: String =
     """fingerprint-diff: what changed between two runs of a job, from the events they published.
@@ -66,12 +72,15 @@ object FingerprintDiffCommand {
       |                    wrote) contains TEXT, when a file holds several jobs' events
       |  --json            print the report as JSON
       |  --title NAME      name the report (by default, the contract the AFTER run was checked against)
+      |  --literals POLICY show no more literal values than POLICY would: hidden (none), numeric (numbers,
+      |                    dates and times), or all; never more than the runs published. Use hidden where the
+      |                    report is kept, such as a CI log
       |  --help            print this and stop
       |
       |exit status: 0 the report (and nothing as serious as --fail-on), 1 a change at --fail-on or above,
       |             2 nothing to compare (a file that cannot be read or holds no fingerprint, wrong arguments)
       |
-      |example: fingerprint-diff --fail-on rows yesterday.jsonl today.jsonl""".stripMargin
+      |example: fingerprint-diff --fail-on rows --literals hidden yesterday.jsonl today.jsonl""".stripMargin
 
   /** How to see the options, after a mistake in the arguments. */
   private val SeeHelp = "Run fingerprint-diff --help to see the options."
@@ -109,6 +118,12 @@ object FingerprintDiffCommand {
         case "--json" :: tail       => go(tail, files, a.copy(json = true))
         case "--select" :: text :: tail if !text.startsWith("--") => go(tail, files, a.copy(select = Some(text)))
         case "--title" :: name :: tail if !name.startsWith("--")  => go(tail, files, a.copy(title = Some(name)))
+        case "--literals" :: policy :: tail if !policy.startsWith("--") =>
+          LiteralPolicy.byName(policy.toLowerCase) match {
+            case Some(p) => go(tail, files, a.copy(literals = Some(p)))
+            case None =>
+              Left(s"--literals doesn't know the policy '$policy'.${didYouMean(policy, Policies)}\n  The policies: ${Policies.mkString(", ")}.")
+          }
         case "--fail-on" :: level :: tail if !level.startsWith("--") =>
           FailOn.get(level.toLowerCase) match {
             case Some(s) => go(tail, files, a.copy(failOn = Some(s)))
@@ -118,6 +133,7 @@ object FingerprintDiffCommand {
           }
         case "--select" :: _  => Left("--select needs the text to look for, as in: --select orders_daily")
         case "--title" :: _   => Left("--title needs the report's name, as in: --title nightly")
+        case "--literals" :: _ => Left(s"--literals needs a policy, as in: --literals hidden\n  The policies: ${Policies.mkString(", ")}.")
         case "--fail-on" :: _ => Left(s"--fail-on needs a level, as in: --fail-on rows\n  The levels, least serious first: $Levels.")
         case flag :: _ if flag.startsWith("-") && flag.length > 1 =>
           Left(s"There is no option $flag.${didYouMean(flag, Options)}")
@@ -241,16 +257,30 @@ object FingerprintDiffCommand {
         (for { before <- side("BEFORE", a.before); after <- side("AFTER", a.after) } yield (before, after)) match {
           case Left(problem) => Outcome("", problem, 2)
           case Right((before, after)) =>
-            compare(a, before, after)
+            unlike(before.fingerprint, after.fingerprint).fold(compare(a, before, after))(why => Outcome("", why, 2))
         }
     }
+
+  /** Why two runs cannot be compared, if they cannot: their hashes were made differently - one keyed and one not, or
+    * with two keys (`FingerprintKey`) - so every hash differs whatever changed, and a report would say all of it did. */
+  private[verification] def unlike(before: TransformationFingerprint, after: TransformationFingerprint): Option[String] = {
+    def how(algorithm: String) =
+      if (algorithm.startsWith("HMAC-SHA256/")) s"keyed with the key ${algorithm.stripPrefix("HMAC-SHA256/")}" else s"not keyed ($algorithm)"
+    val (b, af) = (before.overall.algorithm, after.overall.algorithm)
+    if (b == af) None
+    else Some(s"BEFORE's hashes are ${how(b)} and AFTER's are ${how(af)}, so every hash differs whatever changed: nothing was compared.\n" +
+      "  Compare two runs fingerprinted the same way: both with the same key (the fingerprintKeyEnv setting), or both without one.")
+  }
 
   /** The report on two runs read. Status 1 is a change found, and nothing else: a failure of the comparison itself (a
     * stack overflow included) is status 2 with what went wrong, so a CI step never reads a crash as a change. */
   private[verification] def compare(a: Arguments, before: Run, after: Run, diff: (TransformationFingerprint, TransformationFingerprint) => ChangeReport =
       FingerprintDiff.diff(_, _)): Outcome =
     try {
-      val report: ChangeReport = diff(before.fingerprint, after.fingerprint)
+      // --literals: each run's manifest as if it had been published under that policy, before anything reads it
+      def shown(fingerprint: TransformationFingerprint) =
+        a.literals.fold(fingerprint)(p => fingerprint.copy(manifest = fingerprint.manifest.map(_.restrict(p))))
+      val report: ChangeReport = diff(shown(before.fingerprint), shown(after.fingerprint))
       val title = a.title.orElse(after.contract).orElse(a.select).getOrElse("the job")
       val text = if (a.json) NotificationJson.anyToJson(report.toMap) else report.render(title)
       Outcome(text, notes(a, before, after).mkString("\n"), if (a.failOn.exists(f => report.severity.rank <= f.rank)) 1 else 0)

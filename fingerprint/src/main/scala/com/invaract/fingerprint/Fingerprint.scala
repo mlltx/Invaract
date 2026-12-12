@@ -75,13 +75,16 @@ object FingerprintHasher {
   *
   * One instance belongs to one fingerprint: it holds on to every node it has hashed.
   */
-private[fingerprint] final class Digests {
+private[fingerprint] final class Digests(key: Option[FingerprintKey] = None) {
   private val memo = new com.invaract.ir.IdentityMemo[CanonicalNode, Array[Byte]]
-  // one digest for every node: digest() leaves it reset (looking one up per node was a tenth of the time)
-  private val md = java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm)
+  // one digest - or, keyed, one MAC - for every node: each leaves itself reset (looking one up per node was a tenth of
+  // the time). Exactly one of the two is set.
+  private val md = if (key.isEmpty) java.security.MessageDigest.getInstance(FingerprintHasher.Algorithm) else null
+  private val mac = key.map(_.mac()).orNull
+  private val algorithm = key.fold(FingerprintHasher.Algorithm)(_.algorithm)
 
   def fingerprint(node: CanonicalNode): Fingerprint =
-    Fingerprint(FingerprintHasher.CurrentVersion, FingerprintHasher.Algorithm, hex(node))
+    Fingerprint(FingerprintHasher.CurrentVersion, algorithm, hex(node))
 
   def hex(node: CanonicalNode): String = FingerprintHasher.toHex(of(node))
 
@@ -109,13 +112,15 @@ private[fingerprint] final class Digests {
   }
 
   private def digest(kind: Byte, bytes: Array[Byte], children: List[Array[Byte]]): Array[Byte] = {
-    md.update(kind)
-    md.update(Encoding.varInt(bytes.length))
-    md.update(bytes)
+    put(Array(kind))
+    put(Encoding.varInt(bytes.length))
+    put(bytes)
     if (kind == Encoding.TagKind) {
-      md.update(Encoding.varInt(children.length))
-      children.foreach(c => md.update(c))
+      put(Encoding.varInt(children.length))
+      children.foreach(put)
     }
-    md.digest()
+    if (mac != null) mac.doFinal() else md.digest()
   }
+
+  private def put(bytes: Array[Byte]): Unit = if (mac != null) mac.update(bytes) else md.update(bytes)
 }

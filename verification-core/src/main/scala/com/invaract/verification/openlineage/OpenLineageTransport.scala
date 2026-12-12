@@ -102,6 +102,7 @@ private[openlineage] final class FileTransport(path: String) extends Transport {
       // A file lock is the process's: two sinks of one JVM on one file (a Spark job with several sessions) take turns
       // here first, or the second would fail with OverlappingFileLockException.
       FileTransport.monitorFor(file.toAbsolutePath.normalize.toString).synchronized {
+      com.invaract.verification.notification.OwnerOnly.create(file)
       val channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)
       try {
         val lock = channel.lock()

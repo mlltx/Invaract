@@ -148,18 +148,35 @@ object VerificationSetup {
     * that left a flag at its default, and code that deliberately opted in can
     * never be silently turned off by a key's mere absence.
     */
-  def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions = {
+  def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource): VerificationOptions =
+    resolveVerificationOptions(options, config, name => Option(System.getenv(name)))
+
+  /** The same, reading `fingerprintKeyEnv`'s environment variable from `environment`. A key the configuration names wins
+    * over one the code set: the configuration is what a platform can pin. A variable that is unset, or holds too short a
+    * key, stops the job here rather than publish hashes that are not keyed as intended. */
+  private[verification] def resolveVerificationOptions(options: VerificationOptions, config: ConfigSource,
+                                                       environment: String => Option[String]): VerificationOptions = {
+    val keySetting = config.describe(InvaractConf.FingerprintKeyEnv)
+    val configuredKey = config.get(InvaractConf.FingerprintKeyEnv).map(_.trim).filter(_.nonEmpty).map { variable =>
+      val secret = environment(variable).filter(_.trim.nonEmpty).getOrElse(
+        throw new IllegalArgumentException(s"'$keySetting' names the environment variable '$variable', which is not set."))
+      com.invaract.fingerprint.FingerprintKey(secret).fold(
+        why => throw new IllegalArgumentException(s"'$keySetting' names the environment variable '$variable', but $why."), identity)
+    }
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
-    // The caller's own choice of literal policy wins. A value that names no policy is refused, as a flag's is, rather
-    // than read as off.
+    // Either side turns the manifest on; where both choose a literal policy, the more restrictive holds, so a job's own
+    // code cannot show more than its configuration - which a platform can pin - allows, nor the other way round. A value
+    // that names no policy is refused, as a flag's is, rather than read as off.
     import com.invaract.fingerprint.LiteralPolicy
     val policies = LiteralPolicy.Values.map(p => p.name -> Option(p)) ++ List("true" -> Option(LiteralPolicy.Numeric), "false" -> None)
-    val manifest = options.fingerprintManifest.orElse(ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten)
+    val configured = ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten
+    val manifest = (options.fingerprintManifest.toList ++ configured).reduceOption(LiteralPolicy.mostRestrictive)
     options.copy(
       rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
       rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
       fingerprintManifest = manifest,
+      fingerprintKey = configuredKey.orElse(options.fingerprintKey),
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality)

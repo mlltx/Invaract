@@ -140,8 +140,8 @@ final case class ChangeReport(
     def edit(e: Edit): Unit = (e.before, e.after) match {
       case (Some(b), Some(a)) if b == a =>
         line(s"$indent$b")
-        line(s"$indent  a value here changed; the manifest does not show it (literal policy: ${literals.fold("numeric")(_.name)}, " +
-          "fingerprintManifest=all shows every value)")
+        line(s"$indent  a value here changed; the manifest does not show it (literal policy: ${literals.fold("numeric")(_.name)}; " +
+          "fingerprintManifest=all shows more, never a value next to a column the contract classifies)")
       case (Some(b), Some(a)) => line(s"$indent$b"); line(s"$indent  -> $a")
       case (None, Some(a))    => line(s"${indent}added: $a")
       case (Some(b), None)    => line(s"${indent}removed: $b")

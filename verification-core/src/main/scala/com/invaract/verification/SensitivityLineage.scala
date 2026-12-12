@@ -4,6 +4,7 @@
 package com.invaract.verification
 
 import com.invaract.contract.{Contract, Dataset, Field}
+import com.invaract.fingerprint.SensitiveColumns
 import com.invaract.ir.{ColumnLineage, ColumnRef, Lineage, Plan}
 
 /** One output column's traced lineage (`ir.ColumnLineage`), enriched with
@@ -71,6 +72,28 @@ object SensitivityLineage {
   ): List[SensitiveColumnLineage] = {
     val taggedFields = taggedInputFields(contract)
     lineage.map(cl => SensitiveColumnLineage(cl, cl.sources.flatMap(tagsFor(_, taggedFields, namesOf))))
+  }
+
+  /** What `contract` classifies, as a fingerprint's manifest needs it to hide the literals that would reveal classified
+    * data (`SensitiveColumns`): a column reference of `plan` reads a classified input field when its name is the field's
+    * (without regard to case, as an engine matches a column) and its qualifier resolves to the field's dataset, the
+    * same resolution `propagate` uses; and the output fields that declare a tag, by name. `SensitiveColumns.None` for a
+    * contract that tags nothing. */
+  def sensitiveColumns(plan: Plan, contract: Contract): SensitiveColumns = sensitiveColumns(PlanFacts.of(plan), contract)
+
+  private[verification] def sensitiveColumns(facts: PlanFacts, contract: Contract): SensitiveColumns = {
+    val byName = taggedInputFields(contract).groupBy(_._2.name.toLowerCase(java.util.Locale.ROOT)).map { case (n, fs) => n -> fs.map(_._1) }
+    val outputs = contract.outputs.flatMap(_.schema.fields.filter(_.sensitivityTags.nonEmpty).map(_.name)).toSet
+    if (byName.isEmpty && outputs.isEmpty) SensitiveColumns.None
+    else {
+      // a plan refers to the same few qualifiers many times: each is resolved once
+      val names = scala.collection.mutable.HashMap.empty[String, List[String]]
+      def namesOf(qualifier: String) = names.getOrElseUpdate(qualifier, facts.namesOf(facts.locationResolver(qualifier)))
+      new SensitiveColumns(
+        ref => ref.qualifier.exists(q => byName.get(ref.name.toLowerCase(java.util.Locale.ROOT))
+          .exists(_.exists(dataset => LocationMatching.matchesAny(dataset.location, namesOf(q))))),
+        outputs)
+    }
   }
 
   /** Every (dataset, field) pair among `contract.inputs` whose field

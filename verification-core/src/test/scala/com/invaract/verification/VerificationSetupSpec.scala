@@ -189,7 +189,30 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     InvaractConf.RuntimeDataQuality -> ((o: VerificationOptions) => o.runtimeDataQuality)
   )
 
-  test("resolveVerificationOptions: fingerprintManifest names the literal policy and turns fingerprinting on; the caller's own choice wins") {
+  test("resolveVerificationOptions: fingerprintKeyEnv names the variable holding the key; the configuration's key wins over the code's") {
+    import com.invaract.fingerprint.FingerprintKey
+    val env = Map("FP_KEY" -> ("a" * 40), "SHORT" -> "abc", "BLANK" -> "  ").get _
+    def resolve(options: VerificationOptions, value: Option[String]) =
+      VerificationSetup.resolveVerificationOptions(options, config(value.map(InvaractConf.FingerprintKeyEnv -> _).toSeq: _*), env)
+    val expected = FingerprintKey("a" * 40).toOption.get.id
+    assert(resolve(VerificationOptions(), Some(" FP_KEY ")).fingerprintKey.map(_.id).contains(expected))
+    assert(!resolve(VerificationOptions(), Some("FP_KEY")).fingerprintRequested, "a key does not turn fingerprinting on")
+    assert(resolve(VerificationOptions(), None).fingerprintKey.isEmpty)
+    assert(resolve(VerificationOptions(), Some("  ")).fingerprintKey.isEmpty, "a blank setting names nothing")
+    val coded = FingerprintKey("c" * 32).toOption
+    assert(resolve(VerificationOptions(fingerprintKey = coded), None).fingerprintKey == coded, "the code's, when the configuration names none")
+    assert(resolve(VerificationOptions(fingerprintKey = coded), Some("FP_KEY")).fingerprintKey.map(_.id).contains(expected), "the configuration's wins")
+    assert(intercept[IllegalArgumentException](resolve(VerificationOptions(), Some("NOPE"))).getMessage ==
+      "'fingerprintKeyEnv' names the environment variable 'NOPE', which is not set.")
+    assert(intercept[IllegalArgumentException](resolve(VerificationOptions(), Some("BLANK"))).getMessage.endsWith("which is not set."))
+    assert(intercept[IllegalArgumentException](resolve(VerificationOptions(), Some("SHORT"))).getMessage ==
+      "'fingerprintKeyEnv' names the environment variable 'SHORT', but a fingerprint key needs at least 32 characters, and this one has 3; " +
+        "make a random one with: openssl rand -hex 32.")
+    // the public form reads the process's own environment
+    assert(VerificationSetup.resolveVerificationOptions(VerificationOptions(), config()) == VerificationOptions())
+  }
+
+  test("resolveVerificationOptions: fingerprintManifest names the literal policy and turns fingerprinting on; the more restrictive policy holds") {
     import com.invaract.fingerprint.LiteralPolicy
     def resolve(options: VerificationOptions, value: String) =
       VerificationSetup.resolveVerificationOptions(options, ConfigSource.fromMap(Map(InvaractConf.FingerprintManifest -> value)))
@@ -204,11 +227,28 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
       val refused = intercept[IllegalArgumentException](resolve(VerificationOptions(), v))
       assert(refused.getMessage == s"'fingerprintManifest' must be numeric, all, hidden, true or false, not '$v'.")
     }
-    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "yes").fingerprintManifest.contains(LiteralPolicy.All),
-      "the caller's own choice wins; the setting is not read")
+    intercept[IllegalArgumentException](resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "yes"))
     assert(resolve(VerificationOptions(), "false") == VerificationOptions(), "off: no manifest, and no fingerprint because of it")
-    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.NoLiterals)), "all").fingerprintManifest.contains(LiteralPolicy.NoLiterals))
+    assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").fingerprintManifest.contains(LiteralPolicy.All),
+      "the configuration's off does not turn off what code asked for")
     assert(resolve(VerificationOptions(fingerprintManifest = Some(LiteralPolicy.All)), "false").fingerprintRequested, "asked for in code: fingerprinting on")
+  }
+
+  test("resolveVerificationOptions: a job's code cannot show more literals than its configuration (which a platform pins) allows, nor the other way round") {
+    import com.invaract.fingerprint.LiteralPolicy.{All, NoLiterals, Numeric}
+    def resolve(code: Option[com.invaract.fingerprint.LiteralPolicy], configured: Option[String]) =
+      VerificationSetup.resolveVerificationOptions(VerificationOptions(fingerprintManifest = code),
+        ConfigSource.fromMap(configured.map(InvaractConf.FingerprintManifest -> _).toMap)).fingerprintManifest
+    val names = Map(NoLiterals -> "hidden", Numeric -> "numeric", All -> "all")
+    val order = List(NoLiterals, Numeric, All)
+    for (code <- order; configured <- order)
+      assert(resolve(Some(code), Some(names(configured))) == Some(order(math.min(order.indexOf(code), order.indexOf(configured)))), (code, configured))
+    order.foreach { p =>
+      assert(resolve(Some(p), None) == Some(p), "code alone")
+      assert(resolve(None, Some(names(p))) == Some(p), "configuration alone")
+    }
+    assert(resolve(None, None).isEmpty)
+    assert(resolve(None, Some("true")) == Some(Numeric))
   }
 
   test("resolveVerificationOptions: nothing configured leaves the caller's options exactly as passed") {

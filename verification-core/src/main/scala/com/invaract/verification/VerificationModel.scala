@@ -467,6 +467,10 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * runs can be compared with `FingerprintDiff`; its value is the literal policy the
   * manifest shows values under. `None` (the default) publishes none. Set, a fingerprint is
   * computed whatever `computeFingerprint` says (`fingerprintRequested`).
+  *
+  * `fingerprintKey` keys every hash of the fingerprint (`FingerprintKey`: HMAC-SHA256), so a
+  * hash cannot be matched against the hash of a guessed value without the key. `None` (the
+  * default) hashes with plain SHA-256. It does not turn fingerprinting on.
   */
 case class VerificationOptions(
   rejectUndeclaredInputs: Boolean = false,
@@ -475,7 +479,8 @@ case class VerificationOptions(
   staticDataQuality: Boolean = false,
   roleConsistency: Boolean = false,
   runtimeDataQuality: Boolean = false,
-  fingerprintManifest: Option[com.invaract.fingerprint.LiteralPolicy] = None
+  fingerprintManifest: Option[com.invaract.fingerprint.LiteralPolicy] = None,
+  fingerprintKey: Option[com.invaract.fingerprint.FingerprintKey] = None
 ) {
   /** Whether a fingerprint is computed: asked for itself, or for its manifest. */
   def fingerprintRequested: Boolean = computeFingerprint || fingerprintManifest.isDefined

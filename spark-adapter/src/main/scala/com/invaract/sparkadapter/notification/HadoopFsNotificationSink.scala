@@ -79,6 +79,8 @@ class HadoopFsNotificationSink extends NotificationSink {
     * argument actually matter under test, since the real UUID-based name
     * below is deliberately unpredictable from outside.
     */
+  private val OwnerOnlyPermission = new org.apache.hadoop.fs.permission.FsPermission("600")
+
   protected def newFileName(event: NotificationEvent): String =
     s"${event.timestamp}-${event.eventType}-${java.util.UUID.randomUUID()}.json"
 
@@ -87,6 +89,9 @@ class HadoopFsNotificationSink extends NotificationSink {
     val target = new org.apache.hadoop.fs.Path(basePath, newFileName(event))
     val out = fs.create(target, /* overwrite = */ false)
     try {
+      // owner-only before anything is written, where the file system has permissions (HDFS, a local disk); an object
+      // store's are its bucket's (S3A ignores this)
+      try fs.setPermission(target, OwnerOnlyPermission) catch { case _: UnsupportedOperationException => () }
       out.write(NotificationJson.toJson(event).getBytes("UTF-8"))
     } finally {
       out.close()

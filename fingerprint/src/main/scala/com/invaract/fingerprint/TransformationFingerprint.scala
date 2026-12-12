@@ -161,8 +161,19 @@ object TransformationFingerprinter {
   /** The same, with the manifest of the trees it hashed (`TransformationFingerprint.manifest`) when `manifest` names
     * the literal policy to show its literals under. */
   def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]],
-                  manifest: Option[LiteralPolicy]): TransformationFingerprint = {
-    val builder = manifest.map(new FingerprintManifest.Builder(_))
+                  manifest: Option[LiteralPolicy]): TransformationFingerprint =
+    fingerprint(plan, rowMutation, configuration, manifest, SensitiveColumns.None, None)
+
+  /** The same, the manifest hiding every literal in an expression that reads one of `sensitive`'s columns, whatever
+    * the literal policy (`SensitiveColumns`; the fingerprint's hashes do not depend on it), and every hash keyed by
+    * `key` when there is one (`FingerprintKey`: HMAC-SHA256, each `algorithm` naming the key, each function's code
+    * identity its MAC). */
+  def fingerprint(plan: Plan, rowMutation: Option[RowMutation], configuration: Option[Set[String]],
+                  manifest: Option[LiteralPolicy], sensitive: SensitiveColumns, key: Option[FingerprintKey]): TransformationFingerprint = {
+    // Column references are marked only for a manifest: no fingerprint without one pays for it.
+    val (classified, marks) =
+      if (manifest.isDefined && (sensitive ne SensitiveColumns.None)) (sensitive, SensitiveMarks()) else (SensitiveColumns.None, SensitiveMarks.none)
+    val builder = manifest.map(new FingerprintManifest.Builder(_, marks, classified.outputs.map(_.toLowerCase(java.util.Locale.ROOT))))
     // by name: no root's name is built when no manifest is asked for
     def keep(name: => String, node: CanonicalNode, digests: Digests): Unit = builder.foreach(_.add(name, node, digests))
     /** `node`'s fingerprint, its tree kept in the manifest as `name`. */
@@ -175,24 +186,24 @@ object TransformationFingerprinter {
 
     // One canonicalisation and one set of hashes for the whole fingerprint: what the plan, its columns and the
     // combined hashes share is made and hashed once.
-    val canon = new Canonicalizer.Canon(substitution)
+    val canon = new Canonicalizer.Canon(substitution, sensitive = classified, marks = marks, key = key)
     val planNode = canon.plan(plan)
     val rowMutationNode = rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, canon.expr))
     val overall = kept("overall", withMutation(planNode, rowMutationNode), canon.digests)
     val rowMutationFingerprint = rowMutationNode.map(kept("rowMutation", _, canon.digests))
-    val logical = new Canonicalizer.Canon(substitution, logical = true)
+    val logical = new Canonicalizer.Canon(substitution, logical = true, sensitive = classified, marks = marks, key = key)
     val logicNode = withMutation(logical.plan(plan), rowMutationNode)
     val logic = kept("logic", logicNode, logical.digests)
 
     // The equivalent level: canonicalised again, with the rewrites Spark treats as the same expression undone.
-    val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true)
+    val equivalence = new Canonicalizer.Canon(substitution, logical = true, equivalent = true, sensitive = classified, marks = marks, key = key)
     val equivalentFingerprint = kept("equivalent",
       withMutation(equivalence.plan(plan), rowMutation.map(Canonicalizer.canonicalizeRowMutationWith(_, equivalence.expr))), equivalence.digests)
 
     // The code level: canonicalised again, with each function's code, only when a function has any - otherwise it is
     // the canonical form already hashed, and `code` is `logic` (and each column's `combined`).
     val withCode = canon.functions.exists(_._3.isDefined)
-    lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true)
+    lazy val coded = new Canonicalizer.Canon(substitution, logical = true, withCode = true, sensitive = classified, marks = marks, key = key)
 
     val inputs = scopeInfo.reads.map { r =>
       r.inputKey -> kept(s"input/${r.inputKey}", CTag("Read", List(CanonicalNode.stringLeaf(r.location))), canon.digests)

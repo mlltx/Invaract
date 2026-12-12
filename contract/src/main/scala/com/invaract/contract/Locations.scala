@@ -13,8 +13,9 @@ package com.invaract.contract
   *   - lower-cases a URL scheme and folds the spellings of one store into one (`s3a://`, `s3n://` are `s3://`; `abfss://`
   *     is `abfs://`; `wasbs://` is `wasb://`): they name the same objects, through a different client;
   *   - drops empty and `.` segments, so a repeated `/`, a trailing `/` and a leading `./` change nothing;
-  *   - drops the credentials from a JDBC table's location (`withoutJdbcCredentials`): they say who connects, not which
-  *     table, and are never shown.
+  *   - drops the credentials a location can carry (`withoutCredentials`): a JDBC URL's, any URL's `user:password@`, and
+  *     the query parameters that hold a secret or a signature. They say who connects, not which place, and are never
+  *     shown.
   *
   * It leaves case alone (paths and object keys are case-sensitive) and leaves `..` alone (what it climbs out of depends on
   * links the location cannot see).
@@ -30,7 +31,7 @@ object Locations {
   private val SameStore = Map("s3a" -> "s3", "s3n" -> "s3", "abfss" -> "abfs", "wasbs" -> "wasb")
 
   def canonical(location: String): String = {
-    val slashed = withoutJdbcCredentials(location.trim).replace('\\', '/')
+    val slashed = withoutCredentials(location.trim).replace('\\', '/')
     val local = if (slashed.regionMatches(true, 0, "file:", 0, 5)) slashed.substring(5) else slashed
     local match {
       case UrlScheme(scheme, rest) =>
@@ -53,6 +54,55 @@ object Locations {
       val withoutProperties = CredentialProperty.replaceAllIn(withoutUser, m => if (m.group(1) == "?") "?" else "")
       DanglingQuery.replaceAllIn(withoutProperties.replace("?&", "?"), "")
     }
+
+  /** `location` without any credential it can carry, so that nothing Invaract publishes - an event, an exception
+    * message, a fingerprint's dataset names, its manifest, an OpenLineage event - ever shows one: a JDBC URL's
+    * (`withoutJdbcCredentials`); any other URL's `user:password@` (`s3a://key:secret@bucket/x`,
+    * `https://user:token@host/x`; not an Azure `abfs://` or `wasb://` URL's, where it is the container); and the query parameters that carry a secret or a signature, whatever their case (a
+    * pre-signed S3 or GCS URL's `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `X-Goog-Signature`,
+    * `X-Goog-Credential`; an Azure SAS's `sig`; a `token`, `access_token`, `password`, `pwd`, `secret`, `api_key` or `key`).
+    * The rest is kept as written: what it names, and the parameters that only say which version or range. */
+  def withoutCredentials(location: String): String =
+    if (location.regionMatches(true, 0, "jdbc:", 0, 5)) withoutJdbcCredentials(location)
+    else location match {
+      case UrlScheme(scheme, rest) =>
+        val authority = if (AzureContainerSchemes(scheme.toLowerCase)) rest else UrlUserInfo.replaceFirstIn(rest, "")
+        s"$scheme://${withoutSecretParameters(authority)}"
+      case _ => location
+    }
+
+  /** Azure storage URLs, where what precedes the `@` is the container, not a credential (`abfss://container@account...`). */
+  private val AzureContainerSchemes = Set("abfs", "abfss", "wasb", "wasbs")
+
+  /** `text` with every URL in it (`scheme://...` or `jdbc:...`, up to a space, a quote or an angle bracket) passed
+    * through `withoutCredentials`: for what is not one location but mentions some, such as a violation's message. */
+  def scrub(text: String): String =
+    if (text.indexOf("://") < 0 && text.indexOf("jdbc:") < 0 && text.indexOf("JDBC:") < 0) text
+    else EmbeddedUrl.replaceAllIn(text, m => scala.util.matching.Regex.quoteReplacement(withoutCredentials(m.matched)))
+
+  /** A URL's `user[:password]@`: what precedes the first `@` before any `/`, `?` or `#`. */
+  private val UrlUserInfo = "^[^/@?#]*@".r
+
+  private val EmbeddedUrl = """(?i)jdbc:[a-z0-9]+:[^\s"'<>]+|[a-z][a-z0-9+.\-]+://[^\s"'<>]+""".r
+
+  /** Query parameters whose value is a secret or a signature. */
+  private val SecretParameters = Set(
+    "x-amz-signature", "x-amz-credential", "x-amz-security-token", "x-goog-signature", "x-goog-credential", "sig",
+    "signature", "token", "access_token", "accesstoken", "sas", "password", "passwd", "pwd", "secret", "client_secret",
+    "api_key", "apikey", "key"
+  )
+
+  /** `rest` (what follows `scheme://`) without its secret query parameters; a `?` with none left goes too. */
+  private def withoutSecretParameters(rest: String): String = {
+    // the query is between the first `?` and the `#`; a `?` after the `#` is the fragment's
+    val fragment = rest.indexOf('#') match { case -1 => rest.length; case at => at }
+    val query = rest.indexOf('?')
+    if (query < 0 || query > fragment) rest
+    else {
+      val kept = rest.substring(query + 1, fragment).split('&').filterNot(p => SecretParameters(p.takeWhile(_ != '=').toLowerCase))
+      rest.substring(0, query) + (if (kept.isEmpty) "" else kept.mkString("?", "&", "")) + rest.substring(fragment)
+    }
+  }
 
   /** `//user:password@` (or `//user@`) before a host. */
   private val UserInfo = "//[^/@?;]*@".r

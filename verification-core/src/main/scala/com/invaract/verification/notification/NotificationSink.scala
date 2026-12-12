@@ -136,6 +136,7 @@ class FileNotificationSink extends NotificationSink {
     )
 
   override def publish(event: NotificationEvent): Unit = {
+    OwnerOnly.create(java.nio.file.Paths.get(path))
     val writer = new java.io.FileWriter(path, /* append = */ true)
     try {
       writer.write(NotificationJson.toJson(event))
@@ -175,7 +176,11 @@ class FileNotificationSink extends NotificationSink {
   * deliberately read from the environment, never from the properties file:
   * that file is a deployment artifact people copy, commit and attach to
   * tickets. A named variable that is unset fails at setup, loudly, rather than
-  * silently sending unauthenticated requests forever.
+  * silently sending unauthenticated requests forever. Credentials (the bearer
+  * token, and any header named like one: `PlainHttp.credentialHeader`) are
+  * refused at setup over a plain `http://` URL to another machine, unless
+  * `sink.property.allowPlainHttpCredentials=true` says the connection is
+  * protected another way (`PlainHttp`).
   *
   * Reliability: an attempt that fails in a way another try could fix (a connection
   * failure, a timeout, `408`, `429`, any `5xx`) is retried with capped exponential backoff
@@ -234,6 +239,8 @@ class HttpNotificationSink extends NotificationSink {
       "Authorization" -> s"Bearer $token"
     }
     headers = configured ++ bearer
+    PlainHttp.refusal("HttpNotificationSink", url, headers.keys.filter(PlainHttp.credentialHeader),
+      PlainHttp.allowed("HttpNotificationSink", properties)).foreach(why => throw new IllegalArgumentException(why))
     // Validate now: HttpRequest.Builder rejects a malformed or restricted header name only
     // when it is added, which would otherwise be inside publish() - once per event, forever.
     headers.foldLeft(java.net.http.HttpRequest.newBuilder().uri(java.net.URI.create(url))) {

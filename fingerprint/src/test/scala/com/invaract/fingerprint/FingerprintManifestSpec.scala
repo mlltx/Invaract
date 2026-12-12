@@ -165,6 +165,19 @@ class FingerprintManifestSpec extends AnyFunSuite {
     assert(!shows(Numeric, "Binary", "binary"))
     assert(shows(All, "String", "string") && !shows(NoLiterals, "Int", "integer"))
   }
+
+  test("restrict shows no more than a narrower policy would have, and never more than the manifest did") {
+    import LiteralPolicy._
+    val all = fp(policy = All).manifest.get
+    assert(all.restrict(Numeric) == fp(policy = Numeric).manifest.get, "as if published under numeric")
+    assert(all.restrict(NoLiterals) == fp(policy = NoLiterals).manifest.get)
+    assert(fp(policy = Numeric).manifest.get.restrict(NoLiterals) == fp(policy = NoLiterals).manifest.get)
+    assert(!all.restrict(Numeric).nodes.values.exists(_.display.contains("paid")), "the hidden value's leaf is dropped, not left behind")
+    val numeric = fp(policy = Numeric).manifest.get
+    assert(numeric.restrict(All) eq numeric, "never shows more")
+    assert(numeric.restrict(Numeric) eq numeric)
+    assert(all.restrict(All) eq all)
+  }
 }
 
 /** A fingerprint read back from what an event publishes (`TransformationFingerprinter.fromMap`). */
@@ -208,4 +221,14 @@ class TransformationFingerprintFromMapSpec extends AnyFunSuite {
       assert(TransformationFingerprinter.fromMap(bad).left.exists(_.contains(message)), message)
     }
   }
+
+  test("mostRestrictive: the policy that shows less, whichever order they are given in") {
+    import LiteralPolicy.{All, NoLiterals, Numeric, mostRestrictive}
+    assert(mostRestrictive(All, Numeric) == Numeric && mostRestrictive(Numeric, All) == Numeric)
+    assert(mostRestrictive(All, NoLiterals) == NoLiterals && mostRestrictive(NoLiterals, All) == NoLiterals)
+    assert(mostRestrictive(Numeric, NoLiterals) == NoLiterals && mostRestrictive(NoLiterals, Numeric) == NoLiterals)
+    LiteralPolicy.Values.foreach(p => assert(mostRestrictive(p, p) == p))
+  }
+
 }
+

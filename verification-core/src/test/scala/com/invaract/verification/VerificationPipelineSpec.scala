@@ -474,6 +474,37 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(without.result.fingerprints.get.manifest.isEmpty && !without.getMessage.contains("manifest:"))
   }
 
+  test("fingerprintKey: every hash of the fingerprint is keyed, and the algorithm names the key") {
+    val key = com.invaract.fingerprint.FingerprintKey("k" * 32).toOption.get
+    def fingerprint(k: Option[com.invaract.fingerprint.FingerprintKey]) = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols()), VerificationOptions(computeFingerprint = true, fingerprintKey = k))
+    }.result.fingerprints.get
+    assert(fingerprint(Some(key)).overall.algorithm == key.algorithm)
+    assert(fingerprint(Some(key)).logic.get.algorithm == key.algorithm)
+    assert(fingerprint(None).overall.algorithm == "SHA-256")
+    assert(fingerprint(Some(key)).overall.value != fingerprint(None).overall.value)
+  }
+
+  test("fingerprintManifest: a literal next to a column the contract classifies is hidden, whatever the literal policy") {
+    val tagged = contract.copy(inputs = contract.inputs.map(d => d.copy(schema = d.schema.copy(fields =
+      d.schema.fields.map(f => if (f.name == "amount") f.copy(sensitivityTags = Set("financial")) else f)))))
+    assert(tagged.inputs.head.schema.fields.exists(_.sensitivityTags == Set("financial")))
+    val plan = Write(DatasetRef("out/report"), Project(
+      com.invaract.ir.Filter(com.invaract.ir.Filter(Read(DatasetRef(orders)), com.invaract.ir.Comparison(">", col("amount"), Literal(1000, "int"))),
+        com.invaract.ir.Comparison(">", col("id"), Literal(5, "int"))),
+      List(NamedExpr("id", col("id")), NamedExpr("total", col("amount")))))
+    def shown(c: Contract) = {
+      val ex = intercept[ContractViolationException] {
+        VerificationPipeline.verifyWrite(c, checked(plan = plan, output = Cols()),
+          VerificationOptions(computeFingerprint = true, fingerprintManifest = Some(com.invaract.fingerprint.LiteralPolicy.All)))
+      }
+      val m = ex.result.fingerprints.get.manifest.get
+      m.nodes.values.collect { case n if n.tag.contains("Literal") => m.nodes(n.children.head) }.flatMap(_.children.map(m.nodes)).flatMap(_.display).toSet
+    }
+    assert(shown(tagged) == Set("5"))
+    assert(shown(contract) == Set("5", "1000"))
+  }
+
   test("computeFingerprint: the code level is in the explanation, with the functions whose code is not identified") {
     def message(total: com.invaract.ir.Expr) = {
       val plan = Write(DatasetRef("out/report"), Project(Read(DatasetRef(orders)), List(NamedExpr("id", col("id")), NamedExpr("total", total))))
@@ -768,5 +799,12 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(asked.toList == List(None))
     // what is not an error of the computation (an interruption, a JVM error) is not swallowed
     intercept[InterruptedException](VerificationPipeline.fingerprintSafely(recording(_ => Some(new InterruptedException())), None))
+  }
+
+  test("a rejected write's message never shows a credential its locations carry: it reaches the driver's log and the engine's UI") {
+    val message = "UNDECLARED_INPUT: the job read s3a://AKIA123:s3cr3t@bucket/raw and https://h/x.csv?X-Amz-Signature=abc"
+    val e = new ContractViolationException(VerificationResult.of("pipe@1.0.0", List(Violations.undeclaredInput("s3a://AKIA123:s3cr3t@bucket/raw"))), message)
+    assert(e.getMessage == "UNDECLARED_INPUT: the job read s3a://bucket/raw and https://h/x.csv")
+    assert(e.result.violations.nonEmpty, "the result itself is kept as it is, for code that inspects it")
   }
 }
