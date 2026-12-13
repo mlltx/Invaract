@@ -18,14 +18,16 @@ class PinnedSettingsSpec extends AnyFunSuite {
   }
 
   test("no variable, or an empty one: nothing is pinned") {
-    assert(load(Map.empty) == Map.empty)
-    assert(load(Map(EnvVar -> "  ")) == Map.empty)
-    assert(load(Map("OTHER" -> file("spark.invaract.dryRun=false"))) == Map.empty)
+    assert(load(Map.empty).isEmpty)
+    assert(load(Map(EnvVar -> "  ")).isEmpty)
+    assert(load(Map(EnvVar -> "")).isEmpty)
+    assert(load(Map("OTHER" -> file("spark.invaract.dryRun=false"))).isEmpty)
   }
 
   test("a readable file: its settings, as Spark spells them, values trimmed") {
     val path = file("spark.invaract.contract = /contracts/orders.yaml ", "spark.invaract.dryRun=false", "# a comment")
-    assert(load(Map(EnvVar -> s" $path ")) == Map("spark.invaract.contract" -> "/contracts/orders.yaml", "spark.invaract.dryRun" -> "false"))
+    assert(load(Map(EnvVar -> s" $path ")).contains(Map("spark.invaract.contract" -> "/contracts/orders.yaml", "spark.invaract.dryRun" -> "false")))
+    assert(load(Map(EnvVar -> file("# nothing pinned"))).contains(Map.empty), "a file that pins nothing is still in force")
   }
 
   test("a file that cannot be read stops the job, naming the variable and the path") {
@@ -57,13 +59,6 @@ class PinnedSettingsSpec extends AnyFunSuite {
       assert(current == Map("spark.invaract.dryRun" -> "false"))
     }
     assert(current.isEmpty && !inForce)
-  }
-
-  test("named: a pin file is in force when the variable names one, not when it is unset or blank") {
-    assert(named(Map(EnvVar -> "/etc/pins.properties")))
-    assert(!named(Map(EnvVar -> "  ")))
-    assert(!named(Map(EnvVar -> "")))
-    assert(!named(Map("OTHER" -> "/etc/pins.properties")))
   }
 
   test("ignored: the settings Invaract reads that the file does not hold with the same value, in key order; nothing with no file") {

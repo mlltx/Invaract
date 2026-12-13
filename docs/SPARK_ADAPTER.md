@@ -2510,8 +2510,9 @@ platform forgot to pin (`registryUrl`, `registryClientClass`, `locationMap`, `no
 ...), can loosen the check. Pinning only some keys and reading the rest from the session, as
 this first did, left every unpinned key to the job. `SparkSettingNames.check` warns once per
 session, naming the keys (never the values) of the session's own settings it ignores
-(`PinnedSettings.ignored`). The plugin also writes pinned values back into the live
-`SparkConf`, warning with the key (never the value) for each one the job had changed. A file
+(`PinnedSettings.ignored`). The plugin reads the pins when the application starts (it no
+longer copies them into the `SparkConf`, which nothing reads Invaract's settings from while a
+file is in force), so a file
 that cannot be read, or that names a key Invaract does not read (`SparkSettingNames`), stops
 the job. The two prefix families dry-run reporting reads with `session.conf.getAll`
 (`spark.invaract.job.metadata.*`, `spark.invaract.contract.metadata.*`) are not pinned. This

@@ -20,10 +20,10 @@ import org.slf4j.LoggerFactory
   * Attached through `spark.sql.extensions` alone, Invaract is missing without a sound when the class name is misspelt
   * or the jar is absent (Spark logs one warning and carries on), and when the job's own code sets
   * `spark.sql.extensions` - as the Delta and Iceberg quick-starts tell people to - since that replaces the list
-  * `spark-submit` gave. Spark refuses to start an application whose `spark.plugins` names a class it cannot load, and
-  * this plugin's driver half runs before any `SparkSession` exists: it adds `InvaractSparkSessionExtension` to
-  * whatever `spark.sql.extensions` the application ends up with, and puts back any pinned setting (`PinnedSettings`)
-  * the job's configuration changed.
+  * `spark-submit` gave. Spark refuses to start an application whose `spark.plugins` (or `spark.plugins.defaultList`)
+  * names a class it cannot load, and this plugin's driver half runs before any `SparkSession` exists: it adds
+  * `InvaractSparkSessionExtension` to whatever `spark.sql.extensions` the application ends up with, and reads the
+  * pinned settings (`PinnedSettings`), so a pin file that cannot be read stops the application at once.
   */
 class InvaractSparkPlugin extends SparkPlugin {
   override def driverPlugin(): DriverPlugin = new InvaractSparkPlugin.Driver
@@ -43,26 +43,22 @@ object InvaractSparkPlugin {
     if (listed.contains(ExtensionClassName)) listed.mkString(",") else (listed :+ ExtensionClassName).mkString(",")
   }
 
-  /** What the driver half does to the application's configuration, as `get`/`set` on it. */
-  private[sparkadapter] def attach(get: String => Option[String], set: (String, String) => Unit, pins: Map[String, String]): Unit = {
+  /** What the driver half does to the application's configuration, as `get`/`set` on it. (Pinned settings need nothing
+    * here: while a pin file is in force, `SparkConfigSource` reads them from it and nowhere else.) */
+  private[sparkadapter] def attach(get: String => Option[String], set: (String, String) => Unit): Unit = {
     val current = get(ExtensionsConfKey).getOrElse("")
-    val wanted = withInvaract(current)
     if (!current.split(',').map(_.trim).contains(ExtensionClassName)) {
-      set(ExtensionsConfKey, wanted)
+      set(ExtensionsConfKey, withInvaract(current))
       logger.warn(s"Invaract: $ExtensionsConfKey did not name Invaract (the job's own configuration may have replaced it); added it.")
-    }
-    pins.toList.sortBy(_._1).foreach { case (key, value) =>
-      if (!get(key).contains(value)) {
-        set(key, value)
-        logger.warn(s"Invaract: the job's configuration set $key, which the platform pins (${PinnedSettings.EnvVar}); the pinned value is used.")
-      }
     }
   }
 
   private[sparkadapter] class Driver extends DriverPlugin {
     override def init(sc: SparkContext, ctx: PluginContext): JMap[String, String] = {
       val conf = ctx.conf()
-      attach(key => conf.getOption(key), (key, value) => conf.set(key, value), PinnedSettings.current)
+      // a pin file that cannot be read stops the application here, before any session exists
+      PinnedSettings.current
+      attach(key => conf.getOption(key), (key, value) => conf.set(key, value))
       Collections.emptyMap[String, String]()
     }
   }

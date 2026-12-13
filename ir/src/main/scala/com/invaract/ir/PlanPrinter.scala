@@ -44,10 +44,10 @@ object PlanPrinter {
     }
 
     /** A whole expression: the context its literals are shown in. */
-    private def renderExpr(expr: Expr): String = renderPart(expr, expr)
+    private def renderExpr(expr: Expr): String = renderIn(expr)(expr)
 
     /** An output column: its expression, in the context of the column's name. */
-    private def renderColumn(column: NamedExpr): String = s"${column.name} = ${renderPart(column.expr, Alias(column.name, column.expr))}"
+    private def renderColumn(column: NamedExpr): String = s"${column.name} = ${renderIn(Alias(column.name, column.expr))(column.expr)}"
 
     /** The lines directly nested under a node: for `Project`/`Aggregate`/
       * `Window`, its input plan followed by its declared output columns
@@ -87,33 +87,37 @@ object PlanPrinter {
         }
       }
 
-    private def renderPart(expr: Expr, whole: Expr): String = expr match {
-      case ColumnReference(ref) => ref.toString
-      case l: Literal           => literal(l, whole)
-      case Alias(name, inner)   => s"${renderPart(inner, whole)} AS $name"
-      case Cast(inner, targetType) => s"CAST(${renderPart(inner, whole)} AS $targetType)"
-      case Arithmetic(op, List(single))     => s"$op(${renderPart(single, whole)})"
-      case Arithmetic(op, List(left, right)) => s"(${renderPart(left, whole)} $op ${renderPart(right, whole)})"
-      case Arithmetic(op, args)              => s"$op(${args.map(renderPart(_, whole)).mkString(", ")})"
-      case Comparison(op, left, right) => s"${renderPart(left, whole)} $op ${renderPart(right, whole)}"
-      case BooleanExpr(op, List(single)) => s"$op ${renderPart(single, whole)}"
-      case BooleanExpr(op, List(left, right)) => s"${renderPart(left, whole)} $op ${renderPart(right, whole)}"
-      case BooleanExpr(op, args) => s"$op(${args.map(renderPart(_, whole)).mkString(", ")})"
-      case Conditional(branches, elseValue) =>
-        val when = branches.map { case (c, v) => s"WHEN ${renderPart(c, whole)} THEN ${renderPart(v, whole)}" }.mkString(" ")
-        val otherwise = elseValue.map(e => s" ELSE ${renderPart(e, whole)}").getOrElse("")
-        s"CASE $when$otherwise END"
-      case Function(name, args) =>
-        s"$name(${args.map(renderPart(_, whole)).mkString(", ")})"
-      case UDF(name, args, _, _) =>
-        s"UDF[${name.getOrElse("?")}](${args.map(renderPart(_, whole)).mkString(", ")})"
-      case AggregateCall(function, arg, distinct) =>
-        val d = if (distinct) "DISTINCT " else ""
-        s"$function($d${renderPart(arg, whole)})"
-      case UnknownExpression(description, _, _) => s"<unknown: $description>"
-      case StructField(struct, fieldName) => s"${renderPart(struct, whole)}.$fieldName"
-      case StructConstruct(fields) =>
-        s"STRUCT(${fields.map { case (name, value) => s"$name: ${renderPart(value, whole)}" }.mkString(", ")})"
+    /** `expr`, each literal in it shown in the context of `whole`. */
+    private def renderIn(whole: Expr)(expr: Expr): String = {
+      def go(e: Expr): String = e match {
+        case ColumnReference(ref) => ref.toString
+        case l: Literal           => literal(l, whole)
+        case Alias(name, inner)   => s"${go(inner)} AS $name"
+        case Cast(inner, targetType) => s"CAST(${go(inner)} AS $targetType)"
+        case Arithmetic(op, List(single))     => s"$op(${go(single)})"
+        case Arithmetic(op, List(left, right)) => s"(${go(left)} $op ${go(right)})"
+        case Arithmetic(op, args)              => s"$op(${args.map(go).mkString(", ")})"
+        case Comparison(op, left, right) => s"${go(left)} $op ${go(right)}"
+        case BooleanExpr(op, List(single)) => s"$op ${go(single)}"
+        case BooleanExpr(op, List(left, right)) => s"${go(left)} $op ${go(right)}"
+        case BooleanExpr(op, args) => s"$op(${args.map(go).mkString(", ")})"
+        case Conditional(branches, elseValue) =>
+          val when = branches.map { case (c, v) => s"WHEN ${go(c)} THEN ${go(v)}" }.mkString(" ")
+          val otherwise = elseValue.map(e => s" ELSE ${go(e)}").getOrElse("")
+          s"CASE $when$otherwise END"
+        case Function(name, args) =>
+          s"$name(${args.map(go).mkString(", ")})"
+        case UDF(name, args, _, _) =>
+          s"UDF[${name.getOrElse("?")}](${args.map(go).mkString(", ")})"
+        case AggregateCall(function, arg, distinct) =>
+          val d = if (distinct) "DISTINCT " else ""
+          s"$function($d${go(arg)})"
+        case UnknownExpression(description, _, _) => s"<unknown: $description>"
+        case StructField(struct, fieldName) => s"${go(struct)}.$fieldName"
+        case StructConstruct(fields) =>
+          s"STRUCT(${fields.map { case (name, value) => s"$name: ${go(value)}" }.mkString(", ")})"
+      }
+      go(expr)
     }
 
     private def label(plan: Plan): String = plan match {

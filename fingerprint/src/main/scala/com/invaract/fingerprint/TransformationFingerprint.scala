@@ -237,7 +237,7 @@ object TransformationFingerprinter {
       val exprNode = resolvedExprOpt.map(canon.expr).getOrElse(CTag("NoExpression"))
       val lineageNode = Canonicalizer.canonicalizeLineage(columnLineage, substitution)
 
-      val classifiedColumn = classified.lowercaseOutputs(name.toLowerCase(java.util.Locale.ROOT))
+      val classifiedColumn = classified.classifiedOutput(name)
       val exprFingerprint = kept(s"output/$name/expression", exprNode, canon.digests, classifiedColumn)
       val lineageFingerprint = kept(s"output/$name/lineage", lineageNode, canon.digests, classifiedColumn)
       val combinedNode = CTag("Combined", List(exprNode, lineageNode))

@@ -31,46 +31,41 @@ private[sparkadapter] object PinnedSettings {
 
   val EnvVar = "INVARACT_PINNED_CONF"
 
-  /** The pinned settings `env` names: none when the variable is unset or empty. A file that cannot be read, or that pins
-    * a key Invaract does not read (a typo would otherwise pin nothing), stops the job: pins a platform relies on must
-    * never be silently missing.
+  /** The pinned settings `env` names: `None` when the variable is unset or empty, so no file is in force. A file that
+    * cannot be read, or that pins a key Invaract does not read (a typo would otherwise pin nothing), stops the job: pins a
+    * platform relies on must never be silently missing.
     */
-  def load(env: Map[String, String]): Map[String, String] = env.get(EnvVar).map(_.trim).filter(_.nonEmpty) match {
-    case None => Map.empty
-    case Some(path) =>
-      val properties = new Properties()
-      try {
-        val in = Files.newInputStream(Paths.get(path))
-        try properties.load(in)
-        finally in.close()
-      } catch {
-        case NonFatal(e) => throw new IllegalStateException(s"Invaract: $EnvVar names '$path', which cannot be read: $e", e)
-      }
-      val pins = properties.stringPropertyNames.asScala.toList.map(key => key -> properties.getProperty(key).trim).toMap
-      pins.keys.toList.sorted.find(!_.startsWith(SparkConfigSource.Prefix)).foreach { key =>
-        throw new IllegalArgumentException(
-          s"Invaract: '$path' (named by $EnvVar) pins '$key', which is not an Invaract setting: every key starts with ${SparkConfigSource.Prefix}"
-        )
-      }
-      val unknown = SparkSettingNames.unknown(pins)
-      if (unknown.nonEmpty) throw new IllegalArgumentException(s"Invaract: in '$path' (named by $EnvVar):\n" + SparkSettingNames.describe(unknown))
-      pins
+  def load(env: Map[String, String]): Option[Map[String, String]] = env.get(EnvVar).map(_.trim).filter(_.nonEmpty).map { path =>
+    val properties = new Properties()
+    try {
+      val in = Files.newInputStream(Paths.get(path))
+      try properties.load(in)
+      finally in.close()
+    } catch {
+      case NonFatal(e) => throw new IllegalStateException(s"Invaract: $EnvVar names '$path', which cannot be read: $e", e)
+    }
+    val pins = properties.stringPropertyNames.asScala.toList.map(key => key -> properties.getProperty(key).trim).toMap
+    pins.keys.toList.sorted.find(!_.startsWith(SparkConfigSource.Prefix)).foreach { key =>
+      throw new IllegalArgumentException(
+        s"Invaract: '$path' (named by $EnvVar) pins '$key', which is not an Invaract setting: every key starts with ${SparkConfigSource.Prefix}"
+      )
+    }
+    val unknown = SparkSettingNames.unknown(pins)
+    if (unknown.nonEmpty) throw new IllegalArgumentException(s"Invaract: in '$path' (named by $EnvVar):\n" + SparkSettingNames.describe(unknown))
+    pins
   }
 
-  private lazy val fromEnvironment: Map[String, String] = load(sys.env)
-
-  /** Whether `env` names a pin file. */
-  private[sparkadapter] def named(env: Map[String, String]): Boolean = env.get(EnvVar).exists(_.trim.nonEmpty)
-
-  private lazy val namedByEnvironment: Boolean = named(sys.env)
+  private lazy val fromEnvironment: Option[Map[String, String]] = load(sys.env)
 
   @volatile private var testOverride: Option[Map[String, String]] = None
 
-  /** The pinned settings of this driver. */
-  def current: Map[String, String] = testOverride.getOrElse(fromEnvironment)
+  private def pins: Option[Map[String, String]] = testOverride.orElse(fromEnvironment)
 
   /** Whether a pin file is in force: then its settings are the only ones Invaract reads. */
-  def inForce: Boolean = testOverride.isDefined || namedByEnvironment
+  def inForce: Boolean = pins.isDefined
+
+  /** The pinned settings of this driver: none when no file is in force. */
+  def current: Map[String, String] = pins.getOrElse(Map.empty)
 
   def get(key: String): Option[String] = current.get(key)
 

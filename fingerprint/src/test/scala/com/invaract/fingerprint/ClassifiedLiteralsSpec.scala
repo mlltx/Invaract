@@ -204,5 +204,11 @@ class ClassifiedLiteralsSpec extends AnyFunSuite {
       Comparison(">", ColumnReference(ColumnRef("qty", None)), int(5))))
     assert(shown(manifest(plan, new SensitiveColumns(classified("dob"), Set.empty))) == Set("5", "77"))
   }
-}
 
+  test("classifiedOutput: an output the contract classifies, by name without regard to case; no other") {
+    val sensitive = new SensitiveColumns(_ => false, Set("Email"))
+    assert(sensitive.classifiedOutput("email") && sensitive.classifiedOutput("EMAIL") && sensitive.classifiedOutput("Email"))
+    assert(!sensitive.classifiedOutput("emails") && !sensitive.classifiedOutput(""))
+    assert(!SensitiveColumns.None.classifiedOutput("email"))
+  }
+}

@@ -3,7 +3,7 @@
 
 package com.invaract.sparkadapter
 
-import com.invaract.verification.AttachSetup
+import com.invaract.verification.{AttachSetup, UnverifiedRelease, VerifiedReleases}
 import org.apache.spark.sql.SparkSession
 import org.slf4j.LoggerFactory
 
@@ -93,16 +93,12 @@ private[sparkadapter] object VersionCompatibilityGuard {
   private[sparkadapter] def splitCommaSeparated(raw: String): List[String] =
     raw.split(",").map(_.trim).filter(_.nonEmpty).toList
 
-  /** A release Invaract's CI has not verified: `component` (Spark, Delta Lake, Iceberg) at `detected`, and the releases
-    * that are verified. */
-  private[sparkadapter] final case class Unverified(component: String, detected: String, verified: Set[String]) {
-    def describe: String = s"$component $detected (verified: ${verified.toList.sorted.mkString(", ")})"
-    def warning: String =
-      s"Invaract is running against $component $detected, which is not in this project's verified-version " +
-        s"list (verified: ${verified.toList.sorted.mkString(", ")}). This is advisory only - verification will " +
-        s"continue normally - but $component $detected's compatibility with Invaract has not been checked by " +
-        s"this project's own CI. See $docsUrl for the current verified-version list."
-  }
+  /** The warning `check` logs for a release Invaract's CI has not verified. */
+  private[sparkadapter] def warningOf(u: UnverifiedRelease): String =
+    s"Invaract is running against ${u.component} ${u.detected}, which is not in this project's verified-version " +
+      s"list (verified: ${u.verifiedList}). This is advisory only - verification will " +
+      s"continue normally - but ${u.component} ${u.detected}'s compatibility with Invaract has not been checked by " +
+      s"this project's own CI. See $docsUrl for the current verified-version list."
 
   /** Logs a warning for each release `session` runs that Invaract's CI has not verified, and returns them.
     *
@@ -114,8 +110,8 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * produces an empty verified set, not an exception, so this degrades to
     * "compare against an empty list" (no warning) - not a crash.
     */
-  private[sparkadapter] def check(session: SparkSession): List[Unverified] = {
-    val found = Try(session.sparkContext.version).toOption.flatMap(unverified("Spark", _, verifiedVersions("spark.verified"))).toList ++
+  private[sparkadapter] def check(session: SparkSession): List[UnverifiedRelease] = {
+    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions("spark.verified"))).toList ++
       libraryFinding(
         "org.apache.spark.sql.delta.DeltaLog",
         klass => Option(klass.getPackage.getImplementationVersion),
@@ -128,7 +124,7 @@ private[sparkadapter] object VersionCompatibilityGuard {
         "Iceberg",
         verifiedVersions("iceberg.verified")
       )
-    found.foreach(u => logger.warn(u.warning))
+    found.foreach(u => logger.warn(warningOf(u)))
     found
   }
 
@@ -144,41 +140,20 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * it), then pull a version string out of the `Class` some
     * library-specific way (`detectVersion`; the manifest for Delta, a
     * static method call for Iceberg — see this object's class doc) and
-    * compare it. `className` isn't hardcoded into this method itself,
-    * which is what lets a test exercise "class not on the classpath" (a
+    * compare it (`VerifiedReleases.unverified`: an empty verified list compares nothing). `className` isn't hardcoded
+    * into this method itself, which is what lets a test exercise "class not on the classpath" (a
     * real scenario for any job that doesn't use that library) without
     * needing an actual second build that genuinely excludes Delta or
     * Iceberg — a bogus class name reaches the exact same `Class.forName`
-    * failure a truly-absent library would. Returns the warning `check` logs.
+    * failure a truly-absent library would.
     */
-  private[sparkadapter] def checkReflectiveLibrary(
+  private[sparkadapter] def libraryFinding(
       className: String,
       detectVersion: Class[_] => Option[String],
       component: String,
       verified: Set[String]
-  ): Option[String] =
-    libraryFinding(className, detectVersion, component, verified).map(_.warning)
-
-  private def libraryFinding(
-      className: String,
-      detectVersion: Class[_] => Option[String],
-      component: String,
-      verified: Set[String]
-  ): Option[Unverified] =
+  ): Option[UnverifiedRelease] =
     Try(Class.forName(className)).toOption.flatMap { klass =>
-      Try(detectVersion(klass)).toOption.flatten.flatMap(unverified(component, _, verified))
+      Try(detectVersion(klass)).toOption.flatten.flatMap(VerifiedReleases.unverified(component, _, verified))
     }
-
-  /** The pure decision behind `check`, exposed directly for tests:
-    * `None` (not just "no warning" but no comparison attempted at all) when
-    * `verified` is empty — a missing/unreadable properties file must never
-    * manifest as "every version looks unverified," which would make this
-    * check noisy exactly when it's least trustworthy.
-    */
-  private[sparkadapter] def unverified(component: String, detected: String, verified: Set[String]): Option[Unverified] =
-    if (verified.nonEmpty && !verified.contains(detected)) Some(Unverified(component, detected, verified)) else None
-
-  /** The warning `check` logs for `component` at `detected`, if it is unverified. */
-  private[sparkadapter] def unverifiedWarning(component: String, detected: String, verified: Set[String]): Option[String] =
-    unverified(component, detected, verified).map(_.warning)
 }

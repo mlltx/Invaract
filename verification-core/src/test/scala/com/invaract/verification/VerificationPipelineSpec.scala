@@ -567,8 +567,7 @@ class VerificationPipelineSpec extends AnyFunSuite {
     val sensitive = new com.invaract.fingerprint.SensitiveColumns(_.name == "ssn", Set("Secret"))
     val plain = col("id")
     def shown(l: Literal, whole: com.invaract.ir.Expr = plain) = VerificationPipeline.shownLiteral(sensitive)(l, whole)
-    VerificationPipeline.ShownLiteralTypes.foreach(t => assert(shown(Literal(7, t)) == "7", t))
-    assert(VerificationPipeline.ShownLiteralTypes == Set("integer", "long", "short", "byte", "double", "float", "decimal", "boolean"))
+    List("integer", "long", "short", "byte", "double", "float", "decimal", "boolean", "LONG").foreach(t => assert(shown(Literal(7, t)) == "7", t))
     assert(shown(Literal(true, "boolean")) == "true")
     List("string" -> "SSN-123", "date" -> 19000, "timestamp" -> 1700000000000L, "binary" -> "x", "int" -> 5).foreach { case (t, v) =>
       assert(shown(Literal(v, t)) == s"<hidden $t>", t)

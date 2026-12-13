@@ -1090,7 +1090,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     private def limitValueOf(nodeType: String, expr: Expression): Int = expr match {
       case CatalystLiteral(value: Int, _) => value
       case other =>
-        report(nodeType, s"LIMIT expression '$other' is not a plain integer literal; defaulting to 0")
+        report(nodeType, s"LIMIT expression (${other.getClass.getSimpleName}) is not a plain integer literal; defaulting to 0")
         0
     }
 

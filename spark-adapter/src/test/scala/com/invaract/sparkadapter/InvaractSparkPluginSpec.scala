@@ -24,10 +24,10 @@ class InvaractSparkPluginSpec extends AnyFunSuite {
     assert(withInvaract(" a.B ,c.D") == s"a.B,c.D,$ext")
   }
 
-  private def applied(conf: Map[String, String], pins: Map[String, String] = Map.empty): (Map[String, String], List[String]) = {
+  private def applied(conf: Map[String, String]): (Map[String, String], List[String]) = {
     val live = mutable.Map(conf.toSeq: _*)
     val sets = mutable.ListBuffer.empty[String]
-    attach(live.get, (k, v) => { sets += k; live(k) = v }, pins)
+    attach(live.get, (k, v) => { sets += k; live(k) = v })
     (live.toMap, sets.toList)
   }
 
@@ -37,11 +37,9 @@ class InvaractSparkPluginSpec extends AnyFunSuite {
     assert(applied(Map(ExtensionsConfKey -> s"a.B, $ext")) == (Map(ExtensionsConfKey -> s"a.B, $ext"), Nil))
   }
 
-  test("attach: puts back a pinned setting the job changed, sets one it left out, and touches one that already matches not at all") {
-    val pins = Map("spark.invaract.dryRun" -> "false", "spark.invaract.contract" -> "/c.yaml", "spark.invaract.orgPolicy" -> "/p.yaml")
-    val (conf, sets) = applied(Map(ExtensionsConfKey -> ext, "spark.invaract.dryRun" -> "true", "spark.invaract.orgPolicy" -> "/p.yaml"), pins)
-    assert(conf == Map(ExtensionsConfKey -> ext) ++ pins)
-    assert(sets == List("spark.invaract.contract", "spark.invaract.dryRun"))
+  test("attach: touches nothing but the extension list, Invaract settings included (pins are read where they are used)") {
+    val conf = Map(ExtensionsConfKey -> ext, "spark.invaract.dryRun" -> "true")
+    assert(applied(conf) == (conf, Nil))
   }
 
   test("the plugin has a driver half and no executor half") {

@@ -86,11 +86,9 @@ promise:
 
 </Steps>
 
-Invaract then reads its settings from the file alone. The plugin also writes the pinned
-values back into the application's configuration, with a warning naming each setting the job
-had changed. When the job's session holds an Invaract setting the file does not hold with
-the same value, Invaract ignores it and says so once, naming the settings and never their
-values:
+Invaract then reads its settings from the file alone. When the job's session holds an
+Invaract setting the file does not hold with the same value, Invaract ignores it and says so
+once, naming the settings and never their values:
 
 ```
 Invaract: INVARACT_PINNED_CONF is in force, so Invaract reads its settings from that file alone and ignores spark.invaract.dryRun, spark.invaract.notifyConfig, set by the job's configuration. Add a setting to the file to use it.

@@ -305,9 +305,10 @@ object ColumnPropertyState {
 /** The `ir.Literal.literalType` names `PredicateFacts`/`PropertyAnalysis`
   * both treat as numeric, and the shared conversion to `BigDecimal` for
   * range arithmetic — kept in one place so the two modules can't drift
-  * into disagreeing about which types are numeric.
+  * into disagreeing about which types are numeric (verification-core's
+  * refusal messages show these values too).
   */
-private[ir] object NumericLiterals {
+private[invaract] object NumericLiterals {
   val Types: Set[String] = Set("integer", "long", "short", "byte", "double", "float", "decimal")
 
   def isNumeric(literalType: String): Boolean = Types.contains(literalType.toLowerCase)
