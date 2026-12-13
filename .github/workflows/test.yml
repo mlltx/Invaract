@@ -1580,8 +1580,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # Each leg resolves its own Beam release's dependency tree, which the `test` matrix's shared cache does not hold:
+      # it keeps a cache of its own, or every run fetches that tree from Maven Central, which rate-limits a pull
+      # request's runners (HTTP 429) for longer than sbt-retry waits.
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
+        with:
+          save-cache: 'true'
+          cache-scope: beam${{ matrix.beam-version }}
 
       - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
         uses: ./.github/actions/publish-engine-modules
