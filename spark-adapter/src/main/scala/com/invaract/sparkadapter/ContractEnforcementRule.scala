@@ -94,10 +94,15 @@ object ContractEnforcementRule {
         case None              => withoutSink(contract, options)(session)
       }
 
+  /** What every enforcing entry point checks of a session before its first plan: the setting names, and the releases it runs. */
+  private def beforeEnforcing(session: SparkSession): Unit = {
+    SparkSettingNames.check(session, enforcing = true)
+    VersionCompatibilityGuard.checkBeforeEnforcing(session)
+  }
+
   private def withoutSink(contract: Contract, options: VerificationOptions): SparkSession => LogicalPlan => Unit =
     session => {
-      SparkSettingNames.check(session, enforcing = true)
-      VersionCompatibilityGuard.check(session)
+      beforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
@@ -130,8 +135,7 @@ object ContractEnforcementRule {
 
   private def withSink(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
     session => {
-      SparkSettingNames.check(session, enforcing = true)
-      VersionCompatibilityGuard.check(session)
+      beforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val applicationId = Some(session.sparkContext.applicationId)

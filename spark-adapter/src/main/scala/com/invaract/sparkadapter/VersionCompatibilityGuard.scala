@@ -3,12 +3,13 @@
 
 package com.invaract.sparkadapter
 
+import com.invaract.verification.{AttachSetup, UnverifiedRelease, VerifiedReleases}
 import org.apache.spark.sql.SparkSession
 import org.slf4j.LoggerFactory
 
 import scala.util.Try
 
-/** Warns — never blocks — when `ContractEnforcementRule` is installed into a
+/** Warns when `ContractEnforcementRule` is installed into a
   * `SparkSession` running a Spark, Delta, or Iceberg version this project has
   * no real CI evidence for. Called once per `SparkSession` construction from
   * each of `ContractEnforcementRule`'s entry points' outer closures (Spark
@@ -92,7 +93,16 @@ private[sparkadapter] object VersionCompatibilityGuard {
   private[sparkadapter] def splitCommaSeparated(raw: String): List[String] =
     raw.split(",").map(_.trim).filter(_.nonEmpty).toList
 
-  /** Never throws: every step here is either a pure string comparison
+  /** The warning `check` logs for a release Invaract's CI has not verified. */
+  private[sparkadapter] def warningOf(u: UnverifiedRelease): String =
+    s"Invaract is running against ${u.component} ${u.detected}, which is not in this project's verified-version " +
+      s"list (verified: ${u.verifiedList}). This is advisory only - verification will " +
+      s"continue normally - but ${u.component} ${u.detected}'s compatibility with Invaract has not been checked by " +
+      s"this project's own CI. See $docsUrl for the current verified-version list."
+
+  /** Logs a warning for each release `session` runs that Invaract's CI has not verified, and returns them.
+    *
+    * Never throws: every step here is either a pure string comparison
     * against a `Try`-loaded properties file, or a `Try`-wrapped reflective
     * lookup, matching every other reflective probe in this module (see
     * `SparkAdapterListener.deltaVersionOf`'s class doc for the same
@@ -100,26 +110,28 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * produces an empty verified set, not an exception, so this degrades to
     * "compare against an empty list" (no warning) - not a crash.
     */
-  private[sparkadapter] def check(session: SparkSession): Unit = {
-    checkSpark(session)
-    checkReflectiveLibrary(
-      "org.apache.spark.sql.delta.DeltaLog",
-      klass => Option(klass.getPackage.getImplementationVersion),
-      "Delta Lake",
-      verifiedVersions("delta.verified")
-    )
-    checkReflectiveLibrary(
-      "org.apache.iceberg.IcebergBuild",
-      klass => Try(klass.getMethod("version").invoke(null).asInstanceOf[String]).toOption,
-      "Iceberg",
-      verifiedVersions("iceberg.verified")
-    )
+  private[sparkadapter] def check(session: SparkSession): List[UnverifiedRelease] = {
+    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions("spark.verified"))).toList ++
+      libraryFinding(
+        "org.apache.spark.sql.delta.DeltaLog",
+        klass => Option(klass.getPackage.getImplementationVersion),
+        "Delta Lake",
+        verifiedVersions("delta.verified")
+      ) ++
+      libraryFinding(
+        "org.apache.iceberg.IcebergBuild",
+        klass => Try(klass.getMethod("version").invoke(null).asInstanceOf[String]).toOption,
+        "Iceberg",
+        verifiedVersions("iceberg.verified")
+      )
+    found.foreach(u => logger.warn(warningOf(u)))
+    found
   }
 
-  private def checkSpark(session: SparkSession): Unit =
-    Try(session.sparkContext.version).toOption.foreach { detected =>
-      warnIfUnverified("Spark", detected, verifiedVersions("spark.verified"))
-    }
+  /** `check`, then, before enforcing, the refusal `requireVerifiedVersions` asks for when a release is unverified
+    * (`AttachSetup.requireVerifiedVersions`). */
+  private[sparkadapter] def checkBeforeEnforcing(session: SparkSession): Unit =
+    AttachSetup.requireVerifiedVersions(SparkConfigSource(session), check(session).map(_.describe))
 
   /** Shared by both Delta's and Iceberg's checks — and exposed directly for
     * tests — since both are exactly the same shape: look up a marker class
@@ -128,51 +140,20 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * it), then pull a version string out of the `Class` some
     * library-specific way (`detectVersion`; the manifest for Delta, a
     * static method call for Iceberg — see this object's class doc) and
-    * compare it. `className` isn't hardcoded into this method itself,
-    * which is what lets a test exercise "class not on the classpath" (a
+    * compare it (`VerifiedReleases.unverified`: an empty verified list compares nothing). `className` isn't hardcoded
+    * into this method itself, which is what lets a test exercise "class not on the classpath" (a
     * real scenario for any job that doesn't use that library) without
     * needing an actual second build that genuinely excludes Delta or
     * Iceberg — a bogus class name reaches the exact same `Class.forName`
     * failure a truly-absent library would.
     */
-  private[sparkadapter] def checkReflectiveLibrary(
+  private[sparkadapter] def libraryFinding(
       className: String,
       detectVersion: Class[_] => Option[String],
       component: String,
       verified: Set[String]
-  ): Option[String] =
+  ): Option[UnverifiedRelease] =
     Try(Class.forName(className)).toOption.flatMap { klass =>
-      Try(detectVersion(klass)).toOption.flatten.flatMap { detected =>
-        val warning = unverifiedWarning(component, detected, verified)
-        warning.foreach(logger.warn(_))
-        warning
-      }
+      Try(detectVersion(klass)).toOption.flatten.flatMap(VerifiedReleases.unverified(component, _, verified))
     }
-
-  private def warnIfUnverified(component: String, detected: String, verified: Set[String]): Unit =
-    unverifiedWarning(component, detected, verified).foreach(logger.warn(_))
-
-  /** The pure decision behind `warnIfUnverified`, split out and exposed
-    * directly for tests (same reasoning as `ContractEnforcementRule.
-    * verifyOrThrow`'s own doc comment: real logic, real assertions, without
-    * needing to capture SLF4J/log4j2 output through a test-only logging
-    * backend just to observe it) — `check`'s only use of this is via the
-    * thin `warnIfUnverified` wrapper above, so a test exercising this
-    * directly is exercising the exact same decision `check` makes, not a
-    * parallel copy of it.
-    *
-    * `None` (not just "no warning" but no comparison attempted at all) when
-    * `verified` is empty — a missing/unreadable properties file must never
-    * manifest as "every version looks unverified," which would make this
-    * check noisy exactly when it's least trustworthy.
-    */
-  private[sparkadapter] def unverifiedWarning(component: String, detected: String, verified: Set[String]): Option[String] =
-    if (verified.nonEmpty && !verified.contains(detected)) {
-      Some(
-        s"Invaract is running against $component $detected, which is not in this project's verified-version " +
-          s"list (verified: ${verified.toList.sorted.mkString(", ")}). This is advisory only - verification will " +
-          s"continue normally - but $component $detected's compatibility with Invaract has not been checked by " +
-          s"this project's own CI. See $docsUrl for the current verified-version list."
-      )
-    } else None
 }

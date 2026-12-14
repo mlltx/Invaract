@@ -417,9 +417,13 @@ the application ends up with; the session built afterwards honours it, from Scal
 PySpark (confirmed with a prototype, then `InvaractSparkPluginJobSpec`). The extension
 injects its rule once per `SparkSessionExtensions`, so being listed twice is harmless.
 `PinnedSettings` fixes the second: the environment variable `INVARACT_PINNED_CONF` names a
-file whose settings `SparkConfigSource` reads before the session's. An environment variable,
-because it is the one input a job's Spark calls cannot overwrite and every scheduler can set
-for the driver; not a JVM system property, which job code can set.
+file whose settings `SparkConfigSource` reads instead of the session's: while it is named, it
+is the only source, so a setting the platform did not pin cannot be set by the job either. An
+environment variable, because it is the one input a job's Spark calls cannot overwrite and
+every scheduler can set for the driver; not a JVM system property, which job code can set. A
+job's own code can replace `spark.plugins` as well, taking the plugin with it: a platform
+attaches it through `spark.plugins.defaultList`, which Spark adds to whatever `spark.plugins`
+the application ends up with.
 
 **Alternative considered:** registering the extension through Spark's
 `META-INF/services` loading of `SparkSessionExtensionsProvider`, which needs no setting at

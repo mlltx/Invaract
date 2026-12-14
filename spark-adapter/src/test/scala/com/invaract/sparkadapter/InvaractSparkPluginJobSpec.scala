@@ -11,11 +11,13 @@ import java.util.concurrent.TimeUnit
 import scala.collection.JavaConverters._
 import scala.io.Source
 
-/** A real job attached by `spark.plugins`, with settings pinned by `INVARACT_PINNED_CONF`, in a JVM of its own (the
-  * environment variable and the plugin both act when the application starts) - H-07. */
+/** A real job attached by `spark.plugins` or `spark.plugins.defaultList`, with settings pinned by `INVARACT_PINNED_CONF`,
+  * in a JVM of its own (the environment variable and the plugin both act when the application starts) - H-07. */
 class InvaractSparkPluginJobSpec extends AnyFunSuite {
 
-  private def runJob(plugins: String): (Int, String, Path) = {
+  /** `plugins`: what the job's own code sets `spark.plugins` to; `defaultList`: what the platform sets
+    * `spark.plugins.defaultList` to, as `spark-submit --conf` would (a system property the job's `SparkConf` reads). */
+  private def runJob(plugins: String, defaultList: Option[String] = None): (Int, String, Path) = {
     val dir = Files.createTempDirectory("invaract-plugin-job")
     val contract = dir.resolve("contract.yaml")
     Files.write(
@@ -36,7 +38,8 @@ class InvaractSparkPluginJobSpec extends AnyFunSuite {
 
     val out = dir.resolve("undeclared")
     val javaBin = s"${System.getProperty("java.home")}/bin/java"
-    val flags = ManagementFactory.getRuntimeMXBean.getInputArguments.asScala.filterNot(_.startsWith("-agent")).toList
+    val flags = ManagementFactory.getRuntimeMXBean.getInputArguments.asScala.filterNot(_.startsWith("-agent")).toList ++
+      defaultList.map(list => s"-Dspark.plugins.defaultList=$list")
     val args = flags ++ List("-cp", System.getProperty("java.class.path"), PinnedAttachJob.getClass.getName.stripSuffix("$"), plugins, out.toString)
     val argFile = dir.resolve("job.args")
     Files.write(argFile, args.map(a => "\"" + a.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").mkString("\n").getBytes("UTF-8"))
@@ -54,6 +57,29 @@ class InvaractSparkPluginJobSpec extends AnyFunSuite {
     assert(log.contains("PinnedAttachJob: REFUSED OUTPUT_LOCATION_MISMATCH"), log)
     assert(log.contains("spark.sql.extensions did not name Invaract"), log)
     assert(!Files.exists(out), "the refused write never landed")
+  }
+
+  test("with a pin file in force, a setting the job sets and the file leaves out is ignored, with a warning naming it") {
+    val (status, log, _) = runJob(classOf[InvaractSparkPlugin].getName)
+    // Read, the job's notifyConfig (a file that does not exist) would have stopped the job before its write was checked.
+    assert(status == 3, log)
+    // dryRun too: the plugin puts the pinned value back in the application's configuration, but the job's builder set its own
+    // on the session, which Invaract now ignores
+    assert(log.contains(SparkSettingNames.ignoredMessage(List("spark.invaract.dryRun", "spark.invaract.notifyConfig"))), log)
+  }
+
+  test("attached by spark.plugins.defaultList, Invaract stays when the job's own code replaces spark.plugins") {
+    val (status, log, out) = runJob("", defaultList = Some(classOf[InvaractSparkPlugin].getName))
+    assert(status == 3, log)
+    assert(log.contains("PinnedAttachJob: REFUSED OUTPUT_LOCATION_MISMATCH"), log)
+    assert(!Files.exists(out), "the refused write never landed")
+  }
+
+  test("attached by spark.plugins alone, Invaract is gone when the job's own code replaces spark.plugins (why a platform uses defaultList)") {
+    val (status, log, out) = runJob("")
+    assert(status == 0, log)
+    assert(log.contains("PinnedAttachJob: WRITTEN"), log)
+    assert(Files.exists(out))
   }
 
   test("a plugin class that cannot be loaded stops the application before any write") {

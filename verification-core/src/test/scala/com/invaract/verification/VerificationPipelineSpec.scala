@@ -563,6 +563,45 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(VerificationPipeline.fingerprintSkipped(on, None).isEmpty)
   }
 
+  test("shownLiteral: NULL, a number or true/false as written; any other value hidden; every value hidden next to a classified column") {
+    val sensitive = new com.invaract.fingerprint.SensitiveColumns(_.name == "ssn", Set("Secret"))
+    val plain = col("id")
+    def shown(l: Literal, whole: com.invaract.ir.Expr = plain) = VerificationPipeline.shownLiteral(sensitive)(l, whole)
+    List("integer", "long", "short", "byte", "double", "float", "decimal", "boolean", "LONG").foreach(t => assert(shown(Literal(7, t)) == "7", t))
+    assert(shown(Literal(true, "boolean")) == "true")
+    List("string" -> "SSN-123", "date" -> 19000, "timestamp" -> 1700000000000L, "binary" -> "x", "int" -> 5).foreach { case (t, v) =>
+      assert(shown(Literal(v, t)) == s"<hidden $t>", t)
+    }
+    assert(shown(Literal(null, "string")) == "NULL", "a null is no value to hide")
+    val nextToSsn = com.invaract.ir.Comparison(">", ColumnReference(ColumnRef("ssn")), Literal(100, "integer"))
+    assert(shown(Literal(100, "integer"), nextToSsn) == "<hidden integer>")
+    assert(shown(Literal(null, "integer"), nextToSsn) == "NULL")
+    assert(shown(Literal(5, "integer"), com.invaract.ir.Alias("SECRET", Literal(5, "integer"))) == "<hidden integer>", "written as a classified output, any case")
+    assert(shown(Literal(5, "integer"), com.invaract.ir.Alias("other", nextToSsn)) == "<hidden integer>", "an output computed from a classified column")
+    assert(shown(Literal(5, "integer"), com.invaract.ir.Alias("other", Literal(5, "integer"))) == "5")
+    assert(shown(Literal(5, "integer"), com.invaract.ir.Comparison("<", ColumnReference(ColumnRef("secret")), Literal(5, "integer"))) == "<hidden integer>",
+      "compared with a column named as a classified output")
+    assert(VerificationPipeline.shownLiteral(com.invaract.fingerprint.SensitiveColumns.None)(Literal(5, "integer"), nextToSsn) == "5", "nothing classified")
+  }
+
+  test("explain: the plan in a refusal hides text and dates, and every value next to a column the contract classifies") {
+    val tagged = contract.copy(inputs = contract.inputs.map(d => d.copy(schema = d.schema.copy(fields =
+      d.schema.fields.map(f => if (f.name == "amount") f.copy(sensitivityTags = Set("financial")) else f)))))
+    val plan = Write(DatasetRef("out/report"), Project(
+      com.invaract.ir.Filter(
+        com.invaract.ir.Filter(Read(DatasetRef(orders)), com.invaract.ir.Comparison(">", col("amount"), Literal(250000, "integer"))),
+        com.invaract.ir.BooleanExpr("AND", List(
+          com.invaract.ir.Comparison(">", col("id"), Literal(5, "long")),
+          com.invaract.ir.Comparison("<>", col("id"), Literal("SSN-123-45-6789", "string"))))),
+      List(NamedExpr("id", col("id")), NamedExpr("total", col("amount")))))
+    val result = VerificationResult.of("pipe@1.0.0", List(Violations.missingInput(contract.inputs.head, nudgeTowardDerivedFrom = false)))
+    val text = VerificationPipeline.explain(tagged, plan, result)
+    assert(!text.contains("SSN-123-45-6789") && !text.contains("250000"), text)
+    assert(text.contains(s"Filter(in/orders.amount > <hidden integer>)"), text)
+    assert(text.contains(s"Filter(in/orders.id > 5 AND in/orders.id <> <hidden string>)"), text)
+    assert(VerificationPipeline.explain(contract, plan, result).contains("Filter(in/orders.amount > 250000)"), "nothing classified, a number is shown")
+  }
+
   test("explain: a fingerprint with no per-output entries prints only the overall hash") {
     val noOutputs = com.invaract.fingerprint.TransformationFingerprinter.fingerprint(Write(DatasetRef("out/report"), Read(DatasetRef(orders))), None)
     val result = VerificationResult.of("pipe@1.0.0", List(Violations.missingInput(contract.inputs.head, nudgeTowardDerivedFrom = false)), fingerprints = Some(noOutputs))

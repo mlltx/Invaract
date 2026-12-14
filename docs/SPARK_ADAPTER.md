@@ -2487,7 +2487,12 @@ real `FileNotificationSink`.
 ### Attaching with `spark.plugins`, and pinned settings
 
 `InvaractSparkPlugin` (a `SparkPlugin` with a driver half only) is the recommended way to
-attach: `--conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin`. Its
+attach: `--conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin`, or, for a
+platform attaching it to jobs it does not own, `--conf spark.plugins.defaultList=...`. A job's
+own builder can replace `spark.plugins` (GPU jobs set it for RAPIDS), taking Invaract with it;
+Spark 3.5 prepends the administrator's `spark.plugins.defaultList` to whatever
+`spark.plugins` the application ends up with, so a plugin there survives (both shown by
+`InvaractSparkPluginJobSpec`, and by a real PySpark job). Its
 `DriverPlugin.init` runs before any session exists and adds this extension to the
 application's `spark.sql.extensions` when it is missing (`InvaractSparkPlugin.withInvaract`),
 with a `WARN`. That closes three ways the extension alone could be missing unnoticed: a
@@ -2498,17 +2503,25 @@ fails an application whose plugin it cannot load), and a job whose own builder s
 in both places, checks each write once.
 
 `PinnedSettings` reads the `.properties` file the driver's environment variable
-`INVARACT_PINNED_CONF` names. `SparkConfigSource` looks every key up there before the
-session's conf, so a pinned setting cannot be changed by the job's `builder.config`,
-`spark.conf.set` or `--conf`. The plugin also writes pinned values back into the live
-`SparkConf`, warning with the key (never the value) for each one the job had changed. A file
+`INVARACT_PINNED_CONF` names. While one is named (`PinnedSettings.inForce`) it is the only
+source `SparkConfigSource` reads: a setting it leaves out is unset, whatever the session's conf
+says, so neither the job's `builder.config`, `spark.conf.set` or `--conf`, nor a setting the
+platform forgot to pin (`registryUrl`, `registryClientClass`, `locationMap`, `notifyConfig`,
+...), can loosen the check. Pinning only some keys and reading the rest from the session, as
+this first did, left every unpinned key to the job. `SparkSettingNames.check` warns once per
+session, naming the keys (never the values) of the session's own settings it ignores
+(`PinnedSettings.ignored`). The plugin reads the pins when the application starts (it no
+longer copies them into the `SparkConf`, which nothing reads Invaract's settings from while a
+file is in force), so a file
 that cannot be read, or that names a key Invaract does not read (`SparkSettingNames`), stops
 the job. The two prefix families dry-run reporting reads with `session.conf.getAll`
 (`spark.invaract.job.metadata.*`, `spark.invaract.contract.metadata.*`) are not pinned. This
 promises that Invaract is not missing or loosened *by accident or by configuration*; a job's
 code runs with the driver's permissions, so no in-process check can stop code written to
 defeat it. `InvaractSparkPluginJobSpec` runs a real job in its own JVM that sets its own
-extensions and `dryRun=true`, and is still enforced.
+extensions, `dryRun=true` and a `notifyConfig` naming no file, and is still enforced, with the
+two settings ignored; attached through `spark.plugins.defaultList`, it is enforced too when its
+own code empties `spark.plugins`, and attached through `spark.plugins` alone it is not.
 
 ### File settings from any Hadoop file system
 

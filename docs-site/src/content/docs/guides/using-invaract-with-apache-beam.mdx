@@ -31,6 +31,8 @@ The job must build its options from its command line the way any Beam job does
 (`PipelineOptionsFactory.fromArgs(args)`) and must **not** choose its own runner in code.
 Beam is a `provided` dependency of the adapter: the job brings its own Beam. The adapter is
 tested with Beam {/* generate-version-docs:BEGIN beam.list */}2.60.0, 2.65.0, 2.70.0 and 2.77.0{/* generate-version-docs:END */}.
+A job built with another Beam release is still checked, with a warning naming the release;
+with `--invaractRequireVerifiedVersions=true` it is refused instead.
 
 Add the `invaract-beam-adapter` jar to the job's classpath, then name the runner and the
 contract:
@@ -47,7 +49,8 @@ hands it to the real runner. By default that is the `DirectRunner`; name another
 `--invaractDelegate=FlinkRunner --flinkMaster=...` (`--runner=com.invaract.beamadapter.InvaractRunner`
 works too, if you prefer the full class name). The settings (`--invaractContract`, `--invaractLocationMap`,
 `--invaractNotifyConfig`, `--invaractOrgPolicy`, `--invaractRejectUndeclaredInputs`, `--invaractTrustedSteps`,
-`--invaractRegistryUrl`, `--invaractJobId`, `--invaractJobAttributes`, `--invaractContractMetadata`, ...) are Beam options like any other, found by Beam without any code
+`--invaractRegistryUrl`, `--invaractJobId`, `--invaractJobAttributes`, `--invaractContractMetadata`,
+`--invaractRequireVerifiedVersions`, ...) are Beam options like any other, found by Beam without any code
 in the job.
 
 ## A pipeline that keeps to its contract

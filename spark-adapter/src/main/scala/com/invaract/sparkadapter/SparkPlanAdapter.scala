@@ -1070,9 +1070,11 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       )
     }
 
-    /** A plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. */
+    /** A plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. It is
+      * described by its kind and how many columns it gives, never by Spark's own rendering of it, which can quote the
+      * values the job works with (a literal, a script's command line): the description reaches refusals and events. */
     private def opaque(other: LogicalPlan): ir.Plan = {
-      val description = s"${other.getClass.getSimpleName}: ${safeSimpleString(other)}"
+      val description = s"${other.getClass.getSimpleName} (${scala.util.Try(other.output.size).getOrElse(0)} column(s))"
       report(other.getClass.getSimpleName, "No translation for this plan node; using an opaque placeholder")
       ir.UnknownPlan(description, other.getClass.getSimpleName, other.children.map(translatePlan).toList)
     }
@@ -1088,12 +1090,9 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
     private def limitValueOf(nodeType: String, expr: Expression): Int = expr match {
       case CatalystLiteral(value: Int, _) => value
       case other =>
-        report(nodeType, s"LIMIT expression '$other' is not a plain integer literal; defaulting to 0")
+        report(nodeType, s"LIMIT expression (${other.getClass.getSimpleName}) is not a plain integer literal; defaulting to 0")
         0
     }
-
-    private def safeSimpleString(plan: LogicalPlan): String =
-      scala.util.Try(plan.simpleString(80)).getOrElse(plan.getClass.getName)
 
     // ---- Expression translation ----------------------------------------
 

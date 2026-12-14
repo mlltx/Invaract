@@ -70,6 +70,7 @@ In dry-run mode the same message is a warning and the job carries on.
 | Fingerprint signing key | `spark.invaract.fingerprintSigningKeyEnv` | `--invaractFingerprintSigningKeyEnv` | `--invaract_fingerprint_signing_key_env` | `INVARACT_FINGERPRINT_SIGNING_KEY_ENV` | Name of the environment variable holding a PEM private key (EC, RSA or Ed25519) that every published fingerprint is signed with, so `./dev/fingerprint-diff --verify` can show it wasn't changed afterwards. The name, never the key. An unset variable or a value that isn't a private key stops the job (dry run: a warning, events unsigned). | [Sign your fingerprints](/concepts/fingerprint-security/#sign-your-fingerprints) |
 | Trusted steps | — | `--invaractTrustedSteps` | `--invaract_trusted_steps` | — | Comma-separated names of steps that end the pipeline without writing governed data, such as a metrics step. `*` matches any run of characters. Such a step is let through instead of refused. | [Beam Java](/guides/using-invaract-with-apache-beam/) |
 | Fail on missing output | `spark.invaract.failOnMissingOutput` | — | — | — | `true`: a job that ends without writing an output its contract declares exits with a failure status. | [Install on Spark](/guides/installing-the-enforcement-rule/#every-declared-output-must-be-written) |
+| Require verified versions | `spark.invaract.requireVerifiedVersions` | `--invaractRequireVerifiedVersions` | `--invaract_require_verified_versions` | — | `true`: refuse to enforce on a Spark, Delta Lake, Iceberg or Beam release Invaract's CI has not verified, rather than warn. Dry-run mode still only warns. A Python pipeline's Beam release isn't known to the checker, so on Beam Python it has no effect (a warning says so). | [Spark Version Support](/reference/spark-version-support/) |
 
 On Beam, static data quality and role consistency are not supported yet. If you turn one on,
 the pipeline is refused before it runs; it is never run with the check silently skipped.
@@ -115,8 +116,9 @@ These control the Beam wrapper runner itself, not what Invaract checks.
 
 A job's own code can set any Spark setting, including `spark.invaract.*` ones: a
 `SparkSession.builder.config(...)` in the job replaces what `spark-submit --conf` gave. A
-platform that must stop a job loosening Invaract's settings pins them: the environment variable
-`INVARACT_PINNED_CONF` of the driver names a `.properties` file of settings, spelt as above.
+platform that must stop a job loosening Invaract's settings gives them in a file instead: the
+environment variable `INVARACT_PINNED_CONF` of the driver names a `.properties` file of
+settings, spelt as above.
 
 ```properties
 spark.invaract.contract=/contracts/orders.yaml
@@ -124,10 +126,13 @@ spark.invaract.dryRun=false
 spark.invaract.orgPolicy=/policies/org.yaml
 ```
 
-Invaract reads a pinned setting from that file whatever the job's Spark configuration says,
-including a `spark.conf.set(...)` made while it runs. A file that cannot be read, or that
-names a setting not on this page, stops the job. `spark.invaract.job.metadata.*` and
-`spark.invaract.contract.metadata.*` cannot be pinned. See
+While that variable names a file, the file is the only place Invaract reads its settings
+from: a setting the file leaves out is unset, whatever the job's Spark configuration or
+`spark-submit --conf` say, including a `spark.conf.set(...)` made while it runs. Invaract
+logs a warning naming each setting of the job's it ignores (never their values). A file that
+cannot be read, or that names a setting not on this page, stops the job.
+`spark.invaract.job.metadata.*` and `spark.invaract.contract.metadata.*` cannot be pinned:
+they are read from the job's configuration either way. See
 [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/) for how to set the
 variable on each scheduler, and what pinning does and does not promise.
 

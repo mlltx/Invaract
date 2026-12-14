@@ -312,4 +312,68 @@ class PlanPrinterSpec extends AnyFunSuite {
     assert(PlanPrinter.render(e).contains("Expand(2 projections AS tags, gid)"))
     assert(PlanPrinter.render(e).contains("Read(orders)"), "the input is drawn beneath")
   }
+
+  test("render with a literal function: each literal is shown as it says, given the whole expression it sits in") {
+    val a = ColumnReference(ColumnRef("a"))
+    def lit(v: Any) = Literal(v, "string")
+    val filter = Comparison("=", a, lit("f"))
+    val join = Comparison("=", a, lit("j"))
+    val projected = Function("concat", List(a, lit("p")))
+    val group = Arithmetic("+", List(a, lit("g")))
+    val aggregated = AggregateCall("MAX", Conditional(List((Comparison(">", a, lit("w")), lit("t"))), Some(lit("e"))))
+    val partition = Function("lower", List(lit("wp")))
+    val order = Function("upper", List(lit("wo")))
+    val windowed = Function("rank", List(lit("wc")))
+    val sorted = Function("abs", List(lit("s")))
+    val generator = Function("explode", List(lit("x")))
+    val plan = Write(
+      DatasetRef("out"),
+      Generate(
+        Sort(
+          Window(
+            Aggregate(
+              Project(Join(Filter(Read(DatasetRef("in")), filter), Read(DatasetRef("other")), JoinType.Inner, Some(join)), List(NamedExpr("pc", projected))),
+              List(group),
+              List(NamedExpr("ac", aggregated))
+            ),
+            List(NamedExpr("wc", windowed)),
+            List(partition),
+            List(SortOrder(order))
+          ),
+          List(SortOrder(sorted))
+        ),
+        generator,
+        List("item")
+      )
+    )
+    val seen = scala.collection.mutable.ListBuffer.empty[(Any, Expr)]
+    val rendered = PlanPrinter.render(plan, (l: Literal, whole: Expr) => { seen += (l.value -> whole); s"<${l.value}>" })
+    assert(
+      seen.toMap == Map(
+        "f" -> filter,
+        "j" -> join,
+        "p" -> Alias("pc", projected),
+        "g" -> group,
+        "w" -> Alias("ac", aggregated),
+        "t" -> Alias("ac", aggregated),
+        "e" -> Alias("ac", aggregated),
+        "wc" -> Alias("wc", windowed),
+        "wp" -> partition,
+        "wo" -> order,
+        "s" -> sorted,
+        "x" -> generator
+      )
+    )
+    assert(rendered.contains("Filter(a = <f>)"))
+    assert(rendered.contains("pc = concat(a, <p>)"), "an output column is still drawn as its name and its expression")
+    assert(rendered.contains("ac = MAX(CASE WHEN a > <w> THEN <t> ELSE <e> END)"))
+    assert(!rendered.contains(" AS pc"), "the alias given as context is not drawn")
+  }
+
+  test("render as written: a literal's value, and NULL for a typed null") {
+    val plan = Filter(Read(DatasetRef("in")), BooleanExpr("AND", List(Comparison("=", ColumnReference(ColumnRef("a")), Literal("x", "string")), Comparison("=", ColumnReference(ColumnRef("b")), Literal(null, "integer")))))
+    assert(PlanPrinter.render(plan) == PlanPrinter.render(plan, PlanPrinter.AsWritten))
+    assert(PlanPrinter.render(plan).contains("Filter(a = x AND b = NULL)"))
+    assert(PlanPrinter.AsWritten(Literal(1, "integer"), Literal(1, "integer")) == "1")
+  }
 }

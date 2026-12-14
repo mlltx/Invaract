@@ -156,6 +156,25 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(ex.result.violations.exists(_.violationType == ViolationType.MissingOutputField))
   }
 
+  test("FAIL: the refusal's message shows the plan without the text, dates and classified values the job compares with") {
+    val outputPath = scratchDir.resolve("fail_hidden_literals.parquet").toString
+    val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath).replace("          type: long\n          required: true\n        - name: doubled", "          type: long\n          required: true\n          sensitivityTags: [pii]\n        - name: doubled")
+    val ex = withContract(yaml, VerificationOptions(rejectUndeclaredFields = true)) {
+      val df = spark.range(5)
+        .filter(col("id") =!= lit("SSN-123-45-6789").cast("long"))
+        .filter(col("id") < 4)
+        .withColumn("label", lit("internal-secret"))
+        .withColumn("doubled", col("id") * 2)
+      intercept[ContractViolationException](df.write.mode("overwrite").parquet(outputPath))
+    }
+    val message = ex.getMessage
+    assert(ex.result.violations.exists(_.violationType == ViolationType.UndeclaredOutputColumn), message)
+    assert(!message.contains("SSN-123-45-6789") && !message.contains("internal-secret"), message)
+    assert(message.contains("label = <hidden string>"), message)
+    assert(message.contains("Filter(id < CAST(<hidden integer> AS bigint))"), "a number next to a classified output column: " + message)
+    assert(message.contains("Filter(NOT id = CAST(<hidden string> AS bigint))"), message)
+  }
+
   // The notification sink's PASS/FAIL pair for verifyOrThrow's write
   // branch: a ContractValidationEvent must be published for *every* check
   // (mirroring the PASS/FAIL tests above), not just failures - a caller

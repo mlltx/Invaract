@@ -5,7 +5,7 @@ package com.invaract.beamadapter
 
 import com.invaract.contract.Contract
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
-import com.invaract.verification.{AdapterCapabilities, AttachPlan, AttachSetup, ConfigSource, VerificationOptions, VerificationSetup}
+import com.invaract.verification.{AdapterCapabilities, AttachPlan, AttachSetup, ConfigSource, InvaractConf, UnverifiedRelease, VerificationOptions, VerificationSetup}
 
 /** What differs between the two ways a pipeline reaches the adapter - a Java pipeline constructed in this JVM (`Java`) and a
   * Python one read from its portable form (`Python`, docs/BEAM_PYTHON_ADAPTER.md): the engine its events name, the catalogue of
@@ -16,7 +16,8 @@ private[beamadapter] final case class BeamFrontEnd(
     engine: String,
     steps: StepCatalogue,
     capabilities: Option[AdapterCapabilities],
-    advice: BeamAdvice
+    advice: BeamAdvice,
+    unverifiedReleases: () => Option[List[UnverifiedRelease]]
 ) {
 
   /** The check the settings in `config` describe: enforcement of the contract named there, or dry-run mode. Organizational policy
@@ -35,6 +36,7 @@ private[beamadapter] final case class BeamFrontEnd(
   /** Enforcement of `contract` under `options`, resolving `ref://` locations, overlaying the settings in `config` and applying
     * organizational policy exactly as every adapter does (`VerificationSetup`). */
   def enforcing(contract: Contract, options: VerificationOptions, givenSink: Option[NotificationSink], config: ConfigSource, given: JobInfo): BeamCheck = {
+    BeamFrontEnd.releaseWarnings(config, unverifiedReleases()).foreach(BeamFrontEnd.Log.warn)
     // OpenLineage attaches through the settings to a check built in code too, once (a sink from AttachSetup carries it already)
     val sink = AttachSetup.withOpenLineage(givenSink, config)
     val job = VerificationSetup.identify(given, config)
@@ -60,6 +62,23 @@ private[beamadapter] final case class BeamFrontEnd(
 }
 
 private[beamadapter] object BeamFrontEnd {
-  lazy val Java: BeamFrontEnd = BeamFrontEnd(InvaractBeam.Engine, JavaSteps, BeamCapabilities.declared, BeamAdvice.Java)
-  lazy val Python: BeamFrontEnd = BeamFrontEnd(PortableCheck.Engine, PythonSteps, BeamCapabilities.python, BeamAdvice.Python)
+  private val Log = org.slf4j.LoggerFactory.getLogger(classOf[BeamFrontEnd])
+
+  // A Java pipeline is built with this JVM's Beam SDK; a Python pipeline's release is not known to the checker.
+  lazy val Java: BeamFrontEnd = BeamFrontEnd(InvaractBeam.Engine, JavaSteps, BeamCapabilities.declared, BeamAdvice.Java, () => Some(BeamVersions.ofThisSdk))
+  lazy val Python: BeamFrontEnd = BeamFrontEnd(PortableCheck.Engine, PythonSteps, BeamCapabilities.python, BeamAdvice.Python, () => None)
+
+  /** Before enforcing: the warnings to log about the release a pipeline is built with (`unverified`: the unverified ones, or
+    * `None` when the release is not known), after refusing an unverified one under `requireVerifiedVersions`. An unknown
+    * release has nothing to refuse, and when the setting asks for a check a warning says it had no effect. */
+  def releaseWarnings(config: ConfigSource, unverified: Option[List[UnverifiedRelease]]): List[String] = unverified match {
+    case Some(found) =>
+      AttachSetup.requireVerifiedVersions(config, found.map(_.describe))
+      found.map(u => s"Invaract: this pipeline is built with ${u.describe}, a Beam release Invaract's CI has not verified.")
+    case None if ConfigSource.flag(config, InvaractConf.RequireVerifiedVersions) =>
+      List(
+        s"Invaract: ${config.describe(InvaractConf.RequireVerifiedVersions)} has no effect on a Python pipeline: the checker is not told the release of the Beam SDK it was built with."
+      )
+    case None => Nil
+  }
 }

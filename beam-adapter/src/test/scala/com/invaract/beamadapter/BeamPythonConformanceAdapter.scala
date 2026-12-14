@@ -95,7 +95,10 @@ class BeamPythonConformanceAdapter extends ConformanceAdapter {
   }
 
   override def inapplicableSettings: Map[String, String] =
-    Map(InvaractConf.FailOnMissingOutput -> "Beam sees a pipeline's whole graph before it runs, so a declared output it never writes is refused then")
+    Map(
+      InvaractConf.FailOnMissingOutput -> "Beam sees a pipeline's whole graph before it runs, so a declared output it never writes is refused then",
+      InvaractConf.RequireVerifiedVersions -> "the checker is not told the release of the Beam SDK a Python pipeline is built with, so it has nothing to refuse"
+    )
 
   /** Runs `job` as a Python Beam pipeline under `InvaractRunner`, with `flags` beside the runner's own; returns its exit status
     * and what it printed. */

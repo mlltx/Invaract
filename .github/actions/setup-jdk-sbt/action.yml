@@ -29,6 +29,14 @@ inputs:
       downloaded their dependencies again on every run.
     required: false
     default: 'false'
+  cache-scope:
+    description: >
+      A name for a job that resolves dependencies no `test` leg does, such as one leg of the Beam
+      version matrix (`beam2.60.0`): it saves and restores a cache of its own, named with it, so
+      those dependencies stop being fetched from Maven Central on every run, and the `test`
+      matrix's cache is left as it is. Empty: the shared cache.
+    required: false
+    default: ''
 
 outputs:
   sbt-cache-hit:
@@ -50,14 +58,17 @@ runs:
     # month's, then another JDK's, then the cache setup-java's own `cache: 'sbt'` kept before this one.
     # setup-java's restored only on an exact match, so any build.sbt change sent every job to Maven
     # Central for everything at once, and a cache no job has saved yet does the same: the 429s this
-    # exists to avoid. The month in the key has the saving job store what it downloaded since.
+    # exists to avoid. The month in the key has the saving job store what it downloaded since. A job with a
+    # `cache-scope` keeps a cache of its own, named with it after the JDK, and starts from the newest
+    # shared one when it has none yet (the `jdk` restore key matches both).
     - name: Name sbt's dependency cache
       id: sbt-cache
       shell: bash
       run: |
         echo "any=sbt-deps-${{ runner.os }}-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
         echo "jdk=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-" >> "$GITHUB_OUTPUT"
-        echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
+        scope="${{ inputs.cache-scope }}"
+        echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-${scope:+$scope-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
 
     - name: Restore sbt's dependency cache, and save it when the job ends
       id: save

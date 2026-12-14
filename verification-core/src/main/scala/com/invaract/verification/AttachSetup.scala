@@ -46,6 +46,16 @@ object AttachPlan {
 object AttachSetup {
   private val logger = LoggerFactory.getLogger(AttachSetup.getClass)
 
+  /** Before enforcing: refuses, when `requireVerifiedVersions` is true, if `unverified` names any release (an adapter's
+    * own description of each engine or library release its CI has not verified, such as `Spark 3.5.1 (verified: 3.5.6,
+    * 3.5.9)`). Otherwise the adapter's warning is all there is. Called for enforcement only: dry-run never stops a job. */
+  def requireVerifiedVersions(config: ConfigSource, unverified: List[String]): Unit =
+    if (unverified.nonEmpty && ConfigSource.flag(config, InvaractConf.RequireVerifiedVersions))
+      throw new IllegalStateException(
+        s"Invaract will not enforce on a release its CI has not verified, as '${config.describe(InvaractConf.RequireVerifiedVersions)}=true' " +
+          s"asks: ${unverified.mkString("; ")}. Run the job on a verified release, or set it to false to enforce with a warning."
+      )
+
   /** The plan `config` describes.
     *
     * Dry-run (`dryRun=true`) ignores `contract` entirely and is lenient about its

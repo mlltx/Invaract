@@ -95,6 +95,10 @@ trait InvaractBeamOptions extends PipelineOptions {
   def getInvaractTrustedSteps: String
   def setInvaractTrustedSteps(value: String): Unit
 
+  @Description("true: refuse to check a pipeline built with a Beam release Invaract's CI has not verified, rather than warn (Java pipelines; a Python pipeline's release is not known to the checker).")
+  def getInvaractRequireVerifiedVersions: String
+  def setInvaractRequireVerifiedVersions(value: String): Unit
+
   @Description("The job's stable identity across runs, named by every event (job.jobId), where --jobName may change from run to run.")
   def getInvaractJobId: String
   def setInvaractJobId(value: String): Unit
@@ -175,6 +179,7 @@ private[beamadapter] final class BeamConfigSource(options: InvaractBeamOptions) 
       case InvaractConf.RoleConsistency        => options.getInvaractRoleConsistency
       case InvaractConf.RuntimeDataQuality     => options.getInvaractRuntimeDataQuality
       case InvaractConf.TrustedSteps           => options.getInvaractTrustedSteps
+      case InvaractConf.RequireVerifiedVersions => options.getInvaractRequireVerifiedVersions
       case InvaractConf.JobId                  => options.getInvaractJobId
       case InvaractConf.JobAttributes          => options.getInvaractJobAttributes
       case InvaractConf.ContractMetadata       => options.getInvaractContractMetadata

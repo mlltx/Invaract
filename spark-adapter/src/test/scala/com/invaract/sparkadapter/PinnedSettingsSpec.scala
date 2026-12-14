@@ -18,14 +18,16 @@ class PinnedSettingsSpec extends AnyFunSuite {
   }
 
   test("no variable, or an empty one: nothing is pinned") {
-    assert(load(Map.empty) == Map.empty)
-    assert(load(Map(EnvVar -> "  ")) == Map.empty)
-    assert(load(Map("OTHER" -> file("spark.invaract.dryRun=false"))) == Map.empty)
+    assert(load(Map.empty).isEmpty)
+    assert(load(Map(EnvVar -> "  ")).isEmpty)
+    assert(load(Map(EnvVar -> "")).isEmpty)
+    assert(load(Map("OTHER" -> file("spark.invaract.dryRun=false"))).isEmpty)
   }
 
   test("a readable file: its settings, as Spark spells them, values trimmed") {
     val path = file("spark.invaract.contract = /contracts/orders.yaml ", "spark.invaract.dryRun=false", "# a comment")
-    assert(load(Map(EnvVar -> s" $path ")) == Map("spark.invaract.contract" -> "/contracts/orders.yaml", "spark.invaract.dryRun" -> "false"))
+    assert(load(Map(EnvVar -> s" $path ")).contains(Map("spark.invaract.contract" -> "/contracts/orders.yaml", "spark.invaract.dryRun" -> "false")))
+    assert(load(Map(EnvVar -> file("# nothing pinned"))).contains(Map.empty), "a file that pins nothing is still in force")
   }
 
   test("a file that cannot be read stops the job, naming the variable and the path") {
@@ -48,12 +50,30 @@ class PinnedSettingsSpec extends AnyFunSuite {
 
   test("get: a pinned key's value, nothing for any other; the pins in force are restored after a test's own") {
     assert(get("spark.invaract.dryRun").isEmpty, "this test JVM pins nothing")
+    assert(!inForce, "this test JVM names no pin file")
     withPinsForTest(Map("spark.invaract.dryRun" -> "false")) {
+      assert(inForce)
       assert(get("spark.invaract.dryRun").contains("false"))
       assert(get("spark.invaract.contract").isEmpty)
-      withPinsForTest(Map.empty)(assert(current.isEmpty))
+      withPinsForTest(Map.empty)(assert(current.isEmpty && inForce, "a file that pins nothing is still in force"))
       assert(current == Map("spark.invaract.dryRun" -> "false"))
     }
-    assert(current.isEmpty)
+    assert(current.isEmpty && !inForce)
+  }
+
+  test("ignored: the settings Invaract reads that the file does not hold with the same value, in key order; nothing with no file") {
+    val conf = Map(
+      "spark.invaract.locationMap" -> "/m.properties", // not pinned
+      "spark.invaract.dryRun" -> "true",               // pinned, another value
+      "spark.invaract.contract" -> "/c.yaml",          // pinned, the same value
+      "spark.invaract.job.metadata.team" -> "a",       // a metadata family: read from the session either way
+      "spark.invaract.notASetting" -> "x",             // not a setting: SparkSettingNames.unknown's to report
+      "spark.sql.shuffle.partitions" -> "2"
+    )
+    assert(ignored(conf) == Nil, "no pin file in force")
+    withPinsForTest(Map("spark.invaract.dryRun" -> "false", "spark.invaract.contract" -> "/c.yaml")) {
+      assert(ignored(conf) == List("spark.invaract.dryRun", "spark.invaract.locationMap"))
+      assert(ignored(Map.empty) == Nil)
+    }
   }
 }

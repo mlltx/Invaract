@@ -65,6 +65,12 @@ noticing. Spark logs one warning and every write passes unchecked when:
 Through `spark.plugins`, Spark refuses to start a job whose plugin it cannot load, and the
 plugin adds Invaract to whatever `spark.sql.extensions` the job ends up with. Listing
 Invaract in both places, or twice, is harmless: each write is checked once.
+
+`spark.plugins` is itself a setting a job's code can replace: a job that sets its own (as GPU
+jobs do for the RAPIDS plugin) drops Invaract with it. A platform attaching Invaract to jobs it
+does not own uses `spark.plugins.defaultList` instead, which Spark adds to whatever
+`spark.plugins` the job ends up with; see
+[Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
 </Aside>
 
 ### Where the contract file can live
@@ -93,7 +99,8 @@ spark-submit \
 ```
 
 A job can still change Invaract's own settings through its Spark configuration (for
-example, turn on `spark.invaract.dryRun`). A platform that must stop that pins them: see
+example, turn on `spark.invaract.dryRun`). A platform that must stop that gives Invaract its
+settings in a file the job cannot change: see
 [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
 
 Every other `spark.invaract.*` setting works with this too — the location map, the stricter
@@ -177,7 +184,7 @@ starts with the same four-part explanation; this is a real one, from a job writi
 its contract does not declare (trimmed before the Java stack trace):
 
 ```
-An error occurred while calling o35.parquet.
+An error occurred while calling o36.parquet.
 : com.invaract.verification.ContractViolationException: Contract violation: 'orders_report@1.0.0' rejected this transformation. Write aborted.
 
 What the contract expects:
@@ -186,7 +193,7 @@ What the contract expects:
 What the plan contains:
   Write(file:/tmp/invaract-pyspark/undeclared, format=parquet, saveMode=overwrite)
   └─ Project
-     ├─ UnknownPlan(Range: Range (0, 3, step=1, splits=Some(1)))
+     ├─ UnknownPlan(Range (1 column(s)))
      └─ order_id = id
 
 Why it violates the contract (1 violation):
@@ -195,6 +202,14 @@ Why it violates the contract (1 violation):
 How to correct it:
   1. Write to '/tmp/invaract-pyspark/report' instead, or update the contract's declared output location to 'file:/tmp/invaract-pyspark/undeclared' if this location change is intentional.
 ```
+
+The message reaches the driver's log, the Spark UI and whatever runs the job, so under "What
+the plan contains" it never shows the values the job's code works with when they could be
+sensitive: a number or `true`/`false` is shown as written, but text, a date, a time or bytes
+reads `<hidden string>`, `<hidden date>` and so on, and so does every value in an expression
+that touches a field the contract tags with `sensitivityTags`. A step Invaract can't translate
+is named by its kind and column count (`UnknownPlan(Range (1 column(s)))`), not by Spark's own
+description of it, which can quote values too.
 
 To handle it in the job, catch the exception and look for the headline:
 
@@ -265,6 +280,16 @@ is logged so you have a concrete signal (not a raw stack trace, if something doe
 wrong) that you're outside what's been tested. See
 [Troubleshooting](/troubleshooting/common-problems/) for the two known failure modes this
 warning would predict.
+
+A platform that would rather not enforce at all on a release nobody has verified sets
+`spark.invaract.requireVerifiedVersions=true`. Enforcement then refuses to start on an
+unverified Spark, Delta Lake or Iceberg release, and the job's first query fails with:
+
+```
+Invaract will not enforce on a release its CI has not verified, as 'spark.invaract.requireVerifiedVersions=true' asks: Spark 3.5.1 (verified: 3.5.6, 3.5.7, 3.5.9). Run the job on a verified release, or set it to false to enforce with a warning.
+```
+
+Dry-run mode never stops a job, so there it still only warns.
 
 ## What gets checked
 
