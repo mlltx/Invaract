@@ -583,7 +583,30 @@ class HttpNotificationSinkSpec extends AnyFunSuite with BeforeAndAfterAll {
     assertThrows[IllegalStateException](sink.deliver(sampleEvent))
     assert((System.nanoTime() - started) / 1000000L < 1400L, "deliver stops waiting at deliveryWaitMs, not when the request ends")
     assert(lines(dead).size == 1)
-    sink.flush(3000L) // the request still running ends; the abandoned event is not handed over a second time
+    sink.flush(100L) // the request is still running: deliver already abandoned it, so it is not handed over a second time
+    assert(lines(dead).size == 1)
+  }
+
+  test("deliver throws when the application's end abandons the event between retries, which it then dead-letters") {
+    resetFlaky()
+    flakyAlways = Some(503)
+    val dead = deadLetterFile()
+    val sink = new HttpNotificationSink
+    sink.configure(Map("url" -> flakyUrl, "deadLetter.path" -> dead.toString, "retry.maxAttempts" -> "3",
+      "retry.initialBackoffMs" -> "1000", "retry.maxBackoffMs" -> "1000", "timeoutMs" -> "5000"))
+    val outcome = new java.util.concurrent.CompletableFuture[Option[Throwable]]()
+    val delivering = new Thread(() => {
+      outcome.complete(try { sink.deliver(sampleEvent); None } catch { case e: Throwable => Some(e) })
+      ()
+    })
+    delivering.start()
+    val deadline = System.currentTimeMillis() + 5000L
+    while (flakyRequests.get() < 1 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+    Thread.sleep(200) // the first attempt has failed; the next waits out its backoff
+    sink.flush(50L)
+    val thrown = outcome.get(10, java.util.concurrent.TimeUnit.SECONDS)
+    assert(thrown.exists(_.isInstanceOf[IllegalStateException]), "abandoned is not delivered")
+    assert(flakyRequests.get() == 1, "an abandoned event is not tried again")
     assert(lines(dead).size == 1)
   }
 }
