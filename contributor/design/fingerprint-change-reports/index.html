@@ -331,7 +331,7 @@ data sits in a job’s code. A hidden value that changed is still reported, with
 (<code dir="auto">FingerprintManifest.id</code>), and so is each root: a root is the start of the hash the fingerprint publishes
 for that level, and <code dir="auto">node</code> takes either. A node is only ever compared with one other manifest’s nodes, where
 a collision between two manifests of a million nodes each has odds of about one in ten billion. It more than
-halved the size, which is mostly ids.</p>
+halved the size, which is mostly ids. A collision within one manifest is detected and withholds the manifest (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20).</p>
 </li>
 <li>
 <p><strong>Built once per distinct subtree.</strong> The builder stores nodes by content, so a subtree already recorded
@@ -455,10 +455,24 @@ the JVM giving up (out of memory, a <code dir="auto">JAVA_OPTS</code> it cannot 
 leaves the fingerprint without one, a fingerprint that cannot be computed leaves none, each said at WARN.</p>
 </li>
 <li>
-<p><strong>Hidden values are not encrypted.</strong> A hidden literal’s node id is a hash of its value alone, which a guess can be
-checked against, as it can against the fingerprint itself: the user guide says so, and to keep secrets out of a
-job’s code. A keyed hash (a per-deployment secret) would close it, at the cost of fingerprints comparable only within
-one deployment; not done.</p>
+<p><strong>Hidden values are not encrypted, unless keyed.</strong> A hidden literal’s node id is a hash of its value alone, which a
+guess can be checked against, as it can against the fingerprint itself. <code dir="auto">fingerprintKeyEnv</code> closes it: every hash an
+HMAC-SHA256 under a per-deployment secret (<code dir="auto">FingerprintKey</code>; docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 20), at
+the cost of fingerprints comparable only between runs keyed alike. <code dir="auto">fingerprint-diff</code> refuses (status 2) two runs
+whose <code dir="auto">algorithm</code>s differ.</p>
+</li>
+<li>
+<p><strong>Literals and data classification.</strong> Whatever the policy, a literal is hidden when its expression reads a field the
+contract tags (<code dir="auto">sensitivityTags</code>), a column computed from one, or computes an output field the contract tags
+(<code dir="auto">SensitiveColumns</code>, from <code dir="auto">SensitivityLineage.sensitiveColumns</code>). The unit is an expression directly under a plan
+node (a projected column, a condition, a sort key, all of an aggregate’s grouping keys) or a non-plan root (a
+column’s expression and lineage, which carry its grouping and partitioning): coarse on purpose, since over-hiding
+costs a reader a value and under-hiding leaks one. Derived columns are found by name, to a fixed point over every
+<code dir="auto">NamedExpr</code>/<code dir="auto">Alias</code>. A value hidden anywhere is hidden everywhere in that manifest (<code dir="auto">FingerprintManifest.Builder</code>
+decides before it stores a node). The hashes do not change. Where both a job’s code and its configuration choose a
+policy, the more restrictive holds (<code dir="auto">LiteralPolicy.mostRestrictive</code>), so a pinned <code dir="auto">hidden</code> caps the job.
+<code dir="auto">fingerprint-diff --literals</code> narrows a report the same way after the fact (<code dir="auto">FingerprintManifest.restrict</code>, which
+also drops what only the hidden values held).</p>
 </li>
 <li>
 <p><strong>Readable reports.</strong> A column is named after its dataset without a file’s format suffix
