@@ -110,6 +110,26 @@ class PythonIoAttachSpec extends AnyFunSuite {
     } finally deleteQuietly(root)
   }
 
+  test("INVARACT_REQUIRE_EVENT_DELIVERY: a write with no sink to record it is refused and not written; one a sink records goes on") {
+    needsPython()
+    val required = platform + ("INVARACT_REQUIRE_EVENT_DELIVERY" -> "true")
+    val (unrecorded, refused, why) = job(Ambient, required)
+    try {
+      assert(refused == 1 && why.contains("[EVENT_NOT_DELIVERED]") && why.contains("no notification sink is configured"), why)
+      assert(!Files.exists(unrecorded.resolve("job/data/out/report")), why)
+    } finally deleteQuietly(unrecorded)
+
+    val events = Files.createTempFile("pythonio-delivered-", ".jsonl")
+    Files.delete(events)
+    val notify = Files.createTempFile("pythonio-notify-", ".properties")
+    Files.write(notify, s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=$events\n".getBytes(StandardCharsets.UTF_8))
+    val (recorded, status, output) = job(Ambient, required + ("INVARACT_NOTIFY_CONFIG" -> notify.toString))
+    try {
+      assert(status == 0 && Files.isDirectory(recorded.resolve("job/data/out/report")), output)
+      assert(new String(Files.readAllBytes(events), StandardCharsets.UTF_8).contains("\"status\": \"PASSED\""), output)
+    } finally { deleteQuietly(recorded); Files.deleteIfExists(events); Files.deleteIfExists(notify) }
+  }
+
   test(IdleWithoutSettings) {
     needsPython()
     val (root, status, output) = job("import sys\nprint('invaract' in sys.modules)\n", Map.empty)
