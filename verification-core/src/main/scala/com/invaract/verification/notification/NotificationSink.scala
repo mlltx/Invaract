@@ -272,7 +272,7 @@ class HttpNotificationSink extends NotificationSink {
       try delivery.result.get(deliveryWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS).booleanValue()
       catch {
         case _: java.util.concurrent.TimeoutException =>
-          if (delivery.abandoned.compareAndSet(false, true)) toDeadLetter(event)
+          abandon(delivery)
           false
       }
     if (!delivered) throw new IllegalStateException(s"HttpNotificationSink could not deliver a ${event.eventType} event to $url")
@@ -347,6 +347,10 @@ class HttpNotificationSink extends NotificationSink {
     toDeadLetter(event)
   }
 
+  /** Gives up on `delivery` and hands it to the dead letter, unless something already did: `true` if this call did. */
+  private def abandon(delivery: PendingDelivery): Boolean =
+    delivery.abandoned.compareAndSet(false, true) && { toDeadLetter(delivery.event); true }
+
   private def toDeadLetter(event: NotificationEvent): Unit =
     deadLetter.foreach { sink =>
       try sink.publish(event)
@@ -372,13 +376,12 @@ class HttpNotificationSink extends NotificationSink {
         catch { case _: Exception => () }
       }
     }
-    val stragglers = pending.asScala.toList.filter(d => !d.result.isDone && d.abandoned.compareAndSet(false, true))
+    val stragglers = pending.asScala.toList.filter(d => !d.result.isDone && abandon(d))
     if (stragglers.nonEmpty) {
       logger.warn(
         s"HttpNotificationSink still had ${stragglers.size} undelivered event(s) at shutdown" +
           (if (deadLetter.isDefined) "; saved them to the dead letter" else "; no deadLetter.path configured, so they are dropped")
       )
-      stragglers.foreach(d => toDeadLetter(d.event))
     }
   }
 }
@@ -799,9 +802,9 @@ class FanOutNotificationSink extends NotificationSink {
   override def deliver(event: NotificationEvent): Unit = {
     val failures = targets.filter(_.accepts(event)).flatMap { target =>
       try { target.sink.deliver(event); None }
-      catch { case NonFatal(e) => Some(new IllegalStateException(s"FanOutNotificationSink target '${target.id}' could not deliver it: $e", e)) }
+      catch { case NonFatal(e) => Some(target.id -> e) }
     }
-    failures.headOption.foreach(f => throw f)
+    failures.headOption.foreach { case (id, e) => throw new IllegalStateException(s"FanOutNotificationSink target '$id' could not deliver it: $e", e) }
   }
 
   override def flush(timeoutMs: Long): Unit =

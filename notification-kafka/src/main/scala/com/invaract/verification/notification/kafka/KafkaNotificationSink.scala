@@ -64,8 +64,10 @@ class KafkaNotificationSink private[kafka] (producerOverride: Option[Producer[St
     }
   }
 
+  private def record(event: NotificationEvent): ProducerRecord[String, String] =
+    new ProducerRecord[String, String](topic, event.eventType, NotificationJson.toJson(event))
+
   override def publish(event: NotificationEvent): Unit = {
-    val record = new ProducerRecord[String, String](topic, event.eventType, NotificationJson.toJson(event))
     // Fire-and-forget: NotificationSink.publish's own doc already warns
     // that a slow implementation adds real latency to whatever thread
     // called it, and this sink's whole purpose is talking to an external
@@ -76,7 +78,7 @@ class KafkaNotificationSink private[kafka] (producerOverride: Option[Producer[St
     // that case, the same pattern HttpNotificationSink uses for its own
     // async response handling.
     producer.send(
-      record,
+      record(event),
       (_, exception) =>
         if (exception != null) {
           logger.warn(s"KafkaNotificationSink failed to publish a ${event.eventType} event to topic '$topic'", exception)
@@ -87,8 +89,7 @@ class KafkaNotificationSink private[kafka] (producerOverride: Option[Producer[St
   /** Sends `event` and waits for the broker to acknowledge it (at most `deliveryTimeoutMs`, `delivery.timeout.ms`'s own
     * default when unset), throwing when it does not: what `requireEventDelivery` asks before a write may go on. */
   override def deliver(event: NotificationEvent): Unit = {
-    val record = new ProducerRecord[String, String](topic, event.eventType, NotificationJson.toJson(event))
-    try producer.send(record).get(deliveryTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+    try producer.send(record(event)).get(deliveryTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
     catch {
       case e: java.util.concurrent.ExecutionException if e.getCause != null =>
         throw new IllegalStateException(s"KafkaNotificationSink could not deliver a ${event.eventType} event to topic '$topic': ${e.getCause}", e.getCause)

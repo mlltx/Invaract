@@ -153,8 +153,7 @@ object VerificationPipeline {
     requireValidContract(contract, sink, runId, job)
     val checked = write
     val result = evaluateWrite(contract, checked, options, capabilities)
-    val lineage = if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities))
-    recordValidation(contract, result, sink, runId, job, writeKey, lineage, options, checked.plan)
+    recordValidation(contract, result, sink, runId, job, options, checked.plan, writeKey, lineageFor(contract, checked, sink, capabilities))
     if (!result.passed) {
       throw new ContractViolationException(result, explain(contract, checked.plan, result))
     }
@@ -351,7 +350,7 @@ object VerificationPipeline {
     // Same reasoning as verifyWrite: verifyStateChange assumes a structurally sound contract too.
     requireValidContract(contract, sink, runId, job)
     val result = StructuralVerifier.verifyStateChange(contract, location, tableNames, resultingSchema, options, caseSensitive)
-    recordValidation(contract, result, sink, runId, job, None, None, options, ir.UnknownPlan(description))
+    recordValidation(contract, result, sink, runId, job, options, ir.UnknownPlan(description))
     if (!result.passed) {
       // No ir.Plan translation exists for a state change (there's no query to
       // translate): a plain description stands in for the rendered plan tree.
@@ -436,8 +435,20 @@ object VerificationPipeline {
       sink: Option[NotificationSink],
       runId: Option[String],
       job: Option[JobInfo]
+  ): Nothing = rejecting(contract, result, plan, sink, runId, job, None, None)
+
+  /** `reject`, its FAILED validation carrying the write's key and lineage when they are known. */
+  private def rejecting(
+      contract: Contract,
+      result: VerificationResult,
+      plan: ir.Plan,
+      sink: Option[NotificationSink],
+      runId: Option[String],
+      job: Option[JobInfo],
+      writeKey: Option[String],
+      lineage: Option[WriteLineage]
   ): Nothing = {
-    publishValidation(contract, result, sink, runId, job)
+    publishValidation(contract, result, sink, runId, job, writeKey, lineage)
     throw new ContractViolationException(result, explain(contract, plan, result))
   }
 
@@ -452,10 +463,16 @@ object VerificationPipeline {
       runId: Option[String],
       capabilities: Option[AdapterCapabilities],
       job: Option[JobInfo]
-  ): Nothing = {
-    publishValidation(contract, result, sink, runId, job, None, if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities)))
-    throw new ContractViolationException(result, explain(contract, checked.plan, result))
-  }
+  ): Nothing = rejecting(contract, result, checked.plan, sink, runId, job, None, lineageFor(contract, checked, sink, capabilities))
+
+  /** What a validation event of `checked` carries as its lineage: nothing without a sink, or for a write that publishes none. */
+  private def lineageFor(
+      contract: Contract,
+      checked: CheckedWrite,
+      sink: Option[NotificationSink],
+      capabilities: Option[AdapterCapabilities]
+  ): Option[WriteLineage] =
+    if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities))
 
   /** Throws if `contract` itself is structurally unsound per
     * `ContractValidator` (e.g. no declared outputs), or names a custom rule
@@ -517,31 +534,27 @@ object VerificationPipeline {
   /** `publishValidation`, for a check whose verdict decides whether the job goes on. A result that lets it go on (`passed`)
     * under `requireEventDelivery` is delivered (`NotificationSink.deliver`) rather than published; when it cannot be (the
     * sink fails, or there is none), the change is refused instead: `EVENT_NOT_DELIVERED`, published as well as the sink
-    * still can, and thrown with `plan` explained. Every other result is published as usual. */
+    * still can, and thrown with `plan` explained (`reject`). Every other result is published as usual. */
   private[invaract] def recordValidation(
       contract: Contract,
       result: VerificationResult,
       sink: Option[NotificationSink],
       runId: Option[String],
       job: Option[JobInfo],
-      writeKey: Option[String],
-      lineage: Option[WriteLineage],
       options: VerificationOptions,
-      plan: => ir.Plan
+      plan: => ir.Plan,
+      writeKey: Option[String] = None,
+      lineage: Option[WriteLineage] = None
   ): Unit =
     if (!options.requireEventDelivery || !result.passed) publishValidation(contract, result, sink, runId, job, writeKey, lineage)
     else {
-      val undelivered = sink match {
-        case None => Some("no notification sink is configured")
+      def refuse(why: String): Nothing =
+        rejecting(contract, VerificationResult.of(result.contract, List(Violations.eventNotDelivered(why))), plan, sink, runId, job, writeKey, lineage)
+      sink match {
+        case None => refuse("no notification sink is configured")
         case Some(s) =>
-          try { s.deliver(validationEvent(contract, result, runId, job, writeKey, lineage)); None }
-          catch { case NonFatal(e) => Some(Option(e.getMessage).getOrElse(e.getClass.getName)) }
-      }
-      undelivered.foreach { why =>
-        val refused = VerificationResult.of(result.contract, List(Violations.eventNotDelivered(why)))
-        try publishValidation(contract, refused, sink, runId, job, writeKey, lineage)
-        catch { case NonFatal(e) => logger.warn(s"Invaract could not publish the refusal of an undelivered event either: $e") }
-        throw new ContractViolationException(refused, explain(contract, plan, refused))
+          try s.deliver(validationEvent(contract, result, runId, job, writeKey, lineage))
+          catch { case NonFatal(e) => refuse(Option(e.getMessage).getOrElse(e.getClass.getName)) }
       }
     }
 

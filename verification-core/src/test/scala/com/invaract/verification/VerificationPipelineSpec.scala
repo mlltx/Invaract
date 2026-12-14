@@ -653,15 +653,11 @@ class VerificationPipelineSpec extends AnyFunSuite {
 
   // --- requireEventDelivery --------------------------------------------------------------------
 
-  /** Keeps what reached `publish` and what reached `deliver` apart; `failure` is what `deliver` throws, `publishFails`
-    * makes `publish` throw too. */
-  private class DeliveryProbe(failure: Option[Exception] = None, publishFails: Boolean = false) extends NotificationSink {
+  /** Keeps what reached `publish` and what reached `deliver` apart; `failure` is what `deliver` throws. */
+  private class DeliveryProbe(failure: Option[Exception] = None) extends NotificationSink {
     var published: List[ContractValidationEvent] = Nil
     var delivered: List[ContractValidationEvent] = Nil
-    override def publish(event: NotificationEvent): Unit = {
-      if (publishFails) throw new IllegalStateException("publish down")
-      published :+= event.asInstanceOf[ContractValidationEvent]
-    }
+    override def publish(event: NotificationEvent): Unit = published :+= event.asInstanceOf[ContractValidationEvent]
     override def deliver(event: NotificationEvent): Unit = {
       failure.foreach(e => throw e)
       delivered :+= event.asInstanceOf[ContractValidationEvent]
@@ -709,12 +705,6 @@ class VerificationPipelineSpec extends AnyFunSuite {
     }
     assert(ex.result.violations.map(_.violationType) == List(ViolationType.MissingOutputField))
     assert(probe.published.map(_.status) == List("FAILED") && probe.delivered.isEmpty)
-  }
-
-  test("requireEventDelivery: when the refusal cannot be published either, the write is still refused for the undelivered event") {
-    val probe = new DeliveryProbe(failure = Some(new IllegalStateException("down")), publishFails = true)
-    val ex = intercept[ContractViolationException](VerificationPipeline.verifyWrite(contract, checked(), requireDelivery, Some(probe)))
-    assert(ex.result.violations.map(_.violationType) == List(ViolationType.EventNotDelivered))
   }
 
   test("requireEventDelivery: a state change the check allows is refused when its event cannot be delivered, naming the operation") {

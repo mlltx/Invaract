@@ -679,7 +679,7 @@ object ContractEnforcementRule {
     DestructiveDdlSupport.judge(contract, ddl) match {
       case DestructiveDdlSupport.Verdict.Allowed =>
         // allowed: under requireEventDelivery, only once its PASSED validation is delivered
-        VerificationPipeline.recordValidation(contract, VerificationResult.of(contractRef, Nil), sink, applicationId, job, None, None, options, described)
+        VerificationPipeline.recordValidation(contract, VerificationResult.of(contractRef, Nil), sink, applicationId, job, options, described)
       case DestructiveDdlSupport.Verdict.Undeclared(operation) =>
         VerificationPipeline.rejectUnverifiableWrite(contract, operation, described, sink, applicationId, job)
       case DestructiveDdlSupport.Verdict.Refused(violation) =>
