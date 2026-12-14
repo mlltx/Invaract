@@ -2067,6 +2067,20 @@ timing out, an implementation bug) must never turn an otherwise-successful
 contract check or write into a job failure, since notification is a
 best-effort side channel, not part of enforcement.
 
+**The one exception: `requireEventDelivery`.** With that setting on (`InvaractConf.RequireEventDelivery`,
+`VerificationOptions.requireEventDelivery`), a check that lets a change go on - `VerificationPipeline.verifyWrite` and
+`verifyStateChange` passing, and `checkRemoval` allowing a `DROP`/`TRUNCATE` - records its PASSED validation through
+`VerificationPipeline.recordValidation`, which calls `NotificationSink.deliver` rather than `publish`. `deliver` returns
+only once the event is delivered and throws otherwise; `SafeNotificationSink` passes it through unswallowed, and
+`recordValidation` turns a failure (or no sink at all) into an `EVENT_NOT_DELIVERED` refusal - published best-effort,
+then thrown as a `ContractViolationException`, so every adapter's existing refusal path handles it. The default
+`deliver` is `publish`, right for a sink that writes synchronously and throws (`FileNotificationSink`,
+`HadoopFsNotificationSink`); `HttpNotificationSink` waits on the delivery's future (retries included, at most
+`deliveryWaitMs`) and `KafkaNotificationSink` on the broker's acknowledgement. Every wrapping sink passes `deliver` on as
+`deliver` (`TeeNotificationSink` through its first member only: `OpenLineageSink.deliver` always throws, since
+OpenLineage records a check after the write). A FAILED result is published as before, and `WriteEvent`, summaries and
+OpenLineage run events stay best-effort: by then the write has happened.
+
 **Four built-in sinks ship in `spark-adapter` itself, all dependency-free:**
 `LoggingNotificationSink` (one JSON line per event via SLF4J, at INFO),
 `FileNotificationSink` (appends one JSON line per event to a configured

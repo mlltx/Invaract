@@ -144,6 +144,17 @@ class FingerprintSigningSpec extends AnyFunSuite {
     assert(!FingerprintSigning.verifyingKey(ecPublic).toOption.get.verifies("anything", FingerprintAttestation("SHA256withECDSA", "%%")))
   }
 
+  test("the signing sink delivers what it signs through the inner sink's deliver") {
+    var delivered: List[NotificationEvent] = Nil
+    val inner = new NotificationSink {
+      def publish(event: NotificationEvent): Unit = fail("deliver must not fall back to publish")
+      override def deliver(event: NotificationEvent): Unit = delivered :+= event
+    }
+    new SigningNotificationSink(inner, key).deliver(event("0.9"))
+    val List(signed: ContractValidationEvent) = delivered
+    assert(signed.fingerprints.flatMap(_.attestation).isDefined)
+  }
+
   test("the signing sink passes flush and the run's end on") {
     var flushed = 0L
     var ended: Option[JobInfo] = None

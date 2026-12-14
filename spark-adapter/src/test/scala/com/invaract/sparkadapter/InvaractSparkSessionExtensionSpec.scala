@@ -241,6 +241,48 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     }
   }
 
+  test("spark.invaract.requireEventDelivery: a write whose event the sink cannot deliver, or with no sink, is refused and not written; one it delivers goes on") {
+    val contractFor = (out: String) => {
+      val file = Files.createTempFile(scratchDir, "contract", ".yaml")
+      Files.write(file, passingContractYaml.replace("OUTPUT_PATH", out).getBytes("UTF-8"))
+      file.toString
+    }
+    // Nothing listens on port 1: every attempt is refused at once, and retry.maxAttempts=1 gives up after the first.
+    val unreachable = writeNotifyProps(
+      "sink.enabled" -> "true",
+      "sink.class" -> "com.invaract.verification.notification.HttpNotificationSink",
+      "sink.property.url" -> "http://127.0.0.1:1/events",
+      "sink.property.retry.maxAttempts" -> "1"
+    )
+    def refusal(out: String, confs: (String, String)*): ContractViolationException = {
+      val spark = buildSession(Seq(InvaractSparkSessionExtension.ContractConfKey -> contractFor(out), "spark.invaract.requireEventDelivery" -> "true") ++ confs: _*)
+      try intercept[ContractViolationException](spark.range(5).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(out))
+      finally spark.stop()
+    }
+
+    val undelivered = scratchDir.resolve("undelivered.parquet").toString
+    val ex = refusal(undelivered, InvaractSparkSessionExtension.NotifyConfigConfKey -> unreachable.toString)
+    assert(ex.result.violations.map(v => (v.violationType, v.actual)) ==
+      List(("EVENT_NOT_DELIVERED", Some("HttpNotificationSink could not deliver a CONTRACT_VALIDATION event to http://127.0.0.1:1/events"))))
+    assert(!Files.exists(java.nio.file.Paths.get(undelivered)), "the refused write never ran")
+
+    val unsunk = scratchDir.resolve("no_sink.parquet").toString
+    assert(refusal(unsunk).result.violations.flatMap(_.actual) == List("no notification sink is configured"))
+    assert(!Files.exists(java.nio.file.Paths.get(unsunk)))
+
+    val delivered = scratchDir.resolve("delivered.parquet").toString
+    val eventsFile = scratchDir.resolve("delivered_events.jsonl")
+    val spark = buildSession(
+      InvaractSparkSessionExtension.ContractConfKey -> contractFor(delivered),
+      "spark.invaract.requireEventDelivery" -> "true",
+      InvaractSparkSessionExtension.NotifyConfigConfKey -> fileSinkProps(eventsFile).toString
+    )
+    try spark.range(5).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(delivered)
+    finally spark.stop()
+    assert(Files.exists(java.nio.file.Paths.get(delivered)))
+    assert(eventLines(eventsFile).exists(l => l.contains("\"eventType\": \"CONTRACT_VALIDATION\"") && l.contains("\"status\": \"PASSED\"")))
+  }
+
   test("the contract, the org policy, its overlays and the location map may each be named by a file: URI") {
     val out = scratchDir.resolve("uri_out.parquet").toString
     val locations = new java.util.Properties()

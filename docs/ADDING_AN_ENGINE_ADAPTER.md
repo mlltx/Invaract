@@ -140,6 +140,9 @@ An adapter owns exactly this, and nothing the pipeline already does:
 6. **End the run** when the engine says the job is over: call `NotificationSink.endRun(job)` on the sink (Spark does it
    at application end, Beam once the pipeline is checked and handed on). The kit's `openlineage-*` scenarios
    (`reporting.openLineage`) fail an adapter whose run never ends; until the adapter does, declare it unsupported.
+   A sink an adapter adds of its own (Python's `RunTally`) passes `deliver` on as `deliver`, as every wrapping sink
+   does: `requireEventDelivery` lets a write go on only once `deliver` returns (docs/SPARK_ADAPTER.md, "Notification
+   sinks"). It costs the adapter nothing else, since the refusal is an ordinary `ContractViolationException`.
 7. **Declare** what it does (step 3) and **fail closed** on what it cannot translate.
 
 `adapter-testkit`'s `ReferenceAdapter` is the shortest complete example (about forty lines, no engine).

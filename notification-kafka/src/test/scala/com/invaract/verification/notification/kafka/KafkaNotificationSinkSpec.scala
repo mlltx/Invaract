@@ -69,6 +69,32 @@ class KafkaNotificationSinkSpec extends AnyFunSuite {
     assert(history(1).value().contains("\"FAILED\""))
   }
 
+  test("deliver returns once the broker acknowledged the record, and throws, naming the topic, when it fails or is not acknowledged in time") {
+    val acknowledging = newMockProducer()
+    val sink = new KafkaNotificationSink(Some(acknowledging))
+    sink.configure(Map("topic" -> "invaract-events"))
+    sink.deliver(sampleEvent)
+    assert(acknowledging.history().asScala.map(_.key()) == List("CONTRACT_VALIDATION"))
+
+    val failing = new MockProducer[String, String](false, new StringSerializer, new StringSerializer)
+    val refused = new KafkaNotificationSink(Some(failing))
+    refused.configure(Map("topic" -> "invaract-events"))
+    val broker = new Thread(() => {
+      while (failing.history().isEmpty) Thread.sleep(5)
+      failing.errorNext(new RuntimeException("broker down"))
+      ()
+    })
+    broker.start()
+    val failed = intercept[IllegalStateException](refused.deliver(sampleEvent))
+    broker.join()
+    assert(failed.getMessage == "KafkaNotificationSink could not deliver a CONTRACT_VALIDATION event to topic 'invaract-events': java.lang.RuntimeException: broker down")
+
+    val silent = new KafkaNotificationSink(Some(new MockProducer[String, String](false, new StringSerializer, new StringSerializer)))
+    silent.configure(Map("topic" -> "invaract-events", "delivery.timeout.ms" -> " 50 "))
+    val timedOut = intercept[IllegalStateException](silent.deliver(sampleEvent))
+    assert(timedOut.getMessage == "KafkaNotificationSink could not deliver a CONTRACT_VALIDATION event to topic 'invaract-events' in 50ms")
+  }
+
   test("close() closes the underlying producer") {
     val mockProducer = newMockProducer()
     val sink = new KafkaNotificationSink(Some(mockProducer))

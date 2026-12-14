@@ -186,7 +186,8 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     InvaractConf.ComputeFingerprint -> ((o: VerificationOptions) => o.computeFingerprint),
     InvaractConf.StaticDataQuality -> ((o: VerificationOptions) => o.staticDataQuality),
     InvaractConf.RoleConsistency -> ((o: VerificationOptions) => o.roleConsistency),
-    InvaractConf.RuntimeDataQuality -> ((o: VerificationOptions) => o.runtimeDataQuality)
+    InvaractConf.RuntimeDataQuality -> ((o: VerificationOptions) => o.runtimeDataQuality),
+    InvaractConf.RequireEventDelivery -> ((o: VerificationOptions) => o.requireEventDelivery)
   )
 
   test("resolveVerificationOptions: fingerprintKeyEnv names the variable holding the key; the configuration's key wins over the code's") {
@@ -272,7 +273,7 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     allFlags.foreach { case (name, flag) =>
       assert(!flag(VerificationSetup.resolveVerificationOptions(VerificationOptions(), config(name -> "false"))), name)
     }
-    val allOn = VerificationOptions(true, true, true, true, true, true)
+    val allOn = VerificationOptions(true, true, true, true, true, true).copy(requireEventDelivery = true)
     assert(VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*)) == allOn)
   }
 

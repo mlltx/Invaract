@@ -99,6 +99,10 @@ trait InvaractBeamOptions extends PipelineOptions {
   def getInvaractRequireVerifiedVersions: String
   def setInvaractRequireVerifiedVersions(value: String): Unit
 
+  @Description("true: refuse a pipeline whose validation event the notification sink cannot deliver, or that has no sink, rather than run it unrecorded.")
+  def getInvaractRequireEventDelivery: String
+  def setInvaractRequireEventDelivery(value: String): Unit
+
   @Description("The job's stable identity across runs, named by every event (job.jobId), where --jobName may change from run to run.")
   def getInvaractJobId: String
   def setInvaractJobId(value: String): Unit
@@ -180,6 +184,7 @@ private[beamadapter] final class BeamConfigSource(options: InvaractBeamOptions) 
       case InvaractConf.RuntimeDataQuality     => options.getInvaractRuntimeDataQuality
       case InvaractConf.TrustedSteps           => options.getInvaractTrustedSteps
       case InvaractConf.RequireVerifiedVersions => options.getInvaractRequireVerifiedVersions
+      case InvaractConf.RequireEventDelivery   => options.getInvaractRequireEventDelivery
       case InvaractConf.JobId                  => options.getInvaractJobId
       case InvaractConf.JobAttributes          => options.getInvaractJobAttributes
       case InvaractConf.ContractMetadata       => options.getInvaractContractMetadata

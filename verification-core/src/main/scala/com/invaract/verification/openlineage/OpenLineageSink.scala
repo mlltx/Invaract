@@ -34,6 +34,14 @@ final class OpenLineageSink private[openlineage] (settings0: Option[OpenLineageS
 
   override def publish(event: NotificationEvent): Unit = delivery.foreach(_.submit(event))
 
+  /** OpenLineage carries a check in the run's events, delivered after the write goes on, so it cannot confirm one before:
+    * the event is queued as `publish` would, and this throws, so `requireEventDelivery` with only OpenLineage refuses the
+    * write rather than letting it go unrecorded. */
+  override def deliver(event: NotificationEvent): Unit = {
+    publish(event)
+    throw new IllegalStateException("OpenLineage cannot confirm delivery before the write; configure a notification sink that can")
+  }
+
   /** Waits (at most `timeoutMs`) for what is queued to be delivered. Runs stay open: `close` ends them. */
   override def flush(timeoutMs: Long): Unit = delivery.foreach(_.flush(timeoutMs))
 

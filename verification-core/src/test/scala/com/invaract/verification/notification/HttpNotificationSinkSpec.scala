@@ -541,6 +541,51 @@ class HttpNotificationSinkSpec extends AnyFunSuite with BeforeAndAfterAll {
     val refused = HttpNotificationSink.failureOf(null, 404, "WRITE", "http://x").get
     assert(!refused.retryable && refused.cause == null && refused.message.contains("404"))
   }
+
+  test("deliver returns once the endpoint accepted the event, retries included, and nothing is dead-lettered") {
+    resetFlaky(503)
+    val dead = deadLetterFile()
+    val sink = new HttpNotificationSink
+    sink.configure(Map("url" -> flakyUrl, "deadLetter.path" -> dead.toString) ++ fastRetry())
+    sink.deliver(sampleEvent)
+    assert(flakyRequests.get() == 2, "the failure, then the success deliver waited for")
+    assert(lines(dead).isEmpty)
+  }
+
+  test("deliver throws when the event is given up on, a refusal at once and a retryable failure once retries run out; both are dead-lettered") {
+    resetFlaky(400)
+    val dead = deadLetterFile()
+    val sink = new HttpNotificationSink
+    sink.configure(Map("url" -> flakyUrl, "deadLetter.path" -> dead.toString) ++ fastRetry("retry.maxAttempts" -> "2"))
+    val refused = intercept[IllegalStateException](sink.deliver(sampleEvent))
+    assert(refused.getMessage == s"HttpNotificationSink could not deliver a CONTRACT_VALIDATION event to $flakyUrl")
+    assert(flakyRequests.get() == 1, "a 400 is not retried")
+
+    resetFlaky()
+    flakyAlways = Some(503)
+    assertThrows[IllegalStateException](sink.deliver(sampleEvent))
+    assert(flakyRequests.get() == 2, "retried up to retry.maxAttempts")
+    assert(lines(dead).size == 2)
+  }
+
+  test("deliver waits every attempt's timeout and the longest backoff; still undelivered then, the event is dead-lettered once and deliver throws") {
+    val configured = new HttpNotificationSink
+    configured.configure(Map("url" -> url, "timeoutMs" -> "700", "retry.maxAttempts" -> "3", "retry.maxBackoffMs" -> "50"))
+    assert(configured.deliveryWaitMs == 3L * (700L + 50L))
+
+    slowMillis = 1500L
+    val dead = deadLetterFile()
+    val sink = new HttpNotificationSink {
+      override private[notification] def deliveryWaitMs: Long = 100L
+    }
+    sink.configure(Map("url" -> slowUrl, "deadLetter.path" -> dead.toString) ++ fastRetry())
+    val started = System.nanoTime()
+    assertThrows[IllegalStateException](sink.deliver(sampleEvent))
+    assert((System.nanoTime() - started) / 1000000L < 1400L, "deliver stops waiting at deliveryWaitMs, not when the request ends")
+    assert(lines(dead).size == 1)
+    sink.flush(3000L) // the request still running ends; the abandoned event is not handed over a second time
+    assert(lines(dead).size == 1)
+  }
 }
 
 object HttpNotificationSinkSpec {

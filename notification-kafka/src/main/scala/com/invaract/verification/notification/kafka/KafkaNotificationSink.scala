@@ -41,12 +41,15 @@ class KafkaNotificationSink private[kafka] (producerOverride: Option[Producer[St
   private val logger = LoggerFactory.getLogger(classOf[KafkaNotificationSink])
   private var producer: Producer[String, String] = producerOverride.orNull
   private var topic: String = _
+  // Kafka's own default for `delivery.timeout.ms`, the longest the producer tries to deliver a record.
+  private var deliveryTimeoutMs: Long = 120000L
 
   override def configure(properties: Map[String, String]): Unit = {
     topic = properties.getOrElse(
       "topic",
       throw new IllegalArgumentException("KafkaNotificationSink requires a 'topic' property (sink.property.topic=...)")
     )
+    deliveryTimeoutMs = properties.get("delivery.timeout.ms").map(_.trim.toLong).getOrElse(deliveryTimeoutMs)
     // producerOverride is only ever set by the private[kafka] constructor
     // KafkaNotificationSinkSpec uses to substitute a real MockProducer
     // (Kafka's own test double, not a hand-rolled mock) - the public path
@@ -79,6 +82,20 @@ class KafkaNotificationSink private[kafka] (producerOverride: Option[Producer[St
           logger.warn(s"KafkaNotificationSink failed to publish a ${event.eventType} event to topic '$topic'", exception)
         }
     )
+  }
+
+  /** Sends `event` and waits for the broker to acknowledge it (at most `deliveryTimeoutMs`, `delivery.timeout.ms`'s own
+    * default when unset), throwing when it does not: what `requireEventDelivery` asks before a write may go on. */
+  override def deliver(event: NotificationEvent): Unit = {
+    val record = new ProducerRecord[String, String](topic, event.eventType, NotificationJson.toJson(event))
+    try producer.send(record).get(deliveryTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+    catch {
+      case e: java.util.concurrent.ExecutionException if e.getCause != null =>
+        throw new IllegalStateException(s"KafkaNotificationSink could not deliver a ${event.eventType} event to topic '$topic': ${e.getCause}", e.getCause)
+      case e: java.util.concurrent.TimeoutException =>
+        throw new IllegalStateException(s"KafkaNotificationSink could not deliver a ${event.eventType} event to topic '$topic' in ${deliveryTimeoutMs}ms", e)
+    }
+    ()
   }
 
   /** Not part of `NotificationSink` (no `close()` hook exists there — see

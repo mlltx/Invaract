@@ -125,6 +125,7 @@ object FingerprintSigning {
 /** Publishes every event to `inner`, each fingerprint in it signed with `key` (`FingerprintSigning`). */
 final class SigningNotificationSink(val inner: NotificationSink, key: FingerprintSigning.SigningKey) extends NotificationSink {
   override def publish(event: NotificationEvent): Unit = inner.publish(FingerprintSigning.signed(event, key))
+  override def deliver(event: NotificationEvent): Unit = inner.deliver(FingerprintSigning.signed(event, key))
   override def flush(timeoutMs: Long): Unit = inner.flush(timeoutMs)
   override def endRun(job: Option[JobInfo]): Unit = inner.endRun(job)
 }

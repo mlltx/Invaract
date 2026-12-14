@@ -281,6 +281,7 @@
         "fingerprintManifest": { "type": "string" },
         "fingerprintSigningKeyEnv": { "type": "string", "description": "Name of the environment variable holding the PEM private key published fingerprints are signed with: the name, never the key." },
         "fingerprintKeyEnv": { "type": "string", "description": "Name of the environment variable holding the key fingerprint hashes are keyed with: the name, never the key." },
+        "requireEventDelivery": { "type": "string", "description": "true: a write whose validation event the notification sink cannot deliver, or a run with no sink, is refused (EVENT_NOT_DELIVERED)." },
         "staticDataQuality": { "type": "string" },
         "roleConsistency": { "type": "string" },
         "runtimeDataQuality": { "type": "string", "description": "`true`: the OpenReply gives each output's data checks, and each WrittenRequest reports what they found." },

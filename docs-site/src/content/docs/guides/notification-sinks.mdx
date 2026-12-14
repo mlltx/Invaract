@@ -795,6 +795,57 @@ while IFS= read -r event; do
 done < /var/log/invaract/dead-letter.jsonl
 ```
 
+## Require delivery before a write goes on
+
+Notification is best-effort by default: a sink that is down is logged and the job carries
+on. If your audit trail must hold a record of every write — a write nobody can account for
+is worse to you than a job that stops — turn on `requireEventDelivery`. It is a setting
+like any other, so a platform can turn it on for a job it doesn't own:
+
+```bash
+spark-submit \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=contract.yaml \
+  --conf spark.invaract.notifyConfig=notify.properties \
+  --conf spark.invaract.requireEventDelivery=true \
+  ...
+```
+
+On Beam it is `--invaractRequireEventDelivery=true` (Java) or
+`--invaract_require_event_delivery=true` (Python), and for a Python job
+`INVARACT_REQUIRE_EVENT_DELIVERY=true` ([all settings](/reference/configuration/)).
+
+With it on, a write its check allows goes on only once the sink has delivered the write's
+PASSED validation event. When the sink can't deliver it — or no sink is configured — the
+write is refused instead, with `EVENT_NOT_DELIVERED`, and never runs:
+
+```text
+EXAMPLE_REFUSAL
+```
+
+The refusal itself is published as a FAILED validation event, as well as the sink still
+can. Removing data a contract allows (`DROP TABLE`, `TRUNCATE TABLE`, `DROP PARTITION`)
+and table changes it allows wait for delivery the same way.
+
+What "delivered" means depends on the sink:
+
+| Sink | Delivered once |
+| --- | --- |
+| `HttpNotificationSink` | the endpoint answered with a 2xx, retries included. The write waits at most `retry.maxAttempts` × (`timeoutMs` + `retry.maxBackoffMs`); an event given up on is in the dead letter, if one is configured. |
+| `FileNotificationSink`, `HadoopFsNotificationSink`, `LoggingNotificationSink` | the event is written. |
+| `KafkaNotificationSink` | the broker acknowledged the record, waiting at most the producer's `delivery.timeout.ms` (Kafka's default, 120000). |
+| `FanOutNotificationSink` | every target that takes the event delivered it. |
+| `FailureOnlyNotificationSink` | always: it doesn't forward a PASSED check, so there is nothing to deliver. Don't use it on its own if you need a record of every write. |
+| OpenLineage (`openLineageUrl`) | never on its own: OpenLineage records a check in the run's events, after the write, so with only `openLineageUrl` set every write is refused. Next to a `notifyConfig` sink, that sink is the one delivery is confirmed through. |
+
+<Aside type="caution" title="What it does not cover">
+Only the validation event of a write Invaract lets through is confirmed. A refused write is
+refused whether or not its event is delivered. A `WriteEvent` (published after the write
+completes), a job summary and an OpenLineage run event are still best-effort: by then the
+write has happened. Dry-run mode blocks nothing, so the setting has no effect there. Each
+write that goes on waits for its event's round trip, so keep the endpoint close.
+</Aside>
+
 ## Summaries and failure-only filtering
 
 Two more classes wrap an existing sink to change *what* it receives, rather than *where*
@@ -955,6 +1006,13 @@ class MySink extends NotificationSink {
   // Optional. A sink that delivers asynchronously can wait here, for at most
   // timeoutMs, for what it has already accepted - called once at application end.
   override def flush(timeoutMs: Long): Unit = ()
+
+  // Optional. Under requireEventDelivery, a write waits on this: return only once
+  // the event is delivered, and throw if it isn't. The default calls publish, which
+  // is right when publish itself sends and throws on failure. If publish returns
+  // before the event is delivered (it queues or sends asynchronously), wait for the
+  // outcome here.
+  override def deliver(event: NotificationEvent): Unit = publish(event)
 }
 ```
 
@@ -966,7 +1024,9 @@ Every sink returned by `NotificationSinkFactory.create` is wrapped so that an ex
 from `publish` — a network timeout, a bug in your sink — is caught and logged, never
 propagated. Notification is a best-effort side channel; it can never turn an otherwise
 successful contract check or write into a job failure. Construction-time misconfiguration
-(the previous step) is the only thing that throws.
+(the previous step) is the only thing that throws — unless you turn on
+[`requireEventDelivery`](#require-delivery-before-a-write-goes-on), under which a sink that
+can't deliver a write's event refuses the write.
 </Aside>
 
 ## What's next

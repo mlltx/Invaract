@@ -153,7 +153,8 @@ object VerificationPipeline {
     requireValidContract(contract, sink, runId, job)
     val checked = write
     val result = evaluateWrite(contract, checked, options, capabilities)
-    publishValidation(contract, result, sink, runId, job, writeKey, if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities)))
+    val lineage = if (sink.isEmpty || !checked.publishLineage) None else lineageOf(contract, checked, tracesColumns(capabilities))
+    recordValidation(contract, result, sink, runId, job, writeKey, lineage, options, checked.plan)
     if (!result.passed) {
       throw new ContractViolationException(result, explain(contract, checked.plan, result))
     }
@@ -350,7 +351,7 @@ object VerificationPipeline {
     // Same reasoning as verifyWrite: verifyStateChange assumes a structurally sound contract too.
     requireValidContract(contract, sink, runId, job)
     val result = StructuralVerifier.verifyStateChange(contract, location, tableNames, resultingSchema, options, caseSensitive)
-    publishValidation(contract, result, sink, runId, job)
+    recordValidation(contract, result, sink, runId, job, None, None, options, ir.UnknownPlan(description))
     if (!result.passed) {
       // No ir.Plan translation exists for a state change (there's no query to
       // translate): a plain description stands in for the rendered plan tree.
@@ -513,6 +514,37 @@ object VerificationPipeline {
       writeKey: Option[String]
   ): Unit = publishValidation(contract, result, sink, runId, job, writeKey, None)
 
+  /** `publishValidation`, for a check whose verdict decides whether the job goes on. A result that lets it go on (`passed`)
+    * under `requireEventDelivery` is delivered (`NotificationSink.deliver`) rather than published; when it cannot be (the
+    * sink fails, or there is none), the change is refused instead: `EVENT_NOT_DELIVERED`, published as well as the sink
+    * still can, and thrown with `plan` explained. Every other result is published as usual. */
+  private[invaract] def recordValidation(
+      contract: Contract,
+      result: VerificationResult,
+      sink: Option[NotificationSink],
+      runId: Option[String],
+      job: Option[JobInfo],
+      writeKey: Option[String],
+      lineage: Option[WriteLineage],
+      options: VerificationOptions,
+      plan: => ir.Plan
+  ): Unit =
+    if (!options.requireEventDelivery || !result.passed) publishValidation(contract, result, sink, runId, job, writeKey, lineage)
+    else {
+      val undelivered = sink match {
+        case None => Some("no notification sink is configured")
+        case Some(s) =>
+          try { s.deliver(validationEvent(contract, result, runId, job, writeKey, lineage)); None }
+          catch { case NonFatal(e) => Some(Option(e.getMessage).getOrElse(e.getClass.getName)) }
+      }
+      undelivered.foreach { why =>
+        val refused = VerificationResult.of(result.contract, List(Violations.eventNotDelivered(why)))
+        try publishValidation(contract, refused, sink, runId, job, writeKey, lineage)
+        catch { case NonFatal(e) => logger.warn(s"Invaract could not publish the refusal of an undelivered event either: $e") }
+        throw new ContractViolationException(refused, explain(contract, plan, refused))
+      }
+    }
+
   /** The same, carrying what the write read and wrote (`ContractValidationEvent.lineage`). */
   private[invaract] def publishValidation(
       contract: Contract,
@@ -523,26 +555,32 @@ object VerificationPipeline {
       writeKey: Option[String],
       lineage: Option[WriteLineage]
   ): Unit =
-    sink.foreach { s =>
-      s.publish(
-        ContractValidationEvent(
-          contract = result.contract,
-          status = result.status,
-          violations = result.violations,
-          timestamp = System.currentTimeMillis(),
-          metadata = contract.extensions,
-          // an adapter that knows the job but not a separate run id still reports the run
-          runId = runId.orElse(job.flatMap(_.runId)),
-          fingerprints = result.fingerprints,
-          dataQuality = result.dataQuality,
-          roleConformance = result.roleConformance,
-          unverifiableInputs = result.unverifiableInputs,
-          job = job,
-          writeKey = writeKey,
-          lineage = lineage
-        )
-      )
-    }
+    sink.foreach(_.publish(validationEvent(contract, result, runId, job, writeKey, lineage)))
+
+  private def validationEvent(
+      contract: Contract,
+      result: VerificationResult,
+      runId: Option[String],
+      job: Option[JobInfo],
+      writeKey: Option[String],
+      lineage: Option[WriteLineage]
+  ): ContractValidationEvent =
+    ContractValidationEvent(
+      contract = result.contract,
+      status = result.status,
+      violations = result.violations,
+      timestamp = System.currentTimeMillis(),
+      metadata = contract.extensions,
+      // an adapter that knows the job but not a separate run id still reports the run
+      runId = runId.orElse(job.flatMap(_.runId)),
+      fingerprints = result.fingerprints,
+      dataQuality = result.dataQuality,
+      roleConformance = result.roleConformance,
+      unverifiableInputs = result.unverifiableInputs,
+      job = job,
+      writeKey = writeKey,
+      lineage = lineage
+    )
 
   /** What `checked` read and wrote, from what the check already holds (`WriteLineage`): references, so it costs the job
     * nothing; column lineage is traced only if a sink asks. `None` for a plan with no write at its root. */

@@ -165,7 +165,8 @@ object VerificationSetup {
       fingerprintKey = configuredKey.orElse(options.fingerprintKey),
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
-      runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality)
+      runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality),
+      requireEventDelivery = options.requireEventDelivery || flag(InvaractConf.RequireEventDelivery)
     )
   }
 

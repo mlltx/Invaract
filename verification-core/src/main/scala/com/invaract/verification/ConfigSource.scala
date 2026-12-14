@@ -128,6 +128,11 @@ object InvaractConf {
     * by default (`AttachSetup.requireVerifiedVersions`): a release whose plans the adapter may misread is refused rather than
     * checked. Dry-run mode, which never stops a job, still only warns. */
   val RequireVerifiedVersions = "requireVerifiedVersions"
+  /** `"true"` lets a write (or another change a check allows) go on only once its validation event has been delivered
+    * (`NotificationSink.deliver`): one that cannot be, or a job with no notification sink, is refused
+    * (`EVENT_NOT_DELIVERED`), so a sink that is down or blocked cannot leave allowed writes unrecorded. Off, events are
+    * best-effort and never stop a write. */
+  val RequireEventDelivery = "requireEventDelivery"
 
   // What `AttachSetup` reads to decide what a job is attached to, and how.
   /** The contract to enforce: a file path, or a `registry://<id>@<version>` reference (`ContractReference`). */
@@ -168,6 +173,6 @@ object InvaractConf {
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
     RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
-    RequireVerifiedVersions, JobId, JobAttributes, ContractMetadata
+    RequireVerifiedVersions, RequireEventDelivery, JobId, JobAttributes, ContractMetadata
   )
 }
