@@ -817,10 +817,27 @@ On Beam it is `--invaractRequireEventDelivery=true` (Java) or
 
 With it on, a write its check allows goes on only once the sink has delivered the write's
 PASSED validation event. When the sink can't deliver it — or no sink is configured — the
-write is refused instead, with `EVENT_NOT_DELIVERED`, and never runs:
+write is refused instead, with `EVENT_NOT_DELIVERED`, and never runs. Here the sink posts to an
+endpoint nothing is listening on:
 
 ```text
-EXAMPLE_REFUSAL
+Contract violation: 'extension_demo@1.0.0' rejected this transformation. Write aborted.
+
+What the contract expects:
+  output 'out' at /tmp/invaract-extension-test/undelivered.parquet: id: long, doubled: long
+
+What the plan contains:
+  Write(file:/tmp/invaract-extension-test/undelivered.parquet, format=parquet, saveMode=overwrite)
+  └─ Project
+     ├─ UnknownPlan(Range (1 column(s)))
+     ├─ id = id
+     └─ doubled = (id * CAST(2 AS bigint))
+
+Why it violates the contract (1 violation):
+  1. [EVENT_NOT_DELIVERED] this passed its check, but its validation event could not be delivered (HttpNotificationSink could not deliver a CONTRACT_VALIDATION event to http://127.0.0.1:1/events), and requireEventDelivery allows nothing to go unrecorded
+
+How to correct it:
+  1. Make the notification sink reachable (its destination, credentials and network access), or configure one if none is, then run the job again. Turn requireEventDelivery off only if a write may go unrecorded.
 ```
 
 The refusal itself is published as a FAILED validation event, as well as the sink still

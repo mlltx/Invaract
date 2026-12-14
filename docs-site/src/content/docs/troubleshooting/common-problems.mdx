@@ -559,7 +559,7 @@ and a warning gives the same reason.
 ## A write is rejected with `EVENT_NOT_DELIVERED`
 
 ```
-EXAMPLE_VIOLATION
+1. [EVENT_NOT_DELIVERED] this passed its check, but its validation event could not be delivered (HttpNotificationSink could not deliver a CONTRACT_VALIDATION event to http://127.0.0.1:1/events), and requireEventDelivery allows nothing to go unrecorded
 ```
 
 `requireEventDelivery` is on, the write passed its check, and its validation event could not
