@@ -71,6 +71,11 @@ ends (a JVM shutdown hook, bounded by `shutdownTimeoutMs`). A run that saw a ref
 | Beam Python | `PortableCheck.run`, in a `finally`: the checker's verdict is the end of Invaract's part of the run |
 | Python I/O | the run's end (`finish`/`published`, or the checker's `close` at end of input), after the `JobSummaryEvent` |
 
+`requireEventDelivery` (docs/SPARK_ADAPTER.md, "Notification sinks") cannot be met through OpenLineage: a check reaches
+OpenLineage only in the run's events, sent after the write goes on, so `OpenLineageSink.deliver` throws (OpenLineage
+then gets the refusal, published as usual). With only OpenLineage attached every write the setting covers is refused; next to a `notifyConfig` sink,
+`TeeNotificationSink.deliver` confirms delivery through that sink and publishes to OpenLineage as usual.
+
 The kit holds every adapter to it (section 7): a run with no terminal event within 30 seconds of the job returning is a
 divergence. A process killed outright (`SIGKILL`, `os._exit`) runs no hook: its run has no
 terminal event, which OpenLineage backends show as still running - the honest picture of a run nobody saw end.

@@ -550,7 +550,12 @@ private[pythonioadapter] final class RunTally(delegate: NotificationSink) extend
 
   override def endRun(job: Option[JobInfo]): Unit = delegate.endRun(job)
 
-  override def publish(event: NotificationEvent): Unit = {
+  override def publish(event: NotificationEvent): Unit = { tally(event); delegate.publish(event) }
+
+  // counted once delivered: one that is not is refused, and counted through the refusal published instead
+  override def deliver(event: NotificationEvent): Unit = { delegate.deliver(event); tally(event) }
+
+  private def tally(event: NotificationEvent): Unit =
     event match {
       case e: ContractValidationEvent =>
         if (e.status == "PASSED") passed += 1 else failed += 1
@@ -558,8 +563,6 @@ private[pythonioadapter] final class RunTally(delegate: NotificationSink) extend
       case _: WriteEvent => writes += 1
       case _             => ()
     }
-    delegate.publish(event)
-  }
 
   /** The run's summary: what this sink has delivered, over the time since the run opened. */
   def summary(job: JobInfo, metadata: Map[String, Any]): JobSummaryEvent = {

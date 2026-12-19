@@ -31,6 +31,7 @@ SETTINGS = {
     "role_consistency": "true: check each input's declared role (declared unsupported for Python pipelines, so a run with it is refused).",
     "runtime_data_quality": "true: check written values against declared constraints (declared unsupported for Python pipelines, so a run with it and constrained outputs is refused).",
     "trusted_steps": "Comma-separated names of steps the platform trusts not to move governed data (* for any run of characters).",
+    "require_event_delivery": "true: refuse a pipeline whose validation event the notification sink cannot deliver, or that has no sink, rather than run it unrecorded.",
     "require_verified_versions": "true: refuse to check a pipeline built with an unverified Beam release (no effect on a Python pipeline, whose release the checker is not told: a warning says so).",
     "job_id": "The job's stable identity across runs, named by every event (job.jobId), where the job name may change per run.",
     "job_attributes": "Facts about this run every event carries (job.attributes): comma-separated key=value pairs, team=orders,dag=daily.",

@@ -239,6 +239,9 @@ object ViolationType {
   val OutputPartitioningMismatch = "OUTPUT_PARTITIONING_MISMATCH"
   val InputCsvOptionsMismatch = "INPUT_CSV_OPTIONS_MISMATCH"
   val OutputCsvOptionsMismatch = "OUTPUT_CSV_OPTIONS_MISMATCH"
+  /** A write (or another change) its check allowed, refused because its validation event could not be delivered, under
+    * `requireEventDelivery` (`VerificationOptions.requireEventDelivery`). */
+  val EventNotDelivered = "EVENT_NOT_DELIVERED"
 }
 
 /** An operation an adapter cannot check against a contract, as
@@ -480,7 +483,8 @@ case class VerificationOptions(
   roleConsistency: Boolean = false,
   runtimeDataQuality: Boolean = false,
   fingerprintManifest: Option[com.invaract.fingerprint.LiteralPolicy] = None,
-  fingerprintKey: Option[com.invaract.fingerprint.FingerprintKey] = None
+  fingerprintKey: Option[com.invaract.fingerprint.FingerprintKey] = None,
+  requireEventDelivery: Boolean = false
 ) {
   /** Whether a fingerprint is computed: asked for itself, or for its manifest. */
   def fingerprintRequested: Boolean = computeFingerprint || fingerprintManifest.isDefined

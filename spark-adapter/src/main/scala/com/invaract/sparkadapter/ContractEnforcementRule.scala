@@ -642,7 +642,7 @@ object ContractEnforcementRule {
             // output's columns or location: each judged against what the contract says about the table, before the
             // fail-closed catch-all (DestructiveDdlSupport, SchemaDdlSupport).
             DestructiveDdlSupport.extract(plan) match {
-              case Some(ddl) => checkRemoval(contract, ddl, sink, applicationId, job)
+              case Some(ddl) => checkRemoval(contract, ddl, options, sink, applicationId, job)
               case None =>
                 SchemaDdlSupport.extract(plan) match {
                   case Some(ddl) => checkTableChange(contract, ddl, options, sink, applicationId, job)
@@ -668,6 +668,7 @@ object ContractEnforcementRule {
   private def checkRemoval(
       contract: Contract,
       ddl: DestructiveDdlSupport.DestructiveDdl,
+      options: VerificationOptions,
       sink: Option[NotificationSink],
       applicationId: Option[String],
       job: Option[JobInfo]
@@ -677,7 +678,8 @@ object ContractEnforcementRule {
     val described = com.invaract.ir.UnknownPlan(s"${ddl.statement} on '${ddl.table}'")
     DestructiveDdlSupport.judge(contract, ddl) match {
       case DestructiveDdlSupport.Verdict.Allowed =>
-        VerificationPipeline.publishValidation(contract, VerificationResult.of(contractRef, Nil), sink, applicationId, job)
+        // allowed: under requireEventDelivery, only once its PASSED validation is delivered
+        VerificationPipeline.recordValidation(contract, VerificationResult.of(contractRef, Nil), sink, applicationId, job, options, described)
       case DestructiveDdlSupport.Verdict.Undeclared(operation) =>
         VerificationPipeline.rejectUnverifiableWrite(contract, operation, described, sink, applicationId, job)
       case DestructiveDdlSupport.Verdict.Refused(violation) =>

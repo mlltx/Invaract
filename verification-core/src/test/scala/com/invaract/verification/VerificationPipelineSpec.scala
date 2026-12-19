@@ -6,7 +6,7 @@ package com.invaract.verification
 import com.invaract.contract.{Contract, ContractParser, LogicalSchema}
 import com.invaract.contract.LogicalType.{IntegerType, LongType}
 import com.invaract.ir.{ColumnRef, ColumnReference, DatasetRef, DeleteScope, Join, JoinType, Literal, NamedExpr, Plan, Project, Read, RowMutation, UnknownPlan, Write}
-import com.invaract.verification.notification.{ContractValidationEvent, JobInfo, TestNotificationSink}
+import com.invaract.verification.notification.{ContractValidationEvent, JobInfo, NotificationEvent, NotificationSink, TestNotificationSink}
 
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -649,6 +649,76 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(VerificationPipeline.fingerprintCaveat(List("A", "B"), Nil).contains(lead + "; unresolved boundary: A, B"))
     assert(VerificationPipeline.fingerprintCaveat(Nil, List("n1", "n2", "n1")).contains(lead + "; n1 / n2"))
     assert(VerificationPipeline.fingerprintCaveat(List("A"), List("n1")).contains(lead + "; unresolved boundary: A; n1"))
+  }
+
+  // --- requireEventDelivery --------------------------------------------------------------------
+
+  /** Keeps what reached `publish` and what reached `deliver` apart; `failure` is what `deliver` throws. */
+  private class DeliveryProbe(failure: Option[Exception] = None) extends NotificationSink {
+    var published: List[ContractValidationEvent] = Nil
+    var delivered: List[ContractValidationEvent] = Nil
+    override def publish(event: NotificationEvent): Unit = published :+= event.asInstanceOf[ContractValidationEvent]
+    override def deliver(event: NotificationEvent): Unit = {
+      failure.foreach(e => throw e)
+      delivered :+= event.asInstanceOf[ContractValidationEvent]
+    }
+  }
+
+  private val requireDelivery = VerificationOptions(requireEventDelivery = true)
+
+  test("requireEventDelivery: a passing write's event is delivered, not just published, and the write goes on; off, it is published") {
+    val probe = new DeliveryProbe
+    VerificationPipeline.verifyWrite(contract, checked(), requireDelivery, Some(probe), Some("app-1"))
+    assert(probe.delivered.map(e => (e.status, e.contract, e.runId)) == List(("PASSED", "pipe@1.0.0", Some("app-1"))))
+    assert(probe.published.isEmpty)
+
+    val off = new DeliveryProbe(failure = Some(new IllegalStateException("never asked")))
+    VerificationPipeline.verifyWrite(contract, checked(), VerificationOptions(), Some(off))
+    assert(off.published.map(_.status) == List("PASSED") && off.delivered.isEmpty)
+  }
+
+  test("requireEventDelivery: a passing write whose event cannot be delivered is refused, EVENT_NOT_DELIVERED with the sink's reason, published as FAILED") {
+    val probe = new DeliveryProbe(failure = Some(new IllegalStateException("endpoint answered 503")))
+    val ex = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(), requireDelivery, Some(probe), Some("app-1"), None, None, Some("w1"))
+    }
+    assert(ex.result.violations.map(v => (v.violationType, v.actual)) == List((ViolationType.EventNotDelivered, Some("endpoint answered 503"))))
+    assert(!ex.result.passed && ex.result.contract == "pipe@1.0.0")
+    assert(ex.getMessage.contains("1. [EVENT_NOT_DELIVERED]") && ex.getMessage.contains("Write("))
+    assert(probe.published.map(e => (e.status, e.writeKey, e.violations.map(_.violationType))) ==
+      List(("FAILED", Some("w1"), List(ViolationType.EventNotDelivered))))
+  }
+
+  test("requireEventDelivery: a failure with no message is named by its class; with no sink at all, the write is refused too") {
+    val nameless = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(), requireDelivery, Some(new DeliveryProbe(failure = Some(new java.io.IOException()))))
+    }
+    assert(nameless.result.violations.flatMap(_.actual) == List("java.io.IOException"))
+    val none = intercept[ContractViolationException](VerificationPipeline.verifyWrite(contract, checked(), requireDelivery, None))
+    assert(none.result.violations.flatMap(_.actual) == List("no notification sink is configured"))
+  }
+
+  test("requireEventDelivery: a refused write is published as usual and refused for its own violations, not for delivery") {
+    val probe = new DeliveryProbe(failure = Some(new IllegalStateException("never asked")))
+    val ex = intercept[ContractViolationException] {
+      VerificationPipeline.verifyWrite(contract, checked(output = Cols().add("id", LongType, nullable = false)), requireDelivery, Some(probe))
+    }
+    assert(ex.result.violations.map(_.violationType) == List(ViolationType.MissingOutputField))
+    assert(probe.published.map(_.status) == List("FAILED") && probe.delivered.isEmpty)
+  }
+
+  test("requireEventDelivery: a state change the check allows is refused when its event cannot be delivered, naming the operation") {
+    val delivered = new DeliveryProbe
+    VerificationPipeline.verifyStateChange(contract, "CALL x(...)", "out/report", goodOutput, caseSensitive = false, requireDelivery, Some(delivered))
+    assert(delivered.delivered.map(_.status) == List("PASSED"))
+
+    val probe = new DeliveryProbe(failure = Some(new IllegalStateException("down")))
+    val ex = intercept[ContractViolationException] {
+      VerificationPipeline.verifyStateChange(contract, "CALL x(...)", "out/report", goodOutput, caseSensitive = false, requireDelivery, Some(probe))
+    }
+    assert(ex.result.violations.map(_.violationType) == List(ViolationType.EventNotDelivered))
+    assert(ex.getMessage.contains("UnknownPlan(CALL x(...))"))
+    assert(probe.published.map(_.status) == List("FAILED"))
   }
 
   // --- verifyStateChange -----------------------------------------------------------------------

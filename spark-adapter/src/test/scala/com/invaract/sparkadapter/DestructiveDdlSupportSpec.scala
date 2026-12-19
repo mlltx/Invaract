@@ -3,8 +3,8 @@
 
 package com.invaract.sparkadapter
 
-import com.invaract.verification.{ContractViolationException, ViolationType}
-import com.invaract.verification.notification.{ContractValidationEvent, InferenceStatus, TestNotificationSink}
+import com.invaract.verification.{ContractViolationException, VerificationOptions, ViolationType}
+import com.invaract.verification.notification.{ContractValidationEvent, InferenceStatus, NotificationEvent, TestNotificationSink}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.analysis.{ResolvedTable, UnresolvedPartitionSpec}
 import org.apache.spark.sql.catalyst.plans.logical.{DropPartitions, TruncatePartition}
@@ -116,6 +116,24 @@ class DestructiveDdlSupportSpec extends ConnectorSpecBase {
     val validations = sink.events.collect { case v: ContractValidationEvent => v }
     assert(validations.map(_.status) == List("PASSED", "PASSED", "PASSED"))
     assert(validations.forall(_.violations.isEmpty))
+  }
+
+  test("requireEventDelivery: an allowed removal goes on only once its PASSED validation is delivered") {
+    freshTable("t5d")
+    val down = new TestNotificationSink {
+      override def deliver(event: NotificationEvent): Unit = throw new IllegalStateException("endpoint down")
+    }
+    val required = VerificationOptions(requireEventDelivery = true)
+    val ex = withSink(down)(intercept[ContractViolationException](withContract(contract(byName("t5d")), required)(spark.sql("DROP TABLE t5d").collect())))
+    assert(ex.result.violations.map(v => (v.violationType, v.actual)) == List((ViolationType.EventNotDelivered, Some("endpoint down"))))
+    assert(ex.getMessage.contains("UnknownPlan(DROP TABLE on 'spark_catalog/default/t5d')"))
+    assert(spark.catalog.tableExists("t5d") && rows("t5d") == 2L, "the refused removal never ran")
+    assert(down.events.collect { case v: ContractValidationEvent => v.status } == List("FAILED"))
+
+    val up = new TestNotificationSink
+    withSink(up)(withContract(contract(byName("t5d")), required)(spark.sql("DROP TABLE t5d").collect()))
+    assert(!spark.catalog.tableExists("t5d"))
+    assert(up.events.collect { case v: ContractValidationEvent => v.status } == List("PASSED"))
   }
 
   test("DROP TABLE of a declared Delta table passes") {

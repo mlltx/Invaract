@@ -34,6 +34,7 @@ SETTINGS = {
     "fingerprintKeyEnv": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; not computed for Python jobs).",
     "staticDataQuality": "true: prove the contract's value constraints (unsupported for Python jobs, so a run with it is refused).",
     "roleConsistency": "true: check each input's declared role (unsupported for Python jobs, so a run with it is refused).",
+    "requireEventDelivery": "true: refuse a write whose validation event the notification sink cannot deliver, or a run with no sink, rather than let it go unrecorded.",
     "runtimeDataQuality": "true: check every row a job writes against its outputs' declared constraints before publishing.",
     "jobId": "The job's stable identity across runs, named by every event (job.jobId).",
     "jobAttributes": "Facts about this run every event carries (job.attributes): comma-separated key=value pairs, team=orders,dag=daily.",

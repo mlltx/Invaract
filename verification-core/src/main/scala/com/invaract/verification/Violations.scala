@@ -460,6 +460,18 @@ private[invaract] object Violations {
   def orgPolicy(message: String, remediation: String, location: Option[String], policyId: String): Violation =
     Violation(ViolationType.OrgPolicyViolation, message, remediation, location = location, rule = Some(policyId))
 
+  /** A change the check allowed, refused because its validation event was not delivered: `why` (the sink's failure, or that
+    * there is no sink) is reported as `actual`. */
+  def eventNotDelivered(why: String): Violation =
+    Violation(
+      ViolationType.EventNotDelivered,
+      s"this passed its check, but its validation event could not be delivered ($why), and requireEventDelivery allows nothing to go unrecorded",
+      remediation =
+        "Make the notification sink reachable (its destination, credentials and network access), or configure one if none is, " +
+          "then run the job again. Turn requireEventDelivery off only if a write may go unrecorded.",
+      actual = Some(why)
+    )
+
   /** The adapter's own words for the operation (`UnverifiableOperation`): its `problem`, then that it was not checked; its
     * `remediation`; and its `name`, reported as `actual`.
     */

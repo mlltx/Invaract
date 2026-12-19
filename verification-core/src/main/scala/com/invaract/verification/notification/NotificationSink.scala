@@ -39,6 +39,15 @@ trait NotificationSink {
     */
   def publish(event: NotificationEvent): Unit
 
+  /** Publish one event and return only once it has been delivered, throwing if it was not: what
+    * `requireEventDelivery` asks of the sink before a write its check allowed may go on. A sink whose `publish` writes
+    * synchronously and throws when it cannot (`FileNotificationSink`, `LoggingNotificationSink`) needs nothing more: the
+    * default is `publish`. One whose `publish` returns before the event is delivered (`HttpNotificationSink`, a message
+    * queue's) overrides it to wait for the outcome; a wrapping sink passes it on. Unlike `publish`, nothing catches what
+    * this throws: the caller refuses the write.
+    */
+  def deliver(event: NotificationEvent): Unit = publish(event)
+
   /** Gives a sink that delivers asynchronously (`HttpNotificationSink`) a chance to
     * finish what it has already accepted, waiting at most `timeoutMs`. Called once,
     * at application end, by dry-run reporting - a short job can otherwise exit
@@ -80,6 +89,9 @@ private[invaract] class SafeNotificationSink(delegate: NotificationSink) extends
           e
         )
     }
+
+  /** Not made safe: a delivery that fails must reach the caller, which refuses the write. */
+  override def deliver(event: NotificationEvent): Unit = delegate.deliver(event)
 
   override def flush(timeoutMs: Long): Unit =
     try {
@@ -249,7 +261,27 @@ class HttpNotificationSink extends NotificationSink {
     deadLetter = deadLetterFrom(properties)
   }
 
-  override def publish(event: NotificationEvent): Unit = {
+  override def publish(event: NotificationEvent): Unit = { send(event); () }
+
+  /** Sends `event` and waits for the outcome, retries included (at most `deliveryWaitMs`): returns once the endpoint has
+    * accepted it, and throws when it was given up on (it is in the dead letter then, if one is configured) or was still
+    * not delivered when the wait ran out (it is handed to the dead letter then). */
+  override def deliver(event: NotificationEvent): Unit = {
+    val delivery = send(event)
+    val delivered =
+      try delivery.result.get(deliveryWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS).booleanValue()
+      catch {
+        case _: java.util.concurrent.TimeoutException =>
+          abandon(delivery)
+          false
+      }
+    if (!delivered) throw new IllegalStateException(s"HttpNotificationSink could not deliver a ${event.eventType} event to $url")
+  }
+
+  /** How long `deliver` waits: every attempt's request timeout and the longest backoff between attempts. */
+  private[notification] def deliveryWaitMs: Long = retryPolicy.maxAttempts * (timeout.toMillis + retryPolicy.maxBackoffMs)
+
+  private def send(event: NotificationEvent): PendingDelivery = {
     val builder = java.net.http.HttpRequest
       .newBuilder()
       .uri(java.net.URI.create(url))
@@ -264,18 +296,19 @@ class HttpNotificationSink extends NotificationSink {
     pending.add(delivery)
     delivery.result = attempt(request, delivery, 1)
     delivery.result.whenComplete { (_, _) => pending.remove(delivery); () }
+    delivery
   }
 
   /** One attempt, then - if it failed in a way another try could fix - the next, after a
-    * backoff; completes once the event is delivered or given up on. Tracking the whole
+    * backoff; completes, `true` once the event is delivered, `false` once it is given up on. Tracking the whole
     * chain (not a single request) is what lets `flush` wait for retries too.
     */
   private def attempt(
       request: java.net.http.HttpRequest,
       delivery: PendingDelivery,
       attemptNumber: Int
-  ): java.util.concurrent.CompletableFuture[Void] =
-    if (delivery.abandoned.get()) java.util.concurrent.CompletableFuture.completedFuture[Void](null)
+  ): java.util.concurrent.CompletableFuture[java.lang.Boolean] =
+    if (delivery.abandoned.get()) java.util.concurrent.CompletableFuture.completedFuture[java.lang.Boolean](false)
     else
       client
         .sendAsync(request, java.net.http.HttpResponse.BodyHandlers.discarding())
@@ -284,12 +317,12 @@ class HttpNotificationSink extends NotificationSink {
           // never read in that case.
           failureOf(throwable, response.statusCode(), delivery.event.eventType, url)
         }
-        .thenCompose[Void] {
-          case None => java.util.concurrent.CompletableFuture.completedFuture[Void](null)
+        .thenCompose[java.lang.Boolean] {
+          case None => java.util.concurrent.CompletableFuture.completedFuture[java.lang.Boolean](true)
           case Some(failure) =>
             if (delivery.abandoned.get()) {
               // flush already handed this event to the dead letter; nothing more to do for it.
-              java.util.concurrent.CompletableFuture.completedFuture[Void](null)
+              java.util.concurrent.CompletableFuture.completedFuture[java.lang.Boolean](false)
             } else if (failure.retryable && attemptNumber < retryPolicy.maxAttempts) {
               logger.debug(s"${failure.message}; retrying (attempt ${attemptNumber + 1} of ${retryPolicy.maxAttempts})")
               val wait = retryPolicy.backoffMs(attemptNumber)
@@ -298,10 +331,10 @@ class HttpNotificationSink extends NotificationSink {
                   () => null,
                   java.util.concurrent.CompletableFuture.delayedExecutor(wait, java.util.concurrent.TimeUnit.MILLISECONDS)
                 )
-                .thenCompose[Void](_ => attempt(request, delivery, attemptNumber + 1))
+                .thenCompose[java.lang.Boolean](_ => attempt(request, delivery, attemptNumber + 1))
             } else {
               giveUp(delivery.event, failure, attemptNumber)
-              java.util.concurrent.CompletableFuture.completedFuture[Void](null)
+              java.util.concurrent.CompletableFuture.completedFuture[java.lang.Boolean](false)
             }
         }
 
@@ -313,6 +346,10 @@ class HttpNotificationSink extends NotificationSink {
     )
     toDeadLetter(event)
   }
+
+  /** Gives up on `delivery` and hands it to the dead letter, unless something already did: `true` if this call did. */
+  private def abandon(delivery: PendingDelivery): Boolean =
+    delivery.abandoned.compareAndSet(false, true) && { toDeadLetter(delivery.event); true }
 
   private def toDeadLetter(event: NotificationEvent): Unit =
     deadLetter.foreach { sink =>
@@ -339,13 +376,12 @@ class HttpNotificationSink extends NotificationSink {
         catch { case _: Exception => () }
       }
     }
-    val stragglers = pending.asScala.toList.filter(d => !d.result.isDone && d.abandoned.compareAndSet(false, true))
+    val stragglers = pending.asScala.toList.filter(d => !d.result.isDone && abandon(d))
     if (stragglers.nonEmpty) {
       logger.warn(
         s"HttpNotificationSink still had ${stragglers.size} undelivered event(s) at shutdown" +
           (if (deadLetter.isDefined) "; saved them to the dead letter" else "; no deadLetter.path configured, so they are dropped")
       )
-      stragglers.foreach(d => toDeadLetter(d.event))
     }
   }
 }
@@ -359,7 +395,7 @@ private[notification] object HttpNotificationSink {
     * failure does not hand it over a second time.
     */
   final class PendingDelivery(val event: NotificationEvent) {
-    @volatile var result: java.util.concurrent.CompletableFuture[Void] = _
+    @volatile var result: java.util.concurrent.CompletableFuture[java.lang.Boolean] = _
     val abandoned = new java.util.concurrent.atomic.AtomicBoolean(false)
   }
 
@@ -515,7 +551,12 @@ class SummarizingNotificationSink(delegate: NotificationSink) extends Notificati
 
   override def flush(timeoutMs: Long): Unit = delegate.flush(timeoutMs)
 
-  override def publish(event: NotificationEvent): Unit = {
+  override def publish(event: NotificationEvent): Unit = { tally(event); delegate.publish(event) }
+
+  // counted once delivered: one that is not is refused, and counted through the refusal published instead
+  override def deliver(event: NotificationEvent): Unit = { delegate.deliver(event); tally(event) }
+
+  private def tally(event: NotificationEvent): Unit =
     event match {
       case e: WriteEvent =>
         writesPublished.incrementAndGet()
@@ -532,8 +573,6 @@ class SummarizingNotificationSink(delegate: NotificationSink) extends Notificati
       // refuses a run is counted through the run's ContractValidationEvent, like any other refusal)
       case _: JobSummaryEvent | _: ContractInferenceEvent | _: DryRunSummaryEvent | _: CodeScanEvent => ()
     }
-    delegate.publish(event)
-  }
 
   /** Builds and publishes one `JobSummaryEvent` from everything tallied
     * since construction or the last call, then resets every counter -
@@ -580,16 +619,21 @@ class FailureOnlyNotificationSink(delegate: NotificationSink) extends Notificati
 
   override def flush(timeoutMs: Long): Unit = delegate.flush(timeoutMs)
 
-  override def publish(event: NotificationEvent): Unit = event match {
-    case e: ContractValidationEvent => if (e.status != "PASSED") delegate.publish(e)
-    case e: JobSummaryEvent => delegate.publish(e)
+  override def publish(event: NotificationEvent): Unit = if (forwards(event)) delegate.publish(event)
+
+  /** An event this sink does not forward is not for its destination, so there is nothing to deliver. */
+  override def deliver(event: NotificationEvent): Unit = if (forwards(event)) delegate.deliver(event)
+
+  private def forwards(event: NotificationEvent): Boolean = event match {
+    case e: ContractValidationEvent => e.status != "PASSED"
+    case _: JobSummaryEvent => true
     // Anything short of a clean, undegraded inference is a "problem" for this
     // sink's purposes; the once-per-job dry-run summary, like JobSummaryEvent, always goes.
-    case e: ContractInferenceEvent => if (e.status != InferenceStatus.Inferred) delegate.publish(e)
-    case e: DryRunSummaryEvent => delegate.publish(e)
+    case e: ContractInferenceEvent => e.status != InferenceStatus.Inferred
+    case _: DryRunSummaryEvent => true
     // a scan that found nothing is routine; one with findings, exceptions or nothing scanned is worth a look
-    case e: CodeScanEvent => if (e.status != CodeScanStatus.Clean) delegate.publish(e)
-    case _: WriteEvent => ()
+    case e: CodeScanEvent => e.status != CodeScanStatus.Clean
+    case _: WriteEvent => false
   }
 }
 
@@ -649,14 +693,23 @@ class RetryingNotificationSink(
     */
   protected def sleep(ms: Long): Unit = Thread.sleep(ms)
 
-  override def publish(event: NotificationEvent): Unit = {
+  override def publish(event: NotificationEvent): Unit = { attempts(event, delegate.publish); () }
+
+  /** The same attempts, through the delegate's `deliver`; an event every attempt failed to deliver goes to the dead letter
+    * and is not delivered, so this throws. */
+  override def deliver(event: NotificationEvent): Unit =
+    attempts(event, delegate.deliver).foreach(failure =>
+      throw new IllegalStateException(s"RetryingNotificationSink could not deliver a ${event.eventType} event in $maxAttempts attempt(s)", failure))
+
+  /** Up to `maxAttempts` tries of `send`; the last failure when every one failed, after the event is in the dead letter. */
+  private def attempts(event: NotificationEvent, send: NotificationEvent => Unit): Option[Exception] = {
     var attempt = 1
     var backoffMs = initialBackoffMs
     var lastFailure: Option[Exception] = None
     var delivered = false
     while (!delivered && attempt <= maxAttempts) {
       try {
-        delegate.publish(event)
+        send(event)
         delivered = true
       } catch {
         case e: Exception =>
@@ -676,6 +729,7 @@ class RetryingNotificationSink(
       )
       deadLetterSink.publish(event)
     }
+    if (delivered) None else lastFailure
   }
 }
 
@@ -744,6 +798,15 @@ class FanOutNotificationSink extends NotificationSink {
       catch { case NonFatal(e) => logger.warn(s"FanOutNotificationSink target '${target.id}' failed: $e") }
     }
 
+  /** Delivered to every target that accepts it; the first that cannot deliver it is the failure (the others are tried too). */
+  override def deliver(event: NotificationEvent): Unit = {
+    val failures = targets.filter(_.accepts(event)).flatMap { target =>
+      try { target.sink.deliver(event); None }
+      catch { case NonFatal(e) => Some(target.id -> e) }
+    }
+    failures.headOption.foreach { case (id, e) => throw new IllegalStateException(s"FanOutNotificationSink target '$id' could not deliver it: $e", e) }
+  }
+
   override def flush(timeoutMs: Long): Unit =
     targets.foreach { target =>
       try target.sink.flush(timeoutMs)
@@ -779,11 +842,20 @@ private[invaract] final class TeeNotificationSink(sinks: List[NotificationSink])
 
   private val logger = LoggerFactory.getLogger(classOf[TeeNotificationSink])
 
-  override def publish(event: NotificationEvent): Unit =
-    sinks.foreach { sink =>
+  override def publish(event: NotificationEvent): Unit = publish(event, sinks)
+
+  private def publish(event: NotificationEvent, to: List[NotificationSink]): Unit =
+    to.foreach { sink =>
       try sink.publish(event)
       catch { case NonFatal(e) => logger.warn(s"Notification sink ${sink.getClass.getName} failed to publish a ${event.eventType} event; continuing without it.", e) }
     }
+
+  /** Delivered through the first sink (`AttachSetup.combine` puts the configured sink first) and published to the others,
+    * as `publish` would: the OpenLineage sink that follows cannot confirm delivery before the write (`OpenLineageSink`). */
+  override def deliver(event: NotificationEvent): Unit = {
+    sinks.headOption.foreach(_.deliver(event))
+    publish(event, sinks.drop(1))
+  }
 
   override def flush(timeoutMs: Long): Unit =
     sinks.foreach { sink =>

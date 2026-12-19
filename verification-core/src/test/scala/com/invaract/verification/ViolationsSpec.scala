@@ -75,7 +75,8 @@ class ViolationsSpec extends AnyFunSuite {
     Violations.unverifiableWrite(UnverifiableOperation("SomeCommand", "it may write", "fix it"), "c@1.0.0") -> "A",
     Violations.ungovernedDataAccess(ViolationsSpec.finding("write")) -> "AR",
     Violations.ungovernedDataAccessOmitted(3) -> "",
-    Violations.unsupportedContractFeature("toy", Capability.CheckFormat, "a dataset declares a format", Some("no formats")) -> "EA"
+    Violations.unsupportedContractFeature("toy", Capability.CheckFormat, "a dataset declares a format", Some("no formats")) -> "EA",
+    Violations.eventNotDelivered("endpoint answered 503") -> "A"
   )
 
   test("every constructor builds the shape the table in Violations' doc promises") {

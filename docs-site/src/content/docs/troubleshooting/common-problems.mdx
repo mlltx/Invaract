@@ -556,6 +556,29 @@ settings file. See [Notification sinks](/guides/notification-sinks/#built-in-sin
 In dry-run mode the job is not stopped: the sink is set aside, events go to the log instead,
 and a warning gives the same reason.
 
+## A write is rejected with `EVENT_NOT_DELIVERED`
+
+```
+1. [EVENT_NOT_DELIVERED] this passed its check, but its validation event could not be delivered (HttpNotificationSink could not deliver a CONTRACT_VALIDATION event to http://127.0.0.1:1/events), and requireEventDelivery allows nothing to go unrecorded
+```
+
+`requireEventDelivery` is on, the write passed its check, and its validation event could not
+be delivered, so the write was refused rather than left unrecorded. The text in brackets is
+the reason:
+
+- **The sink's own error** (`HttpNotificationSink could not deliver ...`,
+  `KafkaNotificationSink could not deliver ...`): the endpoint or broker refused the event or
+  did not answer in time. Check that it is up and reachable from where the job runs, and
+  that its credentials are right. For `HttpNotificationSink`, the dead letter (if one is
+  configured) holds the event, and the log's warnings give the HTTP status.
+- **`no notification sink is configured`**: set `notifyConfig`, or `requireEventDelivery` has
+  nothing to deliver through.
+- **`OpenLineage cannot confirm delivery before the write`**: only `openLineageUrl` is set.
+  OpenLineage records a check after the write, so it can't confirm one. Add a `notifyConfig`
+  sink.
+
+See [Require delivery before a write goes on](/guides/notification-sinks/#require-delivery-before-a-write-goes-on).
+
 ## The job stops with "'spark.invaract.fingerprintKeyEnv' names the environment variable"
 
 ```
