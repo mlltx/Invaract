@@ -1381,6 +1381,10 @@ jobs:
     name: FOSS scan
     needs: changes
     if: needs.changes.outputs.foss == 'true'
+    # the scan comments its result on the pull request
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/foss-scan.yml
 
   spark-version-matrix:

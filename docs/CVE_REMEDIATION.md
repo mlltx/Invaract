@@ -2613,8 +2613,13 @@ tools); the other 3 are the `commons-lang` and Hive findings §7b and §7f alrea
 
 ### Reading the report
 
-`<module>/target/foss/report.md` (in CI: the job's summary on the run page, and the `foss-report-<module>` artifact with
-`report.json` too). It has:
+On a pull request, the scan comments its result, laid out to read on a phone: the verdict first, then what the pull
+request changed (each new finding a collapsed section with its fix), counts by severity and reach, and every fix as a
+section to tap open (how to make it, the advisories it clears). It is one comment per module, updated in place on every
+run (`<module>/target/foss/comment.md`), and links to the run for the whole report.
+
+The whole report is `<module>/target/foss/report.md` (in CI: the job's summary on the run page, and the
+`foss-report-<module>` artifact with `report.json` too). It has:
 
 - **By severity and reach.** Severity is the advisory's own rating (GitHub's, as Dependabot shows it), else its CVSS
   band. Reach is §2's question answered per component: **Shipped** (inside the published jar or its POM: every user gets

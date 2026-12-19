@@ -579,10 +579,20 @@ class Action:
     def unfixable(self) -> list:
         return [f for f in self.findings if not f.first_fix]
 
+    def unfixed(self, copy: str) -> int:
+        """For a bundled copy (package@version), how many of its advisories have no fix in its line."""
+        return sum(1 for f in self.findings if f"{f.package}@{f.version}" == copy and not f.first_fix)
+
+    def need_text(self, copy: str) -> str:
+        v, missing = self.needs[copy], self.unfixed(copy)
+        if v is None:
+            return "no fix published"
+        return v + (f" ({plural(missing, 'advisory', 'advisories')} with no fix)" if missing else "")
+
     def describe(self) -> str:
         name, _, version = self.subject.partition("@")
         if self.needs:
-            parts = [f"`{p}` to {v or 'a fixed release (none published)'}" for p, v in sorted(self.needs.items())]
+            parts = [f"`{p}` to {self.need_text(p)}" for p in sorted(self.needs)]
             return f"Upgrade `{name}` (now {version}) to a release that bundles " + ", ".join(parts)
         if self.target:
             return f"Upgrade `{name}` from {version} to {self.target} or later"
@@ -607,8 +617,9 @@ def fix_plan(findings: list) -> list:
             by_copy: dict = {}
             for f in fs:
                 by_copy.setdefault(f"{f.package}@{f.version}", []).append(f.first_fix)
-            # a copy needs the highest of its advisories' first fixes; None when one of them has no fix
-            needs = {k: (None if None in v else max(v, key=Version)) for k, v in by_copy.items()}
+            # a copy needs the highest of its advisories' first fixes (None when none has one); Action.unfixed counts
+            # the advisories without
+            needs = {k: (max(fixed, key=Version) if (fixed := [x for x in v if x]) else None) for k, v in by_copy.items()}
             actions.append(Action(subject, reach, None, fs, needs))
         else:
             target = max(fixes, key=Version) if fixes else None
@@ -830,20 +841,24 @@ def link_jars(components: list, into: Path) -> dict:
     return owners
 
 
+_MODIFIED = re.compile(rb'"modified"\s*:\s*"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})')
+
+
 def db_date(db: Path) -> str:
+    """How fresh the database is: the newest `modified` time of any advisory in it (UTC). The zip's own entries carry
+    no dates."""
     newest = None
     for z in db.rglob("all.zip"):
         try:
             with zipfile.ZipFile(z) as zf:
-                for info in zf.infolist():
-                    try:
-                        t = datetime.datetime(*info.date_time)
-                    except ValueError:  # some entries carry no valid date
-                        continue
-                    newest = t if newest is None or t > newest else newest
+                for name in zf.namelist():
+                    m = _MODIFIED.search(zf.read(name))
+                    if m:
+                        t = m.group(1).decode() + " " + m.group(2).decode()
+                        newest = t if newest is None or t > newest else newest
         except zipfile.BadZipFile:
             continue
-    return newest.strftime("%Y-%m-%d %H:%M") if newest else "unknown"
+    return newest or "unknown"
 
 
 def is_jar_itself(package: str, version: str, owner: Component) -> bool:
@@ -978,6 +993,173 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
         out.append("None.")
         out.append("")
     return "\n".join(out)
+
+
+# The pull request comment: the same result, laid out for a phone - the verdict first, then what this pull request
+# changed, each finding a collapsed section to tap open, then the top fixes and a link to the whole report. No wide
+# tables. CI posts it as one comment per module and updates it on every run (foss-scan.yml), finding it by the marker.
+
+COMMENT_MARKER = "<!-- invaract-foss-scan:{module} -->"
+COMMENT_LIMIT = 60_000  # GitHub takes 65,536 characters
+SEVERITY_ICON = {"Critical": "🔴", "High": "🟠", "Medium": "🟡", "Low": "⚪", "Unknown": "❔"}
+REACH_SHORT = {SHIPPED: "shipped", PROVIDED: "from Spark", TEST: "tests only", BUILD: "build tools"}
+
+
+def short_name(name: str) -> str:
+    """group:artifact[@version] -> artifact: the part a reader recognises, on a narrow screen."""
+    return name.split("@", 1)[0].split(":")[-1]
+
+
+def action_line(a: "Action") -> str:
+    name, _, version = a.subject.partition("@")
+    if a.needs:
+        what = f"**{short_name(name)}** {version}: bundles {plural(len(a.needs), 'vulnerable library', 'vulnerable libraries')}"
+    elif a.target:
+        what = f"**{short_name(name)}** {version} → {a.target}"
+    else:
+        what = f"**{short_name(name)}** {version}: no fix in this line"
+    return (f"{SEVERITY_ICON[a.severity]} {what} · {REACH_SHORT[a.reach]} · "
+            f"{plural(len(a.findings), 'advisory', 'advisories')}")
+
+
+def action_details(a: "Action") -> list:
+    """One fix, collapsed: tapped open, how to make it and the advisories it clears."""
+    lead = min(a.findings, key=lambda f: (SEVERITIES.index(f.severity), f.advisory))
+    lines = ["<details>", f"<summary>{action_line(a)}</summary>", ""]
+    if a.needs:
+        container = a.subject.split("@")[0]
+        top = lead.path[1] if len(lead.path) > 2 and lead.path[1] != container else None
+        lines.append(f"Bundled inside `{a.subject}`, so no version override reaches these copies. Upgrade "
+                     f"`{short_name(container)}`" + (f" (or `{short_name(top)}`, which brings it in)" if top else "") +
+                     " to a release whose copies are fixed:")
+        lines.append("")
+        lines += [f"- {short_name(k)} {k.split('@')[1]} → {a.need_text(k)}" for k in sorted(a.needs)]
+        if a.reach == PROVIDED:
+            lines.append("")
+            lines.append("It comes with Spark, so the fix is a Spark release that ships fixed copies.")
+    else:
+        lines.append(f"**How to fix:** {lead.advice}")
+    dispositions = sorted({f.disposition for f in a.findings if f.status == "known" and not f.disposition.startswith("untriaged")})
+    if dispositions:
+        lines.append("")
+        lines += [f"**Baseline:** {d}" for d in dispositions]
+    lines.append("")
+    for f in sorted(a.findings, key=lambda f: (SEVERITIES.index(f.severity), f.package, f.advisory)):
+        cve = next((x for x in f.aliases if x.startswith("CVE-")), None)
+        fix = f.first_fix or "no fix"
+        lines.append(f"- {SEVERITY_ICON[f.severity]} [{f.advisory}](https://osv.dev/vulnerability/{f.advisory})"
+                     + (f" {cve}" if cve else "") + (f" · {short_name(f.package)} {f.version}" if a.needs else "")
+                     + f" · fixed {fix} · {_clip(f.summary, 90)}")
+    lines += ["", "</details>"]
+    return lines
+
+
+def finding_details(f: Finding) -> list:
+    cve = [a for a in f.aliases if a.startswith("CVE-")]
+    where = REACH_LABEL[f.reach] + (f", inside {short_name(f.container)} {f.container.split('@')[1]}" if f.container else "")
+    fix = f.first_fix or ("no fix in this line" if f.fixes else "no fix published")
+    lines = [
+        "<details>",
+        f"<summary>{SEVERITY_ICON[f.severity]} {f.severity} · {short_name(f.package)} {f.version}</summary>",
+        "",
+        f"**[{f.advisory}](https://osv.dev/vulnerability/{f.advisory})**" + (f" ({', '.join(cve)})" if cve else "") +
+        (f" · CVSS {f.cvss}" if f.cvss else ""),
+        "",
+        _clip(f.summary, 200),
+        "",
+        f"- **Package:** `{f.package}@{f.version}`",
+        f"- **Where:** {where}",
+        f"- **Fixed in:** {fix}",
+        f"- **How to fix:** {f.advice}",
+        "",
+        "</details>",
+    ]
+    return lines
+
+
+def render_comment(r: dict, findings: list, stale: list, verdict: Verdict, run_url: Optional[str] = None) -> str:
+    module = r["module"]
+    new = [f for f in findings if f.status == "new"]
+    problems = r["coverage"].get("problems", [])
+    out = [COMMENT_MARKER.format(module=module)]
+    if problems:
+        out.append(f"## ❌ FOSS scan: {module}")
+        out.append("")
+        out.append("**The scan's coverage checks failed, so its result can't be trusted:**")
+        out += [f"- {p}" for p in problems]
+    elif not verdict.passed:
+        out.append(f"## ❌ FOSS scan: {module}")
+        out.append("")
+        parts = []
+        if new:
+            parts.append(f"**{plural(len(new), 'new finding', 'new findings')}** not in the baseline")
+        if stale:
+            parts.append(f"**{plural(len(stale), 'baseline entry', 'baseline entries')}** no longer found")
+        out.append(" and ".join(parts) + ".")
+        out.append("")
+        out.append(f"Fix them, or record them: `./dev/foss-scan {module} --update-baseline`, then give each new line "
+                   f"in `{module}/foss-baseline.txt` a reason.")
+    elif verdict.reasons:
+        out.append(f"## ⚠️ FOSS scan: {module}")
+        out.append("")
+        out.append(f"Not caused by this pull request (it changes no build file), so not blocking: "
+                   + "; ".join(verdict.reasons) + ". Advisories published since the baseline was last updated.")
+    else:
+        out.append(f"## ✅ FOSS scan: {module}")
+        out.append("")
+        out.append("No new known vulnerabilities, and the baseline is up to date.")
+    out.append("")
+
+    if new:
+        out.append(f"### New ({len(new)})")
+        out.append("")
+        for f in new:
+            out += finding_details(f)
+        out.append("")
+    if stale:
+        out.append(f"### No longer found ({len(stale)})")
+        out.append("")
+        out.append("Fixed, or the advisory was withdrawn. Remove these lines from the baseline:")
+        out.append("")
+        out += [f"- `{k}`" for k in stale]
+        out.append("")
+
+    out.append(f"### All known findings: {len(findings)}")
+    out.append("")
+    if findings:
+        out.append(" · ".join(f"{SEVERITY_ICON[s]} {n} {s.lower()}" for s in SEVERITIES
+                              if (n := sum(f.severity == s for f in findings))))
+        out.append("")
+        out.append(" · ".join(f"{n} {REACH_SHORT[x]}" for x in REACHES
+                              if (n := sum(f.reach == x for f in findings)) or x == SHIPPED))
+        untriaged = sum(f.status == "known" and f.disposition.startswith("untriaged") for f in findings)
+        if untriaged:
+            out.append("")
+            out.append(f"{untriaged} still untriaged in the baseline.")
+        actions = fix_plan(findings)
+        out.append("")
+        out.append(f"### Fixes ({len(actions)}), most severe first")
+        out.append("")
+        out.append("Tap one to see how to make it and the advisories it clears.")
+        out.append("")
+        for a in actions:
+            out += action_details(a)
+    out.append("")
+    cov = r["coverage"]
+    checks = f"{cov['components']} components, {cov['jars']} jars"
+    if cov.get("shippedJar"):
+        checks += ", shipped jar fully scanned"
+    checks += ", canary " + ("✓" if cov.get("canary", "").startswith("detected") else "✗")
+    if run_url:
+        out.append(f"📄 **[Full report: every finding and how to fix it]({run_url})**")
+        out.append("")
+    out.append(f"<sub>{checks} · OSV database {r['dbDate']} · OSV-Scanner {r['scanner']}</sub>")
+    text = "\n".join(out) + "\n"
+    if len(text) > COMMENT_LIMIT:
+        cut = text[:COMMENT_LIMIT - 200]
+        cut = cut[: cut.rfind("\n</details>") + len("\n</details>")] if "</details>" in cut else cut
+        text = cut + "\n\n(Cut to fit a comment." + (f" [The full report]({run_url}) has everything." if run_url else "") + ")\n"
+    return text
 
 
 def render_console(r: dict, findings: list, stale: list, verdict: Verdict) -> str:
@@ -1137,6 +1319,7 @@ def scan(args) -> int:
     (out_dir / "report.json").write_text(json.dumps(report, indent=1))
     md = render_markdown(report, findings, stale, verdict)
     (out_dir / "report.md").write_text(md)
+    (out_dir / "comment.md").write_text(render_comment(report, findings, stale, verdict, args.run_url))
     print(render_console(report, findings, stale, verdict))
     print(f"Report: {(out_dir / 'report.md').relative_to(root) if out_dir.is_relative_to(root) else out_dir / 'report.md'}")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -1169,6 +1352,7 @@ def main(argv=None) -> int:
     p.add_argument("--shipped-jar", help="the module's assembled jar: check every class in it was scanned")
     p.add_argument("--pr-base", help="on a pull request, its base commit: enforce the baseline only if a build file changed")
     p.add_argument("--update-baseline", action="store_true", help="rewrite <module>/foss-baseline.txt from this scan")
+    p.add_argument("--run-url", help="(CI) the run's page, which the pull request comment links to for the full report")
     args = p.parse_args(argv)
     try:
         return scan(args)

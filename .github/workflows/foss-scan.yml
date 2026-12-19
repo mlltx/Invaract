@@ -4,8 +4,9 @@ name: FOSS scan
 # .github/scripts/foss_scan.py with a pinned OSV-Scanner against the OSV database), and holds the result to the module's
 # baseline (<module>/foss-baseline.txt): a finding not in it, or an entry no longer found, fails the job. The report
 # (findings by severity, each with where the component reaches, how it gets in, the release that fixes it and how to
-# apply that here) is the job's summary on the run page, its log, and the `foss-report-<module>` artifact.
-# docs/CVE_REMEDIATION.md, section 9.
+# apply that here) is the job's summary on the run page, its log, and the `foss-report-<module>` artifact. On a pull
+# request it is also a comment, laid out to read on a phone and linking to the run for the whole report: one comment per
+# module, updated in place on every run. docs/CVE_REMEDIATION.md, section 9.
 #
 # Called by test.yml on pushes and pull requests, so the `summary` gate waits for it. On a pull request that changes
 # no build file of the module or of a module it is built from, the dependencies are the base branch's, and a finding
@@ -25,6 +26,10 @@ jobs:
     name: FOSS scan (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # the comment on the pull request (test.yml's foss-scan job grants it too: a called workflow gets no more)
+      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
@@ -72,7 +77,8 @@ jobs:
       - name: Scan ${{ matrix.module }}
         shell: bash
         run: |
-          args=(--shipped-jar "${{ steps.assemble.outputs.jar }}")
+          args=(--shipped-jar "${{ steps.assemble.outputs.jar }}"
+                --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             args+=(--pr-base "${{ github.event.pull_request.base.sha }}")
           fi
@@ -88,3 +94,33 @@ jobs:
             ${{ matrix.module }}/target/foss/report.json
             ${{ matrix.module }}/target/foss/bom.cdx.json
           if-no-files-found: ignore
+
+      # One comment per module, found by the marker foss_scan.py writes on its first line and updated in place, so the
+      # pull request carries the latest result and no pile of old ones. It runs when the scan failed too, or could not
+      # run at all. Not on a fork's pull request, whose token cannot write; never fails the job.
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          MODULE: ${{ matrix.module }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker="<!-- invaract-foss-scan:$MODULE -->"
+          body="$MODULE/target/foss/comment.md"
+          if [ ! -f "$body" ]; then
+            body="$RUNNER_TEMP/foss-comment.md"
+            printf '%s\n## ❌ FOSS scan: %s\n\nThe scan could not run. **[The run](%s)** says why.\n' \
+              "$marker" "$MODULE" "$RUN_URL" > "$body"
+          fi
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                  --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+            echo "Updated the pull request's FOSS scan comment."
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
+            echo "Commented on the pull request."
+          fi

@@ -375,9 +375,15 @@ class FixPlan(unittest.TestCase):
                finding(advisory="GHSA-4", package="p:two", version="1", container=c, first_fix="5")]
         plan = fs.fix_plan(fsx)
         self.assertEqual(len(plan), 1)
-        self.assertEqual(plan[0].needs, {"p:one@1": "3", "p:two@1": None})
+        self.assertEqual(plan[0].needs, {"p:one@1": "3", "p:two@1": "5"})
+        self.assertEqual((plan[0].unfixed("p:one@1"), plan[0].unfixed("p:two@1")), (0, 1))
         self.assertEqual(plan[0].describe(), "Upgrade `x:runtime` (now 3) to a release that bundles `p:one@1` to 3, "
-                                             "`p:two@1` to a fixed release (none published)")
+                                             "`p:two@1` to 5 (1 advisory with no fix)")
+
+    def test_bundled_copy_with_no_fix_at_all(self):
+        plan = fs.fix_plan([finding(container="x:r@1", first_fix=None, fixes=[])])
+        self.assertEqual(plan[0].needs, {"g.x:lib@1.0": None})
+        self.assertEqual(plan[0].need_text("g.x:lib@1.0"), "no fix published")
 
     def test_no_fix(self):
         plan = fs.fix_plan([finding(first_fix=None, fixes=[])])
@@ -562,16 +568,16 @@ class Coverage(unittest.TestCase):
         self.assertFalse(fs.is_jar_itself("com.google:guava", "1.9", owner))
         self.assertFalse(fs.is_jar_itself("other:xz", "2.0", owner))
 
-    def test_db_date_skips_bad_entries(self):
+    def test_db_date_is_the_newest_advisory(self):
         db = self.dir / "db" / "Maven"
         db.mkdir(parents=True)
         with zipfile.ZipFile(db / "all.zip", "w") as z:
-            z.writestr(zipfile.ZipInfo("a.json", (2026, 12, 18, 10, 30, 0)), "{}")
-            z.writestr(zipfile.ZipInfo("b.json", (2025, 1, 1, 0, 0, 0)), "{}")
-            bad = zipfile.ZipInfo("c.json")
-            bad.date_time = (2026, 0, 0, 0, 0, 0)
-            z.writestr(bad, "{}")
-        self.assertEqual(fs.db_date(self.dir / "db"), "2026-12-18 10:30")
+            z.writestr("a.json", '{"id": "A", "modified": "2026-12-18T10:30:12.5Z"}')
+            z.writestr("b.json", '{"modified":"2026-12-19T01:02:00Z", "id": "B"}')
+            z.writestr("c.json", '{"id": "C"}')
+        (self.dir / "db" / "bad").mkdir()
+        (self.dir / "db" / "bad" / "all.zip").write_text("not a zip")
+        self.assertEqual(fs.db_date(self.dir / "db"), "2026-12-19 01:02")
         self.assertEqual(fs.db_date(self.dir / "nothing"), "unknown")
 
 
@@ -613,6 +619,114 @@ class Render(unittest.TestCase):
         self.assertIn("fix: no fix in line", text)
         self.assertIn("STALE (remove from baseline): k", text)
         self.assertIn("1 advisory]", text)
+
+
+class Comment(unittest.TestCase):
+    def report(self, problems=(), canary="detected Log4Shell"):
+        return {"module": "m", "dbDate": "2026-12-19 01:02", "scanner": "v2.7.1",
+                "coverage": {"components": 3, "jars": 4, "shippedJar": "ok", "canary": canary, "problems": list(problems)}}
+
+    def known(self, **kw):
+        kw.setdefault("status", "known")
+        kw.setdefault("disposition", "untriaged")
+        return finding(**kw)
+
+    def test_marker_first_and_clean_pass(self):
+        md = fs.render_comment(self.report(), [self.known()], [], fs.Verdict(True, True, []), "https://run")
+        self.assertTrue(md.startswith("<!-- invaract-foss-scan:m -->\n## ✅ FOSS scan: m\n"))
+        self.assertIn("No new known vulnerabilities", md)
+        self.assertIn("📄 **[Full report: every finding and how to fix it](https://run)**", md)
+        self.assertIn("canary ✓ · OSV database 2026-12-19 01:02 · OSV-Scanner v2.7.1", md)
+        self.assertIn("shipped jar fully scanned", md)
+        self.assertIn("1 still untriaged in the baseline.", md)
+        self.assertNotIn("### New", md)
+
+    def test_failure_lists_new_and_stale(self):
+        new = finding(advisory="GHSA-new", severity="Critical", status="new", container="o.a:host@2", reach=fs.PROVIDED,
+                      package="org.apache.avro:avro", version="1.7.7", aliases=["CVE-2024-1"], advice="do this")
+        md = fs.render_comment(self.report(), [new], ["GHSA-old g:a@1 resolved"], fs.Verdict(False, True, ["x"]))
+        self.assertIn("## ❌ FOSS scan: m", md)
+        self.assertIn("**1 new finding** not in the baseline and **1 baseline entry** no longer found.", md)
+        self.assertIn("`./dev/foss-scan m --update-baseline`", md)
+        self.assertIn("### New (1)", md)
+        self.assertIn("<summary>🔴 Critical · avro 1.7.7</summary>", md)
+        self.assertIn("**[GHSA-new](https://osv.dev/vulnerability/GHSA-new)** (CVE-2024-1) · CVSS 7.5", md)
+        self.assertIn("- **Where:** Provided by Spark, inside host 2", md)
+        self.assertIn("- **How to fix:** do this", md)
+        self.assertIn("### No longer found (1)", md)
+        self.assertIn("- `GHSA-old g:a@1 resolved`", md)
+        self.assertNotIn("Full report", md)  # no run link outside CI
+
+    def test_plural_failure_wording(self):
+        fsx = [finding(advisory="A", status="new"), finding(advisory="B", status="new")]
+        md = fs.render_comment(self.report(), fsx, [], fs.Verdict(False, True, ["x"]))
+        self.assertIn("**2 new findings** not in the baseline.", md)
+        md = fs.render_comment(self.report(), [], ["a", "b"], fs.Verdict(False, True, ["x"]))
+        self.assertIn("**2 baseline entries** no longer found.", md)
+
+    def test_not_enforced_is_a_warning(self):
+        md = fs.render_comment(self.report(), [finding(status="new")], [], fs.Verdict(True, False, ["1 finding not in the baseline"]))
+        self.assertIn("## ⚠️ FOSS scan: m", md)
+        self.assertIn("Not caused by this pull request", md)
+        self.assertIn("1 finding not in the baseline", md)
+
+    def test_coverage_problem_comes_first(self):
+        md = fs.render_comment(self.report(problems=["the canary failed"], canary="FAILED"), [], [],
+                               fs.Verdict(False, True, ["the canary failed"]))
+        self.assertIn("## ❌ FOSS scan: m", md)
+        self.assertIn("coverage checks failed, so its result can't be trusted", md)
+        self.assertIn("- the canary failed", md)
+        self.assertIn("canary ✗", md)
+
+    def test_counts_always_say_how_many_ship(self):
+        fsx = [self.known(severity="High", reach=fs.TEST), self.known(advisory="B", severity="Low", reach=fs.BUILD)]
+        md = fs.render_comment(self.report(), fsx, [], fs.Verdict(True, True, []))
+        self.assertIn("🟠 1 high · ⚪ 1 low", md)
+        self.assertNotIn("critical", md)
+        self.assertIn("0 shipped · 1 tests only · 1 build tools", md)
+
+    def test_fix_sections(self):
+        bundled = [self.known(advisory="GHSA-1", container="org.apache.hadoop:hadoop-client-runtime@3.3.4", reach=fs.PROVIDED,
+                              package="g:jackson-core", version="2.12.7", first_fix="2.15.0", severity="High",
+                              path=["root", "org.apache.spark:spark-core_2.12", "org.apache.hadoop:hadoop-client-runtime"]),
+                   self.known(advisory="GHSA-2", container="org.apache.hadoop:hadoop-client-runtime@3.3.4", reach=fs.PROVIDED,
+                              package="g:jetty-http", version="9.4.43", first_fix=None, fixes=[], severity="Medium",
+                              path=["root", "org.apache.spark:spark-core_2.12", "org.apache.hadoop:hadoop-client-runtime"])]
+        resolved = [self.known(advisory="GHSA-3", package="org.bouncycastle:bcprov-jdk18on", version="1.78.1",
+                               first_fix="1.85", severity="Critical", reach=fs.BUILD, advice="Add an override",
+                               disposition="accepted: because")]
+        md = fs.render_comment(self.report(), bundled + resolved, [], fs.Verdict(True, True, []))
+        self.assertIn("### Fixes (2), most severe first", md)
+        self.assertLess(md.index("bcprov-jdk18on"), md.index("hadoop-client-runtime"))
+        self.assertIn("<summary>🔴 **bcprov-jdk18on** 1.78.1 → 1.85 · build tools · 1 advisory</summary>", md)
+        self.assertIn("**How to fix:** Add an override", md)
+        self.assertIn("**Baseline:** accepted: because", md)
+        self.assertIn("<summary>🟠 **hadoop-client-runtime** 3.3.4: bundles 2 vulnerable libraries · from Spark · 2 advisories</summary>", md)
+        self.assertIn("Upgrade `hadoop-client-runtime` (or `spark-core_2.12`, which brings it in)", md)
+        self.assertIn("- jackson-core 2.12.7 → 2.15.0", md)
+        self.assertIn("- jetty-http 9.4.43 → no fix published", md)
+        self.assertIn("It comes with Spark", md)
+        self.assertIn("- 🟠 [GHSA-1](https://osv.dev/vulnerability/GHSA-1) CVE-2025-1 · jackson-core 2.12.7 · fixed 2.15.0 · s", md)
+        self.assertIn("- 🔴 [GHSA-3](https://osv.dev/vulnerability/GHSA-3) CVE-2025-1 · fixed 1.85 · s", md)
+        self.assertEqual(md.count("<details>"), md.count("</details>"))
+
+    def test_bundled_in_a_direct_dependency_names_no_parent(self):
+        f = self.known(container="x:runtime@1", path=["root", "x:runtime"], reach=fs.TEST)
+        md = fs.render_comment(self.report(), [f], [], fs.Verdict(True, True, []))
+        self.assertIn("Upgrade `runtime` to a release whose copies are fixed:", md)
+        self.assertNotIn("It comes with Spark", md)
+
+    def test_cut_to_fit(self):
+        many = [self.known(advisory=f"GHSA-{i}", package=f"g:p{i}", summary="x" * 300, details="y" * 900, advice="z" * 400)
+                for i in range(400)]
+        md = fs.render_comment(self.report(), many, [], fs.Verdict(True, True, []), "https://run")
+        self.assertLessEqual(len(md), fs.COMMENT_LIMIT)
+        self.assertTrue(md.endswith("(Cut to fit a comment. [The full report](https://run) has everything.)\n"))
+        self.assertEqual(md.count("<details>"), md.count("</details>"))
+
+    def test_short_name(self):
+        self.assertEqual(fs.short_name("org.apache.avro:avro@1.7.7"), "avro")
+        self.assertEqual(fs.short_name("avro"), "avro")
 
 
 FAKE_SCANNER = r'''#!/usr/bin/env python3
@@ -721,6 +835,14 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("all 2 classes", cov["shippedJar"])
         self.assertEqual(len(report["fixPlan"]), 2)
         self.assertTrue((self.root / "adapter" / "target" / "foss" / "report.md").is_file())
+        comment = (self.root / "adapter" / "target" / "foss" / "comment.md").read_text()
+        self.assertTrue(comment.startswith("<!-- invaract-foss-scan:adapter -->\n## ❌ FOSS scan: adapter"))
+        self.assertIn("**2 new findings**", comment)
+
+    def test_comment_links_the_run(self):
+        self.run_scan("--run-url", "https://github.com/o/r/actions/runs/1")
+        comment = (self.root / "adapter" / "target" / "foss" / "comment.md").read_text()
+        self.assertIn("(https://github.com/o/r/actions/runs/1)", comment)
 
     def test_update_baseline_then_clean_then_stale(self):
         code, text, _ = self.run_scan("--update-baseline")

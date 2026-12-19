@@ -1079,7 +1079,7 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan spark-adapter` checks every
   open-source component `spark-adapter` uses (every configuration, the copies bundled inside jars, the sbt plugins) for
   known vulnerabilities and holds the result to `spark-adapter/foss-baseline.txt`; the report (by severity, with how to
-  fix each finding) is the job's summary. A dependency change that adds a finding fails it until the finding is fixed or
+  fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six
   modules with a throwaway key; see docs/RELEASING.md
