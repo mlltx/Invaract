@@ -43,7 +43,8 @@ SCANNER_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/invaract/osv-scanner/$OSV_SCANNER_V
 SCANNER="${INVARACT_OSV_SCANNER:-$SCANNER_DIR/osv-scanner}"
 if [ ! -x "$SCANNER" ]; then
   command -v go >/dev/null 2>&1 || fail "Go isn't installed, or isn't on the PATH: it installs OSV-Scanner." \
-    "Install Go 1.24 or later, or set INVARACT_OSV_SCANNER to an OSV-Scanner $OSV_SCANNER_VERSION binary."
+    "Install Go 1.27.3 or later (or any Go from 1.21 with GOTOOLCHAIN=auto, which fetches it), or set" \
+    "INVARACT_OSV_SCANNER to an OSV-Scanner $OSV_SCANNER_VERSION binary."
   echo "Installing OSV-Scanner $OSV_SCANNER_VERSION into $SCANNER_DIR..."
   mkdir -p "$SCANNER_DIR"
   GOBIN="$SCANNER_DIR" go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@$OSV_SCANNER_VERSION"
