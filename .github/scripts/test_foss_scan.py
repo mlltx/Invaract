@@ -600,6 +600,7 @@ class Render(unittest.TestCase):
         self.assertIn("- **Baseline:** accepted: why", md)
         self.assertIn("`GHSA-9 g:gone@1 resolved`", md)
         self.assertIn("**Coverage problem:** a problem", md)
+        self.assertIn("3 open-source components resolved: 1 shipped, 0 provided by Spark, 2 test only, 0 build tools", md)
         self.assertIn("## Fix plan", md)
         self.assertIn("| Low | 0 | 0 | 1 | 0 | 1 |", md)
         self.assertNotIn("| Unknown |", md)

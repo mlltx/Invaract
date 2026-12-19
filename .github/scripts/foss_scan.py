@@ -928,7 +928,7 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
     out.append("## Coverage")
     out.append("")
     out.append(f"- {cov['components']} open-source components resolved: " +
-               ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x].lower()}" for x in REACHES) +
+               ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x][0].lower() + REACH_LABEL[x][1:]}" for x in REACHES) +
                f" (every configuration, after overrides; the plugin build included).")
     out.append(f"- {cov['jars']} jars opened; {cov['bundled']} libraries found bundled inside them.")
     if cov.get("shippedJar"):

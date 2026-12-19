@@ -2346,6 +2346,45 @@ signs all of them.
 **The scan's gate did its job:** with the override in, the six findings showed as stale baseline entries, and
 `--update-baseline` removed exactly those six (151 → 145 findings; both build-tool criticals gone).
 
+## 7ah. The rest of the build tools: sbt-assembly, sbt-sbom, sbt-pgp's HTTP client, sbt-sonatype
+
+The FOSS scan's remaining 41 build-tool findings (§9), all in the sbt plugins of each module's `project/`, which run on
+CI and developers' machines and never reach users. Each module's plugin files are the same apart from comments, so each
+change was made in every module that has the file: `assembly.sbt` in 11, `sbom.sbt` in all 13, `pgp.sbt` and
+`sonatype.sbt` in the 8 published ones.
+
+| Plugin | Brought, with advisories | Change |
+|---|---|---|
+| sbt-assembly 2.1.1 | Ant 1.9.9, plexus-utils 3.0.22 (through jarjar 1.8) | upgraded to 2.5.0, whose jarjar 1.18 depends on neither |
+| sbt-sbom 0.4.0 | cyclonedx-core-java 10.1.0 (XXE in BOM validation), Jackson 2.18.2, commons-lang3 3.17.0 | overridden: 11.0.1, 2.18.12, 3.22.0 |
+| sbt-pgp 2.3.2 | okhttp 3.14.0 and okio 1.17.2 (through gigahorse-okhttp) | okhttp overridden to 4.12.1, bringing okio 3.6.0 |
+| sbt-sonatype 3.12.2 | Guava 16.0.1 and httpclient 4.3.5 (through spice-zapper), msgpack-core 0.9.8, logback-core 1.5.8 (through airframe) | overridden: 33.8.0-jre, 4.5.14 with httpcore 4.4.16, 0.9.12, 1.5.38 |
+
+**Why overrides rather than upgrades for three of them.** sbt-sonatype 3.12.2 is the newest release. sbt-sbom's
+releases after 0.4.0 need sbt 1.10 or later, and `contract`, `plugin`, `runner` and `notification-kafka` stay on sbt
+1.9.8. okhttp 3.x has no fixed release, so the override moves to 4.x, which OkHttp designed to be binary compatible with 3.x;
+sbt-pgp uses it only for key-server requests, which this build never makes. spice-zapper, the source of Guava 16 and
+httpclient 4.3, serves only sbt-sonatype's upload to the retired OSSRH host: releases go through
+`sonatypeCentralRelease`, which uses `sonatype-central-client`. Every version chosen is the newest in its line released
+at least two weeks earlier, and none has an advisory in the OSV database. Each override's comment says to drop it once
+the plugin's own dependency reaches a fixed release.
+
+**Evidence that every plugin still does its job:**
+
+- **sbt-assembly:** `plugin` (sbt 1.9.8) and `spark-adapter` (sbt 1.11.7) assembled before and after the change give
+  jars with the same entries and the same CRC for every one. `runner` and `beam-adapter` (the Beam Python checker) also
+  assemble.
+- **sbt-sbom:** `makeBom` in `plugin`, `contract` (sbt 1.9.8) and `spark-adapter` writes the same SBOM as before, apart
+  from its serial number and timestamp, which change every run.
+- **sbt-pgp and sbt-sonatype:** `release-dry-run.yml`'s steps again, with a throwaway key: `publishLocal publishSigned`
+  in `contract` and `spark-adapter`, and `gpg --verify` reports a good signature on every jar and POM.
+  `sonatypeCentralRelease` without credentials stops where it should, with `MISSING_CREDENTIAL ... central.sonatype.com`,
+  so its client and logging load with the overridden libraries. The upload itself can only be proved by a real release.
+- **Every module:** each of the 13 plugin builds loads and resolves the new versions, in both sbt versions.
+
+The FOSS scan found the 41 findings stale, and `--update-baseline` removed exactly those (145 → 104). No build-tool
+finding is left.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2607,6 +2646,8 @@ signs all of them.
       tree.
 - [x] Bouncy Castle 1.78.1 → 1.87 in every module's release-signing plugin build — see §7ag: the first fix from the
       FOSS scan's fix plan, an override since no sbt-pgp release has one, signing proved with a throwaway key.
+- [x] The rest of the build-tool findings (sbt-assembly, sbt-sbom, sbt-pgp's okhttp, sbt-sonatype) in every module's
+      plugin build — see §7ah: one plugin upgrade and overrides for the rest, each plugin's output checked unchanged.
 - [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
       fixed or given an `accepted:` reason, working down the report's fix plan.
 
@@ -2621,7 +2662,7 @@ the result to a checked-in baseline. CI runs it (`.github/workflows/foss-scan.ym
 
 Dependabot sees what `dependency-graph.yml` submits: the dependency list of the module's build. Two things are not in
 that list, and the first scan of `spark-adapter` found 148 of its 151 findings there (101 bundled copies, 47 in build
-tools; §7ag fixed six of the latter); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
+tools; §7ag and §7ah fixed all 47); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
 
 - **Copies bundled inside other jars.** `hadoop-client-runtime` (which Spark 3.5 depends on) shades its own Jackson,
   Guava, protobuf, Avro, Jetty and more; `iceberg-spark-runtime` and `clickhouse-spark-runtime` bundle their own
