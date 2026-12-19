@@ -17,7 +17,7 @@ and they support very different remediation paths:
 
 | Ecosystem | How GitHub sees it | Automated fix PRs? |
 |---|---|---|
-| Scala/Java deps (`contract`, `ir`, `spark-adapter`, `plugin`, `runner`) | Submitted as `maven`-ecosystem entries by [`dependency-graph.yml`](../.github/workflows/dependency-graph.yml) (`scalacenter/sbt-dependency-submission`), on every push to `main`. Without this workflow the graph would be empty and Dependabot would see zero Scala dependencies. | **No.** Dependabot has no `build.sbt` updater — it can *see* vulnerable coordinates via the submitted graph, but cannot open a version-bump PR for them. These alerts are manual-only. |
+| Scala/Java deps (`contract`, `ir`, `spark-adapter`, `plugin`, `runner`) | Submitted as `maven`-ecosystem entries by [`dependency-graph.yml`](../.github/workflows/dependency-graph.yml) (`scalacenter/sbt-dependency-submission`), each time `Test and Build` finishes on `main` (so after every push to `main`, once its test run has saved sbt's dependency cache for it to restore). Without this workflow the graph would be empty and Dependabot would see zero Scala dependencies. | **No.** Dependabot has no `build.sbt` updater — it can *see* vulnerable coordinates via the submitted graph, but cannot open a version-bump PR for them. These alerts are manual-only. |
 | `web/` npm deps | `web/package-lock.json`, parsed natively. | Yes, once `dependabot.yml` is configured (see §4). |
 | `docs-site/` npm deps | `docs-site/package-lock.json`, parsed natively. | Yes, same. |
 | `contributor-docs/` npm deps | `contributor-docs/package-lock.json`, parsed natively. | Yes, same — but only since §7l: it was missing from `dependabot.yml` until then. |
