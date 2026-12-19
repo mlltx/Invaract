@@ -1,0 +1,90 @@
+name: FOSS scan
+
+# Scans every open-source component a module uses for known vulnerabilities (dev/foss-scan, which runs
+# .github/scripts/foss_scan.py with a pinned OSV-Scanner against the OSV database), and holds the result to the module's
+# baseline (<module>/foss-baseline.txt): a finding not in it, or an entry no longer found, fails the job. The report
+# (findings by severity, each with where the component reaches, how it gets in, the release that fixes it and how to
+# apply that here) is the job's summary on the run page, its log, and the `foss-report-<module>` artifact.
+# docs/CVE_REMEDIATION.md, section 9.
+#
+# Called by test.yml on pushes and pull requests, so the `summary` gate waits for it. On a pull request that changes
+# no build file of the module or of a module it is built from, the dependencies are the base branch's, and a finding
+# missing from the baseline is an advisory published since: reported, not failed (foss_scan.py --pr-base). The daily
+# schedule runs on main and fails on those, so they surface without anyone pushing.
+on:
+  workflow_call:
+  schedule:
+    - cron: '52 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  foss-scan:
+    name: FOSS scan (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # the modules scanned so far; each has a <module>/foss-baseline.txt
+        module: [spark-adapter]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # the pull request's base commit, to tell whether the pull request changed a build file
+          fetch-depth: 0
+
+      # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      # the module resolves the engine modules by their published coordinates
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Cache OSV-Scanner
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/invaract/osv-scanner
+          key: osv-scanner-${{ runner.os }}-${{ hashFiles('dev/foss-scan') }}
+
+      # the jar users install: the scan checks that every class in it comes from a component it scanned
+      - name: Assemble ${{ matrix.module }}'s jar
+        id: assemble
+        shell: bash
+        run: |
+          cd ${{ matrix.module }}
+          sbt -batch assembly
+          jar="$(sbt -batch -error 'print assembly/assemblyOutputPath' | tail -n 1)"
+          test -f "$jar" || { echo "::error::no assembled jar at '$jar'"; exit 1; }
+          echo "jar=$jar" >> "$GITHUB_OUTPUT"
+
+      - name: Scan ${{ matrix.module }}
+        shell: bash
+        run: |
+          args=(--shipped-jar "${{ steps.assemble.outputs.jar }}")
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            args+=(--pr-base "${{ github.event.pull_request.base.sha }}")
+          fi
+          ./dev/foss-scan ${{ matrix.module }} "${args[@]}"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foss-report-${{ matrix.module }}
+          path: |
+            ${{ matrix.module }}/target/foss/report.md
+            ${{ matrix.module }}/target/foss/report.json
+            ${{ matrix.module }}/target/foss/bom.cdx.json
+          if-no-files-found: ignore

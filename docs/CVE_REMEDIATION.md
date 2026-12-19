@@ -2577,3 +2577,89 @@ published jar.
       the SLA in §3" as the steady-state target, not "zero alerts" — new
       ones will always arrive with new versions of Spark's own dependency
       tree.
+- [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
+      fixed or given an `accepted:` reason, working down the report's fix plan.
+
+## 9. The FOSS scan: every component, including what is bundled inside jars
+
+`./dev/foss-scan <module>` checks every open-source component a module uses against the
+[OSV](https://osv.dev) vulnerability database (which includes GitHub's advisories, the ones Dependabot shows), and holds
+the result to a checked-in baseline. CI runs it (`.github/workflows/foss-scan.yml`, called by `test.yml`, so the
+`summary` gate waits for it, and daily on `main`). `spark-adapter` is the first module scanned.
+
+### Why it exists alongside Dependabot
+
+Dependabot sees what `dependency-graph.yml` submits: the dependency list of the module's build. Two things are not in
+that list, and the first scan of `spark-adapter` found 148 of its 151 findings there (101 bundled copies, 47 in build
+tools); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
+
+- **Copies bundled inside other jars.** `hadoop-client-runtime` (which Spark 3.5 depends on) shades its own Jackson,
+  Guava, protobuf, Avro, Jetty and more; `iceberg-spark-runtime` and `clickhouse-spark-runtime` bundle their own
+  Jackson, Guava and HTTP clients; `spark-core` carries a shaded Jetty. No `dependencyOverrides` reaches these: the fix is
+  a release of the jar that bundles them. The scan opens every resolved jar and reads the Maven metadata of what is
+  inside.
+- **The build's own tools.** The sbt plugins in `project/` (sbt-pgp's Bouncy Castle, sbt-sbom's CycloneDX library, ...)
+  run on CI and developers' machines with the release signing key nearby.
+
+### What the scan covers, and checks that it covered
+
+| Layer | How |
+|---|---|
+| Every resolved module, every configuration | sbt's own `updateFull` report, after overrides and evictions: exactly what the build uses, with the modules that pull each one in. Read by a task defined on the sbt command line, so no module's build carries scan code. |
+| Inside every jar | OSV-Scanner's Java archive reader over each resolved jar (hard-linked into `target/foss/jars`). |
+| The plugin build | The same report, after `reload plugins`. |
+| The shipped jar (`--shipped-jar`) | The assembled jar drops `META-INF`, so it cannot be scanned by its own metadata. Instead every class in it must come from a component scanned above (its own `com/invaract` classes aside), or the scan fails: nothing the published jar carries goes unscanned. |
+| The scanner itself | A canary, `log4j-core` 2.14.1, must come back with Log4Shell, and every component written to the scanner must come back as read; otherwise the scan fails rather than report a clean result it did not earn. |
+
+### Reading the report
+
+`<module>/target/foss/report.md` (in CI: the job's summary on the run page, and the `foss-report-<module>` artifact with
+`report.json` too). It has:
+
+- **By severity and reach.** Severity is the advisory's own rating (GitHub's, as Dependabot shows it), else its CVSS
+  band. Reach is §2's question answered per component: **Shipped** (inside the published jar or its POM: every user gets
+  it), **Provided by Spark** (`provided`: users run their own Spark's copy), **Test only**, **Build tools**.
+- **Fix plan.** The findings as the changes that clear them, most severe first: one row per component to upgrade (with
+  the version that clears all its advisories), or per jar whose bundled copies need a newer release of it.
+- **Findings**, by severity. Each has the advisory and its CVE, CVSS and CWE; where the component reaches; how it gets
+  in (the chain of modules from the build's root); the first release that fixes it, and every fixed release above it
+  (an advisory fixed in several lines lists each); **how to fix it in this build** (bump a declaration, raise an existing
+  `dependencyOverrides` pin, add one, or upgrade the jar that bundles it, naming the file and line); the baseline's
+  disposition; and the advisory's details.
+
+### The baseline and the gate
+
+`<module>/foss-baseline.txt` lists every finding the project knows of, one per line:
+
+```text
+GHSA-j288-q9x7-2f5v commons-lang:commons-lang@2.6 resolved | accepted: test-only (via spark-hive); no fixed 2.x ...
+GHSA-r7pg-v2c8-mfg3 org.apache.avro:avro@1.7.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
+```
+
+The key holds the version, so a bump that does not clear an advisory shows up as a new finding, and one that does as a
+stale entry. The scan fails on either, and on any coverage check. The exception is a pull request that changes no
+build file (`build.sbt`, `project/`) of the module or of a module it is built from, nor the baseline: its dependencies
+are the base branch's, so a new finding is an advisory published since, not something the pull request added. That
+is reported as a warning, and the next push to `main` or the daily run fails on it.
+
+Working through it:
+
+1. Take the top of the fix plan. Make the change the finding's "How to fix" names, then follow §4 and §5 as for any
+   alert (scope first, one coordinate at a time, the module's real tests after each).
+2. Run `./dev/foss-scan <module> --update-baseline`: entries the change cleared drop out, and anything new it brought
+   in appears as `untriaged`. Every other entry keeps its disposition.
+3. For a finding that cannot be fixed now, replace `untriaged` with `accepted: <why the risk is acceptable, and what
+   would end it>` (§3's accepted-risk rule), or `fixing: <the change under way>`.
+
+### Running it
+
+```bash
+./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
+./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
+./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar
+```
+
+It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with
+`go install`, which checks it against Go's checksum database. The vulnerability database is downloaded on each run
+from `osv-vulnerabilities.storage.googleapis.com`, and the scan itself makes no other network calls. Adding a module
+means adding it to `foss-scan.yml`'s matrix and committing its first baseline (`--update-baseline`).
