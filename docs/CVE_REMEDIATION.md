@@ -2318,6 +2318,34 @@ the full suite, above. Each module's classpath resolves exactly the versions in 
 **Reachability:** test scope (and Beam's `provided` scope for OpenTelemetry) in both modules; nothing here reaches a
 published jar.
 
+## 7ag. Bouncy Castle in the release-signing plugin, from the first FOSS scan
+
+The first finding fixed from the FOSS scan's fix plan (§9), and one Dependabot could not show: it is in the plugin build
+(`project/`), not in any module's dependencies. Every published module signs its artifacts with sbt-pgp 2.3.2
+(`project/pgp.sbt`, identical in all eight), which brings Bouncy Castle 1.78.1 through `pgp-library` → `bcpg-jdk18on`.
+
+| Artifact | Advisories at 1.78.1 | After |
+|---|---|---|
+| `org.bouncycastle:bcprov-jdk18on` | GHSA-574f-3g2m-x479 and GHSA-9pwp-9qqc-pr26 (Critical), GHSA-c3fc-8qff-9hwx, GHSA-p93r-85wp-75v3, GHSA-qp49-qgx5-5m26 | 1.87 |
+| `org.bouncycastle:bcpg-jdk18on` | GHSA-cj8j-37rh-8475 | 1.87 |
+| `org.bouncycastle:bcutil-jdk18on` | none; moved with the other two | 1.87 |
+
+**An override, because no plugin release fixes it.** sbt-pgp 2.4.0, the newest, still declares `bcpg-jdk18on` 1.78.1.
+`dependencyOverrides` in each module's `project/pgp.sbt` moves all three Bouncy Castle jars to 1.87 together, since they
+are released as a set and must match. 1.87 (2026-11-11) is the newest release, and none of the three has an advisory at
+1.85, 1.86 or 1.87 in the OSV database. The comment at the override says to drop it once sbt-pgp depends on a fixed
+release.
+
+**Evidence that signing still works**, from `release-dry-run.yml`'s own steps, run locally with a throwaway key:
+`publishLocal publishSigned` in `contract` (sbt 1.9.8) and `spark-adapter` (sbt 1.11.7), so both sbt versions in this
+repository. Each produced a signed jar, sources jar, javadoc jar and POM, and `gpg --verify` reports a good signature on
+every one. The key existed only in gpg's own keyring, which Bouncy Castle does not read, so signing ran through `gpg`.
+The other six modules' plugin builds load and resolve 1.87. CI's release dry run, which triggers on `*/project/*.sbt`,
+signs all of them.
+
+**The scan's gate did its job:** with the override in, the six findings showed as stale baseline entries, and
+`--update-baseline` removed exactly those six (151 → 145 findings; both build-tool criticals gone).
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2577,6 +2605,8 @@ published jar.
       the SLA in §3" as the steady-state target, not "zero alerts" — new
       ones will always arrive with new versions of Spark's own dependency
       tree.
+- [x] Bouncy Castle 1.78.1 → 1.87 in every module's release-signing plugin build — see §7ag: the first fix from the
+      FOSS scan's fix plan, an override since no sbt-pgp release has one, signing proved with a throwaway key.
 - [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
       fixed or given an `accepted:` reason, working down the report's fix plan.
 
@@ -2591,7 +2621,7 @@ the result to a checked-in baseline. CI runs it (`.github/workflows/foss-scan.ym
 
 Dependabot sees what `dependency-graph.yml` submits: the dependency list of the module's build. Two things are not in
 that list, and the first scan of `spark-adapter` found 148 of its 151 findings there (101 bundled copies, 47 in build
-tools); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
+tools; §7ag fixed six of the latter); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
 
 - **Copies bundled inside other jars.** `hadoop-client-runtime` (which Spark 3.5 depends on) shades its own Jackson,
   Guava, protobuf, Avro, Jetty and more; `iceberg-spark-runtime` and `clickhouse-spark-runtime` bundle their own

@@ -27,7 +27,6 @@ GHSA-493p-pfq6-5258 net.minidev:json-smart@1.3.2 in:org.apache.hadoop:hadoop-cli
 GHSA-4g9r-vxhx-9pgx org.apache.commons:commons-compress@1.21 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-4gg5-vx3j-xwc7 com.google.protobuf:protobuf-java@3.7.1 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-4p6w-m9wc-c9c9 org.apache.ant:ant@1.9.9 resolved | untriaged
-GHSA-574f-3g2m-x479 org.bouncycastle:bcprov-jdk18on@1.78.1 resolved | untriaged
 GHSA-58qw-p7qm-5rvh org.eclipse.jetty:jetty-xml@9.4.43.v20210629 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-5gvw-p9qm-jgwh com.fasterxml.jackson.core:jackson-databind@2.12.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-5gvw-p9qm-jgwh com.fasterxml.jackson.core:jackson-databind@2.13.4.2 in:org.apache.parquet:parquet-jackson@1.13.1 | untriaged
@@ -58,14 +57,11 @@ GHSA-7hhh-6rmp-j9qf com.fasterxml.jackson.core:jackson-core@2.15.2 in:org.apache
 GHSA-7hhh-6rmp-j9qf com.fasterxml.jackson.core:jackson-core@2.18.2 resolved | untriaged
 GHSA-7p3p-8qv8-m2vh org.eclipse.jetty:jetty-server@9.4.58.v20250814 in:org.apache.spark:spark-core_2.12@3.5.9 | untriaged
 GHSA-7r82-7xv7-xcpj org.apache.httpcomponents:httpclient@4.3.5 resolved | untriaged
-GHSA-9pwp-9qqc-pr26 org.bouncycastle:bcprov-jdk18on@1.78.1 resolved | untriaged
 GHSA-9w38-p64v-xpmv org.apache.commons:commons-configuration2@2.1.1 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
-GHSA-c3fc-8qff-9hwx org.bouncycastle:bcprov-jdk18on@1.78.1 resolved | untriaged
 GHSA-c476-j253-5rgq org.apache.hive:hive-exec@2.3.9 resolved | accepted: test-only (spark-hive); the fix is Hive 4.0.x, which Spark 3.5 cannot use (docs/CVE_REMEDIATION.md, section 7f)
 GHSA-cfxw-4h78-h7fw dnsjava:dnsjava@2.1.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-cgp8-4m63-fhh5 commons-net:commons-net@3.6 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-cj7v-27pg-wf7q org.eclipse.jetty:jetty-http@9.4.43.v20210629 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
-GHSA-cj8j-37rh-8475 org.bouncycastle:bcpg-jdk18on@1.78.1 resolved | untriaged
 GHSA-cw39-r4h6-8j3x org.msgpack:msgpack-core@0.9.8 resolved | untriaged
 GHSA-cxp5-3px4-pw24 com.fasterxml.jackson.core:jackson-databind@2.12.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-cxp5-3px4-pw24 com.fasterxml.jackson.core:jackson-databind@2.13.4.2 in:org.apache.parquet:parquet-jackson@1.13.1 | untriaged
@@ -109,7 +105,6 @@ GHSA-mvr2-9pj6-7w5j com.google.guava:guava@14.0.1 in:org.apache.spark:spark-netw
 GHSA-mvr2-9pj6-7w5j com.google.guava:guava@16.0.1 resolved | untriaged
 GHSA-p47f-322f-whfh ch.qos.logback:logback-core@1.5.8 resolved | untriaged
 GHSA-p6pp-m3f8-5c89 com.fasterxml.jackson.core:jackson-core@2.18.2 resolved | untriaged
-GHSA-p93r-85wp-75v3 org.bouncycastle:bcprov-jdk18on@1.78.1 resolved | untriaged
 GHSA-p953-3j66-hg45 org.apache.hive:hive-llap-common@2.3.9 resolved | accepted: test-only (spark-hive); the fix is Hive 4.0.x, which Spark 3.5 cannot use (docs/CVE_REMEDIATION.md, section 7f)
 GHSA-ph9c-7hw9-vhhw org.jline:jline-builtins@3.9.0 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-pr98-23f8-jwxv ch.qos.logback:logback-core@1.5.8 resolved | untriaged
@@ -118,7 +113,6 @@ GHSA-q4xh-88c3-wmh7 com.fasterxml.jackson.core:jackson-databind@2.18.2 resolved 
 GHSA-q5r4-cfpx-h6fh org.apache.ant:ant@1.9.9 resolved | untriaged
 GHSA-qh8g-58pp-2wxh org.eclipse.jetty:jetty-http@9.4.43.v20210629 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-qh8g-58pp-2wxh org.eclipse.jetty:jetty-http@9.4.58.v20250814 in:org.apache.spark:spark-core_2.12@3.5.9 | untriaged
-GHSA-qp49-qgx5-5m26 org.bouncycastle:bcprov-jdk18on@1.78.1 resolved | untriaged
 GHSA-qqpg-mvqg-649v ch.qos.logback:logback-core@1.5.8 resolved | untriaged
 GHSA-r2xf-8xr9-62gw org.jline:jline-builtins@3.9.0 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
 GHSA-r7pg-v2c8-mfg3 org.apache.avro:avro@1.7.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
