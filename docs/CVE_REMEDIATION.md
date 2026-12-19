@@ -2385,6 +2385,42 @@ the plugin's own dependency reaches a fixed release.
 The FOSS scan found the 41 findings stale, and `--update-baseline` removed exactly those (145 → 104). No build-tool
 finding is left.
 
+## 7ai. The test-only connector runtimes: ClickHouse 0.11.0, Iceberg 1.12.0
+
+Both runtimes are fat jars that bundle shaded copies of their own dependencies, so the FOSS scan (§9) found the
+vulnerable copies inside them and no `dependencyOverrides` can replace those. The only fix is a release of the runtime
+that bundles fixed copies. Both are `% "test"` in `spark-adapter`: they never reach a user, only CI and developers'
+machines.
+
+| Runtime | Before | Bundled, with advisories | After | Left |
+|---|---|---|---|---|
+| `clickhouse-spark-runtime-3.5_2.12` | 0.10.0 | Guava 33.4.6-jre, httpclient5 5.4.4, httpcore5(-h2) 5.3.4 (4 advisories) | 0.11.0 | none |
+| `iceberg-spark-runtime-3.5_2.12` | 1.11.0 | Jackson 2.15.2, Guava 33.6.0-jre, httpclient5 5.6.1, httpcore5(-h2) 5.4 (19 advisories) | 1.12.0 | Jackson 2.18.8, Guava 33.7.1-jre (12 advisories) |
+
+**Choosing the releases.** Each candidate jar was downloaded and scanned before anything changed. ClickHouse 0.10.1
+and 0.10.2 bundle the same vulnerable copies as 0.10.0; 0.11.0 (2026-11-11) bundles none, and its classes are still
+Java 8 bytecode, so it can stay on the classpath of CI's Java 11 legs. Iceberg 1.12.0 (2026-09-25) is the newest release
+and still bundles Jackson 2.18.8 and Guava 33.7.1, so 12 advisories remain. They are recorded as accepted in the
+baseline (test-only; shaded inside the newest Iceberg, so nothing reaches them; re-check on the next Iceberg release).
+
+**ClickHouse: a changed connector behaviour, recorded, not hidden.** 27 of `ClickHouseConnectorSpec`'s 28 tests passed
+on 0.11.0 unchanged. The 28th, a feature-surface observation, expected ClickHouse to reject a non-nullable sorting key,
+because 0.10.0's `DataFrameWriterV2.create()` dropped `nullable = false` from the DDL it generated. 0.11.0 carries it
+across. The test now checks both halves against the real server: a non-nullable key is created as `Int64` (from
+`system.columns`), and a genuinely nullable key is still rejected with `allow_nullable_key`. The point it exists for,
+that ClickHouse enforces this itself and Invaract neither checks nor reports it, is unchanged.
+`docs/connectors/clickhouse.md`'s ledger row says the same.
+
+**Iceberg: a new verified version, the matrix first.** Moving `iceberg.primary` changes what users are told is
+supported (the runtime `VersionCompatibilityGuard` reads `iceberg.verified`), so 1.12.0 joined `iceberg.verified` and
+CI's `iceberg-version-matrix` (1.10.2 and 1.11.0 stay verified), and `dev/generate-version-docs` regenerated the
+version cells in `docs/COMPATIBILITY.md` and docs-site's connector-support page. Evidence: the matrix job's three
+specs (`IcebergConnectorSpec`, `SparkAdapterListenerIcebergSpec`, `MultiCatalogQualifierSpec`, 67 tests) and
+`VersionCompatibilityGuardSpec` pass with 1.12.0 as the default.
+
+The FOSS scan found the 23 old findings stale and the 12 new ones; `--update-baseline` made exactly that change
+(104 → 93), and every test-only finding now has a disposition.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2648,6 +2684,8 @@ finding is left.
       FOSS scan's fix plan, an override since no sbt-pgp release has one, signing proved with a throwaway key.
 - [x] The rest of the build-tool findings (sbt-assembly, sbt-sbom, sbt-pgp's okhttp, sbt-sonatype) in every module's
       plugin build — see §7ah: one plugin upgrade and overrides for the rest, each plugin's output checked unchanged.
+- [x] The test-only connector runtimes — see §7ai: ClickHouse 0.11.0 (clean), Iceberg 1.12.0 (12 advisories left,
+      accepted until a newer Iceberg), one ClickHouse test rewritten for a changed connector behaviour.
 - [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
       fixed or given an `accepted:` reason, working down the report's fix plan.
 

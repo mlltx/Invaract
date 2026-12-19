@@ -11,9 +11,12 @@ Spark execution, no mocking" testing philosophy (ARCHITECTURE.md's
 ADR-005) and unavailable in the onboarding session. ClickHouse was chosen
 as a substitute specifically because it *is* genuinely testable without
 a cloud account: `com.clickhouse.spark %% clickhouse-spark-runtime-3.5 %
-0.10.0` (confirmed the latest release on Maven Central for exactly this
+0.10.0` at onboarding (confirmed the latest release on Maven Central for exactly this
 Spark 3.5/Scala 2.12 combination at onboarding time; no known blocking
-compatibility issue against it), added to `spark-adapter/build.sbt` as a
+compatibility issue against it), `0.11.0` since: its runtime jar bundles fixed copies of Guava and Apache
+HttpClient 5 where `0.10.0`'s bundled vulnerable ones (docs/CVE_REMEDIATION.md, section 7ai). All 28
+`ClickHouseConnectorSpec` tests pass against it, one rewritten for a changed connector behaviour (the
+sorting-key nullability note below). Added to `spark-adapter/build.sbt` as a
 `% "test"` dependency, Linux/macOS-only (excluded on Windows — see below).
 
 **A genuinely new kind of test dependency: a real, separate server
@@ -137,12 +140,15 @@ real quirk contract authors need to know about.
 
 **Feature surface**: ClickHouse's own `ORDER BY`/sorting-key nullability
 constraint (`allow_nullable_key`) confirmed genuinely orthogonal to
-Invaract — a source DataFrame column can correctly report
-`nullable = false` while `DataFrameWriterV2`'s `.create()` path still
-doesn't propagate that into the generated ClickHouse DDL, so ClickHouse
-itself rejects a nullable-typed sorting key regardless of what a
-contract declares or what Invaract's own structural checks see — the
-same "confirmed orthogonal" pattern as Delta's `CHECK` constraints.
+Invaract — ClickHouse itself rejects a nullable-typed sorting key
+regardless of what a contract declares or what Invaract's own structural
+checks see — the same "confirmed orthogonal" pattern as Delta's `CHECK`
+constraints. What the connector contributes changed in `0.11.0`: `0.10.0`'s
+`DataFrameWriterV2` `.create()` path dropped a column's `nullable = false`
+from the generated DDL, so even a non-nullable key was rejected; `0.11.0`
+carries it across (a non-nullable `id` is created as `Int64`, confirmed in
+the server's own `system.columns`), and only a genuinely nullable key column
+is still rejected.
 Invaract neither causes nor can prevent this; a satisfying write (with
 `settings.allow_nullable_key=1` supplied) is unaffected either way,
 confirmed by every other `.create()`/`.createOrReplace()` test in this
@@ -314,7 +320,7 @@ confirmed-transparent behavior or a confirmed real limitation.
 
 | Feature | Status | Evidence / next step |
 |---|---|---|
-| `ORDER BY`/sorting-key nullability (`allow_nullable_key`) | ✅ Confirmed orthogonal | A source DataFrame's correct `nullable = false` isn't propagated into the generated DDL by `DataFrameWriterV2.create()`; ClickHouse enforces its own constraint independently of Invaract either way. `ClickHouseConnectorSpec`'s dedicated feature-surface test. |
+| `ORDER BY`/sorting-key nullability (`allow_nullable_key`) | ✅ Confirmed orthogonal | ClickHouse enforces its own constraint independently of Invaract. Since connector `0.11.0`, `DataFrameWriterV2.create()` carries a column's `nullable = false` into the generated DDL (in `0.10.0` it did not, so every key was rejected); a nullable key is still rejected. `ClickHouseConnectorSpec`'s dedicated feature-surface test checks both against the real server. |
 | Read/write location-format asymmetry (`Table.properties()`/`Table.name()`) | ✅ Confirmed and worked around | Not a "feature" in the schema-evolution sense, but a real, confirmed connector-specific behavior contract authors must account for. See the write-up above; exercised directly in the read test. |
 | `PARTITION BY` | ✅ **Confirmed working — closed this pass** | Spark's native `PARTITIONED BY (col)` clause, not a `TBLPROPERTIES` key. Confirmed against the real server's `create_table_query`. `ClickHouseConnectorSpec`'s dedicated test. |
 | Replicated engines | ❓ **Real connector support confirmed, environment-limited — closed as far as this pass can** | A dedicated `ReplicatedMergeTreeEngineSpec` class exists in the connector's own jar (confirmed via decompilation). Rejected in this environment with `NO_ELEMENTS_IN_CONFIG` — the standalone single-node test server has no `{shard}`/`{replica}` macros or Keeper configured. `ClickHouseConnectorSpec`'s dedicated test pins this real rejection. **Next step**: a multi-node test environment with Keeper configured, if this connector's replicated-engine behavior ever needs deeper verification — out of reach of the current single-binary test infrastructure. |

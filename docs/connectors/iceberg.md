@@ -8,7 +8,8 @@ Iceberg-enabled session
 (`spark.sql.extensions=...IcebergSparkSessionExtensions`,
 `spark.sql.catalog.local=...SparkCatalog` with `type=hadoop`, no external
 metastore needed for local/test use). Pinned to
-`org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.11.0` — a checked
+`org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.11.0` at onboarding (`1.12.0` since; see "Version
+compatibility" below) — a checked
 compatibility issue before pinning, per Phase 0's "any known
 compatibility issues" step: 1.10.0 had a confirmed `NoSuchMethodError`
 from an Avro 1.11/1.12 API mismatch against Spark 3.5/3.4
@@ -658,7 +659,7 @@ mimaReportBinaryIssues` stayed clean as expected for a test-only change.
 ## Version compatibility
 
 Everything above was verified against a single pinned `iceberg-spark-runtime`
-release (`spark-adapter/build.sbt`'s `icebergVersion`, currently `1.11.0`) —
+release (`spark-adapter/build.sbt`'s `icebergVersion`, currently `1.12.0`) —
 passing tests against one version proves nothing about any other, and this
 module's own history includes a real example of a version-specific bug
 (1.10.0's Avro API mismatch, below). CI's `iceberg-version-matrix` job
@@ -673,10 +674,11 @@ also references Iceberg, but only via string-literal class-name matching,
 never a real import or catalog config, so it needs no version-specific
 runtime session to exercise).
 
-**Versions tested**: `1.10.2` and `1.11.0` (the current pin). Confirmed via
-`iceberg-spark-runtime-3.5_2.12`'s own `maven-metadata.xml` that `1.11.0` is
-already the latest published release — no newer version exists to add as a
-forward-looking leg today. `1.10.2` is the latest patch in the `1.10.x`
+**Versions tested**: `1.10.2`, `1.11.0` and `1.12.0` (the current pin). Confirmed via
+`iceberg-spark-runtime-3.5_2.12`'s own `maven-metadata.xml` that `1.12.0` is
+the latest published release. `1.12.0` became the pin because its runtime jar bundles fewer vulnerable library
+copies than `1.11.0`'s (docs/CVE_REMEDIATION.md, section 7ai); the three specs above passed against it (67 tests)
+before the pin moved. `1.10.2` is the latest patch in the `1.10.x`
 line, chosen over the base `1.10.0` release deliberately: `1.10.0`'s own
 Avro-API bug (`NoSuchMethodError` on
 `org.apache.avro.LogicalTypes.timestampNanos`, `apache/iceberg#14232`, see
@@ -699,7 +701,7 @@ same leg), and the simpler job — every leg expected to pass, no exceptions,
 same shape as every other matrix job in this file — was chosen instead.
 
 **Mechanism**: `icebergVersion` reads an `INVARACT_TEST_ICEBERG_VERSION`
-environment variable, falling back to `1.11.0` when unset, so a plain local
+environment variable, falling back to `iceberg.primary` (`1.12.0`) when unset, so a plain local
 `sbt test` is unaffected:
 
 ```bash
