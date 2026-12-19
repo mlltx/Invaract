@@ -715,7 +715,8 @@ would be.
 │   ├── test                     # End-to-end harness run (7-step verification)
 │   ├── regression                # Docker-based pass/fail enforcement proof
 │   ├── report                   # Launch web UI
-│   └── fingerprint-diff         # What changed between two runs, from their events (plain Java)
+│   ├── fingerprint-diff         # What changed between two runs, from their events (plain Java)
+│   └── foss-scan                # Known vulnerabilities in a module's open-source components, against its baseline
 │
 ├── docs/                         # Module-level design docs (developer-facing)
 │   ├── CONTRACT_MODEL.md
@@ -1075,6 +1076,11 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
+- **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan spark-adapter` checks every
+  open-source component `spark-adapter` uses (every configuration, the copies bundled inside jars, the sbt plugins) for
+  known vulnerabilities and holds the result to `spark-adapter/foss-baseline.txt`; the report (by severity, with how to
+  fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
+  given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six
   modules with a throwaway key; see docs/RELEASING.md
 - **`release-python.yml`** (separate workflow): builds the `invaract` wheels (one per platform carrying its native

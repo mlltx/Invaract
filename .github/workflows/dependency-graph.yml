@@ -6,16 +6,33 @@ name: Dependency Graph
 # on its own (unlike pom.xml or package-lock.json) - without this, Dependabot
 # silently sees zero Scala dependencies no matter what dependabot.yml says.
 #
-# Runs on push to main (or by hand), not on PRs: the dependency graph represents
+# Runs for main (or by hand), not on PRs: the dependency graph represents
 # the current state of the default branch, and submitting a snapshot per
 # PR branch would just create noise (see scalacenter/sbt-dependency-submission's
 # own usage docs).
+#
+# It runs once "Test and Build" has finished on main, not on the push itself. Its legs only restore
+# sbt's dependency cache, which that workflow's `test` legs save (setup-jdk-sbt's save-cache), and a
+# cache main saved days earlier can be gone: each OS and JDK's is over a gigabyte, pull requests save
+# their own, and the repository keeps 10 GB of caches in all (Linux/JDK 21's, saved on 14 Dec, was gone
+# by 19 Dec). Run on the push, every leg found no cache at all,
+# fetched sbt and every dependency from Maven Central, and a leg it refused (HTTP 429) failed
+# after an hour of retries (run 50475637068: the launcher could not fetch sbt 1.9.8; 50475603017 and
+# 49188893934 the same). After the test run, the cache it has just saved is there to restore.
+# A workflow_run run checks out the newest commit on main, which is what the graph should show.
 on:
-  push:
+  workflow_run:
+    workflows: ["Test and Build"]
+    types: [completed]
     branches:
       - main
   # by hand, to check a change to this workflow on a branch before it reaches main
   workflow_dispatch:
+
+# Each run submits main's newest commit, so a newer run makes an older one's submission redundant.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 # scalacenter/sbt-dependency-submission POSTs a snapshot via GitHub's
 # Dependency Submission API, which needs `contents: write` on the
