@@ -70,7 +70,10 @@ jobs:
         run: |
           cd ${{ matrix.module }}
           sbt -batch assembly
-          jar="$(sbt -batch -error 'print assembly/assemblyOutputPath' | tail -n 1)"
+          # sbt can follow the printed path with terminal codes (on GitHub's runners, a trailing ESC[0J): strip them and
+          # take the last line that is an absolute .jar path
+          jar="$(sbt -batch -error 'print assembly/assemblyOutputPath' | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' \
+                   | grep -E '^/.*\.jar$' | tail -n 1 || true)"
           test -f "$jar" || { echo "::error::no assembled jar at '$jar'"; exit 1; }
           echo "jar=$jar" >> "$GITHUB_OUTPUT"
 
