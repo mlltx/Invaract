@@ -1084,8 +1084,9 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9
 - **`sast-scan`** (`.github/workflows/sast-scan.yml`, also daily on `main` with the newest tools): `./dev/sast-scan` scans the main
-  Scala sources with Semgrep (GitLab's rules and `.github/sast/semgrep/invaract.yml`) and every module's compiled classes with
-  SpotBugs and Find Security Bugs, holds the result to `.github/sast/baseline.txt`, and fails on a new finding at High or above or
+  Scala sources with Semgrep (GitLab's rules and `.github/sast/semgrep/invaract.yml`), every module's compiled classes with
+  SpotBugs and Find Security Bugs, and the workflows with zizmor; CodeQL (its own job, for Python, TypeScript and the workflows)
+  feeds the same report and uploads to code scanning. The result is held to `.github/sast/baseline.txt`; it fails on a new finding at High or above or
   on a coverage problem (a canary not detected, a main Scala file no tool analysed); the report is the job's summary and, on a pull
   request, one comment laid out for a phone. docs/SAST_SCAN.md
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six

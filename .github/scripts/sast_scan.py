@@ -48,25 +48,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from foss_scan import COMMENT_LIMIT, SEVERITY_ICON, plural  # noqa: E402
 
 SEVERITIES = ["Critical", "High", "Medium", "Low"]
-SOURCE_TOOL, BYTECODE_TOOL = "semgrep", "spotbugs"
-TOOL_NAMES = {SOURCE_TOOL: "Semgrep", BYTECODE_TOOL: "SpotBugs"}
+SOURCE_TOOL, BYTECODE_TOOL, ZIZMOR_TOOL, CODEQL_TOOL = "semgrep", "spotbugs", "zizmor", "codeql"
+TOOL_NAMES = {SOURCE_TOOL: "Semgrep", BYTECODE_TOOL: "SpotBugs", ZIZMOR_TOOL: "zizmor", CODEQL_TOOL: "CodeQL"}
+TOOL_ORDER = [SOURCE_TOOL, BYTECODE_TOOL, ZIZMOR_TOOL, CODEQL_TOOL]
+CANARY_DIR = ".github/sast/canaries/"
 COMMENT_MARKER = "<!-- invaract-sast-scan -->"
 
 SOURCE_CANARY_EXPECTED = ["scala_crypto_rule-WeakMessageDigest", "invaract-java-deserialization"]
 BYTECODE_CANARY_EXPECTED = "PATH_TRAVERSAL_IN"
+ZIZMOR_CANARY_EXPECTED = ["template-injection", "unpinned-uses"]
+# What CodeQL must report on the canary of each language it is asked to analyse, and the words its results file or category
+# carries for that language (the action names the file after the language, javascript-typescript's after javascript).
+CODEQL_CANARIES = {"python": "py/path-injection", "javascript-typescript": "js/path-injection"}
+CODEQL_NAMES = {"javascript-typescript": ("javascript", "typescript")}
+DEFAULT_CODEQL_LANGUAGES = "python,javascript-typescript,actions"
 
-# The languages tracked in this repository and what scans them: the report says plainly which code no tool has looked at.
-# (name, tracked paths, how it is covered); a path matches by suffix, and the first language that matches a file claims it.
+def is_ci_file(p: str) -> bool:
+    return p.startswith((".github/workflows/", ".github/actions/")) or p == ".github/dependabot.yml"
+
+
+# The languages tracked in this repository and which tools scan them: the report says plainly which code no tool has looked at.
+# (name, does this tracked path belong to it, the tools that scan it, what to say when none of them ran or none exists); the first
+# language that matches a file claims it.
 LANGUAGES = [
     ("Scala (main sources)", lambda p: p.endswith(".scala") and "/src/test/" not in p and not p.startswith(".github/sast/"),
-     "Semgrep, and SpotBugs on the classes"),
-    ("Scala (tests)", lambda p: p.endswith(".scala") and "/src/test/" in p, "not scanned: test code"),
-    ("Python", lambda p: p.endswith(".py"), "not yet scanned"),
+     (SOURCE_TOOL, BYTECODE_TOOL), "not scanned"),
+    ("Scala (tests)", lambda p: p.endswith(".scala") and "/src/test/" in p, (), "not scanned: test code"),
+    ("Python", lambda p: p.endswith(".py"), (CODEQL_TOOL,), "not scanned: CodeQL did not run"),
     ("TypeScript and JavaScript", lambda p: p.endswith((".ts", ".tsx", ".js", ".mjs")) and "node_modules" not in p,
-     "not yet scanned"),
-    ("GitHub Actions workflows", lambda p: p.startswith(".github/workflows/") or p.startswith(".github/actions/"),
-     "not yet scanned"),
-    ("Shell", lambda p: p.endswith(".sh") or p.startswith("dev/"), "not yet scanned"),
+     (CODEQL_TOOL,), "not scanned: CodeQL did not run"),
+    ("GitHub Actions workflows", is_ci_file, (ZIZMOR_TOOL, CODEQL_TOOL), "not scanned"),
+    ("Shell", lambda p: p.endswith(".sh") or p.startswith("dev/"), (), "not scanned: no shell scanner yet"),
 ]
 
 
@@ -276,6 +288,30 @@ FIX_HINTS = {
 }
 
 
+FIX_HINTS.update({
+    "unpinned-uses": "Pin the action to a full commit SHA and keep the tag as a comment (`uses: owner/repo@<40-hex SHA> # v1.2.3`): "
+                     "a tag can be moved to different code, a SHA cannot. Dependabot keeps SHA pins up to date.",
+    "template-injection": "A `${{ }}` expression is pasted into a script before it runs, so a value an outsider controls (an issue "
+                          "title, a branch name) can become shell commands. Pass it through `env:` and read it as `\"$VAR\"` in the "
+                          "script; if the value is one the workflow computed itself, say so in the baseline.",
+    "github-env": "A step writes to `GITHUB_ENV` or `GITHUB_PATH`, which every later step trusts: if what it writes can come from outside "
+                  "the job (a pull request, an artifact), it can set variables or extend the PATH to run code. Write only values the "
+                  "workflow computed itself.",
+    "artipacked": "`actions/checkout` leaves the job's token in `.git/config`, where an uploaded artifact can carry it out. Set "
+                  "`persist-credentials: false` on the checkout unless a later step pushes.",
+    "dangerous-triggers": "`workflow_run` and `pull_request_target` run with secrets and write access in the base repository, and are "
+                          "dangerous when they check out or run code from a pull request. Make sure this one only handles trusted "
+                          "refs (for `workflow_run`, check `github.event.workflow_run.head_branch`), and say so in the baseline.",
+    "dependabot-cooldown": "Add a `cooldown` of at least 7 days to this Dependabot update, so a release published minutes ago (and "
+                           "possibly malicious) is not proposed the moment it appears.",
+    "self-repository": "zizmor's style rule about how an action in this same repository is referenced; little security effect, so "
+                       "accepting it with that reason is reasonable (see the rule's documentation).",
+    "superfluous-actions": "The runner already does this (zizmor suggests `gh release` in a script step): drop the third-party action, "
+                           "which is one less thing to pin and trust.",
+    "excessive-permissions": "Give the workflow or job the narrowest `permissions:` it needs (start from `contents: read`).",
+})
+
+
 def spotbugs_advice(rule: dict, rule_id: str = "") -> str:
     if rule_id in FIX_HINTS:
         return FIX_HINTS[rule_id]
@@ -310,6 +346,132 @@ def findings_from_spotbugs(sarif: dict, module: str, root: Path, tracked: list) 
             attach_code(f, root)
             out.append(f)
     return out, skipped
+
+
+MD_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
+def codeql_severity(rule: dict, level: str) -> str:
+    """CodeQL's own impact score (`security-severity`, CVSS-like) when the query has one; a query without it is a quality or
+    best-practice check, which is Medium at most."""
+    try:
+        score = float((rule.get("properties") or {}).get("security-severity"))
+    except (TypeError, ValueError):
+        return "Medium" if (level or "").lower() == "error" else "Low"
+    return "Critical" if score >= 9 else "High" if score >= 7 else "Medium" if score >= 4 else "Low"
+
+
+def sarif_tool(run: dict) -> str:
+    name = (run.get("tool", {}).get("driver", {}).get("name") or "").lower()
+    for tool in (ZIZMOR_TOOL, CODEQL_TOOL):
+        if tool in name:
+            return tool
+    raise ScanError(f"a SARIF run from a tool this scan does not read: {name!r}")
+
+
+def findings_from_sarif(sarif: dict, root: Path) -> tuple:
+    """(findings, {tool: rule ids it reported inside the canaries directory}) from zizmor's or CodeQL's SARIF. A result in the
+    canaries is not a finding: it is the proof that the tool analysed them."""
+    out, canaries = [], {}
+    for run in sarif.get("runs", []):
+        tool = sarif_tool(run)
+        rules = sarif_rules(run)
+        for r in run.get("results", []):
+            rule, _ = rules.get(r.get("ruleId", ""), ({}, False))
+            loc = (r.get("locations") or [{}])[0].get("physicalLocation", {})
+            path = loc.get("artifactLocation", {}).get("uri", "").removeprefix("file://")
+            path = re.sub(r"^(\./)+", "", path) or "unknown"
+            region = loc.get("region", {})
+            line = region.get("startLine", 1)
+            rid = r.get("ruleId", "unknown")
+            name = rid.removeprefix("zizmor/") if tool == ZIZMOR_TOOL else rid
+            if path.startswith(CANARY_DIR):
+                canaries.setdefault(tool, set()).add(name)
+                continue
+            text = MD_LINK.sub(r"\1", (r.get("message") or {}).get("text", ""))
+            if tool == ZIZMOR_TOOL:
+                title = ((rule.get("help") or {}).get("text") or name).capitalize()
+                severity = severity_from_level(r.get("level", ""))
+                message = first_sentences(f"{text}. {FIX_HINTS[name]}" if name in FIX_HINTS else text, 700)
+                cwes = []
+            else:
+                title = (rule.get("shortDescription") or {}).get("text") or rule.get("name") or name
+                severity = codeql_severity(rule, r.get("level", ""))
+                description = (rule.get("fullDescription") or {}).get("text", "")
+                message = first_sentences(f"{text} {description}", 600)
+                cwes = cwe_list(["CWE-" + str(int(m)) for m in re.findall(r"external/cwe/cwe-0*(\d+)", " ".join((rule.get("properties") or {}).get("tags") or []))])
+            f = Finding(tool=tool, rule=name, title=title, severity=severity, path=path, line=line,
+                        end_line=region.get("endLine", line), message=message, cwe=cwes,
+                        references=[rule["helpUri"]] if rule.get("helpUri") else [])
+            attach_code(f, root)
+            out.append(f)
+    return out, canaries
+
+
+def read_sarif_dir(directory: Path, root: Path) -> tuple:
+    """(findings, canaries, names) from every *.sarif in a directory, `names` being what identifies each file's language: its stem
+    and its runs' category (automationDetails.id), lower-cased."""
+    findings, canaries, names = [], {}, []
+    files = sorted(directory.glob("*.sarif")) if directory.is_dir() else []
+    for path in files:
+        try:
+            sarif = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            raise ScanError(f"{path.name} is not readable SARIF: {e}")
+        found, can = findings_from_sarif(sarif, root)
+        findings += found
+        for tool, rules in can.items():
+            canaries.setdefault(tool, set()).update(rules)
+        names.append(path.stem.lower() + " " + " ".join((run.get("automationDetails") or {}).get("id", "").lower()
+                                                         for run in sarif.get("runs", [])))
+    return findings, canaries, names
+
+
+def check_codeql(languages: list, names: list, canaries: set) -> list:
+    """Every language CodeQL was asked to analyse produced results, and (where there is one) found its canary."""
+    problems = []
+    for lang in languages:
+        words = CODEQL_NAMES.get(lang, (lang,))
+        if not any(any(w in n for w in words) for n in names):
+            problems.append(f"CodeQL produced no results for {lang}: its analysis did not run or its SARIF is missing")
+        elif lang in CODEQL_CANARIES and CODEQL_CANARIES[lang] not in canaries:
+            problems.append(f"the CodeQL canary for {lang} was not detected ({CODEQL_CANARIES[lang]} not reported on "
+                            f".github/sast/canaries): the scan cannot be trusted to find anything in {lang}")
+    return problems
+
+
+def zizmor_expected(tracked: list) -> list:
+    """The tracked files zizmor must audit: workflows, composite actions' action.yml and Dependabot's configuration."""
+    out = []
+    for p in tracked:
+        name = p.rsplit("/", 1)[-1]
+        if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")):
+            out.append(p)
+        elif p.startswith(".github/actions/") and name in ("action.yml", "action.yaml"):
+            out.append(p)
+        elif p == ".github/dependabot.yml":
+            out.append(p)
+    return sorted(out)
+
+
+def check_zizmor_coverage(audited: set, tracked: list) -> list:
+    missing = [p for p in zizmor_expected(tracked) if p not in audited]
+    return [f"zizmor did not audit {len(missing)} tracked workflow files ({', '.join(missing[:5])}"
+            f"{', ...' if len(missing) > 5 else ''})"] if missing else []
+
+
+def zizmor_scan(zizmor: str, targets: list, root: Path) -> tuple:
+    """(SARIF, the files zizmor reports it audited). Offline, so a run here and one in CI give the same findings (the online
+    audits, such as known-vulnerable actions, need the GitHub API); --strict-collection makes a file it cannot parse an error."""
+    cmd = [zizmor, "--offline", "--no-exit-codes", "--strict-collection", "--no-progress", "--color", "never", "--format", "sarif"]
+    r = subprocess.run(cmd + targets, cwd=root, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise ScanError(f"zizmor failed (exit {r.returncode}): {(r.stderr or r.stdout)[-1500:].strip()}")
+    try:
+        sarif = json.loads(r.stdout)
+    except json.JSONDecodeError as e:
+        raise ScanError(f"zizmor's output is not JSON: {e}")
+    return sarif, set(re.findall(r"completed (\S+)", r.stderr))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -401,15 +563,24 @@ def tracked_files(root: Path) -> list:
     return [p for p in r.stdout.splitlines() if p]
 
 
-def language_table(tracked: list) -> list:
-    """[(language, files, how it is covered)], each tracked file counted for the first language that claims it."""
+def language_table(tracked: list, ran=None) -> list:
+    """[(language, files, how it is covered)], each tracked file counted for the first language that claims it. `ran` is the set of
+    tools that ran (all of them when not given); a language none of whose tools ran says so."""
     counts = [0] * len(LANGUAGES)
     for p in tracked:
-        for i, (_, matches, _) in enumerate(LANGUAGES):
+        if p.startswith(CANARY_DIR):
+            continue
+        for i, (_, matches, _, _) in enumerate(LANGUAGES):
             if matches(p):
                 counts[i] += 1
                 break
-    return [(name, counts[i], how) for i, (name, _, how) in enumerate(LANGUAGES) if counts[i]]
+    out = []
+    for i, (name, _, tools, fallback) in enumerate(LANGUAGES):
+        if not counts[i]:
+            continue
+        used = [TOOL_NAMES[t] for t in tools if ran is None or t in ran]
+        out.append((name, counts[i], ", ".join(used) if used else fallback))
+    return out
 
 
 def main_scala(tracked: list) -> list:
@@ -585,7 +756,7 @@ def severity_line(findings: list) -> str:
 
 
 def tool_line(findings: list) -> str:
-    return " · ".join(f"{n} from {TOOL_NAMES[t]}" for t in (SOURCE_TOOL, BYTECODE_TOOL) if (n := sum(f.tool == t for f in findings)))
+    return " · ".join(f"{n} from {TOOL_NAMES[t]}" for t in TOOL_ORDER if (n := sum(f.tool == t for f in findings)))
 
 
 def coverage_lines(report: dict) -> list:
@@ -740,7 +911,29 @@ def scan(args) -> int:
                       f"({', '.join(modules_done)}); {skipped_total} other patterns it reported (compiler-generated code, naming) "
                       f"are not security findings and are left out.")
 
-    # 3. the canaries
+    # 3. the workflows, and what CodeQL found (it runs in its own CI job, which hands its SARIF over)
+    ran = {SOURCE_TOOL} | ({BYTECODE_TOOL} if args.spotbugs_classpath else set())
+    workflow_files = zizmor_expected(tracked)
+    zizmor_canaries, codeql_canaries, codeql_names = set(), set(), []
+    codeql_languages = [l for l in (args.codeql_languages or DEFAULT_CODEQL_LANGUAGES).split(",") if l]
+    if args.zizmor:
+        ran.add(ZIZMOR_TOOL)
+        targets = [t for t in (".github/workflows", ".github/actions", ".github/dependabot.yml") if (root / t).exists()]
+        sarif, audited = zizmor_scan(args.zizmor, targets, root)
+        found, _ = findings_from_sarif(sarif, root)
+        findings += found
+        problems += check_zizmor_coverage(audited, tracked)
+        checks.append(f"zizmor audited {len([p for p in workflow_files if p in audited])} of the {len(workflow_files)} workflow, action and "
+                      f"Dependabot files (offline: its online audits, such as known-vulnerable actions, are not run).")
+    if args.codeql_sarif:
+        ran.add(CODEQL_TOOL)
+        found, can, codeql_names = read_sarif_dir(Path(args.codeql_sarif), root)
+        findings += found
+        codeql_canaries = can.get(CODEQL_TOOL, set())
+        problems += check_codeql(codeql_languages, codeql_names, codeql_canaries)
+        checks.append(f"CodeQL analysed {', '.join(codeql_languages)} (the default query suite); each language's canary was reported.")
+
+    # 4. the canaries
     if not args.no_canary:
         canary_dir = sast_dir / "canaries"
         sem = semgrep_scan(args.semgrep, configs, [str(canary_dir.relative_to(root))], root, [])
@@ -754,10 +947,18 @@ def scan(args) -> int:
                 sarif = spotbugs_scan(args.java, args.spotbugs_classpath, args.findsecbugs, tmp / "classes", "", tmp / "canary.sarif")
                 hits = {r["ruleId"] for run_ in sarif.get("runs", []) for r in run_.get("results", [])}
             problems += check_canary(hits, [BYTECODE_CANARY_EXPECTED], "SpotBugs")
-        checks.append("Canaries: Semgrep reported the known-bad file it is given (a weak digest and a Java deserialization)"
-                      + (", and SpotBugs its own (a path traversal)." if args.spotbugs_classpath else "."))
+        if args.zizmor:
+            sarif, _ = zizmor_scan(args.zizmor, [str((canary_dir / "canary-workflow.yml").relative_to(root))], root)
+            _, can = findings_from_sarif(sarif, root)
+            problems += check_canary(can.get(ZIZMOR_TOOL, set()), ZIZMOR_CANARY_EXPECTED, "zizmor")
+        said = ["Semgrep reported the known-bad file it is given (a weak digest and a Java deserialization)"]
+        if args.spotbugs_classpath:
+            said.append("SpotBugs its own (a path traversal)")
+        if args.zizmor:
+            said.append("zizmor its own (an unpinned action and a template injection)")
+        checks.append("Canaries: " + "; ".join(said) + ".")
 
-    # 4. what no tool read
+    # 5. what no tool read
     exceptions_path = Path(args.exceptions or sast_dir / "coverage-exceptions.txt")
     exceptions = parse_exceptions(exceptions_path.read_text()) if exceptions_path.is_file() else {}
     problems += check_source_coverage(semgrep, tracked, exceptions)
@@ -765,7 +966,7 @@ def scan(args) -> int:
         checks.append(f"{plural(len(exceptions), 'file', 'files')} Semgrep cannot parse, each with a recorded reason: " +
                       ", ".join(f"`{p}`" for p in sorted(exceptions)) + " (SpotBugs still analyses their classes).")
 
-    # 5. baseline and gate
+    # 6. baseline and gate
     assign_keys(findings)
     baseline_path = Path(args.baseline or sast_dir / "baseline.txt")
     baseline = parse_baseline(baseline_path.read_text()) if baseline_path.is_file() else {}
@@ -778,14 +979,17 @@ def scan(args) -> int:
     findings.sort(key=sort_key)
     verdict = decide(findings, args.fail_on, problems)
 
-    table = language_table(tracked)
+    table = language_table(tracked, ran)
     report = {
         "scanned": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "tools": versions, "floating": bool(args.floating), "behind": json.loads(args.behind) if args.behind else [],
         "failOn": args.fail_on, "passed": verdict.passed, "reasons": verdict.reasons,
         "coverage": {"languages": table, "checks": checks, "problems": problems,
-                     "summary": f"{len(scanned)} Scala files · {len(modules_done)} modules' bytecode · canaries "
-                                f"{'✓' if not any('canary' in p for p in problems) and not args.no_canary else '✗'}"},
+                     "summary": " · ".join(
+                         [f"{len(scanned)} Scala files", f"{len(modules_done)} modules' bytecode"] +
+                         ([f"{len(workflow_files)} workflow files"] if args.zizmor else []) +
+                         ([f"CodeQL: {', '.join(codeql_languages)}"] if args.codeql_sarif else []) +
+                         ["canaries " + ("✓" if not any("canary" in p for p in problems) and not args.no_canary else "✗")])},
         "findings": [f.to_json() for f in findings], "stale": stale,
     }
     (out_dir / "report.json").write_text(json.dumps(report, indent=1))
@@ -811,6 +1015,9 @@ def main(argv=None) -> int:
     p.add_argument("--custom-rules", help="this repository's Semgrep rules (default: .github/sast/semgrep/invaract.yml)")
     p.add_argument("--spotbugs-classpath", help="the classpath SpotBugs runs with (omit to skip the bytecode scan)")
     p.add_argument("--findsecbugs", help="the Find Security Bugs plugin jar")
+    p.add_argument("--zizmor", help="the zizmor executable (omit to skip the workflow audit)")
+    p.add_argument("--codeql-sarif", help="a directory of the SARIF files CodeQL's analysis wrote (omit to skip CodeQL's results)")
+    p.add_argument("--codeql-languages", help=f"the languages CodeQL was asked to analyse, comma-separated (default: {DEFAULT_CODEQL_LANGUAGES})")
     p.add_argument("--java", default="java")
     p.add_argument("--javac", default="javac")
     p.add_argument("--sbt", default="sbt", help="sbt, to compile each module and read its classpath")

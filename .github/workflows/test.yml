@@ -1380,10 +1380,12 @@ jobs:
   # coverage problem, fails it. sast-scan.yml says how it works and also runs it daily on main with the newest tools.
   sast-scan:
     name: SAST scan
-    # the scan comments its result on the pull request
+    # the scan comments its result on the pull request, and CodeQL (a job of the called workflow) uploads to code scanning
     permissions:
       contents: read
+      actions: read
       pull-requests: write
+      security-events: write
     uses: ./.github/workflows/sast-scan.yml
 
   spark-version-matrix:

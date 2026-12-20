@@ -1,7 +1,8 @@
 # The SAST scan: security flaws in this repository's own code
 
 `./dev/sast-scan` looks for the kind of flaw a scanner can see in the code written here: path traversal, unsafe
-deserialization, weak cryptography, command and SQL injection, XML entity expansion, disabled TLS verification. It is the
+deserialization, weak cryptography, command and SQL injection, XML entity expansion, disabled TLS verification, and, in the
+workflows, unpinned actions and shell injection through `${{ }}`. It is the
 counterpart of the FOSS scan (docs/CVE_REMEDIATION.md, section 9), which asks the same of the open-source components the
 build uses. CI runs it (`.github/workflows/sast-scan.yml`, called by `test.yml`, so the `summary` gate waits for it) on every
 pull request and push, and daily on `main`.
@@ -11,12 +12,15 @@ pull request and push, and daily on `main`.
 | Code | Files | Scanned by |
 |---|---:|---|
 | Scala, main sources | 187 | Semgrep (source), SpotBugs with Find Security Bugs (the compiled classes of 9 modules) |
+| GitHub Actions workflows, composite actions, Dependabot's configuration | 16 | zizmor, CodeQL |
+| Python | 107 | CodeQL |
+| TypeScript and JavaScript | 15 | CodeQL |
 | Scala, tests | 287 | not scanned: test code |
-| Python, TypeScript and JavaScript, GitHub Actions workflows, shell | 152 | **not yet** (phases 2 and 3, below) |
+| Shell | 20 | **not yet**: no shell scanner (phase 3) |
 
-The report says this itself, from the tracked files, so it cannot drift from the repository. The Scala is the product, and
-GitHub's CodeQL (which scans this repository's Python, TypeScript and workflows) does not support Scala, so before this scan
-none of the 112,000 lines of it had any static analysis.
+The report says this itself, from the tracked files and from which tools actually ran, so it cannot drift from the repository: a
+language whose tool did not run says "not scanned". The Scala is the product, and CodeQL (which scans the rest) does not support
+Scala, so before this scan none of the 112,000 lines of it had any static analysis.
 
 ## The tools, and why these
 
@@ -31,7 +35,18 @@ none of the 112,000 lines of it had any static analysis.
   rules tagged as security are kept, and the report says how many others it left out. Find Security Bugs has had no release
   since April 2025; if a successor appears it replaces it in `.github/sast/tools.json`.
 
-CodeQL does not read Scala, so it cannot replace either. It stays for what it does support (phase 2).
+- **zizmor** audits the workflows, the composite actions and `dependabot.yml`: actions pinned to a tag instead of a commit, shell
+  injection through `${{ }}` expressions, writes to `GITHUB_ENV`, credentials left in the checkout, `workflow_run` and
+  `pull_request_target` triggers. It runs **offline**, so a local run and CI's give the same findings; the audits that need the
+  GitHub API (known-vulnerable actions, impostor commits) are not run, and Dependabot covers part of that.
+- **CodeQL** runs as a job of this workflow (not GitHub's default setup), for Python, TypeScript and JavaScript, and the workflows,
+  with its default query suite. Its SARIF is read into the same report and also uploaded to GitHub's code scanning, so the
+  Security tab shows it too. CodeQL does not read Scala, so it cannot replace Semgrep and SpotBugs. It runs in CI only (the
+  CodeQL CLI is not part of `./dev/sast-scan`); locally the scan reports Python and TypeScript as "not scanned: CodeQL did not run".
+
+**Turn GitHub's default CodeQL setup off** once this is merged (Settings, Code security, Code scanning): while it is on, GitHub
+refuses the upload of an advanced configuration's results. The scan does not depend on the upload (the report reads the SARIF
+directly), so until then the only symptom is an upload step that fails and is allowed to.
 
 ## Reading the report
 
@@ -67,11 +82,18 @@ line with the reason. Commit both.
 A scan that has silently stopped detecting anything looks exactly like a clean one, so the result is only accepted when:
 
 - **Canaries.** Each tool must detect a known-bad file (`.github/sast/canaries`): Semgrep a weak digest and a Java
-  deserialization, SpotBugs a path traversal in a class the scan compiles itself. A missing detection is a coverage problem.
+  deserialization, SpotBugs a path traversal in a class the scan compiles itself, zizmor an unpinned action and a template injection
+  in a workflow-shaped file, CodeQL the path injections below. A missing detection is a coverage problem. Findings in the canaries are
+  never reported as findings.
 - **Every main Scala file was read.** Semgrep's list of files it analysed is compared with the tracked main sources. One it could not
   parse fails the scan unless it is in `.github/sast/coverage-exceptions.txt` with a reason, and an exception for a file that now
   parses fails too, so the list cannot go stale. Today there is one: `PortableCheck.scala` names a value `given`, which Semgrep's
   Scala grammar reads as the Scala 3 keyword (its classes are still analysed by SpotBugs).
+- **Every workflow file was audited.** zizmor reports each file it audits, and the tracked workflows, composite actions and
+  `dependabot.yml` are compared with that list. `--strict-collection` makes a file it cannot parse an error.
+- **CodeQL produced results for every language it was asked to analyse**, and found its canary: a Python and a JavaScript file in
+  `.github/sast/canaries` with a textbook path injection. Without the canary, "CodeQL ran and found nothing" and "CodeQL silently
+  analysed nothing" would look the same.
 - **Every module's classes were analysed.** A module with none compiled is a problem. `modules.json`'s `"sastBytecode": false`
   leaves out the four modules that are example, test-only or need another module's jar (`plugin`, `runner`,
   `notification-kafka`, `lineage-crosscheck`); their source is still scanned.
@@ -106,15 +128,15 @@ Write it in `.github/sast/semgrep/invaract.yml` with an id that has no dots (the
 the line before code it must report, `// ok:` before code it must not). `./dev/sast-scan --test-rules` runs the tests. A rule that
 reports on code already here adds its findings to the baseline in the same change (`--update-baseline`), each with a reason.
 
+## What a workflow change costs
+
+zizmor rates an action referenced by a tag (`uses: owner/repo@v4`) as High, so **a pull request that adds a `uses:` by tag fails
+the gate** until the reference is pinned to a commit SHA (`uses: owner/repo@<sha> # v4`) or given a reason in the baseline. All 128
+existing ones are baselined as `untriaged`. Pinning them all, with Dependabot keeping the SHAs current, is the follow-up that makes this
+stop being a baseline entry and start being a fix; the report's fix text for the rule says how.
+
 ## What comes next
 
-1. **Phase 2: workflows, and CodeQL for what it supports.** zizmor on `.github/workflows` and `.github/actions` (a first run found
-   256 findings, among them 124 actions pinned to a tag instead of a commit, four writes to `GITHUB_ENV` and 16 template
-   injections, four of them errors); and CodeQL moved from GitHub's default setup (whose alerts live only in the Security tab,
-   out of reach of anything that reads this report) to a workflow whose output feeds this same report and is still uploaded to the
-   Security tab.
-2. **Phase 3: Python and TypeScript.** Bandit and Semgrep on the Python (a first run: 44 Bandit findings, mostly Low), CodeQL on the TypeScript, ShellCheck and
-   hadolint on the shell and the Dockerfile.
-
-Each is another reader of SARIF or JSON into the same findings, baseline and report; the gate, the canary and the coverage
-table apply to it unchanged.
+**Phase 3: depth and the rest.** Bandit on the Python (a first run: 44 findings, mostly Low) alongside CodeQL, ShellCheck and hadolint
+for the shell and the Dockerfile, and a decision on running CodeQL's `security-extended` suite instead of the default. Each is another
+reader of SARIF or JSON into the same findings, baseline and report; the gate, the canary and the coverage table apply to it unchanged.

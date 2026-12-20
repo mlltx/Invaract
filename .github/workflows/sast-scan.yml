@@ -1,8 +1,9 @@
 name: SAST scan
 
 # Static analysis of this repository's own code (dev/sast-scan, which runs .github/scripts/sast_scan.py): Semgrep with GitLab's
-# Scala rules and this repository's own on the main Scala sources, and SpotBugs with Find Security Bugs on every module's
-# compiled classes. The result is held to .github/sast/baseline.txt: a new finding at High or above, or a coverage problem (a
+# Scala rules and this repository's own on the main Scala sources, SpotBugs with Find Security Bugs on every module's compiled
+# classes, zizmor on the workflows, and CodeQL (its own job below, for Python, TypeScript and the workflows) whose SARIF the scan
+# reads into the same report. CodeQL's results are also uploaded to GitHub's code scanning (the Security tab). The result is held to .github/sast/baseline.txt: a new finding at High or above, or a coverage problem (a
 # canary not detected, a main file no tool analysed), fails the job. The report (findings by severity, each with the code, what it
 # means and how to fix it) is the job's summary on the run page, its log, and the `sast-report` artifact. On a pull request it is
 # also one comment, laid out to read on a phone and linking to the run for the whole report, updated in place on every run.
@@ -27,8 +28,64 @@ permissions:
   contents: read
 
 jobs:
+  # CodeQL, run here and not as GitHub's default setup so that its results reach the report (a token that cannot read the Security
+  # tab cannot read them there). One job per language it supports in this repository; CodeQL does not read Scala. Each hands its
+  # SARIF to the scan job as an artifact and also uploads it to code scanning.
+  #
+  # Turn GitHub's default setup off (Settings > Code security > Code scanning), or the upload below is refused: GitHub rejects
+  # an advanced configuration's results while the default setup is on. The upload is allowed to fail, and the report does not
+  # depend on it.
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
+          output: sarif-results
+          upload: never
+
+      - name: Keep the SARIF for the scan report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-sarif-${{ matrix.language }}
+          path: sarif-results/*.sarif
+          if-no-files-found: ignore
+
+      # Not on a fork's pull request, whose token cannot write; never fails the job
+      - name: Upload to code scanning
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: sarif-results
+          category: /language:${{ matrix.language }}
+
   sast-scan:
     name: SAST scan
+    needs: codeql
+    # the report says CodeQL produced nothing when it failed; it must still be written
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -59,6 +116,15 @@ jobs:
           path: ~/.cache/invaract/sast
           key: sast-tools-${{ runner.os }}-${{ hashFiles('.github/sast/tools.json') }}
 
+      # when CodeQL produced nothing there is nothing to fetch, and the scan reports exactly that as a coverage problem
+      - name: Fetch CodeQL's results
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: codeql-sarif-*
+          merge-multiple: true
+          path: target/sast/codeql
+
       # this repository's Semgrep rules are code: each has a test (.github/sast/semgrep/invaract.scala)
       - name: Test the Semgrep rules
         shell: bash
@@ -67,7 +133,8 @@ jobs:
       - name: Scan
         shell: bash
         run: |
-          args=(--run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
+          args=(--run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+                --codeql-sarif target/sast/codeql --codeql-languages python,javascript-typescript,actions)
           if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.latest }}" = "true" ]; then
             args+=(--latest)
           fi

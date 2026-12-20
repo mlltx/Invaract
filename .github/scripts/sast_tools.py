@@ -3,7 +3,7 @@
 
     dev/sast-scan [--latest] [--test-rules] [sast_scan.py options]
 
-Everything is installed under ~/.cache/invaract/sast, once per version: Semgrep into a virtualenv from PyPI, GitLab's rules
+Everything is installed under ~/.cache/invaract/sast, once per version: Semgrep and zizmor into virtualenvs from PyPI, GitLab's rules
 from a shallow fetch of the pinned commit, SpotBugs and Find Security Bugs through sbt (which already reaches Maven Central here).
 --latest is what the daily run on main uses: it scans with the newest release of each, so a new rule or detector shows up
 as a failure there before it can fail an unrelated pull request, and the report says how far the pins are behind.
@@ -59,6 +59,7 @@ def latest_versions(pins: dict) -> dict:
     head = sh(["git", "ls-remote", pins["gitlabSastRules"]["url"], "HEAD"], what="git ls-remote").split()[0]
     return {
         "semgrep": fetch_json("https://pypi.org/pypi/semgrep/json")["info"]["version"],
+        "zizmor": fetch_json("https://pypi.org/pypi/zizmor/json")["info"]["version"],
         "gitlabSastRules": head,
         "spotbugs": maven_release("com.github.spotbugs", "spotbugs"),
         "findsecbugs": maven_release("com.h3xstream.findsecbugs", "findsecbugs-plugin"),
@@ -66,7 +67,7 @@ def latest_versions(pins: dict) -> dict:
 
 
 def pinned_versions(pins: dict) -> dict:
-    return {"semgrep": pins["semgrep"], "gitlabSastRules": pins["gitlabSastRules"]["commit"],
+    return {"semgrep": pins["semgrep"], "zizmor": pins["zizmor"], "gitlabSastRules": pins["gitlabSastRules"]["commit"],
             "spotbugs": pins["spotbugs"], "findsecbugs": pins["findsecbugs"]}
 
 
@@ -79,14 +80,23 @@ def behind(pinned: dict, newest: dict) -> list:
     return out
 
 
-def ensure_semgrep(version: str, cache: Path) -> str:
-    venv = cache / f"semgrep-{version}"
-    exe = venv / "bin" / "semgrep"
+def ensure_pip_tool(name: str, version: str, cache: Path) -> str:
+    """A command-line tool published on PyPI, installed into a virtualenv of its own, once per version."""
+    venv = cache / f"{name}-{version}"
+    exe = venv / "bin" / name
     if not exe.exists():
-        print(f"Installing Semgrep {version}...", file=sys.stderr)
+        print(f"Installing {name} {version}...", file=sys.stderr)
         sh([sys.executable, "-m", "venv", str(venv)], what="python -m venv")
-        sh([str(venv / "bin" / "pip"), "install", "--quiet", f"semgrep=={version}"], what="pip install semgrep")
+        sh([str(venv / "bin" / "pip"), "install", "--quiet", f"{name}=={version}"], what=f"pip install {name}")
     return str(exe)
+
+
+def ensure_semgrep(version: str, cache: Path) -> str:
+    return ensure_pip_tool("semgrep", version, cache)
+
+
+def ensure_zizmor(version: str, cache: Path) -> str:
+    return ensure_pip_tool("zizmor", version, cache)
 
 
 def ensure_rules(url: str, commit: str, cache: Path) -> str:
@@ -142,13 +152,14 @@ def main(argv: list) -> int:
                                   cwd=ROOT).returncode
         rules = ensure_rules(pins["gitlabSastRules"]["url"], use["gitlabSastRules"], cache)
         classpath, plugin = ensure_spotbugs(use["spotbugs"], use["findsecbugs"], cache, "sbt")
+        zizmor = ensure_zizmor(use["zizmor"], cache)
     except (ToolError, OSError) as e:
         print(f"SAST scan could not run: {e}", file=sys.stderr)
         return 2
     args = ["--root", str(ROOT), "--semgrep", semgrep, "--gitlab-rules", rules, "--spotbugs-classpath", classpath,
-            "--findsecbugs", plugin, "--versions", json.dumps({"Semgrep": use["semgrep"], "SpotBugs": use["spotbugs"],
-                                                               "Find Security Bugs": use["findsecbugs"],
-                                                               "GitLab rules": use["gitlabSastRules"][:8]})]
+            "--findsecbugs", plugin, "--zizmor", zizmor,
+            "--versions", json.dumps({"Semgrep": use["semgrep"], "SpotBugs": use["spotbugs"], "Find Security Bugs": use["findsecbugs"],
+                                      "zizmor": use["zizmor"], "GitLab rules": use["gitlabSastRules"][:8]})]
     if latest:
         args += ["--floating", "--behind", json.dumps(behind(pinned, newest))]
     return sast_scan.main(args + rest)

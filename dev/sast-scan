@@ -1,6 +1,7 @@
 #!/bin/bash
 # Static analysis of this repository's own code: Semgrep on the main Scala sources (GitLab's rules and this repository's),
-# SpotBugs with Find Security Bugs on each module's compiled classes. Writes target/sast/report.md (findings by severity, each
+# SpotBugs with Find Security Bugs on each module's compiled classes, zizmor on the GitHub workflows. (CodeQL, for Python,
+# TypeScript and the workflows, runs in CI only; --codeql-sarif DIR reads the SARIF it wrote.) Writes target/sast/report.md (findings by severity, each
 # with the code, what it means and how to fix it), report.json and comment.md, prints a summary, and checks the result
 # against .github/sast/baseline.txt. Exit status: 0 passed, 1 a new finding at High or above, or a coverage problem, 2 could
 # not run.

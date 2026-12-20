@@ -6,5 +6,6 @@
     "commit": "33f1b38cd66c74655cf5b12fc0e3dec303804fb9"
   },
   "spotbugs": "4.10.5",
-  "findsecbugs": "1.14.0"
+  "findsecbugs": "1.14.0",
+  "zizmor": "1.33.1"
 }
