@@ -1,0 +1,11 @@
+# A canary for the workflow audit (sast_scan.py): zizmor must report the unpinned action and the template injection below, because
+# an audit that has silently stopped detecting anything looks exactly like a clean one. Never a real workflow (it is not under
+# .github/workflows) and never part of the real scan.
+name: canary
+on: [issues]
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ github.event.issue.title }}"
