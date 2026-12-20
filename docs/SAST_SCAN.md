@@ -93,8 +93,9 @@ A scan that has silently stopped detecting anything looks exactly like a clean o
   `dependabot.yml` are compared with that list. `--strict-collection` makes a file it cannot parse an error.
 - **CodeQL produced results for every language it was asked to analyse**, and found its canary: a Python and a JavaScript file in
   `.github/sast/canaries` with a textbook path injection. Without the canary, "CodeQL ran and found nothing" and "CodeQL silently
-  analysed nothing" would look the same. The CodeQL job sets `CODEQL_OVERLAY_DATABASE_MODE=none`: on a pull request CodeQL otherwise
-  re-analyses only the files the change touched, so the (unchanged) canaries are never found and every pull request fails this check.
+  analysed nothing" would look the same. The CodeQL job turns off the two ways CodeQL narrows a pull request's analysis to the change
+  (`CODEQL_ACTION_DIFF_INFORMED_QUERIES=false`: only alerts on changed lines are reported; `CODEQL_OVERLAY_DATABASE_MODE=none`:
+  only changed files are re-analysed). With either on, the unchanged canaries were never reported and every pull request that left them alone failed this check.
 - **Every module's classes were analysed.** A module with none compiled is a problem. `modules.json`'s `"sastBytecode": false`
   leaves out the four modules that are example, test-only or need another module's jar (`plugin`, `runner`,
   `notification-kafka`, `lineage-crosscheck`); their source is still scanned.

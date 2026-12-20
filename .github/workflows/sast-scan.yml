@@ -43,6 +43,13 @@ jobs:
       contents: read
       actions: read
       security-events: write
+    # On a pull request CodeQL narrows its work to the change: it reports only alerts on the lines the pull request touched
+    # (diff-informed queries) and re-analyses only the changed files (overlay databases). The scan's canary files are never in
+    # a change, so no canary was reported and the coverage check failed on every pull request that left them alone (#266).
+    # Both are turned off so every run analyses and reports the whole repository.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+      CODEQL_OVERLAY_DATABASE_MODE: none
     strategy:
       fail-fast: false
       matrix:
@@ -53,13 +60,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # On a pull request CodeQL defaults to overlay analysis: it re-analyses only the files the pull request changed and
-      # reuses a cached database for the rest. The scan's canary files are never in a change, so no canary was found and the
-      # coverage check failed (#266); every run analyses the whole repository instead.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        env:
-          CODEQL_OVERLAY_DATABASE_MODE: none
         with:
           languages: ${{ matrix.language }}
           build-mode: none
