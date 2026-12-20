@@ -37,10 +37,14 @@ jobs:
     name: Build and publish engine jars
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    env:
+      # the commit these jars are built from (a commit hash, named in the release's notes)
+      JAR_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
       - name: Checkout the tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
@@ -84,9 +88,6 @@ jobs:
 
       - name: Build spark-adapter
         run: cd spark-adapter && sbt -batch clean compile test assembly
-
-      - name: Record the commit these jars were built from
-        run: echo "JAR_SHA=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_ENV"
 
       # tag_name is a fixed, non-version tag on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running

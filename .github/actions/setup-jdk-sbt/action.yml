@@ -64,11 +64,16 @@ runs:
     - name: Name sbt's dependency cache
       id: sbt-cache
       shell: bash
+      env:
+        JAVA_VERSION: ${{ inputs.java-version }}
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
       run: |
-        echo "any=sbt-deps-${{ runner.os }}-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
-        echo "jdk=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-" >> "$GITHUB_OUTPUT"
-        scope="${{ inputs.cache-scope }}"
-        echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-${scope:+$scope-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
+        base="sbt-deps-${RUNNER_OS_NAME}-${RUNNER_ARCH_NAME}-"
+        echo "any=${base}" >> "$GITHUB_OUTPUT"
+        echo "jdk=${base}jdk${JAVA_VERSION}-" >> "$GITHUB_OUTPUT"
+        echo "prefix=${base}jdk${JAVA_VERSION}-${CACHE_SCOPE:+$CACHE_SCOPE-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
 
     - name: Restore sbt's dependency cache, and save it when the job ends
       id: save

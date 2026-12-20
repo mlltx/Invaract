@@ -129,136 +129,66 @@ spotbugs/URLCONNECTION_SSRF_FD adapter-testkit/src/main/scala/com/invaract/testk
 spotbugs/USO_UNSAFE_METHOD_SYNCHRONIZATION spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala 0caacedcc5 | untriaged
 spotbugs/USO_UNSAFE_METHOD_SYNCHRONIZATION spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala 9d2b96fd0e | untriaged
 spotbugs/WEAK_MESSAGE_DIGEST_SHA1 verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageMapper.scala 132f045ad9 | untriaged
-zizmor/artipacked .github/workflows/dependency-graph.yml b8435f5356 | untriaged
-zizmor/artipacked .github/workflows/deploy-contributor-docs.yml 7c09f37f4b | untriaged
-zizmor/artipacked .github/workflows/deploy-docs.yml 7c09f37f4b | untriaged
-zizmor/artipacked .github/workflows/foss-scan.yml 5362cf6e75 | untriaged
-zizmor/artipacked .github/workflows/foss-scan.yml 8ebfdd1fb9 | untriaged
-zizmor/artipacked .github/workflows/preview-contributor-docs.yml c59d96b0b4 | untriaged
-zizmor/artipacked .github/workflows/preview-docs.yml 2deca53d67 | untriaged
-zizmor/artipacked .github/workflows/publish-spark-jars.yml cede40130d | untriaged
-zizmor/artipacked .github/workflows/release-dry-run.yml 1df364e622 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 1df364e622 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 1df364e622#2 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 1df364e622#3 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 1df364e622#4 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 1df364e622#5 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 4daddd02d9 | untriaged
-zizmor/artipacked .github/workflows/release.yml 2c71807b10 | untriaged
-zizmor/artipacked .github/workflows/rerun-on-runner-loss.yml 18cb08a420 | untriaged
-zizmor/artipacked .github/workflows/sast-scan.yml 1df364e622 | untriaged
-zizmor/artipacked .github/workflows/sast-scan.yml 3cfeaa6fc4 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#10 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#11 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#12 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#13 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#14 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#15 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#16 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#17 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#18 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#19 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#2 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#20 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#21 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#3 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#4 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#5 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#6 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#7 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#8 | untriaged
-zizmor/artipacked .github/workflows/test.yml 1df364e622#9 | untriaged
-zizmor/artipacked .github/workflows/test.yml 432b8f4c0f | untriaged
-zizmor/artipacked .github/workflows/test.yml 49119c726b | untriaged
-zizmor/artipacked .github/workflows/test.yml 99335f1ce7 | untriaged
-zizmor/artipacked .github/workflows/test.yml 9948d59f73 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#2 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#3 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#4 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#5 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#6 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#7 | untriaged
-zizmor/artipacked .github/workflows/test.yml d4cd80d6af#8 | untriaged
-zizmor/artipacked .github/workflows/test.yml e326311e45 | untriaged
-zizmor/dangerous-triggers .github/workflows/dependency-graph.yml 4beb374db7 | untriaged
-zizmor/dangerous-triggers .github/workflows/publish-spark-jars.yml 4beb374db7 | untriaged
-zizmor/dangerous-triggers .github/workflows/rerun-on-runner-loss.yml 4beb374db7 | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e#2 | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 65a7714d51 | untriaged
-zizmor/github-env .github/workflows/publish-spark-jars.yml 4566c38726 | untriaged
-zizmor/self-repository .github/workflows/dependency-graph.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/dependency-graph.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/foss-scan.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/foss-scan.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/publish-spark-jars.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-dry-run.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-python.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-python.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/release.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/sast-scan.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/sast-scan.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#10 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#11 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#12 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#13 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#14 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#15 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#16 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#17 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#18 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#19 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#2 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#20 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#21 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#22 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#23 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#24 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#3 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#4 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#5 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#6 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#7 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#8 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#9 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#10 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#11 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#12 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#13 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#14 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#15 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#16 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#17 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#18 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#2 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#3 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#4 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#5 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#6 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#7 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#8 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#9 | untriaged
-zizmor/self-repository .github/workflows/test.yml 7ffa399e7d | untriaged
-zizmor/self-repository .github/workflows/test.yml d721a696b9 | untriaged
+zizmor/dangerous-triggers .github/workflows/dependency-graph.yml 4beb374db7 | accepted: workflow_run limited to main; it checks out main's own newest commit and runs none of a pull request's code, so there is no untrusted input; ends if the trigger ever drops its branches filter
+zizmor/dangerous-triggers .github/workflows/publish-spark-jars.yml 4beb374db7 | accepted: workflow_run limited to main (and a manual dispatch); it builds the commit main's tested run produced, never a pull request's code; ends if the trigger ever drops its branches filter
+zizmor/dangerous-triggers .github/workflows/rerun-on-runner-loss.yml 4beb374db7 | accepted: workflow_run runs the default branch's copy of the workflow and checks out only the default branch; the only value taken from the triggering run is its numeric id, passed through env; ends if it ever checks out or runs the triggering run's code
+zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e | accepted: writes only values the step computes itself (the runner temp directory, the path of the sbt it found), never an input or event field; ends if a step ever writes a value from outside to GITHUB_ENV or GITHUB_PATH
+zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e#2 | accepted: writes only values the step computes itself (the runner temp directory, the path of the sbt it found), never an input or event field; ends if a step ever writes a value from outside to GITHUB_ENV or GITHUB_PATH
+zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 65a7714d51 | accepted: writes only values the step computes itself (the runner temp directory, the path of the sbt it found), never an input or event field; ends if a step ever writes a value from outside to GITHUB_ENV or GITHUB_PATH
+zizmor/self-repository .github/workflows/dependency-graph.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/dependency-graph.yml 478531bc33 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/foss-scan.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/foss-scan.yml 478531bc33 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/publish-spark-jars.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/release-dry-run.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/release-python.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/release-python.yml 478531bc33 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/release.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/sast-scan.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/sast-scan.yml 478531bc33 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#10 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#11 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#12 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#13 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#14 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#15 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#16 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#17 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#18 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#19 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#2 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#20 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#21 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#22 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#23 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#24 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#3 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#4 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#5 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#6 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#7 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#8 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 45a768e3da#9 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#10 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#11 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#12 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#13 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#14 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#15 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#16 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#17 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#18 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#2 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#3 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#4 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#5 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#6 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#7 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#8 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 478531bc33#9 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml 7ffa399e7d | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
+zizmor/self-repository .github/workflows/test.yml d721a696b9 | accepted: style only (`./` against `$/` for this repository's own local actions); the reference is the same repository either way and `./` is the form every runner version reads
 zizmor/superfluous-actions .github/workflows/publish-spark-jars.yml 62e937ddb4 | untriaged
 zizmor/superfluous-actions .github/workflows/release-python.yml 62e937ddb4 | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml b16be4d6a2 | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml caf0a3e26e | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml e9bca774d8 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 100bfe6574 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 257a4b2edd | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 56b1a30154 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 7a8a131b75 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml cf79c34e12 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml ef0b8f698f | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml ffea2b8b80 | untriaged
-zizmor/template-injection .github/workflows/publish-spark-jars.yml 4566c38726 | untriaged
-zizmor/template-injection .github/workflows/release-python.yml 2a55b0f382 | untriaged
-zizmor/template-injection .github/workflows/release-python.yml 52a8e4aebe | untriaged
-zizmor/template-injection .github/workflows/release-python.yml b0a0e0f913 | untriaged
-zizmor/template-injection .github/workflows/rerun-on-runner-loss.yml 811e6ef984 | untriaged
-zizmor/template-injection .github/workflows/test.yml dcffd90a66 | untriaged
