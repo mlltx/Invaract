@@ -1,0 +1,54 @@
+#!/bin/bash
+# Scans the open-source components an sbt module uses for known vulnerabilities, and checks the result
+# against the module's baseline (<module>/foss-baseline.txt).
+#
+#   ./dev/foss-scan spark-adapter [options]
+#
+# Writes <module>/target/foss/report.md (findings by severity: where each component reaches, how it gets in,
+# the release that fixes it and how to apply that here) and report.json, and prints a summary. Exit status:
+# 0 passed, 1 a new finding, a stale baseline entry or a coverage problem, 2 the scan could not run.
+#
+#   --update-baseline        rewrite the baseline from this scan, keeping every entry's disposition
+#   --shipped-jar JAR        also check that every class in the module's assembled jar was scanned
+#   --pr-base SHA            (CI) on a pull request: enforce the baseline only if a build file changed
+#
+# Needs sbt, Java, Python 3 and Go (OSV-Scanner is installed with `go install`, at the version pinned below,
+# checked against Go's checksum database, into ~/.cache/invaract). The vulnerability database is downloaded from
+# OSV (osv-vulnerabilities.storage.googleapis.com) on each run. The scan itself is
+# .github/scripts/foss_scan.py; docs/CVE_REMEDIATION.md, section 9, says how to read and act on the report.
+set -euo pipefail
+
+OSV_SCANNER_VERSION="v2.7.1"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+fail() {
+  echo "foss-scan: $1" >&2
+  shift
+  for line in "$@"; do echo "  $line" >&2; done
+  exit 2
+}
+
+if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
+  fail "name the module to scan, for example: ./dev/foss-scan spark-adapter"
+fi
+MODULE="$1"
+shift
+[ -f "$ROOT/$MODULE/build.sbt" ] || fail "$MODULE is not an sbt module of this repository (no $MODULE/build.sbt)."
+
+for tool in sbt python3; do
+  command -v "$tool" >/dev/null 2>&1 || fail "$tool isn't installed, or isn't on the PATH."
+done
+
+SCANNER_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/invaract/osv-scanner/$OSV_SCANNER_VERSION"
+SCANNER="${INVARACT_OSV_SCANNER:-$SCANNER_DIR/osv-scanner}"
+if [ ! -x "$SCANNER" ]; then
+  command -v go >/dev/null 2>&1 || fail "Go isn't installed, or isn't on the PATH: it installs OSV-Scanner." \
+    "Install Go 1.27.3 or later (or any Go from 1.21 with GOTOOLCHAIN=auto, which fetches it), or set" \
+    "INVARACT_OSV_SCANNER to an OSV-Scanner $OSV_SCANNER_VERSION binary."
+  echo "Installing OSV-Scanner $OSV_SCANNER_VERSION into $SCANNER_DIR..."
+  mkdir -p "$SCANNER_DIR"
+  GOBIN="$SCANNER_DIR" go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@$OSV_SCANNER_VERSION"
+fi
+
+exec python3 "$ROOT/.github/scripts/foss_scan.py" "$MODULE" --osv-scanner "$SCANNER" \
+  --scanner-version "$OSV_SCANNER_VERSION" --root "$ROOT" "$@"

@@ -166,7 +166,8 @@ publishes a release that also targets Spark 3.5.6+.
 |---------|--------|-------|
 | 1.10.0 | Not supported | Confirmed real bug inside this release (`apache/iceberg#14232`, Avro API mismatch) — this is why the repo never pinned it, not something re-tested by the matrix. |
 | 1.10.2 | <!-- generate-version-docs:BEGIN iceberg 1.10.2 -->✓ Verified<!-- generate-version-docs:END --> | Latest patch of the previous minor line. |
-| 1.11.0 | <!-- generate-version-docs:BEGIN iceberg 1.11.0 -->✓ Verified, Primary<!-- generate-version-docs:END --> | Current default (`spark-adapter/build.sbt`'s `icebergVersion`). Also the newest published release — confirmed via `iceberg-spark-runtime-3.5_2.12`'s own `maven-metadata.xml`. |
+| 1.11.0 | <!-- generate-version-docs:BEGIN iceberg 1.11.0 -->✓ Verified<!-- generate-version-docs:END --> | The default until 1.12.0. |
+| 1.12.0 | <!-- generate-version-docs:BEGIN iceberg 1.12.0 -->✓ Verified, Primary<!-- generate-version-docs:END --> | Current default (`spark-adapter/build.sbt`'s `icebergVersion`), and the newest published release — confirmed via `iceberg-spark-runtime-3.5_2.12`'s own `maven-metadata.xml`. Moved to because its runtime jar bundles fewer vulnerable library copies than 1.11.0's (docs/CVE_REMEDIATION.md, section 7ai). |
 
 ## Execution Environment
 

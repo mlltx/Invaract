@@ -455,18 +455,27 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
   }
 
   // --- Feature surface: ClickHouse's own ORDER BY/sorting-key nullability
-  // constraint. Confirmed genuinely orthogonal to Invaract: a source
-  // DataFrame column correctly reports nullable=false, but
-  // DataFrameWriterV2's .create() path doesn't propagate that into the
-  // generated ClickHouse DDL, so ClickHouse itself rejects a nullable
-  // sorting key regardless of the Spark-side schema - independently of
-  // whatever a contract declares. Invaract's own structural checks don't
-  // interact with this at all; ClickHouse enforces it itself, the same
-  // "confirmed orthogonal" pattern as Delta's CHECK constraints. ---
+  // constraint. Confirmed genuinely orthogonal to Invaract: ClickHouse
+  // rejects a Nullable sorting key itself (unless settings.allow_nullable_key=1),
+  // regardless of whatever a contract declares, and Invaract's own
+  // structural checks don't interact with it at all - the same "confirmed
+  // orthogonal" pattern as Delta's CHECK constraints. What the connector
+  // contributes changed in 0.11.0: 0.10.0's DataFrameWriterV2 .create()
+  // dropped a column's nullable = false from the DDL it generated, so even a
+  // non-nullable key was rejected; 0.11.0 carries it across, so a
+  // non-nullable key is created as a non-Nullable ClickHouse column, and
+  // only a genuinely nullable one is still rejected - both confirmed
+  // against the real server. ---
 
   test("feature surface: ClickHouse's own nullable-sorting-key constraint is orthogonal to Invaract, not something it checks") {
+    // df()'s id is a primitive Long, so nullable = false: created as a non-Nullable column, no allow_nullable_key needed
+    df().writeTo("ch.probe_db.nullable_key_feature_tbl").using("ClickHouse")
+      .tableProperty("engine", "MergeTree()").tableProperty("order_by", "id").create()
+    assert(chColumnType("nullable_key_feature_tbl", "id") == "Int64")
+    // an Option[Long] id is nullable = true: ClickHouse itself still rejects it as a sorting key
+    val nullableKey = spark.createDataFrame(Seq((Option(1L), 10L), (Option.empty[Long], 20L))).toDF("id", "value")
     val ex = intercept[com.clickhouse.spark.exception.CHServerException] {
-      df().writeTo("ch.probe_db.nullable_key_feature_tbl").using("ClickHouse")
+      nullableKey.writeTo("ch.probe_db.nullable_key_feature_tbl2").using("ClickHouse")
         .tableProperty("engine", "MergeTree()").tableProperty("order_by", "id").create()
       // deliberately omitting settings.allow_nullable_key=1, unlike every
       // other .create() test above

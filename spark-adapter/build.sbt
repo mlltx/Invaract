@@ -285,14 +285,15 @@ val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersi
 // FailClosedCommands.scala which references Iceberg only via string
 // literals) against every
 // iceberg-spark-runtime release this repo claims to support (currently
-// 1.10.2/1.11.0 - see docs/connectors/iceberg.md's "Version compatibility"
+// 1.10.2/1.11.0/1.12.0 - see docs/connectors/iceberg.md's "Version compatibility"
 // section: confirmed via this artifact's own maven-metadata.xml that
-// 1.11.0 is already the latest published release, so there is no newer
-// leg to test; 1.10.0 is deliberately excluded - its real Avro-API bug is
+// 1.12.0 is the latest published release, and the default since its runtime
+// jar bundles fewer vulnerable copies, docs/CVE_REMEDIATION.md section 7ai;
+// 1.10.0 is deliberately excluded - its real Avro-API bug is
 // exactly what this matrix would otherwise want as a regression-proof
 // leg, but the extra CI complexity of an expected-failure leg was traded
 // away for a simpler job). A plain local `sbt test` is unaffected - the
-// env var is unset, so this still resolves to 1.11.0.
+// env var is unset, so this still resolves to iceberg.primary (1.12.0).
 val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion("iceberg.primary"))
 
 // Hive support, unlike Delta/Iceberg above, is not an external connector
@@ -336,14 +337,16 @@ val sparkAvroVersion = sparkVersion
 // metastore. Test-scope-only for the same reason as Delta/Iceberg above:
 // spinning up a real clickhouse-spark-runtime-backed catalog session to
 // test against, never compiled or run by the main translation code.
-// Pinned to 0.10.0 - confirmed the latest release on Maven Central for
+// Pinned to 0.10.0 at onboarding - confirmed the latest release on Maven Central for
 // exactly this Spark/Scala combination (clickhouse-spark-runtime-3.5_2.12)
-// at onboarding time, per Phase 0's "any known compatibility issues" step
-// (no blocking issue found against this exact combination). The real
+// at the time, per Phase 0's "any known compatibility issues" step
+// (no blocking issue found against this exact combination). 0.11.0 since: its
+// runtime jar bundles fixed Guava and HttpClient 5 copies where 0.10.0's bundled
+// vulnerable ones (docs/CVE_REMEDIATION.md, section 7ai); still Java 8 class files. The real
 // ClickHouse *server* itself (not this library) is provisioned by
 // `ClickHouseTestServer` (test sources) as a standalone binary subprocess,
 // not Docker/testcontainers - see that file's own doc comment for why.
-val clickhouseVersion = "0.10.0"
+val clickhouseVersion = "0.11.0"
 
 // Spark's Kafka connector is released with Spark, but not every patch release reached Maven Central: 3.5.9's is not
 // there (measured: a 404 for spark-sql-kafka-0-10_2.12-3.5.9.pom, where 3.5.8's resolves). A connector of the same

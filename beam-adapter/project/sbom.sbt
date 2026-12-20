@@ -2,3 +2,17 @@
 // which breaks contract/plugin/runner's sbt 1.9.8 pin. 0.4.0 supports sbt back
 // to 1.5.2, so the same version works across both sbt lines this repo uses.
 addSbtPlugin("com.github.sbt" %% "sbt-sbom" % "0.4.0")
+
+// sbt-sbom 0.4.0 brings cyclonedx-core-java 10.1.0 (an XXE in BOM validation, fixed in 11.0.1), Jackson 2.18.2 and
+// commons-lang3 3.17.0, all with advisories; the newer sbt-sbom releases that move past them need sbt 1.10 or later
+// (above). The plugin build takes fixed releases instead (docs/CVE_REMEDIATION.md, section 7ah); `makeBom` writes the
+// same SBOM with them. Drop each once sbt-sbom's own dependency reaches it.
+dependencyOverrides ++= Seq(
+  "org.cyclonedx" % "cyclonedx-core-java" % "11.0.1",
+  "com.fasterxml.jackson.core" % "jackson-core" % "2.18.12",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.18.12",
+  "com.fasterxml.jackson.core" % "jackson-annotations" % "2.18.12",
+  "com.fasterxml.jackson.dataformat" % "jackson-dataformat-xml" % "2.18.12",
+  "com.fasterxml.jackson.dataformat" % "jackson-dataformat-yaml" % "2.18.12",
+  "org.apache.commons" % "commons-lang3" % "3.22.0"
+)

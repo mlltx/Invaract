@@ -1,0 +1,130 @@
+name: FOSS scan
+
+# Scans every open-source component a module uses for known vulnerabilities (dev/foss-scan, which runs
+# .github/scripts/foss_scan.py with a pinned OSV-Scanner against the OSV database), and holds the result to the module's
+# baseline (<module>/foss-baseline.txt): a finding not in it, or an entry no longer found, fails the job. The report
+# (findings by severity, each with where the component reaches, how it gets in, the release that fixes it and how to
+# apply that here) is the job's summary on the run page, its log, and the `foss-report-<module>` artifact. On a pull
+# request it is also a comment, laid out to read on a phone and linking to the run for the whole report: one comment per
+# module, updated in place on every run. docs/CVE_REMEDIATION.md, section 9.
+#
+# Called by test.yml on pushes and pull requests, so the `summary` gate waits for it. On a pull request that changes
+# no build file of the module or of a module it is built from, the dependencies are the base branch's, and a finding
+# missing from the baseline is an advisory published since: reported, not failed (foss_scan.py --pr-base). The daily
+# schedule runs on main and fails on those, so they surface without anyone pushing.
+on:
+  workflow_call:
+  schedule:
+    - cron: '52 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  foss-scan:
+    name: FOSS scan (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # the comment on the pull request (test.yml's foss-scan job grants it too: a called workflow gets no more)
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # the modules scanned so far; each has a <module>/foss-baseline.txt
+        module: [spark-adapter]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # the pull request's base commit, to tell whether the pull request changed a build file
+          fetch-depth: 0
+
+      # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      # the module resolves the engine modules by their published coordinates
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
+      # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - name: Cache OSV-Scanner
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/invaract/osv-scanner
+          key: osv-scanner-${{ runner.os }}-${{ hashFiles('dev/foss-scan') }}
+
+      # the jar users install: the scan checks that every class in it comes from a component it scanned
+      - name: Assemble ${{ matrix.module }}'s jar
+        id: assemble
+        shell: bash
+        run: |
+          cd ${{ matrix.module }}
+          sbt -batch assembly
+          # sbt can follow the printed path with terminal codes (on GitHub's runners, a trailing ESC[0J): strip them and
+          # take the last line that is an absolute .jar path
+          jar="$(sbt -batch -error 'print assembly/assemblyOutputPath' | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' \
+                   | grep -E '^/.*\.jar$' | tail -n 1 || true)"
+          test -f "$jar" || { echo "::error::no assembled jar at '$jar'"; exit 1; }
+          echo "jar=$jar" >> "$GITHUB_OUTPUT"
+
+      - name: Scan ${{ matrix.module }}
+        shell: bash
+        run: |
+          args=(--shipped-jar "${{ steps.assemble.outputs.jar }}"
+                --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            args+=(--pr-base "${{ github.event.pull_request.base.sha }}")
+          fi
+          ./dev/foss-scan ${{ matrix.module }} "${args[@]}"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: foss-report-${{ matrix.module }}
+          path: |
+            ${{ matrix.module }}/target/foss/report.md
+            ${{ matrix.module }}/target/foss/report.json
+            ${{ matrix.module }}/target/foss/bom.cdx.json
+          if-no-files-found: ignore
+
+      # One comment per module, found by the marker foss_scan.py writes on its first line and updated in place, so the
+      # pull request carries the latest result and no pile of old ones. It runs when the scan failed too, or could not
+      # run at all. Not on a fork's pull request, whose token cannot write; never fails the job.
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          MODULE: ${{ matrix.module }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker="<!-- invaract-foss-scan:$MODULE -->"
+          body="$MODULE/target/foss/comment.md"
+          if [ ! -f "$body" ]; then
+            body="$RUNNER_TEMP/foss-comment.md"
+            printf '%s\n## ❌ FOSS scan: %s\n\nThe scan could not run. **[The run](%s)** says why.\n' \
+              "$marker" "$MODULE" "$RUN_URL" > "$body"
+          fi
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                  --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+            echo "Updated the pull request's FOSS scan comment."
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
+            echo "Commented on the pull request."
+          fi

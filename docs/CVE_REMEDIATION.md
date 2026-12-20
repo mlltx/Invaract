@@ -17,7 +17,7 @@ and they support very different remediation paths:
 
 | Ecosystem | How GitHub sees it | Automated fix PRs? |
 |---|---|---|
-| Scala/Java deps (`contract`, `ir`, `spark-adapter`, `plugin`, `runner`) | Submitted as `maven`-ecosystem entries by [`dependency-graph.yml`](../.github/workflows/dependency-graph.yml) (`scalacenter/sbt-dependency-submission`), on every push to `main`. Without this workflow the graph would be empty and Dependabot would see zero Scala dependencies. | **No.** Dependabot has no `build.sbt` updater — it can *see* vulnerable coordinates via the submitted graph, but cannot open a version-bump PR for them. These alerts are manual-only. |
+| Scala/Java deps (`contract`, `ir`, `spark-adapter`, `plugin`, `runner`) | Submitted as `maven`-ecosystem entries by [`dependency-graph.yml`](../.github/workflows/dependency-graph.yml) (`scalacenter/sbt-dependency-submission`), each time `Test and Build` finishes on `main` (so after every push to `main`, once its test run has saved sbt's dependency cache for it to restore). Without this workflow the graph would be empty and Dependabot would see zero Scala dependencies. | **No.** Dependabot has no `build.sbt` updater — it can *see* vulnerable coordinates via the submitted graph, but cannot open a version-bump PR for them. These alerts are manual-only. |
 | `web/` npm deps | `web/package-lock.json`, parsed natively. | Yes, once `dependabot.yml` is configured (see §4). |
 | `docs-site/` npm deps | `docs-site/package-lock.json`, parsed natively. | Yes, same. |
 | `contributor-docs/` npm deps | `contributor-docs/package-lock.json`, parsed natively. | Yes, same — but only since §7l: it was missing from `dependabot.yml` until then. |
@@ -2318,6 +2318,109 @@ the full suite, above. Each module's classpath resolves exactly the versions in 
 **Reachability:** test scope (and Beam's `provided` scope for OpenTelemetry) in both modules; nothing here reaches a
 published jar.
 
+## 7ag. Bouncy Castle in the release-signing plugin, from the first FOSS scan
+
+The first finding fixed from the FOSS scan's fix plan (§9), and one Dependabot could not show: it is in the plugin build
+(`project/`), not in any module's dependencies. Every published module signs its artifacts with sbt-pgp 2.3.2
+(`project/pgp.sbt`, identical in all eight), which brings Bouncy Castle 1.78.1 through `pgp-library` → `bcpg-jdk18on`.
+
+| Artifact | Advisories at 1.78.1 | After |
+|---|---|---|
+| `org.bouncycastle:bcprov-jdk18on` | GHSA-574f-3g2m-x479 and GHSA-9pwp-9qqc-pr26 (Critical), GHSA-c3fc-8qff-9hwx, GHSA-p93r-85wp-75v3, GHSA-qp49-qgx5-5m26 | 1.87 |
+| `org.bouncycastle:bcpg-jdk18on` | GHSA-cj8j-37rh-8475 | 1.87 |
+| `org.bouncycastle:bcutil-jdk18on` | none; moved with the other two | 1.87 |
+
+**An override, because no plugin release fixes it.** sbt-pgp 2.4.0, the newest, still declares `bcpg-jdk18on` 1.78.1.
+`dependencyOverrides` in each module's `project/pgp.sbt` moves all three Bouncy Castle jars to 1.87 together, since they
+are released as a set and must match. 1.87 (2026-11-11) is the newest release, and none of the three has an advisory at
+1.85, 1.86 or 1.87 in the OSV database. The comment at the override says to drop it once sbt-pgp depends on a fixed
+release.
+
+**Evidence that signing still works**, from `release-dry-run.yml`'s own steps, run locally with a throwaway key:
+`publishLocal publishSigned` in `contract` (sbt 1.9.8) and `spark-adapter` (sbt 1.11.7), so both sbt versions in this
+repository. Each produced a signed jar, sources jar, javadoc jar and POM, and `gpg --verify` reports a good signature on
+every one. The key existed only in gpg's own keyring, which Bouncy Castle does not read, so signing ran through `gpg`.
+The other six modules' plugin builds load and resolve 1.87. CI's release dry run, which triggers on `*/project/*.sbt`,
+signs all of them.
+
+**The scan's gate did its job:** with the override in, the six findings showed as stale baseline entries, and
+`--update-baseline` removed exactly those six (151 → 145 findings; both build-tool criticals gone).
+
+## 7ah. The rest of the build tools: sbt-assembly, sbt-sbom, sbt-pgp's HTTP client, sbt-sonatype
+
+The FOSS scan's remaining 41 build-tool findings (§9), all in the sbt plugins of each module's `project/`, which run on
+CI and developers' machines and never reach users. Each module's plugin files are the same apart from comments, so each
+change was made in every module that has the file: `assembly.sbt` in 11, `sbom.sbt` in all 13, `pgp.sbt` and
+`sonatype.sbt` in the 8 published ones.
+
+| Plugin | Brought, with advisories | Change |
+|---|---|---|
+| sbt-assembly 2.1.1 | Ant 1.9.9, plexus-utils 3.0.22 (through jarjar 1.8) | upgraded to 2.5.0, whose jarjar 1.18 depends on neither |
+| sbt-sbom 0.4.0 | cyclonedx-core-java 10.1.0 (XXE in BOM validation), Jackson 2.18.2, commons-lang3 3.17.0 | overridden: 11.0.1, 2.18.12, 3.22.0 |
+| sbt-pgp 2.3.2 | okhttp 3.14.0 and okio 1.17.2 (through gigahorse-okhttp) | okhttp overridden to 4.12.1, bringing okio 3.6.0 |
+| sbt-sonatype 3.12.2 | Guava 16.0.1 and httpclient 4.3.5 (through spice-zapper), msgpack-core 0.9.8, logback-core 1.5.8 (through airframe) | overridden: 33.8.0-jre, 4.5.14 with httpcore 4.4.16, 0.9.12, 1.5.38 |
+
+**Why overrides rather than upgrades for three of them.** sbt-sonatype 3.12.2 is the newest release. sbt-sbom's
+releases after 0.4.0 need sbt 1.10 or later, and `contract`, `plugin`, `runner` and `notification-kafka` stay on sbt
+1.9.8. okhttp 3.x has no fixed release, so the override moves to 4.x, which OkHttp designed to be binary compatible with 3.x;
+sbt-pgp uses it only for key-server requests, which this build never makes. spice-zapper, the source of Guava 16 and
+httpclient 4.3, serves only sbt-sonatype's upload to the retired OSSRH host: releases go through
+`sonatypeCentralRelease`, which uses `sonatype-central-client`. Every version chosen is the newest in its line released
+at least two weeks earlier, and none has an advisory in the OSV database. Each override's comment says to drop it once
+the plugin's own dependency reaches a fixed release.
+
+**Evidence that every plugin still does its job:**
+
+- **sbt-assembly:** `plugin` (sbt 1.9.8) and `spark-adapter` (sbt 1.11.7) assembled before and after the change give
+  jars with the same entries and the same CRC for every one. `runner` and `beam-adapter` (the Beam Python checker) also
+  assemble.
+- **sbt-sbom:** `makeBom` in `plugin`, `contract` (sbt 1.9.8) and `spark-adapter` writes the same SBOM as before, apart
+  from its serial number and timestamp, which change every run.
+- **sbt-pgp and sbt-sonatype:** `release-dry-run.yml`'s steps again, with a throwaway key: `publishLocal publishSigned`
+  in `contract` and `spark-adapter`, and `gpg --verify` reports a good signature on every jar and POM.
+  `sonatypeCentralRelease` without credentials stops where it should, with `MISSING_CREDENTIAL ... central.sonatype.com`,
+  so its client and logging load with the overridden libraries. The upload itself can only be proved by a real release.
+- **Every module:** each of the 13 plugin builds loads and resolves the new versions, in both sbt versions.
+
+The FOSS scan found the 41 findings stale, and `--update-baseline` removed exactly those (145 → 104). No build-tool
+finding is left.
+
+## 7ai. The test-only connector runtimes: ClickHouse 0.11.0, Iceberg 1.12.0
+
+Both runtimes are fat jars that bundle shaded copies of their own dependencies, so the FOSS scan (§9) found the
+vulnerable copies inside them and no `dependencyOverrides` can replace those. The only fix is a release of the runtime
+that bundles fixed copies. Both are `% "test"` in `spark-adapter`: they never reach a user, only CI and developers'
+machines.
+
+| Runtime | Before | Bundled, with advisories | After | Left |
+|---|---|---|---|---|
+| `clickhouse-spark-runtime-3.5_2.12` | 0.10.0 | Guava 33.4.6-jre, httpclient5 5.4.4, httpcore5(-h2) 5.3.4 (4 advisories) | 0.11.0 | none |
+| `iceberg-spark-runtime-3.5_2.12` | 1.11.0 | Jackson 2.15.2, Guava 33.6.0-jre, httpclient5 5.6.1, httpcore5(-h2) 5.4 (19 advisories) | 1.12.0 | Jackson 2.18.8, Guava 33.7.1-jre (12 advisories) |
+
+**Choosing the releases.** Each candidate jar was downloaded and scanned before anything changed. ClickHouse 0.10.1
+and 0.10.2 bundle the same vulnerable copies as 0.10.0; 0.11.0 (2026-11-11) bundles none, and its classes are still
+Java 8 bytecode, so it can stay on the classpath of CI's Java 11 legs. Iceberg 1.12.0 (2026-09-25) is the newest release
+and still bundles Jackson 2.18.8 and Guava 33.7.1, so 12 advisories remain. They are recorded as accepted in the
+baseline (test-only; shaded inside the newest Iceberg, so nothing reaches them; re-check on the next Iceberg release).
+
+**ClickHouse: a changed connector behaviour, recorded, not hidden.** 27 of `ClickHouseConnectorSpec`'s 28 tests passed
+on 0.11.0 unchanged. The 28th, a feature-surface observation, expected ClickHouse to reject a non-nullable sorting key,
+because 0.10.0's `DataFrameWriterV2.create()` dropped `nullable = false` from the DDL it generated. 0.11.0 carries it
+across. The test now checks both halves against the real server: a non-nullable key is created as `Int64` (from
+`system.columns`), and a genuinely nullable key is still rejected with `allow_nullable_key`. The point it exists for,
+that ClickHouse enforces this itself and Invaract neither checks nor reports it, is unchanged.
+`docs/connectors/clickhouse.md`'s ledger row says the same.
+
+**Iceberg: a new verified version, the matrix first.** Moving `iceberg.primary` changes what users are told is
+supported (the runtime `VersionCompatibilityGuard` reads `iceberg.verified`), so 1.12.0 joined `iceberg.verified` and
+CI's `iceberg-version-matrix` (1.10.2 and 1.11.0 stay verified), and `dev/generate-version-docs` regenerated the
+version cells in `docs/COMPATIBILITY.md` and docs-site's connector-support page. Evidence: the matrix job's three
+specs (`IcebergConnectorSpec`, `SparkAdapterListenerIcebergSpec`, `MultiCatalogQualifierSpec`, 67 tests) and
+`VersionCompatibilityGuardSpec` pass with 1.12.0 as the default.
+
+The FOSS scan found the 23 old findings stale and the 12 new ones; `--update-baseline` made exactly that change
+(104 → 93), and every test-only finding now has a disposition.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2577,3 +2680,100 @@ published jar.
       the SLA in §3" as the steady-state target, not "zero alerts" — new
       ones will always arrive with new versions of Spark's own dependency
       tree.
+- [x] Bouncy Castle 1.78.1 → 1.87 in every module's release-signing plugin build — see §7ag: the first fix from the
+      FOSS scan's fix plan, an override since no sbt-pgp release has one, signing proved with a throwaway key.
+- [x] The rest of the build-tool findings (sbt-assembly, sbt-sbom, sbt-pgp's okhttp, sbt-sonatype) in every module's
+      plugin build — see §7ah: one plugin upgrade and overrides for the rest, each plugin's output checked unchanged.
+- [x] The test-only connector runtimes — see §7ai: ClickHouse 0.11.0 (clean), Iceberg 1.12.0 (12 advisories left,
+      accepted until a newer Iceberg), one ClickHouse test rewritten for a changed connector behaviour.
+- [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
+      fixed or given an `accepted:` reason, working down the report's fix plan.
+
+## 9. The FOSS scan: every component, including what is bundled inside jars
+
+`./dev/foss-scan <module>` checks every open-source component a module uses against the
+[OSV](https://osv.dev) vulnerability database (which includes GitHub's advisories, the ones Dependabot shows), and holds
+the result to a checked-in baseline. CI runs it (`.github/workflows/foss-scan.yml`, called by `test.yml`, so the
+`summary` gate waits for it, and daily on `main`). `spark-adapter` is the first module scanned.
+
+### Why it exists alongside Dependabot
+
+Dependabot sees what `dependency-graph.yml` submits: the dependency list of the module's build. Two things are not in
+that list, and the first scan of `spark-adapter` found 148 of its 151 findings there (101 bundled copies, 47 in build
+tools; §7ag and §7ah fixed all 47); the other 3 are the `commons-lang` and Hive findings §7b and §7f already record:
+
+- **Copies bundled inside other jars.** `hadoop-client-runtime` (which Spark 3.5 depends on) shades its own Jackson,
+  Guava, protobuf, Avro, Jetty and more; `iceberg-spark-runtime` and `clickhouse-spark-runtime` bundle their own
+  Jackson, Guava and HTTP clients; `spark-core` carries a shaded Jetty. No `dependencyOverrides` reaches these: the fix is
+  a release of the jar that bundles them. The scan opens every resolved jar and reads the Maven metadata of what is
+  inside.
+- **The build's own tools.** The sbt plugins in `project/` (sbt-pgp's Bouncy Castle, sbt-sbom's CycloneDX library, ...)
+  run on CI and developers' machines with the release signing key nearby.
+
+### What the scan covers, and checks that it covered
+
+| Layer | How |
+|---|---|
+| Every resolved module, every configuration | sbt's own `updateFull` report, after overrides and evictions: exactly what the build uses, with the modules that pull each one in. Read by a task defined on the sbt command line, so no module's build carries scan code. |
+| Inside every jar | OSV-Scanner's Java archive reader over each resolved jar (hard-linked into `target/foss/jars`). |
+| The plugin build | The same report, after `reload plugins`. |
+| The shipped jar (`--shipped-jar`) | The assembled jar drops `META-INF`, so it cannot be scanned by its own metadata. Instead every class in it must come from a component scanned above (its own `com/invaract` classes aside), or the scan fails: nothing the published jar carries goes unscanned. |
+| The scanner itself | A canary, `log4j-core` 2.14.1, must come back with Log4Shell, and every component written to the scanner must come back as read; otherwise the scan fails rather than report a clean result it did not earn. |
+
+### Reading the report
+
+On a pull request, the scan comments its result, laid out to read on a phone: the verdict first, then what the pull
+request changed (each new finding a collapsed section with its fix), counts by severity and reach, and every fix as a
+section to tap open (how to make it, the advisories it clears). It is one comment per module, updated in place on every
+run (`<module>/target/foss/comment.md`), and links to the run for the whole report.
+
+The whole report is `<module>/target/foss/report.md` (in CI: the job's summary on the run page, and the
+`foss-report-<module>` artifact with `report.json` too). It has:
+
+- **By severity and reach.** Severity is the advisory's own rating (GitHub's, as Dependabot shows it), else its CVSS
+  band. Reach is §2's question answered per component: **Shipped** (inside the published jar or its POM: every user gets
+  it), **Provided by Spark** (`provided`: users run their own Spark's copy), **Test only**, **Build tools**.
+- **Fix plan.** The findings as the changes that clear them, most severe first: one row per component to upgrade (with
+  the version that clears all its advisories), or per jar whose bundled copies need a newer release of it.
+- **Findings**, by severity. Each has the advisory and its CVE, CVSS and CWE; where the component reaches; how it gets
+  in (the chain of modules from the build's root); the first release that fixes it, and every fixed release above it
+  (an advisory fixed in several lines lists each); **how to fix it in this build** (bump a declaration, raise an existing
+  `dependencyOverrides` pin, add one, or upgrade the jar that bundles it, naming the file and line); the baseline's
+  disposition; and the advisory's details.
+
+### The baseline and the gate
+
+`<module>/foss-baseline.txt` lists every finding the project knows of, one per line:
+
+```text
+GHSA-j288-q9x7-2f5v commons-lang:commons-lang@2.6 resolved | accepted: test-only (via spark-hive); no fixed 2.x ...
+GHSA-r7pg-v2c8-mfg3 org.apache.avro:avro@1.7.7 in:org.apache.hadoop:hadoop-client-runtime@3.3.4 | untriaged
+```
+
+The key holds the version, so a bump that does not clear an advisory shows up as a new finding, and one that does as a
+stale entry. The scan fails on either, and on any coverage check. The exception is a pull request that changes no
+build file (`build.sbt`, `project/`) of the module or of a module it is built from, nor the baseline: its dependencies
+are the base branch's, so a new finding is an advisory published since, not something the pull request added. That
+is reported as a warning, and the next push to `main` or the daily run fails on it.
+
+Working through it:
+
+1. Take the top of the fix plan. Make the change the finding's "How to fix" names, then follow §4 and §5 as for any
+   alert (scope first, one coordinate at a time, the module's real tests after each).
+2. Run `./dev/foss-scan <module> --update-baseline`: entries the change cleared drop out, and anything new it brought
+   in appears as `untriaged`. Every other entry keeps its disposition.
+3. For a finding that cannot be fixed now, replace `untriaged` with `accepted: <why the risk is acceptable, and what
+   would end it>` (§3's accepted-risk rule), or `fixing: <the change under way>`.
+
+### Running it
+
+```bash
+./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
+./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
+./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar
+```
+
+It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with
+`go install`, which checks it against Go's checksum database. The vulnerability database is downloaded on each run
+from `osv-vulnerabilities.storage.googleapis.com`, and the scan itself makes no other network calls. Adding a module
+means adding it to `foss-scan.yml`'s matrix and committing its first baseline (`--update-baseline`).
