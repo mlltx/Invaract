@@ -1851,7 +1851,7 @@ jobs:
       # and coverage checks, the report and the gate
       - name: Unit-test sast_scan.py
         shell: bash
-        run: cd .github/scripts && python3 -m unittest -v test_sast_scan
+        run: cd .github/scripts && python3 -m unittest -v test_sast_scan test_sarif_strip_canaries
 
       - name: Module registry check (modules.json against every file that lists modules)
         shell: bash

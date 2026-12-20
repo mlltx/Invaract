@@ -800,14 +800,6 @@ def render_markdown(report: dict, findings: list, stale: list, verdict: Verdict)
     return "\n".join(out)
 
 
-def cut_at_details(text: str, limit: int) -> str:
-    if len(text) <= limit:
-        return text
-    cut = text[:limit]
-    end = cut.rfind("</details>")
-    return (cut[: end + len("</details>")] if end > 0 else cut) + "\n\n_(cut: the whole report is in the run's artifact)_\n"
-
-
 def render_comment(report: dict, findings: list, stale: list, verdict: Verdict, run_url: Optional[str] = None) -> str:
     cov = report["coverage"]
     new = [f for f in findings if f.status == "new"]
@@ -826,29 +818,49 @@ def render_comment(report: dict, findings: list, stale: list, verdict: Verdict, 
     shown_new = sorted(new, key=sort_key)
     if shown_new:
         out += [f"### New ({len(shown_new)})", ""]
-        for f in shown_new:
-            out += finding_details(f, open_=f in verdict.gating) + [""]
+        budget, used = COMMENT_LIMIT // 2, 0  # the worst first, as many as fit in half the comment
+        for i, f in enumerate(shown_new):
+            block = finding_details(f, open_=f in verdict.gating) + [""]
+            used += sum(len(l) + 1 for l in block)
+            if used > budget and i:
+                out += [f"_{plural(len(shown_new) - i, 'more new finding', 'more new findings')} in the full report._", ""]
+                break
+            out += block
     if stale:
         out += [f"### Baseline entries nothing matches ({len(stale)})", "",
                 "Fixed or changed. `./dev/sast-scan --update-baseline` removes them.", ""]
     known = [f for f in findings if f.status == "known"]
     out += [f"### Known findings: {len(known)}", ""]
+    groups = []
     if known:
         out += [severity_line(known), "", tool_line(known), ""]
         untriaged = sum(f.disposition.startswith("untriaged") for f in known)
         if untriaged:
             out += [f"{untriaged} still untriaged in the baseline.", ""]
         out += ["Tap a kind to see what it means, how to fix it, and every place it is.", ""]
-        for g in grouped(known):
-            out += group_details(g) + [""]
+        groups = ["\n".join(group_details(g)) + "\n" for g in grouped(known)]
+    # what ends the comment must survive its size limit: only the per-kind groups are trimmed to make room for it
+    tail = []
     languages = "; ".join(f"{n} {c}: {how}" for n, c, how in cov["languages"] if how.startswith("not"))
     if languages:
-        out += [f"**Not scanned yet:** {languages}.", ""]
+        tail += [f"**Not scanned yet:** {languages}.", ""]
     if run_url:
-        out += [f"📄 **[Full report: every finding and how to fix it]({run_url})**", ""]
+        tail += [f"📄 **[Full report: every finding and how to fix it]({run_url})**", ""]
     tools = " · ".join(f"{k} {v}" for k, v in report["tools"].items())
-    out.append(f"<sub>{cov['summary']} · {tools}</sub>")
-    return cut_at_details("\n".join(out) + "\n", COMMENT_LIMIT)
+    tail.append(f"<sub>{cov['summary']} · {tools}</sub>")
+    head_text, tail_text = "\n".join(out) + "\n", "\n".join(tail) + "\n"
+    room = COMMENT_LIMIT - len(head_text) - len(tail_text) - 300
+    kept, used = [], 0
+    for g in groups:
+        if used + len(g) + 1 > room:
+            break
+        kept.append(g)
+        used += len(g) + 1
+    omitted = len(groups) - len(kept)
+    middle = "\n".join(kept) + ("\n" if kept else "")
+    if omitted:
+        middle += f"_{plural(omitted, 'more kind', 'more kinds')} of finding in the full report._\n\n"
+    return head_text + middle + tail_text
 
 
 def render_console(report: dict, findings: list, stale: list, verdict: Verdict) -> str:

@@ -384,13 +384,31 @@ class Rendering(unittest.TestCase):
         self.assertIn("· accepted", "\n".join(ss.group_details([f])))
         self.assertIn("**Baseline:** accepted: because", "\n".join(ss.finding_details(f)))
 
-    def test_the_comment_is_cut_at_a_finding_boundary(self):
-        text = "".join(f"<details>\n{i} " + "x" * 90 + "\n</details>\n" for i in range(50))
-        cut = ss.cut_at_details(text, 1000)
-        self.assertTrue(cut.split("\n\n_(cut")[0].endswith("</details>"))
-        self.assertLess(len(cut), 1100)
-        self.assertEqual(ss.cut_at_details("short", 1000), "short")
-        self.assertIn("_(cut", ss.cut_at_details("y" * 2000, 1000))
+    def test_a_huge_comment_keeps_its_ending_and_drops_only_whole_kinds(self):
+        fs = [self.known(rule=f"rule-{i:03}", line=j, code_hash=f"h{i}-{j}", title="T" * 60, message="m" * 500)
+              for i in range(300) for j in range(1, 30)]
+        text = ss.render_comment(self.report(), fs, [], ss.decide(fs, "High", []), "https://run")
+        self.assertLessEqual(len(text), ss.COMMENT_LIMIT)
+        self.assertIn("more kinds of finding in the full report", text)
+        self.assertIn("[Full report: every finding and how to fix it](https://run)", text)
+        self.assertIn("**Not scanned yet:**", text)
+        self.assertTrue(text.rstrip().endswith("</sub>"))
+        self.assertEqual(text.count("<details>"), text.count("</details>"))
+
+    def test_a_small_comment_drops_nothing(self):
+        fs = [self.known(rule=f"rule-{i}", code_hash=f"h{i}") for i in range(5)]
+        text = ss.render_comment(self.report(), fs, [], ss.decide(fs, "High", []), None)
+        self.assertEqual(text.count("<details>"), 5)
+        self.assertNotIn("more kind", text)
+
+    def test_many_new_findings_are_listed_worst_first_up_to_half_the_comment(self):
+        fs = [finding(status="new", severity="High" if i == 0 else "Medium", rule=f"rule-{i:03}", line=i + 1, code_hash=f"n{i}",
+                      message="m" * 800) for i in range(400)]
+        text = ss.render_comment(self.report(), fs, [], ss.decide(fs, "High", []), "https://run")
+        self.assertLessEqual(len(text), ss.COMMENT_LIMIT)
+        self.assertIn("more new findings in the full report", text)
+        self.assertLess(text.index("rule-000"), text.index("rule-001"))
+        self.assertIn("[Full report", text)
 
     def test_markdown_report(self):
         fs = [finding(status="new", severity="High"), self.known()]

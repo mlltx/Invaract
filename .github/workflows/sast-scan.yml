@@ -72,13 +72,20 @@ jobs:
           path: sarif-results/*.sarif
           if-no-files-found: ignore
 
+      # The canaries (.github/sast/canaries) are deliberately vulnerable files: the scan needs CodeQL's results for them as proof that
+      # it analysed each language, but they must not become alerts in the Security tab, so the upload leaves them out.
+      - name: Leave the canaries out of the upload
+        if: always()
+        shell: bash
+        run: python3 .github/scripts/sarif_strip_canaries.py sarif-results sarif-upload
+
       # Not on a fork's pull request, whose token cannot write; never fails the job
       - name: Upload to code scanning
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: sarif-results
+          sarif_file: sarif-upload
           category: /language:${{ matrix.language }}
 
   sast-scan:
