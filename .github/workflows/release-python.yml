@@ -45,7 +45,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # one version for the package, the checker and the lint; a tag must name it
       - name: Check the version
@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -82,7 +82,7 @@ jobs:
           cp target/scala-2.12/invaract-pythonio-checker-${{ needs.version.outputs.version }}.jar "$RUNNER_TEMP/"
 
       - name: Upload the checker jar
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: checker-jar
           path: ${{ runner.temp }}/invaract-pythonio-checker-${{ needs.version.outputs.version }}.jar
@@ -104,23 +104,23 @@ jobs:
           - { platform: macos-x86_64, os: macos-15-intel, tag: macosx_11_0_ }
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download the checker jar
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: checker-jar
           path: ${{ runner.temp }}/jar
 
       - name: Set up GraalVM
-        uses: graalvm/setup-graalvm@v1
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
         with:
           java-version: '21'
           distribution: 'graalvm-community'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -166,14 +166,14 @@ jobs:
             "checker/invaract-pythonio-checker-${{ needs.version.outputs.version }}-${{ matrix.platform }}"
 
       - name: Upload the wheel
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: invaract-wheel-${{ matrix.platform }}
           path: dist/*.whl
           if-no-files-found: error
 
       - name: Upload the native checker
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-checker-${{ matrix.platform }}
           path: checker/*
@@ -195,15 +195,15 @@ jobs:
           - { platform: macos-arm64, os: macos-15 }
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python 3.10
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.10"
 
       - name: Download the wheel
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: invaract-wheel-${{ matrix.platform }}
           path: dist
@@ -218,22 +218,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download the checker jar
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: checker-jar
           path: ${{ runner.temp }}/jar
 
       # the oldest Python the package supports, and the oldest Java the checker runs on
       - name: Set up Python 3.10
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.10"
 
       - name: Set up Java 11
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '11'
@@ -247,7 +247,7 @@ jobs:
         run: python .github/scripts/python_wheel.py smoke --wheel dist/*.whl --expect java --extra pandas
 
       - name: Upload the wheel
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: invaract-wheel-any
           path: dist/*.whl
@@ -259,10 +259,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -281,7 +281,7 @@ jobs:
           test "$("$RUNNER_TEMP/venv/bin/python" -c 'import invaract_lint; print(invaract_lint.__version__)')" = "${{ needs.version.outputs.version }}"
 
       - name: Upload the distributions
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: invaract-lint
           path: dist/*
@@ -297,25 +297,25 @@ jobs:
       id-token: write
     steps:
       - name: Download the invaract wheels
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: invaract-wheel-*
           merge-multiple: true
           path: dist/invaract
 
       - name: Download invaract-lint
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: invaract-lint
           path: dist/invaract-lint
 
       - name: Publish invaract
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/invaract
 
       - name: Publish invaract-lint
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: dist/invaract-lint
 
@@ -328,13 +328,13 @@ jobs:
       contents: write
     steps:
       - name: Download everything built
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release
           merge-multiple: true
 
       - name: Create the release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           name: "Invaract for Python ${{ needs.version.outputs.version }}"
           body: |

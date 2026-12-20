@@ -45,7 +45,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -84,7 +84,7 @@ jobs:
       # a cache restore (a few seconds) on every run after the first.
       - name: Cache Spark distribution
         id: cache-spark
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/spark
           key: spark-${{ runner.os }}-3.5.9-hadoop3
@@ -209,7 +209,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: reports-${{ matrix.os }}-java${{ matrix.java-version }}
           path: demo/output/*.json
@@ -234,12 +234,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       # Validates the same path a contributor with only Docker installed
       # takes via ./dev/regression-docker: build docker/Dockerfile (JDK 21,
@@ -255,7 +255,7 @@ jobs:
       # changed, even though the final `RUN ./dev/build` layer still
       # re-runs on any source change (it comes after COPY . .).
       - name: Build regression image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: docker/Dockerfile
@@ -294,7 +294,7 @@ jobs:
     # `summary` below folds into the overall status.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -336,7 +336,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-ir
           path: ir/target/stryker4s-report/**
@@ -358,7 +358,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -411,7 +411,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-fingerprint
           path: fingerprint/target/stryker4s-report/**
@@ -428,7 +428,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -478,7 +478,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-verification-core
           path: verification-core/target/stryker4s-report/**
@@ -493,7 +493,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -537,7 +537,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-adapter-testkit
           path: adapter-testkit/target/stryker4s-report/**
@@ -551,7 +551,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -590,7 +590,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-pythonio-adapter
           path: pythonio-adapter/target/stryker4s-report/**
@@ -612,7 +612,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -624,7 +624,7 @@ jobs:
       # (PythonIoPackageConformanceSpec), strictly: a missing Python environment fails the build rather than skipping them
       - name: Set up Python for the package's conformance run
         id: python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -641,7 +641,7 @@ jobs:
         run: cd pythonio-adapter && sbt test assembly
 
       - name: Set up GraalVM
-        uses: graalvm/setup-graalvm@v1
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
         with:
           java-version: '21'
           distribution: 'graalvm-community'
@@ -686,7 +686,7 @@ jobs:
 
       - name: Upload the native checker
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pythonio-native-checker-linux-x64
           path: pythonio-adapter/target/native/invaract-pythonio-checker
@@ -738,16 +738,16 @@ jobs:
             tables: "true"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download the native checker
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pythonio-native-checker-linux-x64
           path: ${{ runner.temp }}/checker
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -780,22 +780,22 @@ jobs:
       HADOOP_VERSION: "3.4.1"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Download the native checker
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: pythonio-native-checker-linux-x64
           path: ${{ runner.temp }}/checker
 
       - name: Set up Java (for HDFS)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
 
@@ -807,7 +807,7 @@ jobs:
             azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --loose --skipApiVersionCheck
 
       - name: Cache Hadoop
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/hadoop-${{ env.HADOOP_VERSION }}
           key: hadoop-${{ env.HADOOP_VERSION }}-lean
@@ -883,10 +883,10 @@ jobs:
         python-version: ["3.10", "3.13"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -931,7 +931,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -972,7 +972,7 @@ jobs:
 
       - name: Upload mutation report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-beam-adapter
           path: beam-adapter/target/stryker4s-report/**
@@ -1121,7 +1121,7 @@ jobs:
             files: "src/main/scala/com/invaract/sparkadapter/ContractSchemas.scala,src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala,src/main/scala/com/invaract/sparkadapter/StateChangingCallSupport.scala,src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala,src/main/scala/com/invaract/sparkadapter/registry/ContractSource.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -1155,7 +1155,7 @@ jobs:
       - name: Cache Spark distribution
         if: steps.scope.outputs.mutate != ''
         id: cache-spark
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/spark
           key: spark-${{ runner.os }}-3.5.9-hadoop3
@@ -1210,7 +1210,7 @@ jobs:
 
       - name: Upload mutation report
         if: always() && steps.scope.outputs.mutate != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: mutation-report-spark-adapter-${{ matrix.name }}
           path: spark-adapter/target/stryker4s-report/**
@@ -1237,7 +1237,7 @@ jobs:
     # benefit, at real wall-clock cost, on whichever shard runs longest.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Compare mutation-testing-spark-adapter's shard file lists against real spark-adapter sources
         shell: python3 {0}
@@ -1316,7 +1316,7 @@ jobs:
       crosscheck: ${{ steps.detect.outputs.crosscheck }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
@@ -1431,7 +1431,7 @@ jobs:
         spark-version: ["3.5.6", "3.5.7", "3.5.9"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -1502,7 +1502,7 @@ jobs:
         delta-version: ["3.3.3"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -1563,7 +1563,7 @@ jobs:
         iceberg-version: ["1.10.2", "1.11.0", "1.12.0"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -1602,7 +1602,7 @@ jobs:
         beam-version: ["2.60.0", "2.65.0", "2.70.0", "2.77.0"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # Each leg resolves its own Beam release's dependency tree, which the `test` matrix's shared cache does not hold:
       # it keeps a cache of its own, or every run fetches that tree from Maven Central, which rate-limits a pull
@@ -1648,7 +1648,7 @@ jobs:
         beam-python-version: ["2.68.0", "2.71.0", "2.74.0", "2.77.0"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -1657,7 +1657,7 @@ jobs:
         uses: ./.github/actions/publish-engine-modules
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.11"
 
@@ -1717,7 +1717,7 @@ jobs:
     # the real Iceberg job even got a chance to run.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Compare supported-versions.properties against this workflow's matrix arrays
         shell: python3 {0}
@@ -1804,7 +1804,7 @@ jobs:
     # exists to catch.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check generated version docs are up to date
         shell: bash
@@ -1820,7 +1820,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Unit-test runner_loss.py
         shell: bash
@@ -1851,7 +1851,7 @@ jobs:
       # and coverage checks, the report and the gate
       - name: Unit-test sast_scan.py
         shell: bash
-        run: cd .github/scripts && python3 -m unittest -v test_sast_scan test_sarif_strip_canaries
+        run: cd .github/scripts && python3 -m unittest -v test_sast_scan test_sarif_strip_canaries test_pin_actions
 
       - name: Module registry check (modules.json against every file that lists modules)
         shell: bash
@@ -1880,7 +1880,7 @@ jobs:
     # fails here is a template that no longer compiles.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -1915,7 +1915,7 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - name: Checkout PR head
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # A fixed base (the PR's base branch), not a sliding one. An earlier
       # version of this job diffed against the PREVIOUS PUSH's HEAD
@@ -1934,7 +1934,7 @@ jobs:
       # skip a module gracefully if it didn't exist yet at the (fixed) base
       # commit, rather than changing which commit counts as the base.
       - name: Checkout PR base ref
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base-ref
@@ -2020,7 +2020,7 @@ jobs:
     # is what actually fails this job below threshold, not anything here.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2059,7 +2059,7 @@ jobs:
 
       - name: Upload coverage reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: coverage-reports
           path: |
@@ -2087,7 +2087,7 @@ jobs:
     # a single artifact.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2138,7 +2138,7 @@ jobs:
           exit $status
 
       - name: Set up Node.js 20
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '20'
 
@@ -2152,7 +2152,7 @@ jobs:
           npm sbom --sbom-format cyclonedx --omit dev > sbom.json
 
       - name: Upload SBOMs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sboms
           path: |
@@ -2181,7 +2181,7 @@ jobs:
     # jobs already use for skipping the full matrix.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2216,7 +2216,7 @@ jobs:
     # any check noticing. A single Linux leg is enough (no Spark, no platform-specific code).
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2240,7 +2240,7 @@ jobs:
     # lineage, not platforms.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2274,7 +2274,7 @@ jobs:
         spark-version: ["3.5.6", "3.5.7", "3.5.9"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2346,7 +2346,7 @@ jobs:
           --health-cmd healthcheck.sh --health-interval 10s --health-timeout 10s --health-retries 60
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 21 and sbt
         uses: ./.github/actions/setup-jdk-sbt
@@ -2378,10 +2378,10 @@ jobs:
     # (pandas UDFs, mapInPandas, mapInArrow) does not run on Java 21.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 17 for PySpark
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           java-version: '17'
           distribution: 'temurin'
@@ -2390,7 +2390,7 @@ jobs:
         uses: ./.github/actions/setup-jdk-sbt
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.11'
 

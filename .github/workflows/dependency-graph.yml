@@ -56,7 +56,7 @@ jobs:
         module: [contract, ir, fingerprint, verification-core, adapter-testkit, plugin, runner, spark-adapter, beam-adapter, notification-kafka, registry-client, pythonio-adapter, lineage-crosscheck]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
@@ -76,7 +76,7 @@ jobs:
         run: cd spark-adapter && sbt -batch publishLocal
 
       - name: Submit ${{ matrix.module }} dependencies
-        uses: scalacenter/sbt-dependency-submission@v3
+        uses: scalacenter/sbt-dependency-submission@7b2f7e1418cb4a77fee99f9eb07c3f7577b9a867 # v3
         with:
           working-directory: ${{ matrix.module }}
           correlator: dependency-graph-${{ matrix.module }}

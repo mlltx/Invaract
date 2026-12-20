@@ -34,7 +34,7 @@ jobs:
       modules: ${{ steps.plan.outputs.modules }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # the base commit, to see which build files changed
           fetch-depth: 0
@@ -71,7 +71,7 @@ jobs:
         module: ${{ fromJSON(needs.plan.outputs.modules) }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # the pull request's base commit, to tell whether the pull request changed a build file
           fetch-depth: 0
@@ -87,13 +87,13 @@ jobs:
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27'
           cache: false
 
       - name: Cache OSV-Scanner
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/invaract/osv-scanner
           key: osv-scanner-${{ runner.os }}-${{ hashFiles('dev/foss-scan') }}
@@ -144,7 +144,7 @@ jobs:
 
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: foss-report-${{ matrix.module }}
           path: |

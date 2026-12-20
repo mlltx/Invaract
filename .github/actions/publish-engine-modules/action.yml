@@ -52,7 +52,7 @@ runs:
 
     - name: Restore locally published contract, ir, fingerprint and verification-core
       id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           ~/.ivy2/local/com.invaract/invaract-contract_2.12

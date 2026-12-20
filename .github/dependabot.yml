@@ -20,6 +20,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # a release published in the last week is not proposed yet: a compromised release is usually found and pulled within days
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -43,6 +46,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # a release published in the last week is not proposed yet: a compromised release is usually found and pulled within days
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -66,6 +72,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # a release published in the last week is not proposed yet: a compromised release is usually found and pulled within days
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
@@ -80,11 +89,19 @@ updates:
   # CI workflow action pins (.github/workflows/*.yml) — CI supply-chain
   # surface, not just tooling; see docs/CVE_REMEDIATION.md section 2,
   # bucket 5.
+  # The pins are commit SHAs with the version in a trailing comment (`uses: owner/repo@<sha> # v4`; ./dev/pin-actions writes them):
+  # Dependabot reads both and bumps them together. The composite actions under .github/actions are listed too, since
+  # directory "/" covers only the workflows.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "monday"
+    # a release published in the last week is not proposed yet: a compromised release is usually found and pulled within days
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     labels:
       - "dependencies"
