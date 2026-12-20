@@ -9,17 +9,16 @@ name: Publish Spark Engine Jars
 # on and without needing sbt at all — see
 # docs-site's "Use Prebuilt Jars Without sbt" guide.
 #
-# Triggered by "Test and Build" (test.yml) finishing on main, not by push
-# directly: publishing must never happen from a commit whose own test
-# matrix, docker-regression proof, or mutation-testing gate didn't pass —
-# same bar CLAUDE.md holds every engine change to. workflow_dispatch is
-# available for a manual republish (e.g. after this workflow file itself
-# changes) without needing a throwaway commit to main.
+# Called by "Test and Build" (test.yml) once its summary job has passed on a push
+# to main, not by the push directly: publishing must never happen from a commit
+# whose own test matrix, docker-regression proof, or mutation-testing gate didn't
+# pass — same bar CLAUDE.md holds every engine change to. (It was a `workflow_run`
+# workflow, a trigger that runs with the base repository's token whatever started
+# it; called from the workflow that has just tested the commit, it needs none.)
+# workflow_dispatch is available for a manual republish (e.g. after this workflow
+# file itself changes) without needing a throwaway commit to main.
 on:
-  workflow_run:
-    workflows: ["Test and Build"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -36,16 +35,15 @@ jobs:
   publish:
     name: Build and publish engine jars
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     env:
       # the commit these jars are built from (a commit hash, named in the release's notes)
-      JAR_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+      JAR_SHA: ${{ github.sha }}
     steps:
       - name: Checkout the tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
@@ -89,41 +87,53 @@ jobs:
       - name: Build spark-adapter
         run: cd spark-adapter && sbt -batch clean compile test assembly
 
-      # tag_name is a fixed, non-version tag on purpose: this is a rolling
+      # The tag is a fixed, non-version one on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running
       # against the same tag updates the existing release in place and
-      # replaces same-named assets (overwrite_files defaults to true), so
-      # the download URLs below stay stable across every republish.
+      # replaces same-named assets (--clobber), so the download URLs below
+      # stay stable across every republish. `gh`, which every runner has, does
+      # it; a third-party release action would be one more thing running with
+      # this job's write token.
       - name: Publish/update the rolling release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
-        with:
-          tag_name: spark-jars-latest
-          name: "Spark engine jars (latest)"
-          body: |
-            Prebuilt `sbt assembly` fat jars for Invaract's verification engine —
-            `contract`, `ir`, `fingerprint`, `verification-core`, and `spark-adapter` (see CLAUDE.md's "What's
-            the product, and what's the test harness" for why those four and not
-            `plugin`/`runner`). `spark-adapter`'s own jar already bundles
-            `verification-core`/`fingerprint`/`ir`/`contract`'s compiled classes via
-            `sbt-assembly` - the standalone jars below are for a consumer who wants just
-            one of those (e.g. a non-Spark engine adapter reusing `verification-core`),
-            without the rest of `spark-adapter`'s footprint.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: spark-jars-latest
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<'EOF'
+          Prebuilt `sbt assembly` fat jars for Invaract's verification engine —
+          `contract`, `ir`, `fingerprint`, `verification-core`, and `spark-adapter` (see CLAUDE.md's "What's
+          the product, and what's the test harness" for why those four and not
+          `plugin`/`runner`). `spark-adapter`'s own jar already bundles
+          `verification-core`/`fingerprint`/`ir`/`contract`'s compiled classes via
+          `sbt-assembly` - the standalone jars below are for a consumer who wants just
+          one of those (e.g. a non-Spark engine adapter reusing `verification-core`),
+          without the rest of `spark-adapter`'s footprint.
 
-            For a Spark job built with a toolchain other than sbt (Maven, Gradle, ...)
-            that wants to install Invaract without a Maven Central release to depend on.
-            See the "Use Prebuilt Jars Without sbt" guide in the docs site for how to
-            wire these into a Maven build and `spark-submit`.
+          For a Spark job built with a toolchain other than sbt (Maven, Gradle, ...)
+          that wants to install Invaract without a Maven Central release to depend on.
+          See the "Use Prebuilt Jars Without sbt" guide in the docs site for how to
+          wire these into a Maven build and `spark-submit`.
 
-            Built from commit `${{ env.JAR_SHA }}`, after that commit's full CI suite
-            (`Test and Build`, including `docker-regression` and mutation testing) passed.
+          Built from commit `@JAR_SHA@`, after that commit's full CI suite
+          (`Test and Build`, including `docker-regression` and mutation testing) passed.
 
-            **This is a rolling release, not a version tag.** These assets are replaced
-            every time a new commit lands on `main`. If you need the exact jar a specific
-            commit produced, build it yourself from that commit instead of relying on
-            this release staying put.
-          files: |
-            contract/target/scala-2.12/invaract-contract-*.jar
-            ir/target/scala-2.12/invaract-ir-*.jar
-            fingerprint/target/scala-2.12/invaract-fingerprint-*.jar
-            verification-core/target/scala-2.12/invaract-verification-core-*.jar
+          **This is a rolling release, not a version tag.** These assets are replaced
+          every time a new commit lands on `main`. If you need the exact jar a specific
+          commit produced, build it yourself from that commit instead of relying on
+          this release staying put.
+          EOF
+          sed -i "s/@JAR_SHA@/$JAR_SHA/" "$notes"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Spark engine jars (latest)" --notes-file "$notes"
+          else
+            gh release create "$TAG" --target "$JAR_SHA" --title "Spark engine jars (latest)" --notes-file "$notes"
+          fi
+          gh release upload "$TAG" --clobber \
+            contract/target/scala-2.12/invaract-contract-*.jar \
+            ir/target/scala-2.12/invaract-ir-*.jar \
+            fingerprint/target/scala-2.12/invaract-fingerprint-*.jar \
+            verification-core/target/scala-2.12/invaract-verification-core-*.jar \
             spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar

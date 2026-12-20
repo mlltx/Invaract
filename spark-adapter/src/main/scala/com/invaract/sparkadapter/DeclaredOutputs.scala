@@ -40,6 +40,8 @@ private[sparkadapter] final class DeclaredOutputs(
   private val written = new ConcurrentLinkedQueue[(String, List[String])]()
   private var outcome: Option[Option[ContractViolationException]] = None
   private var ended = false
+  /** What `finish` and `end` hold: a lock of their own, so nothing outside this class can block them by locking the object. */
+  private val lock = new Object
 
   /** A write the enforcement rule checked, wherever it landed. */
   def record(location: String): Unit = written.add(location -> List(location))
@@ -56,7 +58,7 @@ private[sparkadapter] final class DeclaredOutputs(
 
   /** Whether every declared output was written, decided once: the first call publishes the FAILED validation (when one
     * is due) and later calls return the same answer without publishing again. */
-  def finish(): Option[ContractViolationException] = synchronized {
+  def finish(): Option[ContractViolationException] = lock.synchronized {
     if (outcome.isEmpty) outcome = Some(check())
     end()
     outcome.get
@@ -64,7 +66,7 @@ private[sparkadapter] final class DeclaredOutputs(
 
   /** Tells the sink the run is over (`NotificationSink.endRun`), once: a sink keeping state per run (OpenLineage) publishes
     * its end. After `finish`, so a MISSING_OUTPUT it reports is part of the run; on its own for a job that already failed. */
-  def end(): Unit = synchronized {
+  def end(): Unit = lock.synchronized {
     if (!ended) {
       ended = true
       sink.foreach(_.endRun(job))

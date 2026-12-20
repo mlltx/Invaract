@@ -8,7 +8,7 @@ import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
 
-import java.net.{InetSocketAddress, ServerSocket}
+import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -61,8 +61,12 @@ object OpenLineageConformance {
 
   /** A URL nothing answers at: a port that was free a moment ago. */
   def unreachableUrl(): String = {
-    val socket = new ServerSocket(0)
-    val port = try socket.getLocalPort finally socket.close()
+    val channel = java.nio.channels.ServerSocketChannel.open()
+    val port =
+      try {
+        channel.bind(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress, 0))
+        channel.socket.getLocalPort
+      } finally channel.close()
     s"http://127.0.0.1:$port"
   }
 

@@ -7,13 +7,19 @@
 # score below its threshold - is returned at once, with sbt's own exit status. Only the end of the output is read,
 # where sbt reports why it stopped: a test that logs an HTTP 503 earlier on is not a reason to run again.
 #
-#   INVARACT_REAL_SBT            the sbt this runs (required)
+#   INVARACT_REAL_SBT            the sbt this runs; or, when it is not set, the path in a file named `real-sbt` next to
+#                                wherever this is run from (the symlink setup-jdk-sbt makes), which needs nothing set
+#                                in the job's environment
 #   INVARACT_SBT_ATTEMPTS        how many times in all, default 4
 #   INVARACT_SBT_RETRY_DELAY     the first wait in seconds, default 20; the n-th is n*n times it, at most 180, plus up
 #                                to half again at random, so runners that failed together do not all come back at once
 
 set -u
-real="${INVARACT_REAL_SBT:?INVARACT_REAL_SBT names the sbt to run}"
+real="${INVARACT_REAL_SBT:-}"
+if [ -z "$real" ] && [ -f "$(dirname "$0")/real-sbt" ]; then
+  real="$(cat "$(dirname "$0")/real-sbt")"
+fi
+: "${real:?INVARACT_REAL_SBT (or a real-sbt file next to this) names the sbt to run}"
 attempts="${INVARACT_SBT_ATTEMPTS:-4}"
 delay="${INVARACT_SBT_RETRY_DELAY:-20}"
 log="$(mktemp)"

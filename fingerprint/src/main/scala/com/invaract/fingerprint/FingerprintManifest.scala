@@ -207,9 +207,9 @@ object FingerprintManifest {
 
     /** Whether `id` is new; `false` for one already claimed by the same hash; `IdCollision` for another hash. */
     def claim(id: String, hash: Array[Byte]): Boolean = full.get(id) match {
-      case None                                                => full(id) = hash; true
-      case Some(known) if java.util.Arrays.equals(known, hash) => false
-      case Some(_)                                             => throw new IdCollision(id)
+      case None                                                    => full(id) = hash; true
+      case Some(known) if java.security.MessageDigest.isEqual(known, hash) => false
+      case Some(_)                                                 => throw new IdCollision(id)
     }
   }
 

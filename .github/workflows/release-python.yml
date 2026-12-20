@@ -353,23 +353,28 @@ jobs:
           merge-multiple: true
 
       - name: Create the release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
-        with:
-          name: "Invaract for Python ${{ needs.version.outputs.version }}"
-          body: |
-            `pip install invaract` and `pip install invaract-lint`; the guide is "Using Invaract with Python jobs" in the
-            user documentation.
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          notes="$RUNNER_TEMP/release-notes.md"
+          cat > "$notes" <<'EOF'
+          `pip install invaract` and `pip install invaract-lint`; the guide is "Using Invaract with Python jobs" in the
+          user documentation.
 
-            Attached: the wheels and invaract-lint's distributions as published to PyPI, the checker jar (run with
-            `java -jar`, for INVARACT_CHECKER), and the native checker for each platform a wheel is built for.
+          Attached: the wheels and invaract-lint's distributions as published to PyPI, the checker jar (run with
+          `java -jar`, for INVARACT_CHECKER), and the native checker for each platform a wheel is built for.
 
-            Supported: Parquet and CSV files on local and mounted file systems, HDFS and object storage; Delta Lake and
-            Iceberg tables (`invaract[delta]`, `invaract[iceberg]`). Tested end to end against S3, Google Cloud Storage
-            and Azure (their emulators) and a single-node HDFS cluster; a Delta table on Google Cloud Storage is the one
-            combination no emulator can serve, so it is not tested.
+          Supported: Parquet and CSV files on local and mounted file systems, HDFS and object storage; Delta Lake and
+          Iceberg tables (`invaract[delta]`, `invaract[iceberg]`). Tested end to end against S3, Google Cloud Storage
+          and Azure (their emulators) and a single-node HDFS cluster; a Delta table on Google Cloud Storage is the one
+          combination no emulator can serve, so it is not tested.
 
-            The package installs a start-up hook (`00_invaract_attach.pth`). With INVARACT_STRICT, INVARACT_REQUIRE_RUN or
-            INVARACT_AUTO_RUN set, Invaract now attaches before a job's first line, so INVARACT_STRICT=enforce also covers
-            what a job does before `import invaract` and after its run. INVARACT_ATTACH=import keeps the old behaviour.
-          files: release/*
-          fail_on_unmatched_files: true
+          The package installs a start-up hook (`00_invaract_attach.pth`). With INVARACT_STRICT, INVARACT_REQUIRE_RUN or
+          INVARACT_AUTO_RUN set, Invaract now attaches before a job's first line, so INVARACT_STRICT=enforce also covers
+          what a job does before `import invaract` and after its run. INVARACT_ATTACH=import keeps the old behaviour.
+          EOF
+          # every file under release/ is attached; no files at all fails the step
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Invaract for Python $VERSION" --notes-file "$notes" release/*

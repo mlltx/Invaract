@@ -606,4 +606,13 @@ class JudgeStatusesSpec extends AnyFunSuite {
     assert(diverges(judge(Expected.RejectExactly(withMore), rejected(withMore, "PASSED", "FAILED"), 1), "after at most 0 PASSED"),
       "a rejection that is not only a missing output was found at a write")
   }
+
+  test("the kit's registry client talks only to a registry on this machine, over http") {
+    val client = new KitRegistryClient
+    client.configure("http://127.0.0.1:8080/")
+    client.configure("http://localhost:9090")
+    intercept[IllegalArgumentException](client.configure("http://10.1.2.3:8080"))
+    intercept[IllegalArgumentException](client.configure("https://127.0.0.1:8080"))
+    intercept[IllegalArgumentException](client.configure("file:///tmp/registry"))
+  }
 }

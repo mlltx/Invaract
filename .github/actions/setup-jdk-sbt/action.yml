@@ -144,12 +144,24 @@ runs:
       uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1
 
     # not on Windows, where a symlinked shell script ahead of sbt.bat on PATH is not what every shell runs
+    #
+    # The wrapper takes sbt's own place instead of going ahead of it on PATH: sbt moves to `sbt.real` in the same directory (it
+    # finds its launcher jar from there) and the wrapper is linked where sbt was, reading the path of the real one from a file
+    # beside it. So nothing is written to GITHUB_ENV or GITHUB_PATH, which every later step of the job would trust.
     - name: Run sbt again when a repository refuses a download
       if: runner.os != 'Windows'
       shell: bash
       run: |
-        dir="$RUNNER_TEMP/sbt-retry"
-        mkdir -p "$dir"
-        echo "INVARACT_REAL_SBT=$(command -v sbt)" >> "$GITHUB_ENV"
-        ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$dir/sbt"
-        echo "$dir" >> "$GITHUB_PATH"
+        sbt_path="$(command -v sbt)"
+        sbt_dir="$(dirname "$sbt_path")"
+        wrapper="$GITHUB_WORKSPACE/.github/scripts/sbt-retry"
+        if [ "$(readlink "$sbt_path" || true)" = "$wrapper" ]; then
+          # a tool cache that kept an earlier job's wrapper has it linked where sbt was, and the path of sbt beside it
+          [ -f "$sbt_dir/real-sbt" ] || echo "$sbt_dir/sbt.real" > "$sbt_dir/real-sbt"
+        elif [ -L "$sbt_path" ]; then
+          readlink -f "$sbt_path" > "$sbt_dir/real-sbt"
+        else
+          mv "$sbt_path" "$sbt_dir/sbt.real"
+          echo "$sbt_dir/sbt.real" > "$sbt_dir/real-sbt"
+        fi
+        ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$sbt_path"

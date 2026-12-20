@@ -19,19 +19,18 @@ name: Dependency Graph
 # fetched sbt and every dependency from Maven Central, and a leg it refused (HTTP 429) failed
 # after an hour of retries (run 50475637068: the launcher could not fetch sbt 1.9.8; 50475603017 and
 # 49188893934 the same). After the test run, the cache it has just saved is there to restore.
-# A workflow_run run checks out the newest commit on main, which is what the graph should show.
+# test.yml calls this workflow once its summary job has passed on a push to main, so the run checks out that commit.
+# It was a `workflow_run` workflow, a trigger that runs with the base repository's token whatever started it; called from
+# the workflow that has just tested the commit, it needs none.
 on:
-  workflow_run:
-    workflows: ["Test and Build"]
-    types: [completed]
-    branches:
-      - main
+  workflow_call:
   # by hand, to check a change to this workflow on a branch before it reaches main
   workflow_dispatch:
 
-# Each run submits main's newest commit, so a newer run makes an older one's submission redundant.
+# Each run submits main's newest commit, so a newer run makes an older one's submission redundant. A name of its own: the
+# caller's `github.workflow` is "Test and Build", whose group this must not share.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: dependency-graph-${{ github.ref }}
   cancel-in-progress: true
 
 # scalacenter/sbt-dependency-submission POSTs a snapshot via GitHub's

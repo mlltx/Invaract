@@ -2485,3 +2485,22 @@ jobs:
           else
             echo "✅ All tests passed"
           fi
+
+  # Once the whole suite has passed on a push to main: the dependency graph (what Dependabot reads) and the rolling release of the
+  # engine jars. Both were `workflow_run` workflows; called from here they need no trigger that runs with the repository's token
+  # whatever started it. Each asks for the write access it uses and no job of this workflow does.
+  dependency-graph:
+    name: Dependency graph
+    needs: [summary]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/dependency-graph.yml
+
+  publish-spark-jars:
+    name: Publish Spark engine jars
+    needs: [summary]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/publish-spark-jars.yml
