@@ -500,6 +500,182 @@ class ChangedFiles(unittest.TestCase):
             fs.dependency_files_changed(self.root, "0" * 40, ["adapter"], "adapter")
 
 
+class Plan(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        names = ["core", "adapter", "later"]
+        (self.root / "modules.json").write_text(json.dumps({"modules": [{"name": n} for n in names]}))
+        for m in names:
+            (self.root / m / "project").mkdir(parents=True)
+            (self.root / m / "build.sbt").write_text("x\n")
+        (self.root / "dev").mkdir()
+        (self.root / "dev" / "foss-scan").write_text("x\n")
+        git(self.root, "init", "-q")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "base")
+        self.base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout.strip()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def change(self, path):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text("changed\n")
+        git(self.root, "add", ".")
+        git(self.root, "commit", "-qm", "change")
+
+    def test_everything_without_a_base(self):
+        self.assertEqual(fs.plan_modules(self.root), ["core", "adapter", "later"])
+        self.assertEqual(fs.plan_modules(self.root, ""), ["core", "adapter", "later"])
+
+    def test_everything_for_a_new_branch(self):
+        self.assertEqual(fs.plan_modules(self.root, "0" * 40), ["core", "adapter", "later"])
+
+    def test_everything_when_the_base_is_unknown(self):
+        self.assertEqual(fs.plan_modules(self.root, "1" * 40), ["core", "adapter", "later"])
+
+    def test_nothing_when_no_build_file_changed(self):
+        self.change("adapter/src.scala")
+        self.assertEqual(fs.plan_modules(self.root, self.base), [])
+
+    def test_a_build_file_selects_its_module_and_the_ones_after_it(self):
+        self.change("adapter/build.sbt")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["adapter", "later"])
+
+    def test_the_first_module_selects_all(self):
+        self.change("core/project/plugins.sbt")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["core", "adapter", "later"])
+
+    def test_a_baseline_selects_its_module(self):
+        self.change("later/foss-baseline.txt")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["later"])
+
+    def test_the_scan_itself_selects_all(self):
+        self.change("dev/foss-scan")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["core", "adapter", "later"])
+
+    def test_cli_prints_json(self):
+        self.change("later/build.sbt")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(fs.main(["--plan", "--root", str(self.root), "--pr-base", self.base]), 0)
+        self.assertEqual(json.loads(out.getvalue()), ["later"])
+
+    def test_cli_wants_a_module_and_scanner(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            fs.main(["--root", str(self.root)])
+
+
+class Engine(unittest.TestCase):
+    def tearDown(self):
+        fs.set_engine("Spark")
+
+    def test_default_is_spark(self):
+        self.assertEqual(fs.REACH_LABEL[fs.PROVIDED], "Provided by Spark")
+        self.assertEqual(fs.REACH_SHORT[fs.PROVIDED], "from Spark")
+
+    def test_wording_follows_the_engine(self):
+        fs.set_engine("Beam")
+        self.assertEqual(fs.REACH_LABEL[fs.PROVIDED], "Provided by Beam")
+        self.assertEqual(fs.REACH_SHORT[fs.PROVIDED], "from Beam")
+        self.assertIn("their own Beam installation", fs.REACH_MEANING[fs.PROVIDED])
+        f = finding(reach=fs.PROVIDED, container="g:shaded@1", fixes=["2"], path=["m", "g:shaded"], version="1")
+        self.assertIn("a Beam release that ships one", fs.advise(f, [], "m", None))
+        self.assertNotIn("Spark", fs.advise(f, [], "m", None))
+
+    def test_module_engine(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "modules.json").write_text(json.dumps({"modules": [{"name": "a"}, {"name": "b", "engine": "Beam"}]}))
+            self.assertEqual(fs.module_engine(Path(d), "a"), "Spark")
+            self.assertEqual(fs.module_engine(Path(d), "b"), "Beam")
+            with self.assertRaises(fs.ScanError):
+                fs.module_engine(Path(d), "c")
+
+
+class Bundling(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def comps(self, *cs):
+        return {c.coord: c for c in cs}
+
+    def test_provided_component_in_the_jar_is_shipped(self):
+        lib = comp("g", "lib", "1", configs=("provided",), jars=[make_jar(self.dir / "lib.jar", ["a/A.class", "a/B.class"])])
+        jar = make_jar(self.dir / "fat.jar", ["a/A.class", "a/B.class"])
+        self.assertEqual(lib.reach, fs.PROVIDED)
+        self.assertEqual(fs.mark_bundled(self.comps(lib), Path(jar)), [lib])
+        self.assertEqual(lib.reach, fs.SHIPPED)
+
+    def test_most_of_its_classes_must_be_there(self):
+        lib = comp("g", "lib", "1", configs=("provided",),
+                   jars=[make_jar(self.dir / "lib.jar", ["a/A.class", "a/B.class", "a/C.class", "a/D.class"])])
+        half = make_jar(self.dir / "half.jar", ["a/A.class", "a/B.class"])
+        self.assertEqual(fs.mark_bundled(self.comps(lib), Path(half)), [])
+        self.assertEqual(lib.reach, fs.PROVIDED)
+        most = make_jar(self.dir / "most.jar", ["a/A.class", "a/B.class", "a/C.class"])
+        self.assertEqual(fs.mark_bundled(self.comps(lib), Path(most)), [lib])
+
+    def test_only_provided_components_change(self):
+        jar = make_jar(self.dir / "fat.jar", ["a/A.class"])
+        shipped = comp("g", "s", "1", configs=("compile",), jars=[make_jar(self.dir / "s.jar", ["a/A.class"])])
+        tests = comp("g", "t", "1", configs=("test",), jars=[make_jar(self.dir / "t.jar", ["a/A.class"])])
+        build = comp("g", "b", "1", configs=("provided",), meta=True, jars=[make_jar(self.dir / "b.jar", ["a/A.class"])])
+        empty = comp("g", "e", "1", configs=("provided",), jars=[make_jar(self.dir / "e.jar", [])])
+        own = comp("g", "o", "1", configs=("provided",), jars=[make_jar(self.dir / "o.jar", ["com/invaract/X.class"])])
+        found = fs.mark_bundled(self.comps(shipped, tests, build, empty, own), Path(jar))
+        self.assertEqual(found, [])
+        self.assertEqual((tests.reach, build.reach, empty.reach), (fs.TEST, fs.BUILD, fs.PROVIDED))
+
+    def test_a_bundled_component_counts_as_known_to_the_jar_check(self):
+        lib = comp("g", "lib", "1", configs=("provided",), jars=[make_jar(self.dir / "lib.jar", ["a/A.class"])])
+        jar = make_jar(self.dir / "fat.jar", ["a/A.class"])
+        self.assertIn("come from no scanned component", fs.check_shipped_jar(Path(jar), [])[0][0])
+        fs.mark_bundled(self.comps(lib), Path(jar))
+        self.assertEqual(fs.check_shipped_jar(Path(jar), [lib]), ([], 1))
+
+
+class Unmanaged(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.mod = self.root / "mod"
+        self.mod.mkdir()
+        make_jar(self.root / "other" / "out.jar", ["x/X.class"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_dump_lists_them(self):
+        comps = fs.parse_dump("compile\tunmanaged\tout.jar\t0\tfalse\t=../other/out.jar\t\n")
+        (c,) = comps.values()
+        self.assertEqual((c.group, c.artifact, c.jars), ("unmanaged", "out.jar", ["../other/out.jar"]))
+        self.assertEqual(c.reach, fs.SHIPPED)
+        self.assertEqual(fs.open_source(comps), [])
+
+    def test_inside_the_repository(self):
+        comps = fs.parse_dump("compile\tunmanaged\tout.jar\t0\tfalse\t=../other/out.jar\t\n")
+        inside, problems = fs.unmanaged_jars(comps, self.root, self.mod)
+        self.assertEqual([c.artifact for c in inside], ["out.jar"])
+        self.assertEqual(problems, [])
+        self.assertEqual(inside[0].jars, [str(self.root / "other" / "out.jar")])
+
+    def test_outside_the_repository(self):
+        comps = fs.parse_dump("compile\tunmanaged\tout.jar\t0\tfalse\t=/elsewhere/out.jar\t\n")
+        inside, problems = fs.unmanaged_jars(comps, self.root, self.mod)
+        self.assertEqual(inside, [])
+        self.assertIn("out.jar is a jar listed by path from outside the repository (/elsewhere/out.jar)", problems[0])
+
+    def test_the_plugin_build_and_resolved_components_are_not_listed(self):
+        comps = fs.merge_components(fs.parse_dump("compile\tg\ta\t1\tfalse\t=/x/a.jar\t\n"),
+                                    fs.parse_dump("compile\tunmanaged\tp.jar\t0\tfalse\t=/y/p.jar\t\n", meta=True))
+        self.assertEqual(fs.unmanaged_jars(comps, self.root, self.mod), ([], []))
+
+
 def make_jar(path, classes):
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
@@ -839,6 +1015,31 @@ class EndToEnd(unittest.TestCase):
         comment = (self.root / "adapter" / "target" / "foss" / "comment.md").read_text()
         self.assertTrue(comment.startswith("<!-- invaract-foss-scan:adapter -->\n## ❌ FOSS scan: adapter"))
         self.assertIn("**2 new findings**", comment)
+
+    def test_provided_libraries_and_listed_jars_in_the_shipped_jar(self):
+        cache = self.root / "cache"
+        prov = make_jar(cache / "prov-1.0.jar", ["pv/P.class"])
+        listed = make_jar(self.root / "sibling" / "out.jar", ["u/U.class"])
+        with open(self.main_dump, "a") as f:
+            f.write(f"provided\tx\tprov\t1.0\tfalse\t={prov}\tc:adapter:1\n")
+            f.write(f"compile\tunmanaged\tout.jar\t0\tfalse\t=../sibling/out.jar\t\n")
+        self.shipped = make_jar(self.root / "shipped.jar", ["lib/V.class", "pv/P.class", "u/U.class", "com/invaract/Own.class"])
+        (self.root / "modules.json").write_text(json.dumps({"modules": [{"name": "adapter", "engine": "Beam"}]}))
+        code, text, report = self.run_scan()
+        cov = report["coverage"]
+        self.assertEqual(cov["problems"], [], text)
+        self.assertEqual(cov["byReach"], {fs.SHIPPED: 2, fs.TEST: 1, fs.BUILD: 1})
+        self.assertIn("all 4 classes", cov["shippedJar"])
+        self.assertIn("bundles 1 component the library jar leaves to the job's own Beam (`provided`)", cov["shippedJar"])
+        self.assertIn("includes 1 jar built in this repository (out.jar), scanned as its own module", cov["shippedJar"])
+        fs.set_engine("Spark")
+
+    def test_a_listed_jar_outside_the_repository_fails(self):
+        with open(self.main_dump, "a") as f:
+            f.write("compile\tunmanaged\tout.jar\t0\tfalse\t=/elsewhere/out.jar\t\n")
+        code, text, report = self.run_scan()
+        self.assertEqual(code, 1)
+        self.assertTrue(any("outside the repository" in p for p in report["coverage"]["problems"]))
 
     def test_comment_links_the_run(self):
         self.run_scan("--run-url", "https://github.com/o/r/actions/runs/1")

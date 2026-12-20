@@ -1314,8 +1314,6 @@ jobs:
       # the fingerprint baseline on every Spark spark-adapter is tested against: Spark's engine modules, or the
       # cross-check itself (its corpus and baselines)
       crosscheck: ${{ steps.detect.outputs.crosscheck }}
-      # the FOSS scan (foss-scan.yml): spark-adapter and what it is built from, or the scan itself
-      foss: ${{ steps.detect.outputs.foss }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -1331,7 +1329,6 @@ jobs:
             echo "beam=true" >> "$GITHUB_OUTPUT"
             echo "pythonio=true" >> "$GITHUB_OUTPUT"
             echo "crosscheck=true" >> "$GITHUB_OUTPUT"
-            echo "foss=true" >> "$GITHUB_OUTPUT"
             echo "Not a pull request: version matrices always run."
             exit 0
           fi
@@ -1366,21 +1363,13 @@ jobs:
           else
             echo "crosscheck=false" >> "$GITHUB_OUTPUT"
           fi
-          # the FOSS scan: spark-adapter and what it is built from, or the scan itself
-          FOSS_CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- contract ir fingerprint verification-core adapter-testkit spark-adapter dev/foss-scan .github/scripts/foss_scan.py .github/workflows/foss-scan.yml .github/workflows/test.yml .github/actions)
-          if [ -n "$FOSS_CHANGED" ]; then
-            echo "foss=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "foss=false" >> "$GITHUB_OUTPUT"
-          fi
 
-  # Known vulnerabilities in every open-source component spark-adapter uses, held to its baseline
-  # (spark-adapter/foss-baseline.txt); the report is the job's summary. foss-scan.yml says how it works, and also runs it
-  # daily on main, where advisories published since the last push show up.
+  # Known vulnerabilities in every open-source component each module uses, held to the module's baseline
+  # (<module>/foss-baseline.txt); the report is the job's summary. foss-scan.yml chooses the modules a change can affect
+  # (its `plan` job), says how it works, and also runs every module daily on main, where advisories published since the
+  # last push show up.
   foss-scan:
     name: FOSS scan
-    needs: changes
-    if: needs.changes.outputs.foss == 'true'
     # the scan comments its result on the pull request
     permissions:
       contents: read

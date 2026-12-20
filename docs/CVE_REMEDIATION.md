@@ -2421,6 +2421,53 @@ specs (`IcebergConnectorSpec`, `SparkAdapterListenerIcebergSpec`, `MultiCatalogQ
 The FOSS scan found the 23 old findings stale and the 12 new ones; `--update-baseline` made exactly that change
 (104 → 93), and every test-only finding now has a disposition.
 
+## 7aj. The FOSS scan on every module
+
+The scan (§9) started on `spark-adapter`; it now runs on all 13 sbt modules in `modules.json`. First scan of each, then
+what had to change to make it true for modules that are not `spark-adapter`:
+
+| Module | Components | Findings | Where | Disposition |
+|---|---:|---:|---|---|
+| `contract`, `ir`, `fingerprint`, `verification-core`, `adapter-testkit`, `pythonio-adapter`, `registry-client`, `notification-kafka` | 60-180 | 0 | | clean |
+| `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 15 accepted, 78 untriaged (§9) |
+| `beam-adapter` | 555 | 26 | 2 shipped, 24 test only | 2 accepted (below), 24 untriaged |
+| `plugin` | 202 | 78 | provided by Spark | accepted: example plugin, never published |
+| `runner` | 187 | 78 | in the demo job's own jar | accepted: example demo job, never published |
+| `lineage-crosscheck` | 287 | 95 | test only | accepted: CI-only, never published |
+
+**jawn-parser, in five modules' plugin builds.** `sbt-sbom` brings `jawn-parser` 1.6.0 through circe (two High
+advisories, fixed in 1.7.0). `contract`, `plugin`, `runner`, `notification-kafka` and `lineage-crosscheck` had it; the
+other eight already resolved circe 0.14.16, which brings 1.7.0. The override goes in every module's `project/sbom.sbt`
+so the files stay identical. `sbt makeBom` still writes the SBOM (run in `contract`, on sbt 1.9.8, and in
+`lineage-crosscheck`), and the verification run below loaded all 13 plugin builds.
+
+**Beam's checker jar ships Beam.** `beam-adapter`'s library jar leaves Beam to the job (`provided`), but the checker jar
+the Python package runs (`invaract-beam-checker`) bundles Beam's SDK core. The scan found 27,118 classes in that jar
+that came from no component it had treated as shipped. It now compares the assembled jar with the `provided`
+components: one whose classes are mostly in the jar counts as shipped (`mark_bundled`, reported on the shipped-jar
+line). That turned two findings from "provided" into "shipped": Guava 33.3.1 and 32.1.2 inside Beam's vendored
+`beam-vendor-grpc-1_69_0` and `beam-vendor-guava-32_1_2-jre` (GHSA-xxph-c9ww-hj94, a deserialization allocation).
+Neither can be overridden (shaded) and Beam still ships both vendored jars at 0.1. Accepted: the advisory needs Java
+deserialization of untrusted data, and the module has no `ObjectInputStream`; re-check on each Beam upgrade.
+
+**Jars listed by path.** `notification-kafka` and `runner` build against other modules' jars by path
+(`unmanagedJars`), which sbt's dependency report does not list. The scan now reads them: one inside the repository is
+another module's own output, scanned as that module and named on the shipped-jar line; one outside it fails the scan,
+since nothing could scan what is inside.
+
+**The "provided" wording.** "Provided by Spark" is now "Provided by <engine>", the engine being the module's `engine`
+in `modules.json` (Spark when absent; `beam-adapter` says Beam, and `dev/new-adapter` writes the new adapter's).
+
+**Harness and test-only modules.** `plugin`, `runner` and `lineage-crosscheck` are not published, so their 251 findings
+are the same Spark, Hadoop and lineage-tool copies `spark-adapter` lists, in artefacts no user receives. Each has an
+`accepted:` reason saying so; that is a statement about the module, not about the copy, so a new finding in one of them
+still fails the scan until it is looked at.
+
+**Evidence.** `./dev/foss-scan <module>` with no rewrite passes on all 13, with the shipped-jar check on the 11 that
+assemble a jar; the two that do not (`adapter-testkit`, `lineage-crosscheck`) have none to check. `spark-adapter`'s
+baseline did not change. `foss_scan.py` has 122 tests (96% line and branch coverage), `check_modules.py` and
+`dev/new-adapter` 66 between them.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2686,15 +2733,18 @@ The FOSS scan found the 23 old findings stale and the 12 new ones; `--update-bas
       plugin build — see §7ah: one plugin upgrade and overrides for the rest, each plugin's output checked unchanged.
 - [x] The test-only connector runtimes — see §7ai: ClickHouse 0.11.0 (clean), Iceberg 1.12.0 (12 advisories left,
       accepted until a newer Iceberg), one ClickHouse test rewritten for a changed connector behaviour.
-- [ ] Triage `spark-adapter`'s FOSS-scan baseline (§9): every `untriaged` entry in `spark-adapter/foss-baseline.txt`
-      fixed or given an `accepted:` reason, working down the report's fix plan.
+- [x] The FOSS scan on every module — see §7aj: 13 of 13 scanned, 8 clean, jawn-parser fixed in five plugin builds,
+      Beam's bundled provided libraries counted as shipped, jars listed by path read.
+- [ ] Triage the `untriaged` entries of the FOSS-scan baselines (§9): `spark-adapter` (78, all Spark's own copies) and
+      `beam-adapter` (24, test only), each fixed or given an `accepted:` reason, working down the report's fix plan.
 
 ## 9. The FOSS scan: every component, including what is bundled inside jars
 
 `./dev/foss-scan <module>` checks every open-source component a module uses against the
 [OSV](https://osv.dev) vulnerability database (which includes GitHub's advisories, the ones Dependabot shows), and holds
 the result to a checked-in baseline. CI runs it (`.github/workflows/foss-scan.yml`, called by `test.yml`, so the
-`summary` gate waits for it, and daily on `main`). `spark-adapter` is the first module scanned.
+`summary` gate waits for it, and daily on `main`). It scans every sbt module in `modules.json` (§7aj): on a pull request
+or a push only the ones a change can have affected, and all of them daily.
 
 ### Why it exists alongside Dependabot
 
@@ -2775,5 +2825,28 @@ Working through it:
 
 It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with
 `go install`, which checks it against Go's checksum database. The vulnerability database is downloaded on each run
-from `osv-vulnerabilities.storage.googleapis.com`, and the scan itself makes no other network calls. Adding a module
-means adding it to `foss-scan.yml`'s matrix and committing its first baseline (`--update-baseline`).
+from `osv-vulnerabilities.storage.googleapis.com`, and the scan itself makes no other network calls.
+
+### Every module
+
+`foss-scan.yml` starts with a `plan` job (`foss_scan.py --plan`) that lists the modules to scan, and scans each in a
+matrix leg of its own, with its own report, artifact and pull request comment:
+
+- On the daily run and a manual run: every module in `modules.json`.
+- On a pull request or a push: the modules whose dependencies the change can have moved, that is a `build.sbt` or
+  `project/` file of the module or of a module before it in `modules.json` (the modules it is built from), its own
+  baseline, or the scan itself (`dev/foss-scan`, `foss_scan.py`, `foss-scan.yml`, `.github/actions`), which selects all
+  of them. A change to sources only scans nothing. A base commit the plan cannot diff selects all of them.
+- A module built against another module's jar (`runner`, `notification-kafka`) or published library (`runner`,
+  `lineage-crosscheck`) has that built first (the "Build what the module is built from" step).
+- A module with no `project/assembly.sbt` has no jar of its own to check, and skips the shipped-jar check.
+
+**What counts as shipped.** A component is shipped when it is `compile` or `runtime`, and also when it is `provided` but
+its classes are mostly in the module's assembled jar (a checker jar that carries the engine it checks). Jars the build
+lists by path are read when they are inside the repository, and fail the scan when they are not. Each module's
+`provided` libraries are worded for its engine: `engine` in `modules.json`.
+
+**Adding a module.** Register it in `modules.json` (`dev/new-adapter` does for an adapter, including its `engine` and an
+empty baseline), then `./dev/foss-scan <module> --update-baseline` for its first baseline: `check_modules.py` (CI's
+"Workflow script tests") fails a module with no `foss-baseline.txt`. No workflow edit is needed: the plan reads
+`modules.json`. If its build needs another module built first, add a case to that step.

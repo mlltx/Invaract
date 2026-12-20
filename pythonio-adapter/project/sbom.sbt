@@ -14,5 +14,7 @@ dependencyOverrides ++= Seq(
   "com.fasterxml.jackson.core" % "jackson-annotations" % "2.18.12",
   "com.fasterxml.jackson.dataformat" % "jackson-dataformat-xml" % "2.18.12",
   "com.fasterxml.jackson.dataformat" % "jackson-dataformat-yaml" % "2.18.12",
-  "org.apache.commons" % "commons-lang3" % "3.22.0"
+  "org.apache.commons" % "commons-lang3" % "3.22.0",
+  // sbt-sbom's circe brings jawn-parser 1.6.0 (unbounded nesting depth, quadratic AsyncParser; both fixed in 1.7.0)
+  "org.typelevel" % "jawn-parser_2.12" % "1.7.0"
 )

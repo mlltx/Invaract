@@ -138,6 +138,8 @@ def generate(repo, engine, display, out):
     write(os.path.join(test, f"{display}ConformanceAdapter.scala"), template("ConformanceAdapter.scala.tmpl"))
     write(os.path.join(test, f"{display}ConformanceSpec.scala"), template("ConformanceSpec.scala.tmpl"))
     write(os.path.join(module, "src", "test", "resources", f"conformance-baseline-{engine}.txt"), template("conformance-baseline.txt.tmpl"))
+    # the FOSS scan (dev/foss-scan) holds every module to a baseline of its known findings
+    write(os.path.join(module, "foss-baseline.txt"), template("foss-baseline.txt.tmpl"))
     write(os.path.join(test, f"{display}AttestedClaimsSpec.scala"), template("AttestedClaimsSpec.scala.tmpl"))
     write(os.path.join(out, doc_path(engine)), template("ENGINE_ADAPTER.md.tmpl"))
     # sbt plugins and the sbt version are the kit's, copied as they are
@@ -154,7 +156,7 @@ def register(repo, engine, display):
     if any(m["name"] == name for m in data["modules"]):
         raise SystemExit(f"{name} is already in modules.json")
     entry = {
-        "name": name, "role": "adapter", "published": True, "mutation": True, "capabilities": f"invaract-capabilities-{engine}.yaml",
+        "name": name, "role": "adapter", "engine": display, "published": True, "mutation": True, "capabilities": f"invaract-capabilities-{engine}.yaml",
         "doc": doc_path(engine).replace(os.sep, "/"), "docStandard": True, "status": "in-progress",
     }
     modules = data["modules"]
