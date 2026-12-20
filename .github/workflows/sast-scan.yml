@@ -53,8 +53,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # On a pull request CodeQL defaults to overlay analysis: it re-analyses only the files the pull request changed and
+      # reuses a cached database for the rest. The scan's canary files are never in a change, so no canary was found and the
+      # coverage check failed (#266); every run analyses the whole repository instead.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        env:
+          CODEQL_OVERLAY_DATABASE_MODE: none
         with:
           languages: ${{ matrix.language }}
           build-mode: none
