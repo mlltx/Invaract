@@ -177,8 +177,9 @@ Scala grammar reads as the Scala 3 keyword (its classes are still analysed by Sp
 <code dir="auto">dependabot.yml</code> are compared with that list. <code dir="auto">--strict-collection</code> makes a file it cannot parse an error.</li>
 <li><strong>CodeQL produced results for every language it was asked to analyse</strong>, and found its canary: a Python and a JavaScript file in
 <code dir="auto">.github/sast/canaries</code> with a textbook path injection. Without the canary, “CodeQL ran and found nothing” and “CodeQL silently
-analysed nothing” would look the same. The CodeQL job sets <code dir="auto">CODEQL_OVERLAY_DATABASE_MODE=none</code>: on a pull request CodeQL otherwise
-re-analyses only the files the change touched, so the (unchanged) canaries are never found and every pull request fails this check.</li>
+analysed nothing” would look the same. The CodeQL job turns off the two ways CodeQL narrows a pull request’s analysis to the change
+(<code dir="auto">CODEQL_ACTION_DIFF_INFORMED_QUERIES=false</code>: only alerts on changed lines are reported; <code dir="auto">CODEQL_OVERLAY_DATABASE_MODE=none</code>:
+only changed files are re-analysed). With either on, the unchanged canaries were never reported and every pull request that left them alone failed this check.</li>
 <li><strong>Every module’s classes were analysed.</strong> A module with none compiled is a problem. <code dir="auto">modules.json</code>’s <code dir="auto">"sastBytecode": false</code>
 leaves out the four modules that are example, test-only or need another module’s jar (<code dir="auto">plugin</code>, <code dir="auto">runner</code>,
 <code dir="auto">notification-kafka</code>, <code dir="auto">lineage-crosscheck</code>); their source is still scanned.</li>
