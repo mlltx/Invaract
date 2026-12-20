@@ -80,11 +80,11 @@ jobs:
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # the module resolves the engine modules by their published coordinates
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.

@@ -54,7 +54,7 @@ jobs:
       # `sbt` retried when Maven Central rate-limits a download (not on Windows)
       - name: Set up JDK ${{ matrix.java-version }} and sbt
         id: setup
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
         with:
           java-version: ${{ matrix.java-version }}
           # each leg saves its OS and JDK's dependency cache, which every other job on them restores;
@@ -302,7 +302,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Mutation test ir
         if: github.event_name != 'pull_request'
@@ -367,7 +367,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # fingerprint's build.sbt resolves ir as a real libraryDependency
       # against its own published coordinate (no aggregating root
@@ -438,7 +438,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # verification-core's build.sbt resolves contract, ir and fingerprint as
       # real libraryDependencies against their published coordinates (no
@@ -446,7 +446,7 @@ jobs:
       # `sbt stryker` can even compile it - the shared action does that (and
       # caches it).
       - name: Publish contract, ir and fingerprint locally (verification-core's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Mutation test verification-core
         if: github.event_name != 'pull_request'
@@ -504,12 +504,12 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # The kit's build.sbt resolves verification-core (and through it contract, ir and
       # fingerprint) as published libraryDependencies - the shared action publishes them.
       - name: Publish the engine modules locally (the kit's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Mutation test adapter-testkit
         if: github.event_name != 'pull_request'
@@ -563,10 +563,10 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Mutation test pythonio-adapter
         if: github.event_name != 'pull_request'
@@ -624,10 +624,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # the conformance scenarios also run as real Python jobs through the invaract package
       # (PythonIoPackageConformanceSpec), strictly: a missing Python environment fails the build rather than skipping them
@@ -954,12 +954,12 @@ jobs:
           fetch-depth: 0
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # beam-adapter's build.sbt resolves contract, ir, verification-core and (in tests) the kit as published
       # libraryDependencies - the shared action publishes them.
       - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Mutation test beam-adapter
         if: github.event_name != 'pull_request'
@@ -1169,7 +1169,7 @@ jobs:
 
       - name: Set up JDK 21 and sbt
         if: steps.scope.outputs.mutate != ''
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Cache Spark distribution
         if: steps.scope.outputs.mutate != ''
@@ -1211,7 +1211,7 @@ jobs:
       # before anything that compiles spark-adapter can resolve them.
       - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
         if: steps.scope.outputs.mutate != ''
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
       # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
@@ -1396,7 +1396,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: ./.github/workflows/foss-scan.yml
+    uses: $/.github/workflows/foss-scan.yml
 
   # Static analysis of this repository's own code, held to .github/sast/baseline.txt: a new finding at High or above, or a
   # coverage problem, fails it. sast-scan.yml says how it works and also runs it daily on main with the newest tools.
@@ -1408,7 +1408,7 @@ jobs:
       actions: read
       pull-requests: write
       security-events: write
-    uses: ./.github/workflows/sast-scan.yml
+    uses: $/.github/workflows/sast-scan.yml
 
   spark-version-matrix:
     name: Spark version compatibility (spark-adapter, ${{ matrix.spark-version }})
@@ -1458,7 +1458,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # spark-adapter's build.sbt resolves ir and contract as real
       # libraryDependencies against their own published coordinate (no
@@ -1476,7 +1476,7 @@ jobs:
       # fix and why), so they need `publishLocal`, not just `assembly`,
       # before anything that compiles spark-adapter can resolve them.
       - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test spark-adapter against Spark ${{ matrix.spark-version }}
         shell: bash
@@ -1531,7 +1531,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # spark-adapter's build.sbt resolves contract/ir as real
       # libraryDependencies against their own published coordinate (not
@@ -1539,7 +1539,7 @@ jobs:
       # fix and why), so they need `publishLocal`, not just `assembly`,
       # before anything that compiles spark-adapter can resolve them.
       - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test spark-adapter's Delta specs against delta-spark ${{ matrix.delta-version }}
         shell: bash
@@ -1594,7 +1594,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # spark-adapter's build.sbt resolves contract/ir as real
       # libraryDependencies against their own published coordinate (not
@@ -1602,7 +1602,7 @@ jobs:
       # fix and why), so they need `publishLocal`, not just `assembly`,
       # before anything that compiles spark-adapter can resolve them.
       - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test spark-adapter's Iceberg specs against iceberg-spark-runtime ${{ matrix.iceberg-version }}
         shell: bash
@@ -1638,13 +1638,13 @@ jobs:
       # it keeps a cache of its own, or every run fetches that tree from Maven Central, which rate-limits a pull
       # request's runners (HTTP 429) for longer than sbt-retry waits.
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
         with:
           save-cache: 'true'
           cache-scope: beam${{ matrix.beam-version }}
 
       - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test beam-adapter against Beam ${{ matrix.beam-version }}
         shell: bash
@@ -1683,10 +1683,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -1923,10 +1923,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules and the conformance kit locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Generate a skeleton
         shell: bash
@@ -1983,7 +1983,7 @@ jobs:
           path: base-ref
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # The base ref's modules are published into an ISOLATED Ivy home, the PR head's into the
       # default one. They used to share one cache, so a module whose dependency set changed had to
@@ -2068,7 +2068,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # Dependency order, same as api-compatibility's own loop: contract/ir
       # have no cross-module dependency, fingerprint depends on ir alone,
@@ -2137,7 +2137,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # Reuses the same build entrypoint the `test` job uses, in the same
       # dependency order (contract, ir, plugin concurrently, then
@@ -2233,7 +2233,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # notification-kafka needs spark-adapter's assembly jar (for
       # NotificationSink/NotificationEvent) via unmanagedJars - unchanged.
@@ -2247,7 +2247,7 @@ jobs:
       # no local Spark distribution or spark-submit required just to produce
       # its jar).
       - name: Publish contract, ir, and fingerprint locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Build spark-adapter
         shell: bash
@@ -2270,10 +2270,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish contract locally (registry-client's libraryDependency)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test registry-client
         run: cd registry-client && sbt test
@@ -2296,10 +2296,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Publish spark-adapter locally
         shell: bash
@@ -2332,10 +2332,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # built against the primary Spark, as a job installs the published jar on whichever Spark it runs
       - name: Publish spark-adapter locally
@@ -2406,10 +2406,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Run the JDBC database tests
         shell: bash
@@ -2446,7 +2446,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -2458,7 +2458,7 @@ jobs:
         run: pip install -r lineage-crosscheck/python/requirements.txt
 
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Publish and assemble spark-adapter
         shell: bash
@@ -2495,7 +2495,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
     permissions:
       contents: write
-    uses: ./.github/workflows/dependency-graph.yml
+    uses: $/.github/workflows/dependency-graph.yml
 
   publish-spark-jars:
     name: Publish Spark engine jars
@@ -2503,4 +2503,4 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
     permissions:
       contents: write
-    uses: ./.github/workflows/publish-spark-jars.yml
+    uses: $/.github/workflows/publish-spark-jars.yml

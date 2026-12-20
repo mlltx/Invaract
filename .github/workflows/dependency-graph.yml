@@ -61,7 +61,7 @@ jobs:
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # Every module after contract resolves some of the engine modules (contract, ir, fingerprint, verification-core,
       # adapter-testkit) by their published coordinates, not unmanagedJars, and each matrix leg is its own checkout, so they are
@@ -69,7 +69,7 @@ jobs:
       # runs for every leg rather than a hand-kept list of which module needs which: that list was missed when beam-adapter
       # joined the matrix, and its leg failed on every run from then on with "Error downloading com.invaract:invaract-contract_2.12".
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # runner also resolves spark-adapter
       - name: Publish spark-adapter locally (runner's and lineage-crosscheck's dependency)

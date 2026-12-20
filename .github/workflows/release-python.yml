@@ -73,10 +73,10 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Test the checker and assemble its jar
         shell: bash

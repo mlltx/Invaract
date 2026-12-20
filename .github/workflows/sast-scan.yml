@@ -116,11 +116,11 @@ jobs:
 
       # JDK 21 (javac builds the bytecode canary), sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # the modules resolve the engine modules by their published coordinates when they compile
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
