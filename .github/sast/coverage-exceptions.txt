@@ -1,0 +1,4 @@
+# Main Scala files Semgrep cannot parse, each with why. The source scan fails on any main Scala file it did not analyse that is
+# not listed here, and on a line here whose file now parses, so this list cannot go stale. SpotBugs still analyses the classes
+# these files compile to. Format: <file> | <reason>
+beam-adapter/src/main/scala/com/invaract/beamadapter/PortableCheck.scala | Semgrep's Scala grammar reads `given` as the Scala 3 keyword, and line 48 names a value `given` (a syntax error at 48:17). Renaming it would clear this line.

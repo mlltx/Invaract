@@ -9,10 +9,10 @@
     {"name": "spark-adapter", "role": "adapter", "published": true, "mutation": true, "capabilities": "invaract-capabilities-spark.yaml", "sparkMatrix": true, "doc": "docs/SPARK_ADAPTER.md"},
     {"name": "beam-adapter", "role": "adapter", "engine": "Beam", "published": true, "mutation": true, "capabilities": "invaract-capabilities-beam.yaml", "doc": "docs/BEAM_ADAPTER.md", "docStandard": true, "status": "complete"},
     {"name": "pythonio-adapter", "role": "adapter", "published": false, "mutation": true, "built": false, "capabilities": "invaract-capabilities-pythonio.yaml", "doc": "docs/PYTHONIO_ADAPTER.md", "docStandard": true, "status": "in-progress"},
-    {"name": "plugin", "role": "harness", "published": false, "mutation": false},
-    {"name": "runner", "role": "harness", "published": false, "mutation": false},
-    {"name": "notification-kafka", "role": "extension", "published": false, "mutation": false, "built": false},
+    {"name": "plugin", "sastBytecode": false, "role": "harness", "published": false, "mutation": false},
+    {"name": "runner", "sastBytecode": false, "role": "harness", "published": false, "mutation": false},
+    {"name": "notification-kafka", "sastBytecode": false, "role": "extension", "published": false, "mutation": false, "built": false},
     {"name": "registry-client", "role": "extension", "published": false, "mutation": false, "built": false},
-    {"name": "lineage-crosscheck", "role": "crosscheck", "published": false, "mutation": false, "built": false}
+    {"name": "lineage-crosscheck", "sastBytecode": false, "role": "crosscheck", "published": false, "mutation": false, "built": false}
   ]
 }

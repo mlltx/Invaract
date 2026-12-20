@@ -1,0 +1,22 @@
+#!/bin/bash
+# Static analysis of this repository's own code: Semgrep on the main Scala sources (GitLab's rules and this repository's),
+# SpotBugs with Find Security Bugs on each module's compiled classes. Writes target/sast/report.md (findings by severity, each
+# with the code, what it means and how to fix it), report.json and comment.md, prints a summary, and checks the result
+# against .github/sast/baseline.txt. Exit status: 0 passed, 1 a new finding at High or above, or a coverage problem, 2 could
+# not run.
+#
+#   ./dev/sast-scan                  scan with the pinned tools (.github/sast/tools.json)
+#   ./dev/sast-scan --latest         scan with the newest of each (what the daily run does)
+#   ./dev/sast-scan --test-rules     test this repository's Semgrep rules (.github/sast/semgrep/invaract.scala) and stop
+#   ./dev/sast-scan --update-baseline   rewrite the baseline from this scan, keeping every disposition
+#   ./dev/sast-scan --no-build       the modules' classes are already compiled
+#   ./dev/sast-scan --module ir      only this module's bytecode (repeatable); the source scan always covers everything
+#
+# Needs Java (the JDK, for the canary), sbt and Python 3 with venv; the tools are installed under ~/.cache/invaract/sast on
+# the first run. docs/SAST_SCAN.md.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+for tool in python3 java javac sbt git; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "sast-scan: $tool isn't installed, or isn't on the PATH." >&2; exit 2; }
+done
+exec python3 "$ROOT/.github/scripts/sast_tools.py" "$@"
