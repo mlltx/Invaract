@@ -89,7 +89,7 @@ jobs:
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.
       - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
           cache: false
