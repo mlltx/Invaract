@@ -56,6 +56,8 @@ class Generated(unittest.TestCase):
             "project/build.properties",
             # CI's sbom job runs `sbt makeBom` in every module
             "project/sbom.sbt",
+            # the FOSS scan holds every module to a baseline
+            "foss-baseline.txt",
         ]:
             self.assertIn(expected, files)
 
@@ -155,6 +157,8 @@ class Registration(unittest.TestCase):
         self.assertEqual(entry["role"], "adapter")
         self.assertTrue(entry["published"] and entry["mutation"])
         self.assertEqual(entry["capabilities"], "invaract-capabilities-demo.yaml")
+        # what the FOSS scan calls the libraries the engine provides
+        self.assertEqual(entry["engine"], "Demo")
 
     def test_registration_records_the_write_up_and_renders_it_in_the_contributor_docs(self):
         with open(os.path.join(self.root, "contributor-docs", "scripts", "sync-docs.mjs")) as f:

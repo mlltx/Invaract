@@ -58,6 +58,10 @@ DUMP_TASK = "fossDumpDependencies"
 # updateFull - the update report with each module's callers, which plain `update` leaves empty under Coursier - as
 # tab-separated lines: configuration, organization, name, revision, evicted, artifacts (classifier=path|...), callers
 # (organization:name:revision,...). It is defined on the command line so that no module's build has to carry it.
+# jars a build lists by path (sbt's unmanagedJars): the dump gives them this group. One inside the repository is another
+# module's output, scanned as that module; one outside it cannot be scanned, and fails the scan.
+UNMANAGED_GROUP = "unmanaged"
+
 DUMP_SETTING = (
     'set TaskKey[Unit]("' + DUMP_TASK + '") := { '
     'val out = target.value / "' + DUMP_FILE + '"; '
@@ -66,7 +70,10 @@ DUMP_SETTING = (
     'm.artifacts.map(a => a._1.classifier.getOrElse("") + "=" + a._2.getPath).mkString("|"), '
     'm.callers.map(x => x.caller.organization + ":" + x.caller.name + ":" + x.caller.revision).mkString(",")'
     ').mkString("\\t"); '
-    "IO.writeLines(out, lines.toSeq) }"
+    # jars a build lists by path (unmanagedJars): not resolved from a repository, so they carry no coordinates
+    'val own = for { a <- (Compile / unmanagedJars).value } yield Seq("compile", "' + UNMANAGED_GROUP + '", '
+    'a.data.getName, "0", "false", "=" + a.data.getPath, "").mkString("\\t"); '
+    "IO.writeLines(out, (lines ++ own).toSeq) }"
 )
 
 # The project's own modules: scanned as source elsewhere (they are this repository), not as open-source components.
@@ -75,6 +82,7 @@ OWN_CLASS_PREFIX = "com/invaract/"
 
 SHIPPED, PROVIDED, TEST, BUILD = "shipped", "provided", "test", "build"
 REACHES = [SHIPPED, PROVIDED, TEST, BUILD]
+ENGINE = "Spark"  # what `provided` components come from; modules.json's "engine" for the module being scanned
 REACH_LABEL = {
     SHIPPED: "Shipped",
     PROVIDED: "Provided by Spark",
@@ -87,6 +95,24 @@ REACH_MEANING = {
     TEST: "test classpath only: CI and developers' machines, never users",
     BUILD: "build tooling (sbt plugins, the compiler): CI and developers' machines, never users",
 }
+
+
+def set_engine(name: str) -> None:
+    """Words the `provided` reach with the engine whose libraries those are (Spark, Beam, ...)."""
+    global ENGINE
+    ENGINE = name
+    REACH_LABEL[PROVIDED] = f"Provided by {name}"
+    REACH_MEANING[PROVIDED] = (f"on the compile classpath as `provided`: users run whatever their own {name} "
+                               f"installation ships")
+    REACH_SHORT[PROVIDED] = f"from {name}"
+
+
+def module_engine(root: Path, module: str) -> str:
+    """The engine a module's `provided` libraries come from: its "engine" in modules.json, Spark when it names none."""
+    for m in json.loads((root / "modules.json").read_text())["modules"]:
+        if m["name"] == module:
+            return m.get("engine", "Spark")
+    raise ScanError(f"{module} is not in modules.json")
 
 
 def run_sbt_dump(module_dir: Path, sbt: str = "sbt") -> tuple[Path, Path]:
@@ -115,6 +141,7 @@ class Component:
     jars: list = field(default_factory=list)  # paths of the jar files sbt resolved (classifiers included)
     callers_by_config: dict = field(default_factory=dict)  # config -> set of "group:artifact"
     meta: bool = False  # from the plugin build (project/)
+    bundled: bool = False  # `provided`, but copied into the module's assembled jar, so every user of that jar gets it
 
     @property
     def name(self) -> str:
@@ -130,7 +157,8 @@ class Component:
 
     @property
     def reach(self) -> str:
-        return reach_of(self.configs, self.meta)
+        base = reach_of(self.configs, self.meta)
+        return SHIPPED if self.bundled and base == PROVIDED else base
 
     def callers(self, configs: Optional[Iterable[str]] = None) -> set:
         keys = self.callers_by_config.keys() if configs is None else configs
@@ -198,7 +226,26 @@ def merge_components(main: dict, meta: dict) -> dict:
 
 
 def open_source(comps: dict) -> list:
-    return sorted((c for c in comps.values() if c.group != OWN_GROUP), key=lambda c: c.coord)
+    return sorted((c for c in comps.values() if c.group not in (OWN_GROUP, UNMANAGED_GROUP)), key=lambda c: c.coord)
+
+
+def unmanaged_jars(comps: dict, root: Path, module_dir: Path) -> tuple:
+    """The jars the build lists by path (relative to the module's directory, as sbt reports them): (those inside the
+    repository, which are another module's output, and the problems for those outside it, which no scan reaches).
+    Each one's path is made absolute."""
+    inside, problems = [], []
+    for c in comps.values():
+        if c.group != UNMANAGED_GROUP or c.meta:
+            continue
+        c.jars = [str((module_dir / j).resolve()) for j in c.jars]
+        for j in c.jars:
+            try:
+                Path(j).relative_to(root)
+                inside.append(c)
+            except ValueError:
+                problems.append(f"{c.artifact} is a jar listed by path from outside the repository ({j}), so its "
+                                f"libraries cannot be scanned")
+    return inside, problems
 
 
 def path_to(comp: Component, comps: dict) -> list:
@@ -519,7 +566,7 @@ def advise(f: Finding, decls: list, module: str, top: Optional[Declaration] = No
         how = (f"`{f.package}` is bundled (shaded) inside `{f.container}`, so no version override can replace it: "
                f"upgrade `{container}`{via} to a release that bundles `{f.package}` {target or 'with a fix'}{also}")
         if f.reach == PROVIDED:
-            how += ", which here means a Spark release that ships one"
+            how += f", which here means a {ENGINE} release that ships one"
         return how + ". Until then, record it in the baseline with why it is acceptable."
     if not fix:
         if f.fixes:
@@ -533,9 +580,9 @@ def advise(f: Finding, decls: list, module: str, top: Optional[Declaration] = No
     direct = next((d for d in decls if d.kind in ("libraryDependencies", "addSbtPlugin")), None)
     line = f'`"{group}" % "{artifact}" % "{fix}"`'
     if f.reach == PROVIDED:
-        note = (" It comes with Spark (`provided`), so users get whatever their Spark installation ships: this only "
-                "changes what the tests run against. The real fix is a Spark release with the fixed version, "
-                "and raising the supported Spark version to it.")
+        note = (f" It comes with {ENGINE} (`provided`), so users get whatever their {ENGINE} installation ships: this "
+                f"only changes what the tests run against. The real fix is a {ENGINE} release with the fixed version, "
+                f"and raising the supported {ENGINE} version to it.")
     else:
         note = ""
     if override:
@@ -701,6 +748,30 @@ def dependency_files_changed(root: Path, base: str, modules: list, module: str) 
     return [l for l in r.stdout.splitlines() if l.strip() and not l.strip().startswith(f"{module}/project/target")]
 
 
+# What changes how every module is scanned: the scan's own files and the shared steps it runs
+TOOLING_PATHS = ["dev/foss-scan", ".github/scripts/foss_scan.py", ".github/workflows/foss-scan.yml", ".github/actions"]
+
+
+def plan_modules(root: Path, base: Optional[str] = None) -> list:
+    """The modules to scan, in modules.json's order. With a base commit (a pull request's, or a push's previous head),
+    only those whose resolved dependencies can have changed since it (dependency_files_changed), or all of them when the
+    scan itself changed; without one (the daily run, a manual run), all of them. When the base cannot be diffed (a
+    branch's first push has none), all of them: a scan too many is cheaper than one missed."""
+    names = [m["name"] for m in json.loads((root / "modules.json").read_text())["modules"]]
+    if not base or set(base) == {"0"}:
+        return names
+    try:
+        r = subprocess.run(["git", "diff", "--name-only", base, "HEAD", "--", *TOOLING_PATHS], cwd=root,
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            return names
+        if r.stdout.strip():
+            return names
+        return [m for m in names if dependency_files_changed(root, base, modules_built_from(root, m), m)]
+    except ScanError:
+        return names
+
+
 @dataclass
 class Verdict:
     passed: bool
@@ -774,6 +845,24 @@ def jar_classes(path: str) -> set:
             return {n for n in z.namelist() if n.endswith(".class")}
     except (zipfile.BadZipFile, OSError):
         return set()
+
+
+def mark_bundled(comps: dict, shipped_jar: Path) -> list:
+    """Marks each `provided` component whose classes are mostly in the assembled jar as bundled (so it ships), and returns
+    them. A jar like beam-adapter's checker carries the libraries the library jar leaves to the job's own engine; the
+    users of that jar get them, so they are held to the same bar. Most, not any: a class two libraries share is no proof."""
+    classes = jar_classes(str(shipped_jar))
+    found = []
+    for c in comps.values():
+        if c.meta or reach_of(c.configs, c.meta) != PROVIDED:
+            continue
+        own = set()
+        for j in c.jars:
+            own |= {n for n in jar_classes(j) if not n.startswith(OWN_CLASS_PREFIX)}
+        if own and len(own & classes) * 2 > len(own):
+            c.bundled = True
+            found.append(c)
+    return found
 
 
 def check_shipped_jar(shipped_jar: Path, shipped: list) -> tuple:
@@ -1036,7 +1125,7 @@ def action_details(a: "Action") -> list:
         lines += [f"- {short_name(k)} {k.split('@')[1]} → {a.need_text(k)}" for k in sorted(a.needs)]
         if a.reach == PROVIDED:
             lines.append("")
-            lines.append("It comes with Spark, so the fix is a Spark release that ships fixed copies.")
+            lines.append(f"It comes with {ENGINE}, so the fix is a {ENGINE} release that ships fixed copies.")
     else:
         lines.append(f"**How to fix:** {lead.advice}")
     dispositions = sorted({f.disposition for f in a.findings if f.status == "known" and not f.disposition.startswith("untriaged")})
@@ -1205,8 +1294,11 @@ def scan(args) -> int:
     components = open_source(comps)
     if not components:
         raise ScanError("sbt resolved no open-source components: nothing would be scanned")
+    listed, listed_problems = unmanaged_jars(comps, root, module_dir)
+    set_engine(args.engine or module_engine(root, args.module))
+    bundled_provided = mark_bundled(comps, Path(args.shipped_jar)) if args.shipped_jar else []
 
-    problems = []
+    problems = list(listed_problems)
     # 1. the canary, which also downloads the database
     canary_bom = out_dir / "canary.cdx.json"
     g, a, v, _ = CANARY
@@ -1260,12 +1352,18 @@ def scan(args) -> int:
     # 4. the shipped jar
     shipped_line = None
     if args.shipped_jar:
-        shipped = [c for c in comps.values() if c.reach == SHIPPED]
-        jar_problems, classes = check_shipped_jar(Path(args.shipped_jar), shipped)
+        shipped = [c for c in comps.values() if c.reach == SHIPPED and c.group != UNMANAGED_GROUP]
+        jar_problems, classes = check_shipped_jar(Path(args.shipped_jar), shipped + listed)
         problems += jar_problems
         if not jar_problems:
             shipped_line = (f"Shipped jar `{Path(args.shipped_jar).name}`: all {classes} classes are the project's own or "
                             f"come from a scanned component.")
+            if listed:
+                shipped_line += (f" It includes {plural(len(listed), 'jar', 'jars')} built in this repository "
+                                 f"({', '.join(c.artifact for c in listed)}), scanned as {'its' if len(listed) == 1 else 'their'} own module.")
+            if bundled_provided:
+                shipped_line += (f" It bundles {plural(len(bundled_provided), 'component', 'components')} the library jar "
+                                 f"leaves to the job's own {ENGINE} (`provided`), so those count as shipped.")
 
     # fix advice
     files = build_files(module_dir)
@@ -1339,8 +1437,10 @@ def check_canary_problem(problems: list) -> bool:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("module", help="the sbt module to scan, a directory of the repository (spark-adapter)")
-    p.add_argument("--osv-scanner", required=True, help="the OSV-Scanner binary")
+    p.add_argument("module", nargs="?", help="the sbt module to scan, a directory of the repository (spark-adapter)")
+    p.add_argument("--plan", action="store_true",
+                   help="print the modules to scan, as a JSON list, and stop (with --pr-base: those a change can affect)")
+    p.add_argument("--osv-scanner", help="the OSV-Scanner binary")
     p.add_argument("--scanner-version", default="unknown", help="its version, for the report")
     p.add_argument("--root", default=Path(__file__).resolve().parents[2], help="the repository")
     p.add_argument("--out", help="where the report goes (default <module>/target/foss)")
@@ -1349,11 +1449,17 @@ def main(argv=None) -> int:
     p.add_argument("--sbt", default="sbt")
     p.add_argument("--dump", help="a dependency dump to read instead of running sbt (with --meta-dump)")
     p.add_argument("--meta-dump", help="the plugin build's dependency dump")
+    p.add_argument("--engine", help="what the module's `provided` libraries come from (default: modules.json's, else Spark)")
     p.add_argument("--shipped-jar", help="the module's assembled jar: check every class in it was scanned")
     p.add_argument("--pr-base", help="on a pull request, its base commit: enforce the baseline only if a build file changed")
     p.add_argument("--update-baseline", action="store_true", help="rewrite <module>/foss-baseline.txt from this scan")
     p.add_argument("--run-url", help="(CI) the run's page, which the pull request comment links to for the full report")
     args = p.parse_args(argv)
+    if args.plan:
+        print(json.dumps(plan_modules(Path(args.root).resolve(), args.pr_base)))
+        return 0
+    if not args.module or not args.osv_scanner:
+        p.error("name the module to scan and give --osv-scanner (or ask for the modules with --plan)")
     try:
         return scan(args)
     except ScanError as e:

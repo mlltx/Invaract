@@ -221,6 +221,17 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("emptied after the tests", found[0])
 
+    def test_a_module_without_a_foss_baseline_is_named(self):
+        self.write("a/foss-baseline.txt", "# none\n")
+        found = c.check_foss_baselines(self.root, [{"name": "a"}, {"name": "b"}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("b/foss-baseline.txt: missing"))
+        self.assertIn("./dev/foss-scan b --update-baseline", found[0])
+
+    def test_modules_with_foss_baselines_are_clean(self):
+        self.write("a/foss-baseline.txt", "")
+        self.assertEqual(c.check_foss_baselines(self.root, [{"name": "a"}]), [])
+
     def adapter(self, declaration=True, conformance=True, attested=True):
         if declaration:
             self.write("eng-adapter/src/main/resources/invaract-capabilities-eng.yaml", "adapter: eng\n")

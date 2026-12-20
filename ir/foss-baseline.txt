@@ -1,0 +1,10 @@
+# FOSS scan baseline for ir (dev/foss-scan; docs/CVE_REMEDIATION.md, section 9).
+#
+# Every known finding, one per line: <advisory> <package>@<version> <where> | <disposition>
+#   where:       `resolved` (a dependency sbt resolves) or `in:<group:artifact@version>` (bundled inside that jar)
+#   disposition: `untriaged`, or `accepted: <why the risk is acceptable, and what would end it>`,
+#                or `fixing: <the change under way>`
+#
+# The scan fails on a finding missing here (new) and on an entry it no longer finds (stale: remove it).
+# `dev/foss-scan ir --update-baseline` rewrites this file from a scan, keeping every disposition.
+

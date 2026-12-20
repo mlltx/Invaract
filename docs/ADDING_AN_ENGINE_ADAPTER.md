@@ -286,6 +286,7 @@ Everything `CLAUDE.md` asks of an engine module applies to the new one:
 
 - [ ] The investigation (step 1) is written, with evidence, and its unverified items are settled or listed.
 - [ ] `check_modules.py` is clean.
+- [ ] `./dev/foss-scan <engine>-adapter` passes (the scaffold writes an empty `foss-baseline.txt`; run it with `--update-baseline` once the adapter has dependencies, and give any finding a fix or an `accepted:` reason). Set the module's `engine` in `modules.json` to what its `provided` libraries come from.
 - [ ] `<Engine>ConformanceSpec` has no divergence; every scenario is conforms or skipped with the declaration's reason, none is unavailable on the CI run that counts (`INVARACT_CONFORMANCE_STRICT=true`), and its `conformance-baseline-<engine>.txt` lists every scenario that conforms.
 - [ ] `<Engine>AttestedClaimsSpec` is green; every claimed attested capability names a test.
 - [ ] The declaration is honest: nothing `supported` without a passing scenario or an attestation.

@@ -271,6 +271,17 @@ def check_unregistered(root, modules):
     return found
 
 
+def check_foss_baselines(root, modules):
+    """The FOSS scan (dev/foss-scan, foss-scan.yml) scans every module in modules.json and holds it to a baseline of its
+    known findings; without the file the scan would call every finding new."""
+    return [
+        f"{m['name']}/foss-baseline.txt: missing (the FOSS scan holds every module to one; create it with "
+        f"`./dev/foss-scan {m['name']} --update-baseline`)"
+        for m in modules
+        if not os.path.exists(os.path.join(root, m["name"], "foss-baseline.txt"))
+    ]
+
+
 def check_forked_tests_use_their_own_tmp(root, modules):
     """A module whose tests run in a forked JVM sends that JVM's temporary files to target/test-tmp (java.io.tmpdir and
     TMPDIR), emptied before and after each run: without it a mutation run, which reruns the suite once per mutant, fills
@@ -319,6 +330,7 @@ def check_all(root):
     found += check_adapter_uses_kit(root, adapters)
     found += check_sibling_pins(root, modules)
     found += check_forked_tests_use_their_own_tmp(root, modules)
+    found += check_foss_baselines(root, modules)
     return found
 
 
