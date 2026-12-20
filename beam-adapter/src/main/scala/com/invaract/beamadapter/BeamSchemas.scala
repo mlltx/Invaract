@@ -10,7 +10,8 @@ import org.apache.beam.sdk.coders.{
 }
 import org.apache.beam.sdk.schemas.Schema.{FieldType, TypeName}
 import org.apache.beam.sdk.schemas.{Schema => BeamSchema}
-import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 
 import scala.collection.JavaConverters._
 import scala.util.Try
@@ -25,6 +26,11 @@ import scala.util.Try
   * YAML), so this adapter does not need Avro on its own classpath: a job that never touches Avro is unaffected.
   */
 private[beamadapter] object BeamSchemas {
+
+  /** A YAML reader that builds only plain maps, lists and scalars, for the JSON documents a Beam transform hands over (an Avro
+    * schema, a BigQuery partitioning spec). SnakeYAML's default constructor can build other classes from a tagged document, so
+    * it is not used to read text a pipeline supplies. A `Yaml` is not thread-safe, so each caller makes its own. */
+  def safeYaml(): Yaml = new Yaml(new SafeConstructor(new LoaderOptions()))
 
   /** The columns of `collection`, or `None` when it exposes none (a collection of plain Java objects). */
   def of(collection: BeamCollection): Option[LogicalSchema] =
@@ -113,7 +119,7 @@ private[beamadapter] object BeamSchemas {
   /** The columns of an Avro record schema given as JSON, or `None` when it is not a record. */
   def fromAvroJson(json: String): Option[LogicalSchema] =
     // anything that is not a well-formed record (not JSON, no `fields`) is "no columns", never an exception into the job's launch
-    Try(new Yaml().load[AnyRef](json) match {
+    Try(safeYaml().load[AnyRef](json) match {
       case record: java.util.Map[_, _] if record.get("type") == "record" => Some(recordSchema(record.asInstanceOf[java.util.Map[String, AnyRef]]))
       case _                                                             => None
     }).toOption.flatten
@@ -175,7 +181,7 @@ private[beamadapter] object BeamSchemas {
     * `BigQueryIO.write().withSchema(...)` publishes), mapped as docs/MULTI_ENGINE_ADAPTERS.md's type table says; `None` when it is not
     * a table schema (a schema the job computes per destination is published as text, not JSON). */
   def fromBigQueryJson(json: String): Option[LogicalSchema] =
-    Try(new Yaml().load[AnyRef](json) match {
+    Try(safeYaml().load[AnyRef](json) match {
       case schema: java.util.Map[_, _] =>
         Option(schema.asInstanceOf[java.util.Map[String, AnyRef]].get("fields")).collect { case fields: java.util.List[_] => bigQueryFields(fields) }
       case _ => None

@@ -91,6 +91,17 @@ class BeamSchemasSpec extends AnyFunSuite {
     assert(avro("").get.fields.isEmpty)
   }
 
+  test("the YAML reader for text a pipeline supplies builds only plain data, and is a new one each time") {
+    val plain = BeamSchemas.safeYaml().load[AnyRef]("""{"a": [1, "x"], "b": {"c": true}}""")
+    assert(plain.isInstanceOf[java.util.Map[_, _]])
+    assert(plain.asInstanceOf[java.util.Map[String, AnyRef]].get("a") == java.util.Arrays.asList(1, "x"))
+    // a document naming a class to build is refused, not built
+    intercept[org.yaml.snakeyaml.error.YAMLException](BeamSchemas.safeYaml().load[AnyRef]("""!!java.net.URL ["http://127.0.0.1:9/"]"""))
+    assert(BeamSchemas.fromAvroJson("""!!java.util.HashMap {type: record, fields: []}""").isEmpty)
+    // a Yaml is not thread-safe: nobody shares one
+    assert(BeamSchemas.safeYaml() ne BeamSchemas.safeYaml())
+  }
+
   // --- Beam rows ---
 
   test("Beam row field types map to the neutral types and carry their nullability") {

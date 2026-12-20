@@ -195,7 +195,7 @@ private[beamadapter] object PythonSteps extends StepCatalogue {
   override def csvOptions(step: BeamStep): Option[Map[String, String]] =
     step.displayNamespaces.get(CsvOptionsKey).filter(n => n == PandasCsvRead || n == PandasCsvWrite)
       .flatMap(_ => step.display.get(CsvOptionsKey))
-      .flatMap(json => scala.util.Try(new org.yaml.snakeyaml.Yaml().load[AnyRef](json)).toOption)
+      .flatMap(json => scala.util.Try(BeamSchemas.safeYaml().load[AnyRef](json)).toOption)
       .collect { case m: java.util.Map[_, _] if m.asScala.forall { case (k, v) => k.isInstanceOf[String] && v.isInstanceOf[String] } =>
         m.asScala.map { case (k, v) => k.toString -> v.toString }.toMap
       }
