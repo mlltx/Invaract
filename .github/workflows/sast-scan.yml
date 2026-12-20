@@ -1,0 +1,113 @@
+name: SAST scan
+
+# Static analysis of this repository's own code (dev/sast-scan, which runs .github/scripts/sast_scan.py): Semgrep with GitLab's
+# Scala rules and this repository's own on the main Scala sources, and SpotBugs with Find Security Bugs on every module's
+# compiled classes. The result is held to .github/sast/baseline.txt: a new finding at High or above, or a coverage problem (a
+# canary not detected, a main file no tool analysed), fails the job. The report (findings by severity, each with the code, what it
+# means and how to fix it) is the job's summary on the run page, its log, and the `sast-report` artifact. On a pull request it is
+# also one comment, laid out to read on a phone and linking to the run for the whole report, updated in place on every run.
+# docs/SAST_SCAN.md.
+#
+# Called by test.yml on pushes and pull requests, so the `summary` gate waits for it, with the tools pinned in
+# .github/sast/tools.json so that a new tool or rule release cannot fail an unrelated pull request. The daily run on main scans
+# with the newest release of each instead (--latest), so a new rule or detector shows up as a failure there, and the report says
+# how far the pins are behind.
+on:
+  workflow_call:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      latest:
+        description: Scan with the newest release of each tool, not the pinned ones
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sast-scan:
+    name: SAST scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # the comment on the pull request (test.yml's sast-scan job grants it too: a called workflow gets no more)
+      pull-requests: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # JDK 21 (javac builds the bytecode canary), sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits
+      - name: Set up JDK 21 and sbt
+        uses: ./.github/actions/setup-jdk-sbt
+
+      # the modules resolve the engine modules by their published coordinates when they compile
+      - name: Publish the engine modules locally
+        uses: ./.github/actions/publish-engine-modules
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      # Semgrep's virtualenv, GitLab's rules and SpotBugs' classpath, each keyed by the pinned versions
+      - name: Cache the SAST tools
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/invaract/sast
+          key: sast-tools-${{ runner.os }}-${{ hashFiles('.github/sast/tools.json') }}
+
+      # this repository's Semgrep rules are code: each has a test (.github/sast/semgrep/invaract.scala)
+      - name: Test the Semgrep rules
+        shell: bash
+        run: ./dev/sast-scan --test-rules
+
+      - name: Scan
+        shell: bash
+        run: |
+          args=(--run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.latest }}" = "true" ]; then
+            args+=(--latest)
+          fi
+          ./dev/sast-scan "${args[@]}"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sast-report
+          path: |
+            target/sast/report.md
+            target/sast/report.json
+            target/sast/spotbugs-*.sarif
+          if-no-files-found: ignore
+
+      # One comment, found by the marker sast_scan.py writes on its first line and updated in place, so the pull request carries
+      # the latest result and no pile of old ones. It runs when the scan failed too, or could not run at all. Not on a fork's pull
+      # request, whose token cannot write; never fails the job.
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker="<!-- invaract-sast-scan -->"
+          body="target/sast/comment.md"
+          if [ ! -f "$body" ]; then
+            body="$RUNNER_TEMP/sast-comment.md"
+            printf '%s\n## ❌ SAST scan\n\nThe scan could not run. **[The run](%s)** says why.\n' "$marker" "$RUN_URL" > "$body"
+          fi
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+                  --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+            echo "Updated the pull request's SAST scan comment."
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
+            echo "Commented on the pull request."
+          fi

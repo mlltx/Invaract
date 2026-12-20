@@ -285,6 +285,13 @@ const PAGES = [
     label: 'CVE Remediation',
     order: 5,
   },
+  {
+    src: 'docs/SAST_SCAN.md',
+    slug: 'process/sast-scan',
+    section: 'Process',
+    label: 'SAST Scan',
+    order: 6,
+  },
 ];
 
 // Every relative-link target across these files that resolves to one of the

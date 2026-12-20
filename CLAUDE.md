@@ -716,7 +716,8 @@ would be.
 │   ├── regression                # Docker-based pass/fail enforcement proof
 │   ├── report                   # Launch web UI
 │   ├── fingerprint-diff         # What changed between two runs, from their events (plain Java)
-│   └── foss-scan                # Known vulnerabilities in a module's open-source components, against its baseline
+│   ├── foss-scan                # Known vulnerabilities in a module's open-source components, against its baseline
+│   └── sast-scan                # Security flaws in the repository's own Scala code (Semgrep + SpotBugs), against its baseline
 │
 ├── docs/                         # Module-level design docs (developer-facing)
 │   ├── CONTRACT_MODEL.md
@@ -1082,6 +1083,11 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   (a `plan` job picks the ones a change can affect; `check_modules.py` fails a module with no baseline); the report (by severity, with how to
   fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9
+- **`sast-scan`** (`.github/workflows/sast-scan.yml`, also daily on `main` with the newest tools): `./dev/sast-scan` scans the main
+  Scala sources with Semgrep (GitLab's rules and `.github/sast/semgrep/invaract.yml`) and every module's compiled classes with
+  SpotBugs and Find Security Bugs, holds the result to `.github/sast/baseline.txt`, and fails on a new finding at High or above or
+  on a coverage problem (a canary not detected, a main Scala file no tool analysed); the report is the job's summary and, on a pull
+  request, one comment laid out for a phone. docs/SAST_SCAN.md
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six
   modules with a throwaway key; see docs/RELEASING.md
 - **`release-python.yml`** (separate workflow): builds the `invaract` wheels (one per platform carrying its native

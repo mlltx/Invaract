@@ -1,0 +1,144 @@
+# Rules for this repository, on top of GitLab's generic ones (the Scala rules there are written for web applications,
+# and this is a library that runs inside Spark and Beam jobs). Each is something the code relies on today, or a mistake
+# that would be easy to make in it. Each has a test in invaract.scala (`semgrep --test`, run by dev/sast-scan --test-rules).
+# Rule ids contain no dots: the report and the baseline use the part after the last one.
+rules:
+  - id: invaract-snakeyaml-unsafe-constructor
+    languages: [scala]
+    severity: WARNING
+    message: >-
+      This parses a document with SnakeYAML's default constructor. Before SnakeYAML 2.0 that builds any class the
+      document names, which runs code (CWE-502); 2.x refuses such tags unless `LoaderOptions` allows them, which is the
+      only thing between this call and that. Every other parse in this repository passes `new SafeConstructor(new
+      LoaderOptions)`: do the same, so a downgrade or a changed option cannot reopen it. (Writing with `dump` is fine.)
+    metadata:
+      category: security
+      cwe: "CWE-502"
+      security-severity: Medium
+      shortDescription: "Deserialization of untrusted data: SnakeYAML parse without SafeConstructor"
+      references:
+        - https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    patterns:
+      - pattern-either:
+          - pattern: new Yaml(...).$LOAD(...)
+          - pattern: |
+              val $Y = new Yaml(...)
+              ...
+              $Y.$LOAD(...)
+      - metavariable-regex:
+          metavariable: $LOAD
+          regex: ^(load|loadAs|loadAll|loadFromReader)$
+      # a parse through SafeConstructor is the convention (written as one expression or kept in a val)
+      - pattern-not-regex: new\s+Yaml\(\s*new\s+SafeConstructor
+
+  - id: invaract-java-deserialization
+    languages: [scala]
+    severity: ERROR
+    message: >-
+      `ObjectInputStream` deserializes whatever class the stream names, so reading one from outside the process can run
+      code (CWE-502). Nothing here uses Java serialization today; use a data format (JSON, YAML with SafeConstructor).
+    metadata:
+      category: security
+      cwe: "CWE-502"
+      security-severity: High
+      shortDescription: "Deserialization of untrusted data: ObjectInputStream"
+    pattern-either:
+      - pattern: new ObjectInputStream(...)
+      - pattern: new java.io.ObjectInputStream(...)
+
+  - id: invaract-sql-string-interpolation
+    languages: [scala]
+    severity: ERROR
+    message: >-
+      A SQL statement or expression built by string interpolation puts whatever the interpolated value holds into the
+      query (CWE-89). Pass values through the DataFrame API (`col`, `lit`, `Column` operators) or quote identifiers
+      explicitly.
+    metadata:
+      category: security
+      cwe: "CWE-89"
+      security-severity: High
+      shortDescription: "SQL injection: statement built by string interpolation"
+    pattern-either:
+      - pattern: $SPARK.sql(s"...")
+      - pattern: $SPARK.sql(f"...")
+      - pattern: $DF.selectExpr(s"...")
+      - pattern: $DF.filter(s"...")
+      - pattern: $DF.where(s"...")
+      - pattern: org.apache.spark.sql.functions.expr(s"...")
+      - pattern: functions.expr(s"...")
+
+  - id: invaract-tls-verification-disabled
+    languages: [scala]
+    severity: ERROR
+    message: >-
+      A trust manager or hostname verifier that accepts everything turns TLS into plain text for anyone on the path
+      (CWE-295). Use the JVM's default trust store, or add the one certificate that is expected.
+    metadata:
+      category: security
+      cwe: "CWE-295"
+      security-severity: High
+      shortDescription: "Improper certificate validation"
+    pattern-either:
+      - pattern-regex: new\s+(X509TrustManager|HostnameVerifier)\s*(\(\s*\))?\s*\{
+      - pattern: class $C extends X509TrustManager { ... }
+      - pattern: object $O extends X509TrustManager { ... }
+      - pattern: HttpsURLConnection.setDefaultHostnameVerifier(...)
+      - pattern: $CONN.setHostnameVerifier(...)
+
+  - id: invaract-xml-parser-factory
+    languages: [scala]
+    severity: WARNING
+    message: >-
+      An XML parser built from a factory resolves external entities and DTDs unless told not to (CWE-611). Set
+      `XMLConstants.FEATURE_SECURE_PROCESSING` and disable DOCTYPE declarations on the factory before using it, then
+      baseline this finding with that as the reason.
+    metadata:
+      category: security
+      cwe: "CWE-611"
+      security-severity: Medium
+      shortDescription: "XML external entity expansion: parser factory"
+    pattern-either:
+      - pattern: DocumentBuilderFactory.newInstance(...)
+      - pattern: SAXParserFactory.newInstance(...)
+      - pattern: XMLInputFactory.newInstance(...)
+      - pattern: XMLInputFactory.newFactory(...)
+      - pattern: TransformerFactory.newInstance(...)
+
+  - id: invaract-process-execution
+    languages: [scala]
+    severity: WARNING
+    message: >-
+      A process started from a string that is built at run time runs whatever that string holds (CWE-78). Give the
+      program and each argument separately, never through a shell, and take the program from a fixed list or a path
+      that is checked.
+    metadata:
+      category: security
+      cwe: "CWE-78"
+      security-severity: Medium
+      shortDescription: "OS command injection: process started from a computed command"
+    pattern-either:
+      - pattern: new ProcessBuilder(...)
+      - pattern: Runtime.getRuntime.exec(...)
+      - pattern: Runtime.getRuntime().exec(...)
+      - pattern: scala.sys.process.Process(...)
+
+  - id: invaract-dynamic-class-loading
+    languages: [scala]
+    severity: WARNING
+    message: >-
+      Loading a class by a name that is not written in the code runs whatever class that name resolves to (CWE-470).
+      Fine when the name comes from the job's own trusted configuration, and then the reason belongs in the baseline;
+      not fine when anything from outside the job can reach it.
+    metadata:
+      category: security
+      cwe: "CWE-470"
+      security-severity: Medium
+      shortDescription: "Unsafe reflection: class loaded by a computed name"
+    patterns:
+      - pattern-either:
+          - pattern: Class.forName($NAME)
+          - pattern: Class.forName($NAME, ...)
+          - pattern: $LOADER.loadClass($NAME)
+      - pattern-not: Class.forName("...")
+      - pattern-not: Class.forName("...", ...)
+      - pattern-not: $LOADER.loadClass("...")

@@ -1,0 +1,120 @@
+# The SAST scan: security flaws in this repository's own code
+
+`./dev/sast-scan` looks for the kind of flaw a scanner can see in the code written here: path traversal, unsafe
+deserialization, weak cryptography, command and SQL injection, XML entity expansion, disabled TLS verification. It is the
+counterpart of the FOSS scan (docs/CVE_REMEDIATION.md, section 9), which asks the same of the open-source components the
+build uses. CI runs it (`.github/workflows/sast-scan.yml`, called by `test.yml`, so the `summary` gate waits for it) on every
+pull request and push, and daily on `main`.
+
+## What it scans, and what it does not yet
+
+| Code | Files | Scanned by |
+|---|---:|---|
+| Scala, main sources | 187 | Semgrep (source), SpotBugs with Find Security Bugs (the compiled classes of 9 modules) |
+| Scala, tests | 287 | not scanned: test code |
+| Python, TypeScript and JavaScript, GitHub Actions workflows, shell | 152 | **not yet** (phases 2 and 3, below) |
+
+The report says this itself, from the tracked files, so it cannot drift from the repository. The Scala is the product, and
+GitHub's CodeQL (which scans this repository's Python, TypeScript and workflows) does not support Scala, so before this scan
+none of the 112,000 lines of it had any static analysis.
+
+## The tools, and why these
+
+- **Semgrep** (Community Edition) reads the source. Its rules are GitLab's SAST rules for Scala (MIT-licensed, 87 rule files, mostly
+  written for web applications), plus this repository's own in `.github/sast/semgrep/invaract.yml`. The own rules are what give
+  real coverage of a library that runs inside Spark and Beam jobs: SnakeYAML parsing without `SafeConstructor` (this repository's
+  convention, and it found four parses that do not follow it), Java deserialization, SQL built by string interpolation, disabled
+  TLS verification, XML parser factories, process execution, and class loading by a computed name. Each has a test in
+  `invaract.scala`; `./dev/sast-scan --test-rules` runs them, and CI does before scanning.
+- **SpotBugs with Find Security Bugs** reads the compiled classes, which is where taint tracking across method calls lives. It
+  reports a great deal that is not security (Scala's generated code trips naming and serialization patterns), so only the
+  rules tagged as security are kept, and the report says how many others it left out. Find Security Bugs has had no release
+  since April 2025; if a successor appears it replaces it in `.github/sast/tools.json`.
+
+CodeQL does not read Scala, so it cannot replace either. It stays for what it does support (phase 2).
+
+## Reading the report
+
+On a pull request the scan is one comment, laid out to read on a phone and updated in place. **New** findings come first, the
+ones that fail the scan opened. **Known findings** are one collapsed entry per kind of flaw: tap it to see what it means, how to
+fix it (once, not 19 times), and every place it is, each a link that opens the code. The whole report, with the code around every
+finding, is the job's summary and the `sast-report` artifact (`report.md`, `report.json`).
+
+**Severity.** Semgrep rules carry their own (GitLab's `security-severity`, this repository's rules likewise). SpotBugs'
+own level says how sure the tool is of the pattern, not how bad the flaw is (a harmless synchronization pattern is an "error"),
+so a SpotBugs finding's severity is chosen by its kind in `sast_scan.py`: the injection and deserialization classes are High, a
+few patterns Scala code produces everywhere (`IMPROPER_UNICODE`, `CRLF_INJECTION_LOGS`, `USO_UNSAFE_METHOD_SYNCHRONIZATION`) are
+Low, the rest Medium or Low by the tool's level.
+
+## The baseline, and what fails
+
+`.github/sast/baseline.txt` lists every known finding, one per line, with a disposition: `untriaged`, `accepted: <why the risk
+is acceptable, and what would end it>`, `false-positive: <why the tool is wrong here>`, or `fixing: <the change under way>`.
+
+A finding is keyed by tool, rule, file and a hash of the flagged code, never its line number, so moving code does not make a
+finding new and changing the flagged line does: a changed vulnerable line gets looked at again.
+
+The scan **fails** on a new finding at or above the gate (**High**, `--fail-on`), and on a coverage problem. Lower new findings
+are listed and do not fail. A baseline entry nothing matches any more (the code was fixed or changed) is reported, not failed:
+`./dev/sast-scan --update-baseline` removes it. The gate starts at High; lowering it to Medium is `--fail-on Medium` in
+`dev/sast-scan`'s callers once the Medium findings have been triaged.
+
+Working through it: take a finding, fix it or decide it is acceptable, then `--update-baseline` and replace `untriaged` on its
+line with the reason. Commit both.
+
+## Why a clean result can be trusted
+
+A scan that has silently stopped detecting anything looks exactly like a clean one, so the result is only accepted when:
+
+- **Canaries.** Each tool must detect a known-bad file (`.github/sast/canaries`): Semgrep a weak digest and a Java
+  deserialization, SpotBugs a path traversal in a class the scan compiles itself. A missing detection is a coverage problem.
+- **Every main Scala file was read.** Semgrep's list of files it analysed is compared with the tracked main sources. One it could not
+  parse fails the scan unless it is in `.github/sast/coverage-exceptions.txt` with a reason, and an exception for a file that now
+  parses fails too, so the list cannot go stale. Today there is one: `PortableCheck.scala` names a value `given`, which Semgrep's
+  Scala grammar reads as the Scala 3 keyword (its classes are still analysed by SpotBugs).
+- **Every module's classes were analysed.** A module with none compiled is a problem. `modules.json`'s `"sastBytecode": false`
+  leaves out the four modules that are example, test-only or need another module's jar (`plugin`, `runner`,
+  `notification-kafka`, `lineage-crosscheck`); their source is still scanned.
+
+## Staying up to date
+
+Pull requests scan with the tools pinned in `.github/sast/tools.json` (Semgrep, the GitLab rules' commit, SpotBugs, Find Security
+Bugs), so a new release cannot fail an unrelated pull request. The daily run on `main` uses the newest of each
+(`./dev/sast-scan --latest`) and fails on a new finding like any other run, so a new rule or detector surfaces without anyone
+pushing; its report says how far the pins are behind. When the daily run is clean on newer tools, bump the pins. Every report
+states the versions it ran with.
+
+## Running it
+
+```bash
+./dev/sast-scan                      # report + gate; exit 0 passed, 1 failed, 2 could not run
+./dev/sast-scan --update-baseline    # rewrite the baseline from this scan, keeping dispositions
+./dev/sast-scan --no-build           # the modules are already compiled
+./dev/sast-scan --module ir          # only this module's bytecode (the source scan always covers all of it)
+./dev/sast-scan --latest             # the newest tools, as the daily run does
+./dev/sast-scan --test-rules         # test this repository's Semgrep rules and stop
+```
+
+It needs Java (the JDK), sbt, Git and Python 3 with `venv`. The tools install under `~/.cache/invaract/sast` on the first run
+(Semgrep from PyPI, GitLab's rules from a fetch of the pinned commit, SpotBugs through sbt); a full scan is about three minutes
+once they are there. The output is `target/sast/report.md`, `report.json` and `comment.md`.
+
+## Adding a rule
+
+Write it in `.github/sast/semgrep/invaract.yml` with an id that has no dots (the report uses what follows the last one), a
+`security-severity` (Critical, High, Medium or Low) and a CWE in its `metadata`, and a test in `invaract.scala` (`// ruleid:` on
+the line before code it must report, `// ok:` before code it must not). `./dev/sast-scan --test-rules` runs the tests. A rule that
+reports on code already here adds its findings to the baseline in the same change (`--update-baseline`), each with a reason.
+
+## What comes next
+
+1. **Phase 2: workflows, and CodeQL for what it supports.** zizmor on `.github/workflows` and `.github/actions` (a first run found
+   256 findings, among them 124 actions pinned to a tag instead of a commit, four writes to `GITHUB_ENV` and 16 template
+   injections, four of them errors); and CodeQL moved from GitHub's default setup (whose alerts live only in the Security tab,
+   out of reach of anything that reads this report) to a workflow whose output feeds this same report and is still uploaded to the
+   Security tab.
+2. **Phase 3: Python and TypeScript.** Bandit and Semgrep on the Python (a first run: 44 Bandit findings, mostly Low), CodeQL on the TypeScript, ShellCheck and
+   hadolint on the shell and the Dockerfile.
+
+Each is another reader of SARIF or JSON into the same findings, baseline and report; the gate, the canary and the coverage
+table apply to it unchanged.

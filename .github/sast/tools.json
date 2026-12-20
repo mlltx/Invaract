@@ -1,0 +1,10 @@
+{
+  "_comment": "The SAST tools a pull request is scanned with, pinned so that a new tool or rule release cannot fail an unrelated pull request. The daily run on main (sast-scan.yml) uses the newest of each instead (dev/sast-scan --latest) and says in its report how far these pins are behind; bump them here when that run shows a newer release scans clean. docs/SAST_SCAN.md.",
+  "semgrep": "1.190.0",
+  "gitlabSastRules": {
+    "url": "https://gitlab.com/gitlab-org/security-products/sast-rules.git",
+    "commit": "33f1b38cd66c74655cf5b12fc0e3dec303804fb9"
+  },
+  "spotbugs": "4.10.5",
+  "findsecbugs": "1.14.0"
+}
