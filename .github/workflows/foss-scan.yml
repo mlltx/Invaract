@@ -34,8 +34,9 @@ jobs:
       modules: ${{ steps.plan.outputs.modules }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           # the base commit, to see which build files changed
           fetch-depth: 0
 
@@ -71,29 +72,30 @@ jobs:
         module: ${{ fromJSON(needs.plan.outputs.modules) }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           # the pull request's base commit, to tell whether the pull request changed a build file
           fetch-depth: 0
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # the module resolves the engine modules by their published coordinates
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.27'
           cache: false
 
       - name: Cache OSV-Scanner
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/invaract/osv-scanner
           key: osv-scanner-${{ runner.os }}-${{ hashFiles('dev/foss-scan') }}
@@ -103,8 +105,10 @@ jobs:
       # lists by path (unmanagedJars) - the same steps that module's own CI job takes.
       - name: Build what ${{ matrix.module }} is built from
         shell: bash
+        env:
+          MODULE: ${{ matrix.module }}
         run: |
-          case "${{ matrix.module }}" in
+          case "$MODULE" in
             runner) (cd plugin && sbt assembly); (cd spark-adapter && sbt publishLocal assembly) ;;
             notification-kafka) (cd spark-adapter && sbt assembly) ;;
             lineage-crosscheck) (cd spark-adapter && sbt publishLocal) ;;
@@ -115,13 +119,15 @@ jobs:
       - name: Assemble ${{ matrix.module }}'s jar
         id: assemble
         shell: bash
+        env:
+          MODULE: ${{ matrix.module }}
         run: |
-          if [ ! -f "${{ matrix.module }}/project/assembly.sbt" ]; then
-            echo "${{ matrix.module }} has no assembly: no jar to check."
+          if [ ! -f "$MODULE/project/assembly.sbt" ]; then
+            echo "$MODULE has no assembly: no jar to check."
             echo "jar=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          cd ${{ matrix.module }}
+          cd "$MODULE"
           sbt -batch assembly
           # sbt can follow the printed path with terminal codes (on GitHub's runners, a trailing ESC[0J): strip them and
           # take the last line that is an absolute .jar path
@@ -132,19 +138,25 @@ jobs:
 
       - name: Scan ${{ matrix.module }}
         shell: bash
+        env:
+          MODULE: ${{ matrix.module }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SHIPPED_JAR: ${{ steps.assemble.outputs.jar }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          args=(--run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
-          if [ -n "${{ steps.assemble.outputs.jar }}" ]; then
-            args+=(--shipped-jar "${{ steps.assemble.outputs.jar }}")
+          args=(--run-url "$RUN_URL")
+          if [ -n "$SHIPPED_JAR" ]; then
+            args+=(--shipped-jar "$SHIPPED_JAR")
           fi
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            args+=(--pr-base "${{ github.event.pull_request.base.sha }}")
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            args+=(--pr-base "$PR_BASE")
           fi
-          ./dev/foss-scan ${{ matrix.module }} "${args[@]}"
+          ./dev/foss-scan "$MODULE" "${args[@]}"
 
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: foss-report-${{ matrix.module }}
           path: |

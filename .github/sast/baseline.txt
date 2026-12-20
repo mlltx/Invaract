@@ -8,395 +8,119 @@
 # (the finding then needs a decision again). The scan fails on a new finding at or above the gate (High); the rest are
 # reported. `dev/sast-scan --update-baseline` rewrites this file from a scan, keeping every disposition.
 
-semgrep/invaract-dynamic-class-loading adapter-testkit/src/main/scala/com/invaract/testkit/AttestedClaims.scala 831440662a | untriaged
-semgrep/invaract-dynamic-class-loading beam-adapter/src/main/scala/com/invaract/beamadapter/InvaractRunner.scala 2ef75794c7 | untriaged
-semgrep/invaract-dynamic-class-loading contract/src/main/scala/com/invaract/contract/ReflectivePluginResolver.scala 13af80bc1f | untriaged
-semgrep/invaract-dynamic-class-loading spark-adapter/src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala eca522ed61 | untriaged
-semgrep/invaract-dynamic-class-loading verification-core/src/main/scala/com/invaract/verification/ContractReference.scala 13af80bc1f | untriaged
-semgrep/invaract-snakeyaml-unsafe-constructor beam-adapter/src/main/scala/com/invaract/beamadapter/BeamIO.scala 7f046255eb | untriaged
-semgrep/invaract-snakeyaml-unsafe-constructor beam-adapter/src/main/scala/com/invaract/beamadapter/BeamIO.scala b92c5fbacc | untriaged
-semgrep/invaract-snakeyaml-unsafe-constructor beam-adapter/src/main/scala/com/invaract/beamadapter/BeamSchemas.scala 0b44181cb3 | untriaged
-semgrep/invaract-snakeyaml-unsafe-constructor beam-adapter/src/main/scala/com/invaract/beamadapter/BeamSchemas.scala 0b44181cb3#2 | untriaged
-semgrep/scala_crypto_rule-WeakMessageDigest verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageMapper.scala 132f045ad9 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala c32aa716b3 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/ContractParser.scala f2ad35ddb5 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/OrgPolicyParser.scala 0863c0a42b | untriaged
-semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/cli/CliSupport.scala 55c6329236 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 65cf99a0e8 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala e4138a4c3b | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/FingerprintDiffCommand.scala e02eddb344 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/location/StaticMapLocationResolver.scala f051e4d2f3 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/notification/NotificationConfig.scala f051e4d2f3 | untriaged
-semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala 0fb5388ec9 | untriaged
-semgrep/scala_strings_rule-ImproperUnicode fingerprint/src/main/scala/com/invaract/fingerprint/LiteralEncoding.scala b9e578efac | untriaged
-spotbugs/CRLF_INJECTION_LOGS beam-adapter/src/main/scala/com/invaract/beamadapter/BeamCheck.scala d3ca459d66 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 25d2c59c04 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala a972ba85dd | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala 91da644613 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala ed0f0d0136 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala 06dbd9fd87 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala 1411b76b21 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala 4b3130b788 | untriaged
-spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala 809b967035 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 2917ae5ee4 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 650cee7494 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 9f4302b1d1 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/Capability.scala 0270a0ebf6 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/Capability.scala d425d869ff | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/DryRunSummary.scala 0c5ef490e5 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/DryRunSummary.scala febcb0c976 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/VerificationPipeline.scala e67370fbe8 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/VerificationPipeline.scala fc9a6a2e08 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 22ae31984c | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 364bc78753 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 3f79bb7b43 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 5b9e6c5788 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 3d982d60f7 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 7326012ad1 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 7d596d4734 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala c4a4214720 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSink.scala 867c1d608b | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSink.scala c826cdc7e4 | untriaged
-spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageTransport.scala 55f5a17df1 | untriaged
-spotbugs/IMPROPER_UNICODE adapter-testkit/src/main/scala/com/invaract/testkit/OpenLineageConformance.scala f9edc4a577 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractParser.scala 476f0feb17 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractParser.scala c5aae10e78 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractValidator.scala ffcd714ae5 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/Locations.scala 807059b19d | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/LogicalType.scala cc52346596 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala 024004b337 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala 57e67bb631 | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala d24916e62e | untriaged
-spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/TypeGuaranteeValidator.scala a3a8878764 | untriaged
-spotbugs/IMPROPER_UNICODE fingerprint/src/main/scala/com/invaract/fingerprint/LiteralEncoding.scala b9e578efac | untriaged
-spotbugs/IMPROPER_UNICODE fingerprint/src/main/scala/com/invaract/fingerprint/ManifestPrinter.scala a3413705cd | untriaged
-spotbugs/IMPROPER_UNICODE ir/src/main/scala/com/invaract/ir/Lineage.scala bae81b4a4f | untriaged
-spotbugs/IMPROPER_UNICODE ir/src/main/scala/com/invaract/ir/NameIndex.scala 6eab45ee67 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 6132b93468 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 8684b52354 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 968982b9fd | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala 6e2fd1a462 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala da336ded4c | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala dd9dcbf8ab | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala 32e2ae62c3 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala dde0d11cd1 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala 2bc3e3ac20 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala 3d35be0078 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala 56f4f16f20 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 3375382aae | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 489cd3c421 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 6ffdf8c3da | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 97e76db395 | untriaged
-spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala dc589f8e47 | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CatalogChecker.scala de62d2b92d | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ConfigSource.scala 32eebe5a08 | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ContractInference.scala 68499a2c9a | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ContractInference.scala de6c2254ce | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CsvOptionsChecker.scala 8764a2f88c | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CsvOptionsChecker.scala 956c2a157a | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/InputChecker.scala 9a9507b647 | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala 4636e51c5d | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala 4636e51c5d#2 | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala f8204c82ff | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageNaming.scala b9bc6f4a3a | untriaged
-spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala be38243b0c | untriaged
-spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/Attached.scala 5a6bd067eb | untriaged
-spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala 75c2df7229 | untriaged
-spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala c32aa716b3 | untriaged
-spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/EngineGuidePage.scala 75c2df7229 | untriaged
-spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/ScenarioCatalogue.scala af395fecf7 | untriaged
-spotbugs/PATH_TRAVERSAL_IN beam-adapter/src/main/scala/com/invaract/beamadapter/PortableCheck.scala 3ce518cc1d | untriaged
-spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/ContractParser.scala f2ad35ddb5 | untriaged
-spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/OrgPolicyParser.scala 0863c0a42b | untriaged
-spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/cli/CliSupport.scala 55c6329236 | untriaged
-spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/cli/MergeDraftsCli.scala 1794a6c931 | untriaged
-spotbugs/PATH_TRAVERSAL_IN spark-adapter/src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala 34a08ec119 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 65cf99a0e8 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala e4138a4c3b | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/FingerprintDiffCommand.scala e02eddb344 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/location/StaticMapLocationResolver.scala f051e4d2f3 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/notification/NotificationConfig.scala f051e4d2f3 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 27c91c35f6 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala 0fb5388ec9 | untriaged
-spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageTransport.scala 076d8210a4 | untriaged
-spotbugs/POTENTIAL_XML_INJECTION contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala cec10cc296 | untriaged
-spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/ContractReference.scala d0217b16a4 | untriaged
-spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/VerificationSetup.scala 294676e0ed | untriaged
-spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala baf9848e69 | untriaged
-spotbugs/UNENCRYPTED_SERVER_SOCKET adapter-testkit/src/main/scala/com/invaract/testkit/OpenLineageConformance.scala ec964b982c | untriaged
-spotbugs/UNSAFE_HASH_EQUALS fingerprint/src/main/scala/com/invaract/fingerprint/FingerprintManifest.scala c1504e482e | untriaged
-spotbugs/URLCONNECTION_SSRF_FD adapter-testkit/src/main/scala/com/invaract/testkit/Attached.scala fb4fb3a25f | untriaged
-spotbugs/USO_UNSAFE_METHOD_SYNCHRONIZATION spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala 0caacedcc5 | untriaged
-spotbugs/USO_UNSAFE_METHOD_SYNCHRONIZATION spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala 9d2b96fd0e | untriaged
-spotbugs/WEAK_MESSAGE_DIGEST_SHA1 verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageMapper.scala 132f045ad9 | untriaged
-zizmor/artipacked .github/workflows/dependency-graph.yml 357a57fe8c | untriaged
-zizmor/artipacked .github/workflows/deploy-contributor-docs.yml b5949de1ae | untriaged
-zizmor/artipacked .github/workflows/deploy-docs.yml b5949de1ae | untriaged
-zizmor/artipacked .github/workflows/foss-scan.yml 05c1e44c72 | untriaged
-zizmor/artipacked .github/workflows/foss-scan.yml d27c355e58 | untriaged
-zizmor/artipacked .github/workflows/preview-contributor-docs.yml d359f73721 | untriaged
-zizmor/artipacked .github/workflows/preview-docs.yml 6a99b92d7d | untriaged
-zizmor/artipacked .github/workflows/publish-spark-jars.yml e839da898e | untriaged
-zizmor/artipacked .github/workflows/release-dry-run.yml 35d5ecb923 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 35d5ecb923 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 35d5ecb923#2 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 35d5ecb923#3 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 35d5ecb923#4 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml 35d5ecb923#5 | untriaged
-zizmor/artipacked .github/workflows/release-python.yml aa64ed5660 | untriaged
-zizmor/artipacked .github/workflows/release.yml 656fca0ded | untriaged
-zizmor/artipacked .github/workflows/rerun-on-runner-loss.yml a79e929fff | untriaged
-zizmor/artipacked .github/workflows/sast-scan.yml 326aa913d2 | untriaged
-zizmor/artipacked .github/workflows/sast-scan.yml 35d5ecb923 | untriaged
-zizmor/artipacked .github/workflows/test.yml 0934729a2c | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#10 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#11 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#12 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#13 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#14 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#15 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#16 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#17 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#18 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#19 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#2 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#20 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#21 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#3 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#4 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#5 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#6 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#7 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#8 | untriaged
-zizmor/artipacked .github/workflows/test.yml 35d5ecb923#9 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#2 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#3 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#4 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#5 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#6 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#7 | untriaged
-zizmor/artipacked .github/workflows/test.yml 73f8778822#8 | untriaged
-zizmor/artipacked .github/workflows/test.yml c0bc76dbae | untriaged
-zizmor/artipacked .github/workflows/test.yml e23fb97738 | untriaged
-zizmor/artipacked .github/workflows/test.yml e2e5567549 | untriaged
-zizmor/artipacked .github/workflows/test.yml f8abdd7665 | untriaged
-zizmor/dangerous-triggers .github/workflows/dependency-graph.yml 4beb374db7 | untriaged
-zizmor/dangerous-triggers .github/workflows/publish-spark-jars.yml 4beb374db7 | untriaged
-zizmor/dangerous-triggers .github/workflows/rerun-on-runner-loss.yml 4beb374db7 | untriaged
-zizmor/dependabot-cooldown .github/dependabot.yml c45c22e191 | untriaged
-zizmor/dependabot-cooldown .github/dependabot.yml ee96a359cc | untriaged
-zizmor/dependabot-cooldown .github/dependabot.yml ee96a359cc#2 | untriaged
-zizmor/dependabot-cooldown .github/dependabot.yml ee96a359cc#3 | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 38a252532e#2 | untriaged
-zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 65a7714d51 | untriaged
-zizmor/github-env .github/workflows/publish-spark-jars.yml 4566c38726 | untriaged
-zizmor/self-repository .github/workflows/dependency-graph.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/dependency-graph.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/foss-scan.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/foss-scan.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/publish-spark-jars.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-dry-run.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-python.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/release-python.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/release.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/sast-scan.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/sast-scan.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#10 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#11 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#12 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#13 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#14 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#15 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#16 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#17 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#18 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#19 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#2 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#20 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#21 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#22 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#23 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#24 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#3 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#4 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#5 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#6 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#7 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#8 | untriaged
-zizmor/self-repository .github/workflows/test.yml 45a768e3da#9 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#10 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#11 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#12 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#13 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#14 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#15 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#16 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#17 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#18 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#2 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#3 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#4 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#5 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#6 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#7 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#8 | untriaged
-zizmor/self-repository .github/workflows/test.yml 478531bc33#9 | untriaged
-zizmor/self-repository .github/workflows/test.yml 7ffa399e7d | untriaged
-zizmor/self-repository .github/workflows/test.yml d721a696b9 | untriaged
-zizmor/superfluous-actions .github/workflows/publish-spark-jars.yml 641b010a20 | untriaged
-zizmor/superfluous-actions .github/workflows/release-python.yml 641b010a20 | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml b16be4d6a2 | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml caf0a3e26e | untriaged
-zizmor/template-injection .github/actions/setup-jdk-sbt/action.yml e9bca774d8 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 100bfe6574 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 257a4b2edd | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 56b1a30154 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml 7a8a131b75 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml cf79c34e12 | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml ef0b8f698f | untriaged
-zizmor/template-injection .github/workflows/foss-scan.yml ffea2b8b80 | untriaged
-zizmor/template-injection .github/workflows/publish-spark-jars.yml 4566c38726 | untriaged
-zizmor/template-injection .github/workflows/release-python.yml 2a55b0f382 | untriaged
-zizmor/template-injection .github/workflows/release-python.yml 52a8e4aebe | untriaged
-zizmor/template-injection .github/workflows/release-python.yml b0a0e0f913 | untriaged
-zizmor/template-injection .github/workflows/rerun-on-runner-loss.yml 811e6ef984 | untriaged
-zizmor/template-injection .github/workflows/test.yml dcffd90a66 | untriaged
-zizmor/unpinned-uses .github/actions/publish-engine-modules/action.yml 6cf3838f75 | untriaged
-zizmor/unpinned-uses .github/actions/setup-jdk-sbt/action.yml 06ea86b5f2 | untriaged
-zizmor/unpinned-uses .github/actions/setup-jdk-sbt/action.yml a8649f9f3a | untriaged
-zizmor/unpinned-uses .github/actions/setup-jdk-sbt/action.yml d7bd7f4114 | untriaged
-zizmor/unpinned-uses .github/actions/setup-jdk-sbt/action.yml dd186926dd | untriaged
-zizmor/unpinned-uses .github/workflows/dependency-graph.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/dependency-graph.yml a66f5956a7 | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-contributor-docs.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-contributor-docs.yml a4a4c5b4fc | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-contributor-docs.yml d0450664d0 | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-docs.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-docs.yml a4a4c5b4fc | untriaged
-zizmor/unpinned-uses .github/workflows/deploy-docs.yml d0450664d0 | untriaged
-zizmor/unpinned-uses .github/workflows/foss-scan.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/foss-scan.yml 1dbab079e1#2 | untriaged
-zizmor/unpinned-uses .github/workflows/foss-scan.yml 57b2939b45 | untriaged
-zizmor/unpinned-uses .github/workflows/foss-scan.yml c2babb7249 | untriaged
-zizmor/unpinned-uses .github/workflows/foss-scan.yml dd186926dd | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml 63b9a8498d | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml 63b9a8498d#2 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml 71911977f7 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml b2c9162f68 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-contributor-docs.yml d0450664d0 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml 63b9a8498d | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml 63b9a8498d#2 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml 71911977f7 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml b2c9162f68 | untriaged
-zizmor/unpinned-uses .github/workflows/preview-docs.yml d0450664d0 | untriaged
-zizmor/unpinned-uses .github/workflows/publish-spark-jars.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/publish-spark-jars.yml 641b010a20 | untriaged
-zizmor/unpinned-uses .github/workflows/release-dry-run.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1#2 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1#3 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1#4 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1#5 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 1dbab079e1#6 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 41a67bb248 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 41a67bb248#2 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 4f58dce474 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 57b2939b45 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 57b2939b45#2 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 57b2939b45#3 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 57b2939b45#4 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 57b2939b45#5 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 641b010a20 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e#2 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e#3 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e#4 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e#5 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml 98ede8905e#6 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml a8649f9f3a | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml a8b73938ba | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml a8b73938ba#2 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml a8b73938ba#3 | untriaged
-zizmor/unpinned-uses .github/workflows/release-python.yml a8b73938ba#4 | untriaged
-zizmor/unpinned-uses .github/workflows/release.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/release.yml 52a5f0d658 | untriaged
-zizmor/unpinned-uses .github/workflows/rerun-on-runner-loss.yml a79e929fff | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 1dbab079e1#2 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 57b2939b45 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 57b2939b45#2 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 5d6bd5149b | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 677451d3d8 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml 98ede8905e | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml a8b73938ba | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml d3ffc6b767 | untriaged
-zizmor/unpinned-uses .github/workflows/sast-scan.yml dd186926dd | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#10 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#11 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#12 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#13 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#14 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#15 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#16 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#17 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#18 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#19 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#20 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#21 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#22 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#23 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#24 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#25 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#26 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#27 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#28 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#29 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#3 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#30 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#31 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#32 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#33 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#34 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#4 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#5 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#6 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#7 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#8 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 1dbab079e1#9 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 28dcb4512c | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 4f58dce474 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#10 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#11 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#3 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#4 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#5 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#6 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#7 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#8 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 57b2939b45#9 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 98ede8905e | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml 98ede8905e#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8649f9f3a | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8649f9f3a#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba#3 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba#4 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba#5 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml a8b73938ba#6 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml d0450664d0 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml dd186926dd | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml dd186926dd#2 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml dd186926dd#3 | untriaged
-zizmor/unpinned-uses .github/workflows/test.yml df071121b2 | untriaged
+semgrep/invaract-dynamic-class-loading adapter-testkit/src/main/scala/com/invaract/testkit/AttestedClaims.scala 831440662a | accepted: test-scope check that a test suite a declaration names exists; loaded without initialising and required to be a ScalaTest suite
+semgrep/invaract-dynamic-class-loading beam-adapter/src/main/scala/com/invaract/beamadapter/InvaractRunner.scala 2ef75794c7 | accepted: the class is one the operator names (a setting, or `--runner`), loaded without initialising it and required to be of the expected type before any use; ends if a name ever comes from a contract, event or network reply
+semgrep/invaract-dynamic-class-loading contract/src/main/scala/com/invaract/contract/ReflectivePluginResolver.scala 13af80bc1f | accepted: the class is one the operator names (a setting, or `--runner`), loaded without initialising it and required to be of the expected type before any use; ends if a name ever comes from a contract, event or network reply
+semgrep/invaract-dynamic-class-loading spark-adapter/src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala eca522ed61 | accepted: loads fixed class names written in the source, only to read the library version they belong to; ends if a name ever comes from outside
+semgrep/invaract-dynamic-class-loading verification-core/src/main/scala/com/invaract/verification/ContractReference.scala 13af80bc1f | accepted: the class is one the operator names (a setting, or `--runner`), loaded without initialising it and required to be of the expected type before any use; ends if a name ever comes from a contract, event or network reply
+semgrep/scala_crypto_rule-WeakMessageDigest verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageMapper.scala 132f045ad9 | accepted: RFC 4122 version-5 UUIDs are defined over SHA-1; it names an OpenLineage run deterministically, never protects or authenticates anything; ends if the digest is used for integrity
+semgrep/scala_inject_rule-PathTraversalIn adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala c32aa716b3 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/ContractParser.scala f2ad35ddb5 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/OrgPolicyParser.scala 0863c0a42b | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn contract/src/main/scala/com/invaract/contract/cli/CliSupport.scala 55c6329236 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 65cf99a0e8 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala e4138a4c3b | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/FingerprintDiffCommand.scala e02eddb344 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/location/StaticMapLocationResolver.scala f051e4d2f3 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/notification/NotificationConfig.scala f051e4d2f3 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_inject_rule-PathTraversalIn verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala 0fb5388ec9 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+semgrep/scala_ssrf_rule-SSRF adapter-testkit/src/main/scala/com/invaract/testkit/OpenLineageConformance.scala c803e5d6c8 | false-positive: binds a socket on the loopback address, port 0, only to learn a free port number and closes it at once; no request is made and no address comes from outside; test-scope code
+semgrep/scala_strings_rule-ImproperUnicode fingerprint/src/main/scala/com/invaract/fingerprint/LiteralEncoding.scala b9e578efac | false-positive: the NFC normalisation is the canonicalisation itself (equal text must give one fingerprint), not a check made before one
+spotbugs/CRLF_INJECTION_LOGS beam-adapter/src/main/scala/com/invaract/beamadapter/BeamCheck.scala d3ca459d66 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 25d2c59c04 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala a972ba85dd | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala 91da644613 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala ed0f0d0136 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala 06dbd9fd87 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala 1411b76b21 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala 4b3130b788 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS spark-adapter/src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala 809b967035 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 2917ae5ee4 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 650cee7494 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 9f4302b1d1 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/Capability.scala 0270a0ebf6 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/Capability.scala d425d869ff | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/DryRunSummary.scala 0c5ef490e5 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/DryRunSummary.scala febcb0c976 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/VerificationPipeline.scala e67370fbe8 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/VerificationPipeline.scala fc9a6a2e08 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 22ae31984c | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 364bc78753 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 3f79bb7b43 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 5b9e6c5788 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 3d982d60f7 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 7326012ad1 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala 7d596d4734 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageDelivery.scala c4a4214720 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSink.scala 867c1d608b | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSink.scala c826cdc7e4 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/CRLF_INJECTION_LOGS verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageTransport.scala 55f5a17df1 | accepted: logs an exception, an operator's setting, a fixed message or a JSON-encoded event, never text an outside user types into a request; ends if a log line ever carries unescaped text from a network reply or a request
+spotbugs/IMPROPER_UNICODE adapter-testkit/src/main/scala/com/invaract/testkit/OpenLineageConformance.scala f9edc4a577 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractParser.scala 476f0feb17 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractParser.scala c5aae10e78 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/ContractValidator.scala ffcd714ae5 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/Locations.scala 807059b19d | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/LogicalType.scala cc52346596 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala 024004b337 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala 57e67bb631 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala d24916e62e | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE contract/src/main/scala/com/invaract/contract/TypeGuaranteeValidator.scala a3a8878764 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE fingerprint/src/main/scala/com/invaract/fingerprint/LiteralEncoding.scala b9e578efac | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE fingerprint/src/main/scala/com/invaract/fingerprint/ManifestPrinter.scala a3413705cd | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE ir/src/main/scala/com/invaract/ir/Lineage.scala bae81b4a4f | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE ir/src/main/scala/com/invaract/ir/NameIndex.scala 6eab45ee67 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 6132b93468 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 8684b52354 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala 968982b9fd | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala 6e2fd1a462 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala da336ded4c | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala dd9dcbf8ab | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala 32e2ae62c3 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala dde0d11cd1 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala 2bc3e3ac20 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala 3d35be0078 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala 56f4f16f20 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 3375382aae | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 489cd3c421 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 6ffdf8c3da | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala 97e76db395 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE spark-adapter/src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala dc589f8e47 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CatalogChecker.scala de62d2b92d | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ConfigSource.scala 32eebe5a08 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ContractInference.scala 68499a2c9a | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/ContractInference.scala de6c2254ce | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CsvOptionsChecker.scala 8764a2f88c | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/CsvOptionsChecker.scala 956c2a157a | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/InputChecker.scala 9a9507b647 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala 4636e51c5d | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala 4636e51c5d#2 | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/OutputChecker.scala f8204c82ff | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageNaming.scala b9bc6f4a3a | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/IMPROPER_UNICODE verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala be38243b0c | accepted: a case-insensitive comparison of identifiers, keywords or option names (a format name, a header name, a column name), not a security check made on text before it is normalised; ends if one guards access
+spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/Attached.scala 5a6bd067eb | accepted: build-time or test-time tool of the conformance kit; the path is its own command-line argument or a temporary directory it makes, and nothing a job supplies; ends if the kit ever takes a path from a job
+spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala 75c2df7229 | accepted: build-time or test-time tool of the conformance kit; the path is its own command-line argument or a temporary directory it makes, and nothing a job supplies; ends if the kit ever takes a path from a job
+spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/CapabilityMatrixPage.scala c32aa716b3 | accepted: build-time or test-time tool of the conformance kit; the path is its own command-line argument or a temporary directory it makes, and nothing a job supplies; ends if the kit ever takes a path from a job
+spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/EngineGuidePage.scala 75c2df7229 | accepted: build-time or test-time tool of the conformance kit; the path is its own command-line argument or a temporary directory it makes, and nothing a job supplies; ends if the kit ever takes a path from a job
+spotbugs/PATH_TRAVERSAL_IN adapter-testkit/src/main/scala/com/invaract/testkit/ScenarioCatalogue.scala af395fecf7 | accepted: build-time or test-time tool of the conformance kit; the path is its own command-line argument or a temporary directory it makes, and nothing a job supplies; ends if the kit ever takes a path from a job
+spotbugs/PATH_TRAVERSAL_IN beam-adapter/src/main/scala/com/invaract/beamadapter/PortableCheck.scala 3ce518cc1d | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/ContractParser.scala f2ad35ddb5 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/OrgPolicyParser.scala 0863c0a42b | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/cli/CliSupport.scala 55c6329236 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN contract/src/main/scala/com/invaract/contract/cli/MergeDraftsCli.scala 1794a6c931 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN spark-adapter/src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala 34a08ec119 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala 65cf99a0e8 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/AttachSetup.scala e4138a4c3b | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/FingerprintDiffCommand.scala e02eddb344 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/location/StaticMapLocationResolver.scala f051e4d2f3 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/notification/NotificationConfig.scala f051e4d2f3 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/notification/NotificationSink.scala 27c91c35f6 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala 0fb5388ec9 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/PATH_TRAVERSAL_IN verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageTransport.scala 076d8210a4 | accepted: the path is one the operator names (a command-line argument, a `spark.invaract.*` setting or the pinned-settings file); no contract, event or network reply supplies it; ends if a path is ever taken from one of those
+spotbugs/POTENTIAL_XML_INJECTION contract/src/main/scala/com/invaract/contract/OrgPolicyEvaluator.scala cec10cc296 | false-positive: the flagged text is an error message with `<id>`-style placeholders in it; no XML is built or parsed here
+spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/ContractReference.scala d0217b16a4 | false-positive: the flagged text is an error message with `<id>`-style placeholders in it; no XML is built or parsed here
+spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/VerificationSetup.scala 294676e0ed | false-positive: the flagged text is an error message with `<id>`-style placeholders in it; no XML is built or parsed here
+spotbugs/POTENTIAL_XML_INJECTION verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageSettings.scala baf9848e69 | false-positive: the flagged text is an error message with `<id>`-style placeholders in it; no XML is built or parsed here
+spotbugs/URLCONNECTION_SSRF_FD adapter-testkit/src/main/scala/com/invaract/testkit/Attached.scala fb4fb3a25f | accepted: the conformance kit's stand-in registry client fetches from the loopback URL the kit itself serves, with the id and version URL-encoded; test-scope code
+spotbugs/WEAK_MESSAGE_DIGEST_SHA1 verification-core/src/main/scala/com/invaract/verification/openlineage/OpenLineageMapper.scala 132f045ad9 | accepted: RFC 4122 version-5 UUIDs are defined over SHA-1; it names an OpenLineage run deterministically, never protects or authenticates anything; ends if the digest is used for integrity
+zizmor/dangerous-triggers .github/workflows/rerun-on-runner-loss.yml 4beb374db7 | accepted: it has to run after "Test and Build" has finished, because a run's failed jobs cannot be re-run while it is still going, so it cannot be a job of that workflow; it runs the default branch's copy, checks out only the default branch, and takes only the numeric id of the triggering run (through env); ends if it ever checks out or runs the triggering run's code
+zizmor/github-env .github/actions/setup-jdk-sbt/action.yml 65a7714d51 | accepted: the one write left puts a directory the step itself made (under the runner's temp directory) on PATH for the unzip shim on Windows, whose runner image may lack unzip and whose setup-sbt step calls it by name; no input or event field reaches it; the alternative is writing the shim into Git's own bin directory, which is not tested; ends if an input or event value ever reaches that write

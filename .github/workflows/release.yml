@@ -50,13 +50,14 @@ jobs:
     # spark-adapter's own build step runs.
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # Imports the private key into a real gpg keyring and configures
       # gpg-agent for non-interactive passphrase use (loopback pinentry) —
@@ -64,7 +65,7 @@ jobs:
       # further sbt-side wiring is needed beyond the pgpPassphrase setting
       # already in each module's build.sbt.
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@v7
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7
         with:
           gpg_private_key: ${{ secrets.PGP_SECRET }}
           passphrase: ${{ secrets.PGP_PASSPHRASE }}

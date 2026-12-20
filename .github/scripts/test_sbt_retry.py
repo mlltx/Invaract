@@ -1,5 +1,6 @@
 """sbt-retry: runs sbt again only when it failed resolving a dependency a repository refused or dropped."""
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -130,6 +131,30 @@ class SbtRetry(unittest.TestCase):
         result = self.run_wrapper(self.script("echo to-stderr >&2\n"))
         self.assertEqual(result.returncode, 0)
         self.assertIn("to-stderr", result.stdout)
+
+    def test_the_real_sbt_can_be_named_by_a_file_next_to_the_symlink_it_is_run_through(self):
+        sbt = self.fake_sbt((0, "[success] Total time: 1 s\n"))
+        link_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, link_dir, ignore_errors=True)
+        os.symlink(SCRIPT, os.path.join(link_dir, "sbt"))
+        with open(os.path.join(link_dir, "real-sbt"), "w") as f:
+            f.write(sbt + "\n")
+        env = dict(os.environ, INVARACT_SBT_ATTEMPTS="1", INVARACT_SBT_RETRY_DELAY="0")
+        env.pop("INVARACT_REAL_SBT", None)
+        result = subprocess.run([os.path.join(link_dir, "sbt"), "-batch", "test"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls_made(), ["-batch test"])
+
+    def test_the_environment_variable_wins_over_the_file(self):
+        good = self.fake_sbt((0, "ok\n"))
+        link_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, link_dir, ignore_errors=True)
+        os.symlink(SCRIPT, os.path.join(link_dir, "sbt"))
+        with open(os.path.join(link_dir, "real-sbt"), "w") as f:
+            f.write("/nonexistent/sbt\n")
+        env = dict(os.environ, INVARACT_REAL_SBT=good, INVARACT_SBT_ATTEMPTS="1")
+        result = subprocess.run([os.path.join(link_dir, "sbt"), "test"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_real_sbt_must_be_named(self):
         result = self.run_wrapper(self.script("exit 0\n"), real=False)

@@ -183,7 +183,17 @@ object Attached {
 final class KitRegistryClient {
   private var base = ""
 
-  def configure(registryUrl: String): Unit = base = registryUrl.trim.stripSuffix("/")
+  /** The registry the kit serves is on this machine: any other address is refused, so this client cannot be pointed at one
+    * it should not reach. */
+  def configure(registryUrl: String): Unit = {
+    val url = registryUrl.trim.stripSuffix("/")
+    val uri = URI.create(url)
+    require(
+      uri.getScheme == "http" && uri.getHost != null && java.net.InetAddress.getByName(uri.getHost).isLoopbackAddress,
+      s"the kit's registry client only talks to a registry on this machine over http, not '$url'"
+    )
+    base = url
+  }
 
   def get(contractId: String, version: ContractVersion): Contract = fetch(contractId, version.toString)
 

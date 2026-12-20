@@ -27,16 +27,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Classify the failure
         id: classify
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/runner_loss.py "${{ github.repository }}" "${{ github.event.workflow_run.id }}"
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 .github/scripts/runner_loss.py "$REPOSITORY" "$RUN_ID"
       - name: Re-run the failed jobs
         if: ${{ steps.classify.outputs.rerun == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REASON: ${{ steps.classify.outputs.reason }}
         run: |
-          echo "::notice::Re-running failed jobs: ${{ steps.classify.outputs.reason }}"
-          gh api -X POST "repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}/rerun-failed-jobs"
+          echo "::notice::Re-running failed jobs: $REASON"
+          gh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"

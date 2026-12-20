@@ -93,7 +93,9 @@ A scan that has silently stopped detecting anything looks exactly like a clean o
   `dependabot.yml` are compared with that list. `--strict-collection` makes a file it cannot parse an error.
 - **CodeQL produced results for every language it was asked to analyse**, and found its canary: a Python and a JavaScript file in
   `.github/sast/canaries` with a textbook path injection. Without the canary, "CodeQL ran and found nothing" and "CodeQL silently
-  analysed nothing" would look the same.
+  analysed nothing" would look the same. The CodeQL job turns off the two ways CodeQL narrows a pull request's analysis to the change
+  (`CODEQL_ACTION_DIFF_INFORMED_QUERIES=false`: only alerts on changed lines are reported; `CODEQL_OVERLAY_DATABASE_MODE=none`:
+  only changed files are re-analysed). With either on, the unchanged canaries were never reported and every pull request that left them alone failed this check.
 - **Every module's classes were analysed.** A module with none compiled is a problem. `modules.json`'s `"sastBytecode": false`
   leaves out the four modules that are example, test-only or need another module's jar (`plugin`, `runner`,
   `notification-kafka`, `lineage-crosscheck`); their source is still scanned.
@@ -128,12 +130,21 @@ Write it in `.github/sast/semgrep/invaract.yml` with an id that has no dots (the
 the line before code it must report, `// ok:` before code it must not). `./dev/sast-scan --test-rules` runs the tests. A rule that
 reports on code already here adds its findings to the baseline in the same change (`--update-baseline`), each with a reason.
 
-## What a workflow change costs
+## Pinned actions
 
-zizmor rates an action referenced by a tag (`uses: owner/repo@v4`) as High, so **a pull request that adds a `uses:` by tag fails
-the gate** until the reference is pinned to a commit SHA (`uses: owner/repo@<sha> # v4`) or given a reason in the baseline. All 128
-existing ones are baselined as `untriaged`. Pinning them all, with Dependabot keeping the SHAs current, is the follow-up that makes this
-stop being a baseline entry and start being a fix; the report's fix text for the rule says how.
+Every `uses:` in the workflows and composite actions names an action by the **commit** it was written against, with the version in a
+trailing comment (`uses: actions/checkout@3d3c42e5... # v7`), not by a tag: a tag can be moved to different code after the fact, which
+is how a compromised action reaches every repository that references it, and a commit cannot. zizmor rates a reference by tag as High,
+so **a pull request that adds an action by tag fails the gate**. The fix is one command:
+
+```bash
+./dev/pin-actions             # pin every unpinned reference (git ls-remote resolves each tag to its commit)
+./dev/pin-actions --check     # list what would change; exit 1 if anything would
+```
+
+Dependabot's github-actions updater reads the SHA and the comment together and bumps both (with a 7-day cooldown, so a release
+published in the last week is not proposed yet); its configuration covers the composite actions under `.github/actions` as well as the
+workflows. A reference the tool cannot resolve is an error, never a guess.
 
 ## What comes next
 

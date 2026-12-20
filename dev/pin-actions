@@ -1,0 +1,13 @@
+#!/bin/bash
+# Pins every `uses: owner/repo@tag` in .github/workflows and .github/actions to the commit the tag points at
+# (`@<40-hex commit> # tag`), resolved with git ls-remote. The SAST scan's workflow audit fails a pull request that adds an
+# action by tag; this is the fix. Dependabot's github-actions updater keeps the pins current.
+#
+#   ./dev/pin-actions             pin every unpinned reference
+#   ./dev/pin-actions --dry-run   print what would change
+#   ./dev/pin-actions --check     print what would change; exit 1 if anything would
+#
+# Needs Python 3 and Git, and a network that reaches github.com over git. docs/SAST_SCAN.md.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec python3 "$ROOT/.github/scripts/pin_actions.py" "$@"

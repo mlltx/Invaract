@@ -47,7 +47,7 @@ runs:
   using: composite
   steps:
     - name: Set up JDK ${{ inputs.java-version }}
-      uses: actions/setup-java@v6
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
       with:
         java-version: ${{ inputs.java-version }}
         distribution: 'temurin'
@@ -64,16 +64,21 @@ runs:
     - name: Name sbt's dependency cache
       id: sbt-cache
       shell: bash
+      env:
+        JAVA_VERSION: ${{ inputs.java-version }}
+        CACHE_SCOPE: ${{ inputs.cache-scope }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
       run: |
-        echo "any=sbt-deps-${{ runner.os }}-${{ runner.arch }}-" >> "$GITHUB_OUTPUT"
-        echo "jdk=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-" >> "$GITHUB_OUTPUT"
-        scope="${{ inputs.cache-scope }}"
-        echo "prefix=sbt-deps-${{ runner.os }}-${{ runner.arch }}-jdk${{ inputs.java-version }}-${scope:+$scope-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
+        base="sbt-deps-${RUNNER_OS_NAME}-${RUNNER_ARCH_NAME}-"
+        echo "any=${base}" >> "$GITHUB_OUTPUT"
+        echo "jdk=${base}jdk${JAVA_VERSION}-" >> "$GITHUB_OUTPUT"
+        echo "prefix=${base}jdk${JAVA_VERSION}-${CACHE_SCOPE:+$CACHE_SCOPE-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
 
     - name: Restore sbt's dependency cache, and save it when the job ends
       id: save
       if: inputs.save-cache == 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: |
           ~/.ivy2/cache
@@ -91,7 +96,7 @@ runs:
 
     - name: Restore sbt's dependency cache
       if: inputs.save-cache != 'true'
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         # the same paths as above
         path: |
@@ -136,15 +141,27 @@ runs:
         fi
 
     - name: Set up sbt
-      uses: sbt/setup-sbt@v1
+      uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1
 
     # not on Windows, where a symlinked shell script ahead of sbt.bat on PATH is not what every shell runs
+    #
+    # The wrapper takes sbt's own place instead of going ahead of it on PATH: sbt moves to `sbt.real` in the same directory (it
+    # finds its launcher jar from there) and the wrapper is linked where sbt was, reading the path of the real one from a file
+    # beside it. So nothing is written to GITHUB_ENV or GITHUB_PATH, which every later step of the job would trust.
     - name: Run sbt again when a repository refuses a download
       if: runner.os != 'Windows'
       shell: bash
       run: |
-        dir="$RUNNER_TEMP/sbt-retry"
-        mkdir -p "$dir"
-        echo "INVARACT_REAL_SBT=$(command -v sbt)" >> "$GITHUB_ENV"
-        ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$dir/sbt"
-        echo "$dir" >> "$GITHUB_PATH"
+        sbt_path="$(command -v sbt)"
+        sbt_dir="$(dirname "$sbt_path")"
+        wrapper="$GITHUB_WORKSPACE/.github/scripts/sbt-retry"
+        if [ "$(readlink "$sbt_path" || true)" = "$wrapper" ]; then
+          # a tool cache that kept an earlier job's wrapper has it linked where sbt was, and the path of sbt beside it
+          [ -f "$sbt_dir/real-sbt" ] || echo "$sbt_dir/sbt.real" > "$sbt_dir/real-sbt"
+        elif [ -L "$sbt_path" ]; then
+          readlink -f "$sbt_path" > "$sbt_dir/real-sbt"
+        else
+          mv "$sbt_path" "$sbt_dir/sbt.real"
+          echo "$sbt_dir/sbt.real" > "$sbt_dir/real-sbt"
+        fi
+        ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$sbt_path"

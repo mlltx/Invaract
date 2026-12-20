@@ -43,22 +43,31 @@ jobs:
       contents: read
       actions: read
       security-events: write
+    # On a pull request CodeQL narrows its work to the change: it reports only alerts on the lines the pull request touched
+    # (diff-informed queries) and re-analyses only the changed files (overlay databases). The scan's canary files are never in
+    # a change, so no canary was reported and the coverage check failed on every pull request that left them alone (#266).
+    # Both are turned off so every run analyses and reports the whole repository.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+      CODEQL_OVERLAY_DATABASE_MODE: none
     strategy:
       fail-fast: false
       matrix:
         language: [python, javascript-typescript, actions]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:${{ matrix.language }}
           output: sarif-results
@@ -66,7 +75,7 @@ jobs:
 
       - name: Keep the SARIF for the scan report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: codeql-sarif-${{ matrix.language }}
           path: sarif-results/*.sarif
@@ -83,7 +92,7 @@ jobs:
       - name: Upload to code scanning
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           sarif_file: sarif-upload
           category: /language:${{ matrix.language }}
@@ -101,24 +110,26 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # JDK 21 (javac builds the bytecode canary), sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits
       - name: Set up JDK 21 and sbt
-        uses: ./.github/actions/setup-jdk-sbt
+        uses: $/.github/actions/setup-jdk-sbt
 
       # the modules resolve the engine modules by their published coordinates when they compile
       - name: Publish the engine modules locally
-        uses: ./.github/actions/publish-engine-modules
+        uses: $/.github/actions/publish-engine-modules
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       # Semgrep's virtualenv, GitLab's rules and SpotBugs' classpath, each keyed by the pinned versions
       - name: Cache the SAST tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/invaract/sast
           key: sast-tools-${{ runner.os }}-${{ hashFiles('.github/sast/tools.json') }}
@@ -126,7 +137,7 @@ jobs:
       # when CodeQL produced nothing there is nothing to fetch, and the scan reports exactly that as a coverage problem
       - name: Fetch CodeQL's results
         continue-on-error: true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: codeql-sarif-*
           merge-multiple: true
@@ -149,7 +160,7 @@ jobs:
 
       - name: Upload the report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sast-report
           path: |

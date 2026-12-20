@@ -9,7 +9,6 @@ import com.invaract.verification.{LocationMatching, WritePartitioning}
 import org.apache.beam.sdk.io.WriteFiles
 import org.apache.beam.sdk.options.ValueProvider
 import org.apache.beam.sdk.transforms.Contextful
-import org.yaml.snakeyaml.Yaml
 
 import scala.collection.JavaConverters._
 import scala.util.Try
@@ -432,7 +431,7 @@ private[beamadapter] object BeamIO {
   private def bigQueryPartitioning(step: BeamStep): Option[WritePartitioning] =
     step.transform.flatMap { t =>
       Try(Option(Reflection.call(t, "getJsonTimePartitioning")).map(_.asInstanceOf[ValueProvider[String]].get())).toOption.flatten
-    }.flatMap(json => Try(new Yaml().load[AnyRef](json)).toOption).collect {
+    }.flatMap(json => Try(BeamSchemas.safeYaml().load[AnyRef](json)).toOption).collect {
       case m: java.util.Map[_, _] if Option(m.get("field")).exists(_.toString.nonEmpty) =>
         WritePartitioning(List(m.get("field").toString), PartitionOverwriteModes.Static)
     }
@@ -490,7 +489,7 @@ private[beamadapter] object BeamLocations {
   def bigQueryTable(spec: String): Option[BigQueryTable] = {
     val parts: Option[(Option[String], String, String)] =
       if (spec.trim.startsWith("{"))
-        Try(new Yaml().load[java.util.Map[String, AnyRef]](spec)).toOption.flatMap { m =>
+        Try(BeamSchemas.safeYaml().load[java.util.Map[String, AnyRef]](spec)).toOption.flatMap { m =>
           def get(k: String) = Option(m.get(k)).map(_.toString).filter(_.nonEmpty)
           for (d <- get("datasetId"); t <- get("tableId")) yield (get("projectId"), d, t)
         }
