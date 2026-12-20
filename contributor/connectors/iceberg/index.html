@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Iceberg support | Invaract (Contributor Docs)</title><link rel="canonical" href="https://mlltx.github.io/Invaract/contributor/connectors/iceberg/"/><link rel="sitemap" href="/Invaract/contributor/sitemap-index.xml"/><link rel="shortcut icon" href="/Invaract/contributor/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.4.14"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="Iceberg support"/><meta property="og:type" content="article"/><meta property="og:url" content="https://mlltx.github.io/Invaract/contributor/connectors/iceberg/"/><meta property="og:locale" content="en"/><meta property="og:description" content="← Back to Spark Adapter"/><meta property="og:site_name" content="Invaract (Contributor Docs)"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="← Back to Spark Adapter"/><script>
+<!DOCTYPE html><html lang="en" dir="ltr" data-theme="dark" data-has-toc data-has-sidebar data-astro-cid-g5ptsecz><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Iceberg support | Invaract (Contributor Docs)</title><link rel="canonical" href="https://mlltx.github.io/Invaract/contributor/connectors/iceberg/"/><link rel="sitemap" href="/Invaract/contributor/sitemap-index.xml"/><link rel="shortcut icon" href="/Invaract/contributor/favicon.svg" type="image/svg+xml"/><meta name="generator" content="Astro v7.5.0"/><meta name="generator" content="Starlight v0.43.2"/><meta property="og:title" content="Iceberg support"/><meta property="og:type" content="article"/><meta property="og:url" content="https://mlltx.github.io/Invaract/contributor/connectors/iceberg/"/><meta property="og:locale" content="en"/><meta property="og:description" content="← Back to Spark Adapter"/><meta property="og:site_name" content="Invaract (Contributor Docs)"/><meta name="twitter:card" content="summary_large_image"/><meta name="description" content="← Back to Spark Adapter"/><script>
 	(() => {
 		const storedTheme =
 			typeof localStorage !== 'undefined' && localStorage.getItem('starlight-theme');
@@ -66,7 +66,8 @@ Iceberg-enabled session
 (<code dir="auto">spark.sql.extensions=...IcebergSparkSessionExtensions</code>,
 <code dir="auto">spark.sql.catalog.local=...SparkCatalog</code> with <code dir="auto">type=hadoop</code>, no external
 metastore needed for local/test use). Pinned to
-<code dir="auto">org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.11.0</code> — a checked
+<code dir="auto">org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.11.0</code> at onboarding (<code dir="auto">1.12.0</code> since; see “Version
+compatibility” below) — a checked
 compatibility issue before pinning, per Phase 0’s “any known
 compatibility issues” step: 1.10.0 had a confirmed <code dir="auto">NoSuchMethodError</code>
 from an Avro 1.11/1.12 API mismatch against Spark 3.5/3.4
@@ -876,7 +877,7 @@ changed this pass, so CLAUDE.md’s mutation-testing requirement (scoped to
 changed/added <code dir="auto">src/main/scala</code> files) doesn’t apply; <code dir="auto">sbt mimaReportBinaryIssues</code> stayed clean as expected for a test-only change.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="version-compatibility">Version compatibility</h2><a class="sl-anchor-link" href="#version-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Version compatibility”</span></a></div>
 <p>Everything above was verified against a single pinned <code dir="auto">iceberg-spark-runtime</code>
-release (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">icebergVersion</code>, currently <code dir="auto">1.11.0</code>) —
+release (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">icebergVersion</code>, currently <code dir="auto">1.12.0</code>) —
 passing tests against one version proves nothing about any other, and this
 module’s own history includes a real example of a version-specific bug
 (1.10.0’s Avro API mismatch, below). CI’s <code dir="auto">iceberg-version-matrix</code> job
@@ -889,10 +890,11 @@ complete set of Iceberg-dependent test sources (<code dir="auto">FailClosedComma
 also references Iceberg, but only via string-literal class-name matching,
 never a real import or catalog config, so it needs no version-specific
 runtime session to exercise).</p>
-<p><strong>Versions tested</strong>: <code dir="auto">1.10.2</code> and <code dir="auto">1.11.0</code> (the current pin). Confirmed via
-<code dir="auto">iceberg-spark-runtime-3.5_2.12</code>’s own <code dir="auto">maven-metadata.xml</code> that <code dir="auto">1.11.0</code> is
-already the latest published release — no newer version exists to add as a
-forward-looking leg today. <code dir="auto">1.10.2</code> is the latest patch in the <code dir="auto">1.10.x</code>
+<p><strong>Versions tested</strong>: <code dir="auto">1.10.2</code>, <code dir="auto">1.11.0</code> and <code dir="auto">1.12.0</code> (the current pin). Confirmed via
+<code dir="auto">iceberg-spark-runtime-3.5_2.12</code>’s own <code dir="auto">maven-metadata.xml</code> that <code dir="auto">1.12.0</code> is
+the latest published release. <code dir="auto">1.12.0</code> became the pin because its runtime jar bundles fewer vulnerable library
+copies than <code dir="auto">1.11.0</code>’s (docs/CVE_REMEDIATION.md, section 7ai); the three specs above passed against it (67 tests)
+before the pin moved. <code dir="auto">1.10.2</code> is the latest patch in the <code dir="auto">1.10.x</code>
 line, chosen over the base <code dir="auto">1.10.0</code> release deliberately: <code dir="auto">1.10.0</code>’s own
 Avro-API bug (<code dir="auto">NoSuchMethodError</code> on
 <code dir="auto">org.apache.avro.LogicalTypes.timestampNanos</code>, <code dir="auto">apache/iceberg#14232</code>, see
@@ -913,7 +915,7 @@ issue forever or silently pass through a genuinely new regression on the
 same leg), and the simpler job — every leg expected to pass, no exceptions,
 same shape as every other matrix job in this file — was chosen instead.</p>
 <p><strong>Mechanism</strong>: <code dir="auto">icebergVersion</code> reads an <code dir="auto">INVARACT_TEST_ICEBERG_VERSION</code>
-environment variable, falling back to <code dir="auto">1.11.0</code> when unset, so a plain local
+environment variable, falling back to <code dir="auto">iceberg.primary</code> (<code dir="auto">1.12.0</code>) when unset, so a plain local
 <code dir="auto">sbt test</code> is unaffected:</p>
 <div class="expressive-code"><link rel="stylesheet" href="/Invaract/contributor/_astro/ec.w36nc.css"><script type="module" src="/Invaract/contributor/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">cd</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">spark-adapter</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C5E478;--1:#3B61B0">INVARACT_TEST_ICEBERG_VERSION</span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#ECC48D;--1:#3B61B0">1.10.2</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">sbt</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">testOnly *IcebergConnectorSpec *SparkAdapterListenerIcebergSpec</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="cd spark-adapterINVARACT_TEST_ICEBERG_VERSION=1.10.2 sbt &#x22;testOnly *IcebergConnectorSpec *SparkAdapterListenerIcebergSpec&#x22;"><div></div></button></div></figure></div>
 <p><strong>Investigated and rejected: 1.9.2.</strong> An attempt to push the verified floor
