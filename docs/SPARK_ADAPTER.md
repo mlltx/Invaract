@@ -3607,6 +3607,16 @@ watch. The bar is unchanged: each shard's run is held to build.sbt's
 `--concurrency` is 2 elsewhere: 4 test runners lost runners to memory
 exhaustion (see the memory note on the job); three use about 9 GB of 16.
 
+**Re-balanced from measurements (December 2026).** The last 15 pushes to `main` showed two shards at the limit: shard-9
+(seven files, 145 mutants, a 25-minute initial test run and about 2.4 minutes a mutant: roughly 375 minutes) was cancelled
+at 345 minutes on 14 of 15 pushes, and shard-2 (`WriteCommandSupport.scala` alone) took 246 to 345 minutes at two runners
+and was cancelled twice. Either one fails the whole run's summary gate, which also keeps the jar-publishing job from
+running. shard-9 is now two shards, split by the mutant counts Stryker prints before it starts (`CheckpointRegistry` 36,
+`PartitioningSupport` 32, `ReadLocations` 32, `DeclaredOutputs` 17, `DestructiveDdlSupport` 15, `PinnedSettings` 8,
+`TableCreations` 5; the two heaviest files in different halves): shard-9 66 mutants, shard-13 79, each about 3.5 hours.
+shard-2 runs three test runners, as shard-4 and shard-12. A single file cannot be split further, so shard-4 (196 to 287
+minutes) and shard-12 (217 to 299) stay the shards to watch.
+
 A new `mutation-shard-drift-check` job guards the one real risk a
 hand-written per-shard file list introduces: a new file added to
 `spark-adapter/src/main/scala` that nobody assigns to a shard would
