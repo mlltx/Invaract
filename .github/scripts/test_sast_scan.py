@@ -464,7 +464,10 @@ else:
                {"ruleId": "NM_METHOD_NAMING_CONVENTION", "level": "note"}]
 rules = [{"id": "PATH_TRAVERSAL_IN", "properties": {"tags": ["SECURITY"]}, "shortDescription": {"text": "Path traversal"}},
          {"id": "NM_METHOD_NAMING_CONVENTION", "properties": {"tags": ["BAD_PRACTICE"]}}]
-if not os.environ.get("FAKE_JAVA_NO_OUTPUT"):
+if os.environ.get("FAKE_JAVA_NO_OUTPUT"):
+    sys.stderr.write("Error: Could not find or load main class edu.umd.cs.findbugs.FindBugs2\\n")
+    sys.exit(1)
+else:
     open(out, "w").write(json.dumps({"runs": [{"tool": {"driver": {"rules": rules}}, "results": results}]}))
 '''
 
@@ -628,6 +631,7 @@ class EndToEnd(unittest.TestCase):
         code, text, _ = self.go()
         self.assertEqual(code, 2)
         self.assertIn("wrote no readable SARIF", text)
+        self.assertIn("it printed: Error: Could not find or load main class", text)
 
     def test_spotbugs_without_its_plugin_is_refused(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -768,16 +772,56 @@ class Tools(unittest.TestCase):
                 st.ensure_rules("https://g/r.git", "a" * 40, cache)
                 self.assertEqual(len(calls), 4)
 
+    def _jars(self, root, *names):
+        (root / "ivy").mkdir(exist_ok=True)
+        paths = []
+        for n in names:
+            (root / "ivy" / n).write_text(n)
+            paths.append(str(root / "ivy" / n))
+        return paths
+
     def test_ensure_spotbugs_reads_the_plugin_off_the_classpath(self):
         with tempfile.TemporaryDirectory() as d:
-            cache = Path(d)
-            cp = "/x/spotbugs-4.1.jar:/x/findsecbugs-plugin-1.2.jar:/x/other.jar"
+            root = Path(d)
+            cache = root / "cache"
+            cp = ":".join(self._jars(root, "spotbugs-4.1.jar", "findsecbugs-plugin-1.2.jar", "other.jar"))
             with mock.patch.object(st, "sh", return_value="[info] hi\n" + cp + "\n") as sh, redirect_stderr(io.StringIO()):
                 classpath, plugin = st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
-                self.assertEqual((classpath, plugin), (cp, "/x/findsecbugs-plugin-1.2.jar"))
                 build = (cache / "spotbugs-4.1-fsb-1.2" / "build.sbt").read_text()
                 self.assertIn('"spotbugs" % "4.1"', build)
                 self.assertIn('"findsecbugs-plugin" % "1.2"', build)
+                # the jars are copied under the cache, and the classpath names the copies, not where sbt found them
+                lib = cache / "spotbugs-4.1-fsb-1.2" / "lib"
+                self.assertEqual(sorted(p.name for p in lib.iterdir()),
+                                 ["000-spotbugs-4.1.jar", "001-findsecbugs-plugin-1.2.jar", "002-other.jar"])
+                self.assertEqual(classpath, ":".join(str(lib / n) for n in ("000-spotbugs-4.1.jar", "001-findsecbugs-plugin-1.2.jar", "002-other.jar")))
+                self.assertEqual(plugin, str(lib / "001-findsecbugs-plugin-1.2.jar"))
+                st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
+                self.assertEqual(sh.call_count, 1)
+
+    def test_a_cached_classpath_with_a_missing_jar_is_resolved_again(self):
+        # a CI run restores the tool cache but not sbt's own download cache: a classpath naming jars where sbt found them points at nothing
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cache = root / "cache"
+            cp = ":".join(self._jars(root, "spotbugs-4.1.jar", "findsecbugs-plugin-1.2.jar"))
+            with mock.patch.object(st, "sh", return_value=cp + "\n") as sh, redirect_stderr(io.StringIO()) as err:
+                st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
+                self.assertEqual(sh.call_count, 1)
+                (cache / "spotbugs-4.1-fsb-1.2" / "lib" / "000-spotbugs-4.1.jar").unlink()
+                classpath, _ = st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
+                self.assertEqual(sh.call_count, 2)
+                self.assertIn("resolving it again", err.getvalue())
+                self.assertTrue(all(Path(e).is_file() for e in classpath.split(":")))
+
+    def test_a_directory_that_is_not_there_on_the_cached_classpath_is_not_a_missing_jar(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            cache = root / "cache"
+            classes = root / "no-such-dir" / "classes"  # sbt names the helper project's own, empty, classes directory
+            cp = ":".join([str(classes)] + self._jars(root, "spotbugs-4.1.jar", "findsecbugs-plugin-1.2.jar"))
+            with mock.patch.object(st, "sh", return_value=cp + "\n") as sh, redirect_stderr(io.StringIO()):
+                st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
                 st.ensure_spotbugs("4.1", "1.2", cache, "sbt")
                 self.assertEqual(sh.call_count, 1)
 
@@ -786,7 +830,9 @@ class Tools(unittest.TestCase):
             with mock.patch.object(st, "sh", return_value="[info] nothing\n"), self.assertRaises(st.ToolError):
                 st.ensure_spotbugs("4.1", "1.2", Path(d), "sbt")
             (Path(d) / "spotbugs-4.1-fsb-1.3").mkdir()
-            (Path(d) / "spotbugs-4.1-fsb-1.3" / "classpath.txt").write_text("/x/spotbugs.jar")
+            jar = Path(d) / "spotbugs.jar"
+            jar.write_text("x")
+            (Path(d) / "spotbugs-4.1-fsb-1.3" / "classpath.txt").write_text(str(jar))
             with self.assertRaises(st.ToolError):
                 st.ensure_spotbugs("4.1", "1.3", Path(d), "sbt")
 
