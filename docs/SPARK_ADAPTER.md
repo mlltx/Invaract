@@ -3617,6 +3617,13 @@ running. shard-9 is now two shards, split by the mutant counts Stryker prints be
 shard-2 runs three test runners, as shard-4 and shard-12. A single file cannot be split further, so shard-4 (196 to 287
 minutes) and shard-12 (217 to 299) stay the shards to watch.
 
+**First main run after the re-balance.** shard-2 (three runners) took 285 minutes and passed; shard-13 took 228 (79 mutants, 2.6
+minutes a mutant); shard-9's remaining half (66 mutants) took 279, about 3.9 minutes a mutant, so the equal-cost-per-mutant
+estimate was wrong for it: the checkpoint and streaming tests behind `CheckpointRegistry` are slow. It is now shard-14 on its
+own with three runners (36 mutants), and shard-9 keeps `DeclaredOutputs`, `TableCreations` and `PinnedSettings` (30 mutants),
+each expected near 2.5 hours. A file's cost per mutant is only known from a run, so re-tune from the shard durations, not from
+mutant counts alone.
+
 A new `mutation-shard-drift-check` job guards the one real risk a
 hand-written per-shard file list introduces: a new file added to
 `spark-adapter/src/main/scala` that nobody assigns to a shard would
