@@ -238,3 +238,12 @@ scalacOptions ++= Seq(
   "-deprecation",
   "-feature"
 )
+
+// Hadoop's shaded clients and parquet-jackson, for the test classpath only: Spark 3.5's 3.3.4 clients and parquet-jackson 1.13.1
+// carry shaded copies (Avro 1.7.7, commons-compress 1.21, woodstox 5.3.0, Jackson 2.12.7/2.13.4.2, ...) that dev/foss-scan reports.
+// Spark is `provided`, so nothing here is shipped. See spark-adapter/build.sbt, which does the same and says why these versions.
+dependencyOverrides ++= Seq(
+  "org.apache.hadoop" % "hadoop-client-api" % "3.4.3",
+  "org.apache.hadoop" % "hadoop-client-runtime" % "3.4.3",
+  "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+)

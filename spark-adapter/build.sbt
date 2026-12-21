@@ -1621,3 +1621,17 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.this"),
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.apply")
 )
+
+// Hadoop's shaded clients, for the test classpath only. Spark 3.5 brings hadoop-client-api/-runtime 3.3.4, whose shaded copies
+// (Avro 1.7.7, commons-compress 1.21, woodstox 5.3.0, Kerby 1.0.1, nimbus-jose-jwt 9.8.1, Jetty 9.4.43, ...) are most of what
+// dev/foss-scan reports for this module. 3.4.3 is the newest Hadoop with Java 8 class files (3.5.0 needs Java 17, and the CI
+// matrix tests Java 11), and beam-adapter already runs on it (docs/CVE_REMEDIATION.md, section 7af). Spark is `provided`, so the
+// shipped jar and a user's own Spark are unchanged.
+//
+// parquet-jackson is the same kind of thing: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
+// `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
+dependencyOverrides ++= Seq(
+  "org.apache.hadoop" % "hadoop-client-api" % "3.4.3",
+  "org.apache.hadoop" % "hadoop-client-runtime" % "3.4.3",
+  "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+)

@@ -2429,9 +2429,9 @@ what had to change to make it true for modules that are not `spark-adapter`:
 | Module | Components | Findings | Where | Disposition |
 |---|---:|---:|---|---|
 | `contract`, `ir`, `fingerprint`, `verification-core`, `adapter-testkit`, `pythonio-adapter`, `registry-client`, `notification-kafka` | 60-180 | 0 | | clean |
-| `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 15 accepted, 78 untriaged (§9) |
+| `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 93 → 50 by §7ak; every remaining one accepted with its reason |
 | `beam-adapter` | 555 | 26 | 2 shipped, 24 test only | 2 accepted (below), 24 untriaged |
-| `plugin` | 202 | 78 | provided by Spark | accepted: example plugin, never published |
+| `plugin` | 202 | 78 | provided by Spark | 78 → 35 by §7ak; every remaining one accepted with its reason |
 | `runner` | 187 | 78 | in the demo job's own jar | accepted: example demo job, never published |
 | `lineage-crosscheck` | 287 | 95 | test only | accepted: CI-only, never published |
 
@@ -2467,6 +2467,34 @@ still fails the scan until it is looked at.
 assemble a jar; the two that do not (`adapter-testkit`, `lineage-crosscheck`) have none to check. `spark-adapter`'s
 baseline did not change. `foss_scan.py` has 122 tests (96% line and branch coverage), `check_modules.py` and
 `dev/new-adapter` 66 between them.
+
+## 7ak. What Spark brings: Hadoop 3.3.4 → 3.4.3 and parquet-jackson 1.13.1 → 1.18.2, on the test classpath
+
+§7aj left `spark-adapter`'s 78 Spark-supplied findings untriaged and `plugin`'s 78 accepted as "only a Spark release changes
+them". That was too quick: most sit in two shaded jars Spark 3.5 declares, and both can be replaced on the test classpath.
+Spark 3.5.10, the newest 3.5 release, changes nothing: its parent POM declares the same Hadoop (3.3.4), Parquet (1.13.1),
+Jetty (9.4.58) and Guava (14.0.1) as 3.5.9.
+
+| Override (`dependencyOverrides`, test classpath only) | Brings | Why this version |
+|---|---|---|
+| `hadoop-client-api`, `hadoop-client-runtime` 3.3.4 → 3.4.3 | Avro 1.11.4, commons-compress 1.26.1, woodstox 5.4.0, Jetty 9.4.57, nimbus-jose-jwt 10.x, Kerby 2.0.3 | the newest Hadoop with Java 8 class files (3.5.0's `javac.version` is 17 and CI tests Java 11); `beam-adapter` already runs on it (§7af) |
+| `parquet-jackson` 1.13.1 → 1.18.2 | Jackson 2.13.4 → 2.22.4 | same `shaded.parquet.com.fasterxml.jackson` package, Java 8 class files; Parquet uses it only for its own metadata JSON |
+
+`spark-adapter`: 93 findings → 50, and the one Critical (Avro 1.7.7, CVE-2024-47561) is gone. `plugin`: 78 → 35. Spark stays
+`provided`, so the shipped jar and a user's own Spark are unchanged: this changes what the module's tests run against, not
+what anyone deploys. The full `spark-adapter` suite passes on it (1,267 tests, 0 failures; the 29 cancelled are the opt-in
+performance measurements and the Docker database tests, which CI's `jdbc-databases` job runs), and so does `plugin`'s.
+
+What is left has no fix on a Java 8 build, and is accepted in each baseline with its reason: Hadoop's own shaded Jackson
+(2.12.7.x, even in 3.4.3; 3.5.0 has 2.18.6, still below the fixes, and needs Java 17), jline 3.9.0 (fixed in 3.30), Jetty
+9.4.57/9.4.58 (fixed only in 12.0.12; `jetty-security`'s 9.4.63 is not on Maven Central), Spark's own Guava 14.0.1, three
+single Hadoop-shaded copies (Kerby, commons-configuration2, Guava 33.4.8), and the test-only Iceberg and Hive entries
+accepted earlier. `runner` is unchanged: it bundles Spark into the demo jar, so a different Hadoop there would sit beside the
+Spark install's own at `spark-submit` time. `lineage-crosscheck` is unchanged: it runs three third-party Spark agents, and
+its own CI job is the only place to prove a Hadoop change there.
+
+The direct dependencies of `spark-adapter` (`contract`, `ir`, `fingerprint`, `verification-core`, `adapter-testkit`) have no
+findings.
 
 ## 8. Next steps checklist
 
