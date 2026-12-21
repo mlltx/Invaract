@@ -647,11 +647,13 @@ def spotbugs_scan(java: str, classpath: str, plugin: str, classes: Path, aux: st
     if aux:
         cmd += ["-auxclasspath", aux]
     cmd.append(str(classes))
-    run(cmd, classes.parent, "spotbugs", ok=(0, 1, 2, 4, 6))
+    r = run(cmd, classes.parent, "spotbugs", ok=(0, 1, 2, 4, 6))
     try:
         return json.loads(out.read_text())
     except (OSError, json.JSONDecodeError) as e:
-        raise ScanError(f"spotbugs wrote no readable SARIF for {classes}: {e}")
+        # a JVM that cannot start (a missing jar, a missing class) also exits 1, which is an accepted status: say what it printed
+        tail = (r.stderr or r.stdout or "").strip()[-600:]
+        raise ScanError(f"spotbugs wrote no readable SARIF for {classes}: {e}" + (f"; it printed: {tail}" if tail else ""))
 
 
 def sbt_classpath(sbt: str, module_dir: Path, build: bool) -> str:

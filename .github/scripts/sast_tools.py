@@ -12,6 +12,7 @@ as a failure there before it can fail an unrelated pull request, and the report 
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -112,9 +113,17 @@ def ensure_rules(url: str, commit: str, cache: Path) -> str:
 
 
 def ensure_spotbugs(spotbugs: str, findsecbugs: str, cache: Path, sbt: str) -> tuple:
-    """(classpath for SpotBugs, the Find Security Bugs jar)."""
+    """(classpath for SpotBugs, the Find Security Bugs jar).
+
+    The jars are copied into the cache directory, and the classpath names those copies: sbt's own download cache is not part of
+    what a CI run restores with this one, so a classpath naming the jars where sbt found them would point at nothing on a
+    runner that restored only this directory, and SpotBugs would not start. A cached classpath with a jar missing is
+    resolved again (its directory entries are the helper project's own, which has no sources and so no directory)."""
     d = cache / f"spotbugs-{spotbugs}-fsb-{findsecbugs}"
     cp_file = d / "classpath.txt"
+    if cp_file.exists() and any(not Path(e).is_file() for e in cp_file.read_text().strip().split(":") if e.endswith(".jar")):
+        print("The cached SpotBugs classpath names jars that are not there; resolving it again.", file=sys.stderr)
+        cp_file.unlink()
     if not cp_file.exists():
         print(f"Resolving SpotBugs {spotbugs} and Find Security Bugs {findsecbugs}...", file=sys.stderr)
         (d / "project").mkdir(parents=True, exist_ok=True)
@@ -128,7 +137,17 @@ def ensure_spotbugs(spotbugs: str, findsecbugs: str, cache: Path, sbt: str) -> t
         cps = [l for l in lines if ".jar" in l and "/" in l]
         if not cps:
             raise ToolError("sbt printed no classpath for SpotBugs")
-        cp_file.write_text(cps[-1])
+        lib = d / "lib"
+        lib.mkdir(exist_ok=True)
+        kept = []
+        for i, jar in enumerate(e for e in cps[-1].split(":") if e):
+            copy = lib / f"{i:03d}-{Path(jar).name}"
+            if Path(jar).is_file():
+                shutil.copyfile(jar, copy)
+                kept.append(str(copy))
+            else:
+                kept.append(jar)
+        cp_file.write_text(":".join(kept))
     classpath = cp_file.read_text().strip()
     plugin = next((e for e in classpath.split(":") if re.search(r"findsecbugs-plugin-[^/]*\.jar$", e)), None)
     if not plugin:

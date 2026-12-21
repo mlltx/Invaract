@@ -127,12 +127,13 @@ jobs:
         with:
           python-version: '3.12'
 
-      # Semgrep's virtualenv, GitLab's rules and SpotBugs' classpath, each keyed by the pinned versions
+      # Semgrep's virtualenv, GitLab's rules and SpotBugs' jars and classpath, keyed by the pinned versions and by the script that
+      # lays them out (a cache laid out by an older script, whose classpath named jars outside it, must not be restored)
       - name: Cache the SAST tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/invaract/sast
-          key: sast-tools-${{ runner.os }}-${{ hashFiles('.github/sast/tools.json') }}
+          key: sast-tools-${{ runner.os }}-${{ hashFiles('.github/sast/tools.json', '.github/scripts/sast_tools.py') }}
 
       # when CodeQL produced nothing there is nothing to fetch, and the scan reports exactly that as a coverage problem
       - name: Fetch CodeQL's results

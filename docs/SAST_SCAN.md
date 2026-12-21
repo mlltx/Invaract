@@ -123,6 +123,11 @@ It needs Java (the JDK), sbt, Git and Python 3 with `venv`. The tools install un
 (Semgrep from PyPI, GitLab's rules from a fetch of the pinned commit, SpotBugs through sbt); a full scan is about three minutes
 once they are there. The output is `target/sast/report.md`, `report.json` and `comment.md`.
 
+SpotBugs' jars are copied into that directory too, and its classpath names the copies: CI restores this directory (keyed by
+`tools.json` and `sast_tools.py`) without sbt's own download cache, and a classpath naming the jars where sbt found them started
+no JVM on a PR run that hit the cache (`spotbugs wrote no readable SARIF`, from an exit status the scan accepts). A cached
+classpath with a jar missing is resolved again, and a SpotBugs run that writes no report now says what it printed.
+
 ## Adding a rule
 
 Write it in `.github/sast/semgrep/invaract.yml` with an id that has no dots (the report uses what follows the last one), a
