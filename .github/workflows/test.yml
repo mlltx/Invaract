@@ -1898,9 +1898,9 @@ jobs:
         run: cd .github/scripts && python3 -m unittest -v test_python_wheel
 
       # foss_scan.py is the FOSS scan (foss-scan.yml): what it collects, how it judges findings, its report and its gate
-      - name: Unit-test foss_scan.py
+      - name: Unit-test foss_scan.py and package_scan.py
         shell: bash
-        run: cd .github/scripts && python3 -m unittest -v test_foss_scan
+        run: cd .github/scripts && python3 -m unittest -v test_foss_scan test_package_scan
 
       # sast_scan.py and sast_tools.py are the SAST scan (sast-scan.yml): how the tools' output is read, the baseline, the canaries
       # and coverage checks, the report and the gate

@@ -3,6 +3,7 @@
 # against the module's baseline (<module>/foss-baseline.txt).
 #
 #   ./dev/foss-scan spark-adapter [options]
+#   ./dev/foss-scan packages [options]       the documentation sites' npm packages and the Python packages
 #
 # Writes <module>/target/foss/report.md (findings by severity: where each component reaches, how it gets in,
 # the release that fixes it and how to apply that here) and report.json, and prints a summary. Exit status:
@@ -33,9 +34,16 @@ if [ $# -lt 1 ] || [ "${1#-}" != "$1" ]; then
 fi
 MODULE="$1"
 shift
-[ -f "$ROOT/$MODULE/build.sbt" ] || fail "$MODULE is not an sbt module of this repository (no $MODULE/build.sbt)."
+# `packages`: the documentation sites' npm packages and the Python packages, which sbt knows nothing about
+SCAN=("$ROOT/.github/scripts/package_scan.py")
+TOOLS=(python3)
+if [ "$MODULE" != packages ]; then
+  [ -f "$ROOT/$MODULE/build.sbt" ] || fail "$MODULE is not an sbt module of this repository (no $MODULE/build.sbt), nor \`packages\`."
+  SCAN=("$ROOT/.github/scripts/foss_scan.py" "$MODULE")
+  TOOLS+=(sbt)
+fi
 
-for tool in sbt python3; do
+for tool in "${TOOLS[@]}"; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool isn't installed, or isn't on the PATH."
 done
 
@@ -50,5 +58,17 @@ if [ ! -x "$SCANNER" ]; then
   GOBIN="$SCANNER_DIR" go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@$OSV_SCANNER_VERSION"
 fi
 
-exec python3 "$ROOT/.github/scripts/foss_scan.py" "$MODULE" --osv-scanner "$SCANNER" \
+# what the Python package lists resolve to is uv's answer: installed once, at the version and hashes its file pins
+if [ "$MODULE" = packages ]; then
+  UV_PINS="$ROOT/.github/foss/requirements.txt"
+  UV_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/invaract/uv/$(sed -n 's/^uv==\([^ ]*\).*/\1/p' "$UV_PINS")"
+  if [ ! -x "$UV_DIR/bin/uv" ]; then
+    echo "Installing uv into $UV_DIR..."
+    python3 -m venv "$UV_DIR"
+    "$UV_DIR/bin/pip" install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$UV_PINS"
+  fi
+  SCAN+=(--uv "$UV_DIR/bin/uv")
+fi
+
+exec python3 "${SCAN[@]}" --osv-scanner "$SCANNER" \
   --scanner-version "$OSV_SCANNER_VERSION" --root "$ROOT" "$@"

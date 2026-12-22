@@ -451,9 +451,12 @@ class Finding:
     advice: str = ""
     status: str = "new"  # new | known
     disposition: str = ""
+    manifest: str = ""  # package_scan.py: the package list it came from, a directory of the repository
 
     @property
     def where(self) -> str:
+        if self.manifest:
+            return f"from:{self.manifest}"
         return f"in:{self.container}" if self.container else "resolved"
 
     @property
@@ -637,7 +640,7 @@ class Action:
         return v + (f" ({plural(missing, 'advisory', 'advisories')} with no fix)" if missing else "")
 
     def describe(self) -> str:
-        name, _, version = self.subject.partition("@")
+        name, _, version = self.subject.rpartition("@")
         if self.needs:
             parts = [f"`{p}` to {self.need_text(p)}" for p in sorted(self.needs)]
             return f"Upgrade `{name}` (now {version}) to a release that bundles " + ", ".join(parts)
@@ -1016,10 +1019,12 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
     cov = r["coverage"]
     out.append("## Coverage")
     out.append("")
-    out.append(f"- {cov['components']} open-source components resolved: " +
-               ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x][0].lower() + REACH_LABEL[x][1:]}" for x in REACHES) +
-               f" (every configuration, after overrides; the plugin build included).")
-    out.append(f"- {cov['jars']} jars opened; {cov['bundled']} libraries found bundled inside them.")
+    out += [f"- {line}" for line in cov.get("lines", [])]
+    if "jars" in cov:
+        out.append(f"- {cov['components']} open-source components resolved: " +
+                   ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x][0].lower() + REACH_LABEL[x][1:]}" for x in REACHES) +
+                   f" (every configuration, after overrides; the plugin build included).")
+        out.append(f"- {cov['jars']} jars opened; {cov['bundled']} libraries found bundled inside them.")
     if cov.get("shippedJar"):
         out.append(f"- {cov['shippedJar']}")
     out.append(f"- Canary: {cov['canary']}.")
@@ -1095,12 +1100,13 @@ REACH_SHORT = {SHIPPED: "shipped", PROVIDED: "from Spark", TEST: "tests only", B
 
 
 def short_name(name: str) -> str:
-    """group:artifact[@version] -> artifact: the part a reader recognises, on a narrow screen."""
-    return name.split("@", 1)[0].split(":")[-1]
+    """group:artifact[@version] -> artifact: the part a reader recognises, on a narrow screen. An npm scope
+    (@astrojs/mdx) is part of the name."""
+    return name[:1] + name[1:].split("@", 1)[0] if name.startswith("@") else name.split("@", 1)[0].split(":")[-1]
 
 
 def action_line(a: "Action") -> str:
-    name, _, version = a.subject.partition("@")
+    name, _, version = a.subject.rpartition("@")
     if a.needs:
         what = f"**{short_name(name)}** {version}: bundles {plural(len(a.needs), 'vulnerable library', 'vulnerable libraries')}"
     elif a.target:
@@ -1187,11 +1193,11 @@ def render_comment(r: dict, findings: list, stale: list, verdict: Verdict, run_u
         out.append(" and ".join(parts) + ".")
         out.append("")
         out.append(f"Fix them, or record them: `./dev/foss-scan {module} --update-baseline`, then give each new line "
-                   f"in `{module}/foss-baseline.txt` a reason.")
+                   f"in `{r.get('baseline', f'{module}/foss-baseline.txt')}` a reason.")
     elif verdict.reasons:
         out.append(f"## ⚠️ FOSS scan: {module}")
         out.append("")
-        out.append(f"Not caused by this pull request (it changes no build file), so not blocking: "
+        out.append(f"Not caused by this pull request (it changes no {r.get('declaredIn', 'build file')}), so not blocking: "
                    + "; ".join(verdict.reasons) + ". Advisories published since the baseline was last updated.")
     else:
         out.append(f"## ✅ FOSS scan: {module}")
@@ -1235,7 +1241,7 @@ def render_comment(r: dict, findings: list, stale: list, verdict: Verdict, run_u
             out += action_details(a)
     out.append("")
     cov = r["coverage"]
-    checks = f"{cov['components']} components, {cov['jars']} jars"
+    checks = f"{cov['components']} components" + (f", {cov['jars']} jars" if "jars" in cov else "")
     if cov.get("shippedJar"):
         checks += ", shipped jar fully scanned"
     checks += ", canary " + ("✓" if cov.get("canary", "").startswith("detected") else "✗")
@@ -1420,6 +1426,11 @@ def scan(args) -> int:
     (out_dir / "comment.md").write_text(render_comment(report, findings, stale, verdict, args.run_url))
     print(render_console(report, findings, stale, verdict))
     print(f"Report: {(out_dir / 'report.md').relative_to(root) if out_dir.is_relative_to(root) else out_dir / 'report.md'}")
+    write_step_summary(report, findings, stale, verdict, md)
+    return 0 if verdict.passed else 1
+
+
+def write_step_summary(report: dict, findings: list, stale: list, verdict: Verdict, md: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         limit = 900_000  # GitHub's step summary takes at most 1 MiB
@@ -1428,7 +1439,6 @@ def scan(args) -> int:
             text = text[:limit] + "\n\n(cut: the whole report is in the job's artifact)\n"
         with open(summary, "a") as fh:
             fh.write(text + "\n")
-    return 0 if verdict.passed else 1
 
 
 def check_canary_problem(problems: list) -> bool:

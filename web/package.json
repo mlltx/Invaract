@@ -23,6 +23,6 @@
     "eslint-config-next": "16.5.1"
   },
   "overrides": {
-    "minimatch": "11.0.4"
+    "minimatch": "^11.0.8"
   }
 }

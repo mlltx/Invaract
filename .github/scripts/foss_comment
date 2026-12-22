@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# foss_comment TARGET FILE: posts FILE, a scan's comment, on the pull request, as TARGET's one comment (foss-scan.yml). The
+# comment is found by the marker foss_scan.py writes on its first line and updated in place. When the scan could not run and
+# wrote no FILE, the comment says that. Needs GH_TOKEN, GITHUB_REPOSITORY, RUNNER_TEMP, PR (its number) and RUN_URL.
+set -euo pipefail
+
+target="$1"
+body="$2"
+marker="<!-- invaract-foss-scan:$target -->"
+if [ ! -f "$body" ]; then
+  body="$RUNNER_TEMP/foss-comment.md"
+  printf '%s\n## ❌ FOSS scan: %s\n\nThe scan could not run. **[The run](%s)** says why.\n' "$marker" "$target" "$RUN_URL" > "$body"
+fi
+id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+        --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
+if [ -n "$id" ]; then
+  gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
+  echo "Updated the pull request's FOSS scan comment."
+else
+  gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
+  echo "Commented on the pull request."
+fi

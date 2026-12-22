@@ -1083,7 +1083,9 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   known vulnerabilities and holds the result to `<module>/foss-baseline.txt`. It covers every sbt module in `modules.json`
   (a `plan` job picks the ones a change can affect; `check_modules.py` fails a module with no baseline); the report (by severity, with how to
   fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
-  given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9
+  given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9.
+  `./dev/foss-scan packages` does the same for what is not an sbt module, the documentation sites' npm packages and the Python
+  packages (`package_scan.py`'s `MANIFESTS`, held to `.github/foss/packages-baseline.txt`); a new package list is added there first
 - **`sast-scan`** (`.github/workflows/sast-scan.yml`, also daily on `main` with the newest tools): `./dev/sast-scan` scans the main
   Scala sources with Semgrep (GitLab's rules and `.github/sast/semgrep/invaract.yml`), every module's compiled classes with
   SpotBugs and Find Security Bugs, and the workflows with zizmor; CodeQL (its own job, for Python, TypeScript and the workflows)
