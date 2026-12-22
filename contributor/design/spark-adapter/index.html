@@ -2253,11 +2253,11 @@ through, where the URI scheme (<code dir="auto">s3a://</code>, <code dir="auto">
 plain <code dir="auto">file://</code>) picks the concrete implementation at runtime via Hadoop’s
 own configuration-driven lookup, never a compile-time link to a vendor
 SDK. This needs no new dependency in <code dir="auto">spark-adapter</code> itself:
-<code dir="auto">hadoop-client-api</code>/<code dir="auto">hadoop-client-runtime</code> (confirmed via
-<code dir="auto">sbt Test/dependencyTree</code> to be the shaded 3.3.4 artifacts Spark 3.5.7
-actually resolves — not the classic unshaded <code dir="auto">hadoop-common</code>) already
-carry <code dir="auto">FileSystem</code>/<code dir="auto">Path</code> transitively through the existing <code dir="auto">provided</code>
-<code dir="auto">spark-core</code>/<code dir="auto">spark-sql</code> dependencies. It costs a real user nothing extra
+Spark itself carries <code dir="auto">FileSystem</code>/<code dir="auto">Path</code> (Spark 3.5 ships Hadoop’s shaded
+<code dir="auto">hadoop-client-api</code>/<code dir="auto">hadoop-client-runtime</code>). This module’s own build
+compiles and tests against the unshaded <code dir="auto">hadoop-client</code> instead, also
+<code dir="auto">provided</code>, so its libraries can be pinned to fixed versions
+(docs/CVE_REMEDIATION.md, section 7ak). It costs a real user nothing extra
 either, for a structural reason, not a coincidence: if a contract’s own
 <code dir="auto">location:</code> already points at <code dir="auto">s3a://</code>/<code dir="auto">gs://</code>, the job’s runtime
 classpath already carries <code dir="auto">hadoop-aws</code>/the GCS connector for that write to
@@ -2282,12 +2282,11 @@ collisions, needs nothing more than <code dir="auto">create</code>, universally 
 the abstraction (Hadoop itself tests every <code dir="auto">FileSystem</code> implementation
 for consistent semantics against the same contract). Deliberately
 <em>not</em> tested against a real HDFS cluster in this repository: Hadoop’s own
-<code dir="auto">MiniDFSCluster</code> would need to be added as a dependency, and it pulls in
-the classic, unshaded <code dir="auto">hadoop-common</code>/<code dir="auto">hadoop-hdfs</code> artifacts alongside
-the shaded <code dir="auto">hadoop-client-api</code>/<code dir="auto">hadoop-client-runtime</code> Spark 3.5.7 already
-resolves — real risk of reopening exactly the kind of transitive
-classpath conflict this module’s own <code dir="auto">build.sbt</code> has extensively
-documented fighting for Netty/Jackson/Arrow, for a test whose real
+<code dir="auto">MiniDFSCluster</code> would need to be added as a dependency, and it brings
+HDFS’s servers and the embedded Jetty this build excludes — real risk of
+reopening exactly the kind of transitive classpath conflict this module’s
+own <code dir="auto">build.sbt</code> has extensively documented fighting for
+Netty/Jackson/Arrow, for a test whose real
 assertions are about this sink’s own logic (path resolution, one-file-
 per-event, the <code dir="auto">hadoop.*</code> passthrough), not about Hadoop’s <code dir="auto">FileSystem</code>
 contract itself. Real S3/GCS backends are further out of reach for this
