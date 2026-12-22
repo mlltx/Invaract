@@ -160,8 +160,9 @@ private[beamadapter] object BeamPythonConformanceAdapter {
       "compute_fingerprint" -> options.computeFingerprint,
       "static_data_quality" -> options.staticDataQuality,
       "role_consistency" -> options.roleConsistency,
-      "runtime_data_quality" -> options.runtimeDataQuality
-    ).collect { case (flag, true) => s"--invaract_$flag=true" }
+      "runtime_data_quality" -> options.runtimeDataQuality,
+      "require_proven_constraints" -> options.requireProvenConstraints
+    ).map { case (flag, on) => s"--invaract_$flag=$on" }
 
   /** `job` as `conformance_job.py` reads it. */
   def jobJson(job: ScenarioJob, root: Path, target: String): String = {
