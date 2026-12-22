@@ -3,6 +3,8 @@
 
 package com.invaract.fingerprint
 
+import java.util.Locale
+
 /** One difference between two runs, where it is and what it was and became, written as code (`ManifestPrinter`).
   * `before` is `None` for something added, `after` for something removed; `tag` is the canonical tag of the node it
   * is reported at, when both sides have it (`VersionChanges` reads it). */
@@ -404,7 +406,7 @@ object FingerprintDiff {
           case (Some(x), Some(y)) =>
             (before.node(x), after.node(y)) match {
               case (Some(ManifestNode(Some(tag), bc, _)), Some(ManifestNode(Some(other), ac, _))) if tag == other =>
-                val here = if (PlanTags(tag) || where.isEmpty) List(Labels.getOrElse(tag, tag.toLowerCase)) else where
+                val here = if (PlanTags(tag) || where.isEmpty) List(Labels.getOrElse(tag, tag.toLowerCase(Locale.ROOT))) else where
                 if (TagSchema.SetLike(tag)) asSets(tag, bc, ac, here, work, out)
                 else if (rows && tag == "Write") work.push((bc.lift(1), ac.lift(1), here))
                 else if (rows && ColumnLists(tag)) fixedFields(tag, bc, ac, here, work)

@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import java.util.Locale
 import com.invaract.contract.PartitionOverwriteModes
 import com.invaract.ir.CatalogIdentity
 import com.invaract.verification.WritePartitioning
@@ -1407,7 +1408,7 @@ private[sparkadapter] object WriteCommandSupport {
         // cmd.operation is populated by the DSv2 planner before this node
         // is ever produced, for any connector using Spark's standard
         // row-level-operation mechanism, not just Iceberg.
-        operation = Some(cmd.operation.command().toString.toLowerCase),
+        operation = Some(cmd.operation.command().toString.toLowerCase(Locale.ROOT)),
         partitionColumns = partitionColumnsOf(cmd.table)
       )
   }

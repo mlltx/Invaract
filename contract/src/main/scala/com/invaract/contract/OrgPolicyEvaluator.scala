@@ -3,6 +3,7 @@
 
 package com.invaract.contract
 
+import java.util.Locale
 import java.time.LocalDate
 
 /** One policy rule's violation against one dataset, or against the
@@ -503,7 +504,7 @@ object OrgPolicyEvaluator {
     * testing for one specific one.
     */
   private def collectSensitivityTags(fields: List[Field]): Set[String] =
-    fields.flatMap(f => f.sensitivityTags.map(_.toLowerCase) ++ collectSensitivityTags(f.properties)).toSet
+    fields.flatMap(f => f.sensitivityTags.map(_.toLowerCase(Locale.ROOT)) ++ collectSensitivityTags(f.properties)).toSet
 
   /** Only ever called with a `CONTROL`-declared dataset (see
     * `controlDatasetsInScope`). `controlTables` is searched for the first

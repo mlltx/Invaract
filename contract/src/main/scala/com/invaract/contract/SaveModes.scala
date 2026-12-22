@@ -2,6 +2,8 @@
 // Copyright 2024 Invaract Contributors
 package com.invaract.contract
 
+import java.util.Locale
+
 /** The canonical vocabulary for how a write behaves toward data already at its target - the
   * values `Dataset.saveMode` is written in, and the values an engine adapter normalizes its own
   * write dispositions into when it fills in `ir.Write.saveMode`.
@@ -29,5 +31,5 @@ object SaveModes {
   val All: Set[String] = Set(Append, Overwrite, Ignore, Error)
 
   /** Whether `mode` is one of the canonical names (case-insensitively, as the check compares). */
-  def isCanonical(mode: String): Boolean = All.contains(mode.trim.toLowerCase)
+  def isCanonical(mode: String): Boolean = All.contains(mode.trim.toLowerCase(Locale.ROOT))
 }

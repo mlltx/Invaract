@@ -4,6 +4,7 @@
 package com.invaract.sparkadapter
 
 
+import com.invaract.verification.LogText
 import com.invaract.verification.ConfigSource
 import org.apache.spark.sql.SparkSession
 
@@ -103,7 +104,7 @@ private[sparkadapter] object SparkSettingNames {
       if (found.nonEmpty && enforcing) throw new IllegalArgumentException(describe(found))
       if (found.nonEmpty) logger.warn(describe(found) + "\nDry-run mode carries on; these settings have no effect.")
       val ignored = PinnedSettings.ignored(conf)
-      if (ignored.nonEmpty) logger.warn(ignoredMessage(ignored))
+      if (ignored.nonEmpty) logger.warn(LogText.oneLine(ignoredMessage(ignored)))
       checked.put(session, java.lang.Boolean.TRUE)
     }
 

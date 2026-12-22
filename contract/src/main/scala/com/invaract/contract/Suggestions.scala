@@ -3,6 +3,8 @@
 
 package com.invaract.contract
 
+import java.util.Locale
+
 /** "Did you mean ...?" for a value or key a person probably mistyped: the known spelling closest to it, when it is close
   * enough to be a typo rather than a different word.
   */
@@ -28,11 +30,11 @@ object Suggestions {
     * a collection's order.
     */
   def closest(value: String, candidates: Iterable[String]): Option[String] = {
-    val lower = value.trim.toLowerCase
+    val lower = value.trim.toLowerCase(Locale.ROOT)
     val allowed = if (lower.length > 4) 2 else 1
     candidates.toList
       .filter(_ != value)
-      .map(c => (distance(lower, c.toLowerCase), c))
+      .map(c => (distance(lower, c.toLowerCase(Locale.ROOT)), c))
       .filter(_._1 <= allowed)
       .sorted
       .headOption

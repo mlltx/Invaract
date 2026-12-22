@@ -3,6 +3,7 @@
 
 package com.invaract.verification.openlineage
 
+import com.invaract.verification.LogText
 import com.invaract.verification.notification.{JobInfo, NotificationEvent, NotificationSink}
 
 import org.slf4j.LoggerFactory
@@ -67,8 +68,8 @@ object OpenLineageSink {
     )
     val hook = new Thread(() => delivery.close(settings.shutdownTimeoutMs), "invaract-openlineage-shutdown")
     try Runtime.getRuntime.addShutdownHook(hook)
-    catch { case NonFatal(e) => logger.debug(s"OpenLineage: no shutdown hook ($e); runs still open when the process ends are not closed") }
-    logger.info(s"Invaract publishes OpenLineage events to ${delivery.target} (namespace '${settings.namespace}')")
+    catch { case NonFatal(e) => logger.debug(LogText.oneLine(s"OpenLineage: no shutdown hook ($e); runs still open when the process ends are not closed")) }
+    logger.info(LogText.oneLine(s"Invaract publishes OpenLineage events to ${delivery.target} (namespace '${settings.namespace}')"))
     delivery
   }
 }

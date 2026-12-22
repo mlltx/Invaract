@@ -76,7 +76,7 @@ object AttachSetup {
         )
       )
       val contract = ContractReference.resolve(reference, config)
-      contractWarnings(contract, reference).foreach(w => logger.warn(s"Invaract: contract ${contract.id}@${contract.version}: $w"))
+      contractWarnings(contract, reference).foreach(w => logger.warn(LogText.oneLine(s"Invaract: contract ${contract.id}@${contract.version}: $w")))
       AttachPlan.Enforce(contract, strictSink(config))
     }
 
@@ -163,7 +163,7 @@ object AttachSetup {
     * once, at WARN. Whether it was said now. */
   private[verification] def warnIfDisabled(setting: String, path: String, loaded: NotificationConfig): Boolean =
     !loaded.enabled && warnedDisabled.add((setting, path)) && {
-      logger.warn(disabledSinkMessage(setting, path))
+      logger.warn(LogText.oneLine(disabledSinkMessage(setting, path)))
       true
     }
 
@@ -176,14 +176,14 @@ object AttachSetup {
       try openLineageSink(config)
       catch {
         case NonFatal(e) =>
-          logger.warn(s"Invaract dry-run mode: could not set up OpenLineage publishing ($e); continuing without it. The job is not affected.")
+          logger.warn(LogText.oneLine(s"Invaract dry-run mode: could not set up OpenLineage publishing ($e); continuing without it. The job is not affected."))
           None
       }
     val key =
       try signingKey(config)
       catch {
         case NonFatal(e) =>
-          logger.warn(s"Invaract dry-run mode: could not read the fingerprint signing key (${e.getMessage}); publishing unsigned. The job is not affected.")
+          logger.warn(LogText.oneLine(s"Invaract dry-run mode: could not read the fingerprint signing key (${e.getMessage}); publishing unsigned. The job is not affected."))
           None
       }
     signed(combine(lenientNotifySink(config), openLineage), key)
@@ -195,9 +195,9 @@ object AttachSetup {
       catch {
         case NonFatal(e) =>
           logger.warn(
-            s"Invaract dry-run mode: could not set up the notification sink named by " +
+            LogText.oneLine(s"Invaract dry-run mode: could not set up the notification sink named by " +
               s"'${config.describe(InvaractConf.NotifyConfig)}=$path' ($e); falling back to logging inferred contracts. " +
-              "The job is not affected."
+              "The job is not affected.")
           )
           None
       }

@@ -3,6 +3,7 @@
 
 package com.invaract.verification.openlineage
 
+import java.util.Locale
 import com.invaract.verification.{ConfigSource, InvaractConf}
 import com.invaract.verification.notification.PlainHttp
 
@@ -128,7 +129,7 @@ object OpenLineageSettings {
       if (n > Int.MaxValue) fail(s"'$key' must be at most ${Int.MaxValue}, not $n") else n.toInt
     }
     def flag(key: String, default: Boolean = false): Boolean = text(key).fold(default) { v =>
-      v.toLowerCase match {
+      v.toLowerCase(Locale.ROOT) match {
         case "true"  => true
         case "false" => false
         case _       => fail(s"'$key' must be true or false, not '$v'")
@@ -136,13 +137,13 @@ object OpenLineageSettings {
     }
 
     val effectiveUrl = url.orElse(text("url"))
-    val transport = text("transport").map(_.toLowerCase).orElse(effectiveUrl.map(_ => "http")).getOrElse(
+    val transport = text("transport").map(_.toLowerCase(Locale.ROOT)).orElse(effectiveUrl.map(_ => "http")).getOrElse(
       fail("no transport: set 'transport' (http, file or console), or a URL")
     ) match {
       case "http" =>
         val base = effectiveUrl.getOrElse(fail("the http transport needs a URL ('url', or the openLineageUrl setting)"))
         val parsed = try new java.net.URI(base) catch { case e: java.net.URISyntaxException => fail(s"'$base' is not a URL: ${e.getReason}") }
-        if (!Set("http", "https").contains(Option(parsed.getScheme).map(_.toLowerCase).getOrElse("")) || Option(parsed.getHost).isEmpty)
+        if (!Set("http", "https").contains(Option(parsed.getScheme).map(_.toLowerCase(Locale.ROOT)).getOrElse("")) || Option(parsed.getHost).isEmpty)
           fail(s"the URL must be http:// or https:// with a host, not '${redact(base)}'")
         val keyEnv = text("apiKeyEnv")
         val apiKey = keyEnv match {
@@ -154,12 +155,12 @@ object OpenLineageSettings {
           if (!name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]+")) fail(s"'header.$name' is not a valid header name")
           if (name.equalsIgnoreCase("Authorization") && apiKey.isDefined) fail("'header.Authorization' and an API key both set the Authorization header; keep one")
           // the HTTP client sets these itself, and refuses a request that sets them: refused here, not on every event
-          if (ClientHeaders.contains(name.toLowerCase)) fail(s"'header.$name' is set by the HTTP client itself and cannot be configured")
-          if (TransportHeaders.contains(name.toLowerCase)) fail(s"'header.$name' is set by the transport (JSON, and gzip with compression=gzip) and cannot be configured")
+          if (ClientHeaders.contains(name.toLowerCase(Locale.ROOT))) fail(s"'header.$name' is set by the HTTP client itself and cannot be configured")
+          if (TransportHeaders.contains(name.toLowerCase(Locale.ROOT))) fail(s"'header.$name' is set by the transport (JSON, and gzip with compression=gzip) and cannot be configured")
         }
         val credentials = apiKey.map(_ => "Authorization").toList ++ headers.keys.filter(PlainHttp.credentialHeader)
         PlainHttp.refusal("the OpenLineage http transport", base, credentials, flag(PlainHttp.AllowKey)).foreach(fail)
-        val gzip = text("compression").map(_.toLowerCase) match {
+        val gzip = text("compression").map(_.toLowerCase(Locale.ROOT)) match {
           case None | Some("none") => false
           case Some("gzip")        => true
           case Some(other)         => fail(s"'compression' must be none or gzip, not '$other'")
@@ -184,7 +185,7 @@ object OpenLineageSettings {
     val root = environment("OPENLINEAGE_ROOT_PARENT_ID").map(_.trim).filter(_.nonEmpty).map(id => parentId(id, fail, "OPENLINEAGE_ROOT_PARENT_ID"))
     val parentAndRoot = parent.map(p => p.copy(root = root))
 
-    val emission = text("emission").map(_.toLowerCase) match {
+    val emission = text("emission").map(_.toLowerCase(Locale.ROOT)) match {
       case None | Some("percheck") => Emission.PerCheck
       case Some("endofrun")        => Emission.EndOfRun
       case Some(other)             => fail(s"'emission' must be perCheck or endOfRun, not '$other'")

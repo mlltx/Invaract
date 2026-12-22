@@ -3,6 +3,7 @@
 
 package com.invaract.ir
 
+import java.util.Locale
 import scala.util.control.TailCalls._
 
 /** Traces which statically-provable value-domain facts (`ColumnPropertyState`
@@ -471,7 +472,7 @@ object PropertyAnalysis {
         val range =
           if (NumericLiterals.isNumeric(t)) NumericLiterals.toBigDecimal(v).map(bd => Property.Range(gte = Some(bd), lte = Some(bd))) else None
         val length = v match {
-          case s: String if t.toLowerCase == "string" => Some(Property.Length(exact = Some(s.length)))
+          case s: String if t.toLowerCase(Locale.ROOT) == "string" => Some(Property.Length(exact = Some(s.length)))
           case _                                        => None
         }
         ColumnPropertyState(notNull = NullabilityFact.Proven, equalsConstant = Some(Property.EqualsConstant(v, t)), range = range, length = length)

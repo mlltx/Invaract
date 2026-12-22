@@ -4,6 +4,7 @@
 package com.invaract.sparkadapter
 
 
+import com.invaract.verification.LogText
 import com.invaract.verification.{AdapterCapabilities, AttachSetup, StructuralVerifier, CheckedWrite, ContractInference, InferredWrite, VerificationOptions, VerificationPipeline, VerificationResult, VerificationSetup}
 import com.invaract.contract.{Contract, LogicalSchema, OrgPolicy}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
@@ -484,7 +485,7 @@ object ContractEnforcementRule {
     }
 
   private def degraded[A](what: String, e: Throwable, fallback: A): A = {
-    logger.warn(s"CheckpointRegistry could not $what .checkpoint() boundaries; treating them as opaque: $e")
+    logger.warn(LogText.oneLine(s"CheckpointRegistry could not $what .checkpoint() boundaries; treating them as opaque: $e"))
     fallback
   }
 

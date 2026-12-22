@@ -3,6 +3,8 @@
 
 package com.invaract.contract
 
+import java.util.Locale
+
 /** Why `ContractDraftMerger.merge` refused to produce a contract. Every one is
   * a fact about the drafts, reported instead of resolved by guessing.
   */
@@ -177,7 +179,7 @@ object ContractDraftMerger {
     val segment =
       if (location.contains('/')) location.split('/').filter(_.nonEmpty).lastOption.getOrElse("").replaceAll("""\.[A-Za-z0-9]+$""", "")
       else location.split('.').filter(_.nonEmpty).lastOption.getOrElse("") // a catalog identifier: catalog.schema.table
-    val sanitized = segment.toLowerCase.replaceAll("[^a-z0-9]+", "_").stripPrefix("_").stripSuffix("_")
+    val sanitized = segment.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").stripPrefix("_").stripSuffix("_")
     if (sanitized.isEmpty) "dataset" else sanitized
   }
 }

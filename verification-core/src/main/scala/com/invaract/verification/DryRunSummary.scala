@@ -145,6 +145,6 @@ private[invaract] object DryRunReporting {
   def flush(sink: Option[NotificationSink], logger: Logger, timeoutMs: Long): Unit =
     sink.foreach { s =>
       try s.flush(timeoutMs)
-      catch { case NonFatal(e) => logger.warn(s"Invaract could not flush its notification sink: $e") }
+      catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract could not flush its notification sink: $e")) }
     }
 }

@@ -3,6 +3,7 @@
 
 package com.invaract.verification
 
+import java.util.Locale
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 import java.time.{Instant, ZoneOffset}
@@ -91,7 +92,7 @@ object FingerprintDiffCommand {
   /** The closest of `candidates` to `word`, when it is close enough to be what was meant: a typo (one edit to a short
     * word, two to a longer one), not another word. The first of the closest, on a tie. */
   private[verification] def closest(word: String, candidates: Seq[String]): Option[String] =
-    candidates.map(c => c -> distance(word.toLowerCase, c)).filter { case (c, d) => d <= (if (c.length <= 3) 1 else 2) }
+    candidates.map(c => c -> distance(word.toLowerCase(Locale.ROOT), c)).filter { case (c, d) => d <= (if (c.length <= 3) 1 else 2) }
       .sortBy(_._2).headOption.map(_._1)
 
   /** The number of single-character edits from `a` to `b` (Levenshtein). */
@@ -122,13 +123,13 @@ object FingerprintDiffCommand {
         case "--select" :: text :: tail if !text.startsWith("--") => go(tail, files, a.copy(select = Some(text)))
         case "--title" :: name :: tail if !name.startsWith("--")  => go(tail, files, a.copy(title = Some(name)))
         case "--literals" :: policy :: tail if !policy.startsWith("--") =>
-          LiteralPolicy.byName(policy.toLowerCase) match {
+          LiteralPolicy.byName(policy.toLowerCase(Locale.ROOT)) match {
             case Some(p) => go(tail, files, a.copy(literals = Some(p)))
             case None =>
               Left(s"--literals doesn't know the policy '$policy'.${didYouMean(policy, Policies)}\n  The policies: ${Policies.mkString(", ")}.")
           }
         case "--fail-on" :: level :: tail if !level.startsWith("--") =>
-          FailOn.get(level.toLowerCase) match {
+          FailOn.get(level.toLowerCase(Locale.ROOT)) match {
             case Some(s) => go(tail, files, a.copy(failOn = Some(s)))
             case None =>
               Left(s"--fail-on doesn't know the level '$level'.${didYouMean(level, FailOn.keys.toList.sorted)}\n" +

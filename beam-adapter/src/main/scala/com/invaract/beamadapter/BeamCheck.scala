@@ -3,6 +3,8 @@
 
 package com.invaract.beamadapter
 
+import java.util.Locale
+import com.invaract.verification.LogText
 import com.invaract.contract.{Contract, ContractParser, Dataset, Formats, LogicalSchema, RuleType}
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{
@@ -48,14 +50,14 @@ final class BeamCheck private[beamadapter] (
     * runner. A sink keeping state per run (OpenLineage) publishes its end then, not when the process exits. Never throws. */
   def endRun(): Unit =
     try sink.foreach(_.endRun(Some(job)))
-    catch { case scala.util.control.NonFatal(e) => logger.warn(s"Invaract: the notification sink could not end the run ($e)") }
+    catch { case scala.util.control.NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract: the notification sink could not end the run ($e)")) }
 
   /** `verify`, for a pipeline already translated: how a pipeline read from its portable form is checked (`PortableCheck`). */
   private[beamadapter] def verifyTranslation(translated: BeamTranslation): Unit = {
     // a step that ends the pipeline is let through when it reads only what writes report, or when the platform trusts it (D14)
-    translated.reportSteps.foreach(s => logger.info(s"Invaract: $s ends the pipeline but reads only what writes report (file or table names), not data; let through"))
+    translated.reportSteps.foreach(s => logger.info(LogText.oneLine(s"Invaract: $s ends the pipeline but reads only what writes report (file or table names), not data; let through")))
     val (trustedSteps, unverifiable) = translated.unverifiable.partition(u => u.trustable && trusted.trusts(u.name))
-    trustedSteps.foreach(u => logger.info(s"Invaract: ${u.name} ends the pipeline without a recognised write and is a trusted step; let through"))
+    trustedSteps.foreach(u => logger.info(LogText.oneLine(s"Invaract: ${u.name} ends the pipeline without a recognised write and is a trusted step; let through")))
     val translation = translated.copy(unverifiable = unverifiable)
     contract match {
       case Some(c) => enforce(c, translation)
@@ -186,14 +188,14 @@ private[beamadapter] object BeamCheck {
     write.readFormats.map {
       case (location, Formats.Text) =>
         val matched = declared.index.matchingIndicesOf(LocationMatching.namesOf(location, None)).headOption.flatMap(declared.inputs(_).format)
-        location -> matched.map(_.trim.toLowerCase).filter(TextFamily.contains).getOrElse(Formats.Text)
+        location -> matched.map(_.trim.toLowerCase(Locale.ROOT)).filter(TextFamily.contains).getOrElse(Formats.Text)
       case other => other
     }
   }
 
   /** The format the contract declares for the dataset `write` is checked against, normalised as the core compares it. */
   def declaredFormat(contract: Contract, write: TranslatedWrite): Option[String] =
-    OutputChecker.expectedOutputFor(contract.outputs, write.location).flatMap(_.format).map(_.trim.toLowerCase).filter(_.nonEmpty)
+    OutputChecker.expectedOutputFor(contract.outputs, write.location).flatMap(_.format).map(_.trim.toLowerCase(Locale.ROOT)).filter(_.nonEmpty)
 
   /** Whether the dataset `write` is checked against declares columns (`true` when it lands on no declared output). One that
     * declares none (a dead-letter folder of text lines) does not govern its content, so a write whose columns cannot be told
@@ -203,7 +205,7 @@ private[beamadapter] object BeamCheck {
 
   /** The save mode the contract declares for the dataset `write` is checked against. */
   def declaredSaveMode(contract: Contract, write: TranslatedWrite): Option[String] =
-    OutputChecker.expectedOutputFor(contract.outputs, write.location).flatMap(_.saveMode).map(_.trim.toLowerCase).filter(_.nonEmpty)
+    OutputChecker.expectedOutputFor(contract.outputs, write.location).flatMap(_.saveMode).map(_.trim.toLowerCase(Locale.ROOT)).filter(_.nonEmpty)
 
   /** Why `write` is refused without being checked, if it is: what the contract asks about it cannot be told from the pipeline.
     * The core skips a comparison when the actual side is unknown, so each of these would otherwise pass unchecked

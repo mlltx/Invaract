@@ -3,6 +3,7 @@
 
 package com.invaract.fingerprint
 
+import java.util.Locale
 import com.invaract.ir._
 
 /** Tri-state, metadata-only classification of whether an expression's
@@ -35,7 +36,7 @@ object NonDeterminism {
     * translates. Before that, this was a hand-kept list of Spark's names, so the same logic on
     * another engine would have been silently classified deterministic.
     */
-  val knownNonDeterministicFunctionNames: Set[String] = FunctionCatalog.nonDeterministicNames.map(_.toLowerCase)
+  val knownNonDeterministicFunctionNames: Set[String] = FunctionCatalog.nonDeterministicNames.map(_.toLowerCase(Locale.ROOT))
 
   def classify(expr: Expr): Option[Boolean] = new Classifier().classify(expr)
 

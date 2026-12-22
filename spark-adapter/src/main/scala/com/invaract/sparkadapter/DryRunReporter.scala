@@ -4,6 +4,7 @@
 package com.invaract.sparkadapter
 
 
+import com.invaract.verification.LogText
 import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation}
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -236,7 +237,7 @@ private[sparkadapter] final class DryRunReporter(
 
   private def emit(event: => NotificationEvent): Unit =
     try sink.publish(event)
-    catch { case NonFatal(e) => logger.warn(s"Dry-run reporting could not publish an event: $e") }
+    catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Dry-run reporting could not publish an event: $e")) }
 
   /** Publishes the once-per-job summary, then gives the sink a bounded chance
     * to finish in-flight delivery - a short job can otherwise exit before an
@@ -247,7 +248,7 @@ private[sparkadapter] final class DryRunReporter(
       val (statusCounts, mergeable, removedNames) = lock.synchronized((counts.toMap, drafts.toList, removed.toList.flatten))
       emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata))
       try sink.flush(FlushTimeoutMs)
-      catch { case NonFatal(e) => logger.warn(s"Dry-run reporting could not flush its sink: $e") }
+      catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Dry-run reporting could not flush its sink: $e")) }
     }
 }
 

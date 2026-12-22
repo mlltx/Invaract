@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import java.util.Locale
 import com.invaract.ir
 
 import org.apache.spark.sql.SaveMode
@@ -1203,7 +1204,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // An aggregate's FILTER clause decides which rows' values it aggregates, as a CASE WHEN would.
       case ae: AggregateExpression =>
         val arg = aggregateArg(ae.aggregateFunction)
-        ExpressionParameters.attach(ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase,
+        ExpressionParameters.attach(ir.AggregateCall(ae.aggregateFunction.prettyName.toUpperCase(Locale.ROOT),
           ae.filter.fold(arg)(f => ir.Conditional(List((translateExpr(f), arg)), None)), ae.isDistinct),
           ExpressionParameters.of(ae.aggregateFunction))
 

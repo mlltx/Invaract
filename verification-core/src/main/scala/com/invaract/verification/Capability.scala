@@ -226,10 +226,10 @@ object AdapterCapabilities {
     fromResource(path, classLoader) match {
       case Some(Right(capabilities)) => Some(capabilities)
       case Some(Left(errors)) =>
-        logger.warn(s"$path is invalid; the capability check is skipped: ${errors.mkString("; ")}")
+        logger.warn(LogText.oneLine(s"$path is invalid; the capability check is skipped: ${errors.mkString("; ")}"))
         None
       case None =>
-        logger.warn(s"$path is missing from the classpath; the capability check is skipped")
+        logger.warn(LogText.oneLine(s"$path is missing from the classpath; the capability check is skipped"))
         None
     }
 

@@ -281,15 +281,15 @@ object VerificationPipeline {
       catch { case e @ (NonFatal(_) | _: StackOverflowError) => Left(e) }
     def why(e: Throwable): String = Option(e.getMessage).fold(e.getClass.getName)(m => s"${e.getClass.getName}: $m")
     def none(e: Throwable): Option[TransformationFingerprint] = {
-      logger.warn(s"Invaract could not compute this check's fingerprint (${why(e)}), so it publishes none. The check itself is " +
-        "unaffected. Please report this, with the job's plan, so the fingerprint can cover it.")
+      logger.warn(LogText.oneLine(s"Invaract could not compute this check's fingerprint (${why(e)}), so it publishes none. The check itself is " +
+        "unaffected. Please report this, with the job's plan, so the fingerprint can cover it."))
       None
     }
     attempt(manifest) match {
       case Right(fingerprint) => Some(fingerprint)
       case Left(e) if manifest.isDefined =>
-        logger.warn(s"Invaract could not build this check's fingerprint manifest (${why(e)}), so the fingerprint is published " +
-          "without one: ./dev/fingerprint-diff can say which columns changed, but not where. The check itself is unaffected.")
+        logger.warn(LogText.oneLine(s"Invaract could not build this check's fingerprint manifest (${why(e)}), so the fingerprint is published " +
+          "without one: ./dev/fingerprint-diff can say which columns changed, but not where. The check itself is unaffected."))
         attempt(None).fold(none, Some(_))
       case Left(e) => none(e)
     }

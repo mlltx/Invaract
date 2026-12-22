@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import com.invaract.verification.LogText
 import com.invaract.contract.Contract
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{ConfigSource, ContractViolationException, InvaractConf, OutputChecker, VerificationPipeline}
@@ -137,7 +138,7 @@ private[sparkadapter] object DeclaredOutputs {
       missing
     } catch {
       case NonFatal(e) =>
-        logger.warn(s"Invaract could not check that every declared output was written: $e")
+        logger.warn(LogText.oneLine(s"Invaract could not check that every declared output was written: $e"))
         None
     }
 
