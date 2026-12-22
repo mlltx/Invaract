@@ -1,0 +1,4 @@
+- What Find Security Bugs is told about this repository's own methods (lines starting with "-" are comments). SpotBugs reads one
+- module's classes at a time, so it cannot see for itself what a method in another module does to the text passed through it.
+- LogText.oneLine writes out every carriage return and line feed (LogTextSpec, in verification-core, holds it to that).
+com/invaract/verification/LogText$.oneLine(Ljava/lang/String;)Ljava/lang/String;:0|+CR_ENCODED,+LF_ENCODED

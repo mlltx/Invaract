@@ -94,4 +94,17 @@ object Tests {
     // ok: invaract-dynamic-class-loading
     Class.forName("org.apache.iceberg.Snapshot", false, loader)
   }
+
+  def cases(name: String, names: List[String]): Unit = {
+    // ruleid: invaract-locale-dependent-case
+    val a = name.toLowerCase
+    // ruleid: invaract-locale-dependent-case
+    val b = name.toUpperCase() == "ID"
+    // ruleid: invaract-locale-dependent-case
+    val c = names.map(_.toLowerCase).toSet
+    // ok: invaract-locale-dependent-case
+    val d = name.toLowerCase(Locale.ROOT)
+    // ok: invaract-locale-dependent-case
+    val e = names.map(_.toUpperCase(java.util.Locale.ROOT))
+  }
 }
