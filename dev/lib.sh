@@ -115,7 +115,17 @@ run_demo_job_harness() {
     # spark-submit's own launch scripts inject the --add-opens flags Spark
     # needs on JDK 17+ (see plugin/build.sbt and spark-adapter/build.sbt
     # for the same fix applied to `sbt test`); this fallback bypasses
-    # spark-submit entirely, so it needs those flags reproduced explicitly.
+    # spark-submit entirely, so it needs those flags reproduced explicitly,
+    # and Spark itself: the runner jar does not carry it, so its build writes
+    # where Spark's jars are (runner/build.sbt's `sparkClasspath`). Passed as
+    # an argument file (Java 9+), since that many paths are longer than a
+    # Windows command line may be.
+    local spark_cp="runner/target/spark-classpath.txt" cp_args="runner/target/demo-classpath.args"
+    if [ ! -f "$spark_cp" ]; then
+      echo "No spark-submit on PATH, and $spark_cp is missing: run ./dev/build first." >&2
+      return 1
+    fi
+    printf -- '-cp\n"%s"\n' "$PLUGIN_JAR${cp_sep}$RUNNER_JAR${cp_extra}${cp_sep}$(cat "$spark_cp")" > "$cp_args"
     java \
       $java_props \
       --add-opens=java.base/java.lang=ALL-UNNAMED \
@@ -131,7 +141,7 @@ run_demo_job_harness() {
       --add-opens=java.base/sun.nio.cs=ALL-UNNAMED \
       --add-opens=java.base/sun.security.action=ALL-UNNAMED \
       --add-opens=java.base/sun.util.calendar=ALL-UNNAMED \
-      -cp "$PLUGIN_JAR${cp_sep}$RUNNER_JAR${cp_extra}" com.invaract.runner.DemoJobHarness \
+      "@$cp_args" com.invaract.runner.DemoJobHarness \
       "$input" "$output" "$report" $contract $extra
   fi
 }

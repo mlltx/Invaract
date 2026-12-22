@@ -9,9 +9,7 @@ organization := "com.invaract"
 // comment for the full detail, including confirming Spark 3.5.7's own
 // POM still declares the same jackson-module-scala:2.15.2 as 3.5.1 does,
 // so this doesn't reopen that module's Netty->Arrow->Jackson conflict
-// class. This is the one module where the fix actually changes what
-// ships in invaract-spark-runner.jar (compile-scope spark-core/spark-sql
-// here, unlike plugin/spark-adapter's provided scope).
+// class.
 //
 // 3.5.7 -> 3.5.9: CVE-2026-32773 / GHSA-9437-39hj-3c93 (Spark History
 // Server stored XSS via unescaped application names, fixed in 3.5.8;
@@ -21,32 +19,30 @@ organization := "com.invaract"
 val sparkVersion = "3.5.9"
 
 libraryDependencies ++= Seq(
-  "org.apache.spark" %% "spark-core" % sparkVersion,
-  "org.apache.spark" %% "spark-sql" % sparkVersion,
+  // `provided`, as a real job declares Spark: the Spark install that runs invaract-spark-runner.jar supplies it, so the jar
+  // carries Invaract and the demo job only, not a second copy of Spark and Hadoop (docs/CVE_REMEDIATION.md, section 7al).
+  "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
+  "org.apache.spark" %% "spark-sql" % sparkVersion % "provided",
   // org.lz4:lz4-java is unmaintained (upstream archived) and vulnerable
   // to CVE-2025-12183 and CVE-2025-66566 - see spark-adapter/build.sbt's
   // comment for the full detail (Maven Central's own relocation POM for
   // org.lz4:lz4-java:1.8.1 points at this fork). Same net.jpountz.lz4
   // package namespace, so Spark's shuffle-compression code needs no
-  // changes; org.lz4 excluded below. Unscoped (not `test`), matching
-  // spark-core/spark-sql above - this module's compile-scope deps are
-  // what invaract-spark-runner.jar's assembly actually bundles.
+  // changes; org.lz4 excluded below. `provided`, matching
+  // spark-core/spark-sql above.
   //
   // 1.11.1 -> 1.11.4: four more advisories against this same jar since -
   // see spark-adapter/build.sbt's comment for the full detail, including
   // why 1.11.4 (every fix, verified drop-in) rather than 1.12.0 (the
   // maintainer's own notes flag extra validation tightening that "could
   // in theory break some users").
-  "at.yawk.lz4" % "lz4-java" % "1.11.4"
+  "at.yawk.lz4" % "lz4-java" % "1.11.4" % "provided"
 )
 excludeDependencies += ExclusionRule("org.lz4", "lz4-java")
 
-// CVE remediation (see docs/CVE_REMEDIATION.md). Unlike plugin/spark-adapter,
-// spark-core/spark-sql are compile-scope here (unscoped, not `provided`) -
-// this is the one module where DemoJobHarness's own `assembly` jar
-// (invaract-spark-runner.jar) actually bundles Spark's full transitive
-// tree, so these overrides change what a real `spark-submit` of that jar
-// puts on the classpath, not just what this module's tests run against.
+// CVE remediation (see docs/CVE_REMEDIATION.md). Spark is
+// `provided`, so these overrides are what the demo job runs on where there is
+// no Spark install (`sparkClasspath`, below); `spark-submit` uses its own.
 //
 // avro 1.11.2 -> 1.11.4: CVE-2024-47561 (GHSA-r7pg-v2c8-mfg3, CVSS 9.3,
 // arbitrary code execution when parsing an untrusted Avro schema), fixed
@@ -214,27 +210,10 @@ libraryDependencies ++= Seq(
 unmanagedJars in Compile += file("../plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar")
 
 assembly / assemblyJarName := "invaract-spark-runner.jar"
-// A blanket META-INF discard breaks log4j-core's own SPI registration:
-// log4j-core declares itself as the LoggerContext provider via
-// META-INF/services/org.apache.logging.log4j.spi.Provider, and discarding
-// it silently leaves log4j-api's own built-in SimpleLoggerContextFactory
-// as the only provider found, which produces a SimpleLoggerContext at
-// runtime instead of a real org.apache.logging.log4j.core.LoggerContext.
-// Confirmed directly: DemoJobHarness invoked via `java -cp` (no
-// spark-submit on PATH, so none of Spark's own unbundled log4j jars are
-// on the classpath to paper over this) threw exactly this
-// ClassCastException the moment Spark's own `setLogLevel` cast the
-// context to log4j-core's type. Every META-INF/services/* entry is kept
-// (concatenated, not just the first one found - safe for ServiceLoader
-// files, which are one-fully-qualified-class-name per line) so log4j-core
-// registers correctly regardless of jar merge order; the plugin cache
-// (Log4j2Plugins.dat, only log4j-core itself ships one) is kept via
-// MergeStrategy.first for the same reason plain classes are - there is
-// only ever one real copy to pick.
+// META-INF/services files are concatenated, not discarded with the rest of META-INF, so what registers itself through one is
+// still found whatever order the jars are merged in.
 assembly / assemblyMergeStrategy := {
   case PathList("META-INF", "services", xs @ _*) => MergeStrategy.filterDistinctLines
-  case PathList("META-INF", "org", "apache", "logging", "log4j", "core", "config", "plugins", "Log4j2Plugins.dat") =>
-    MergeStrategy.first
   case PathList("META-INF", xs @ _*) => MergeStrategy.discard
   case x => MergeStrategy.first
 }
@@ -244,3 +223,45 @@ scalacOptions ++= Seq(
   "-deprecation",
   "-feature"
 )
+
+// Hadoop's unshaded client in place of the shaded ones Spark 3.5 brings (hadoop-client-api/-runtime 3.3.4), for this module's
+// own classpath only (compiling, and the demo job where there is no Spark install). The shaded jars carry private copies of some twenty libraries that no version override reaches,
+// and they were most of what dev/foss-scan reported here; with the unshaded client each library is an ordinary dependency, pinned
+// below. 3.4.3 is the newest Hadoop with Java 8 class files (3.5.0's API jar needs Java 17, and CI tests Java 11), and
+// beam-adapter runs on the same set (docs/CVE_REMEDIATION.md, sections 7af and 7ak). `provided`, like Spark: it is not in the
+// shipped jar, and `spark-submit` runs the demo job on the Spark install's own Hadoop.
+libraryDependencies += "org.apache.hadoop" % "hadoop-client" % "3.4.3" % "provided"
+excludeDependencies ++= Seq(
+  ExclusionRule("org.apache.hadoop", "hadoop-client-api"),
+  ExclusionRule("org.apache.hadoop", "hadoop-client-runtime"),
+  // Only Hadoop's own web UIs (Jetty) and YARN's interactive command line (jline) use these, and nothing here runs either.
+  // Spark's web UI has its own shaded Jetty, and Spark's shell uses a different jline (jline:jline), so neither is affected.
+  ExclusionRule("org.eclipse.jetty"),
+  ExclusionRule("org.eclipse.jetty.websocket"),
+  ExclusionRule("org.jline", "jline")
+)
+// What the unshaded client brings below a fixed version. Kerby is one family and has to move together.
+dependencyOverrides ++= Seq(
+  "org.apache.hadoop.thirdparty" % "hadoop-shaded-guava" % "1.6.0",
+  "commons-beanutils" % "commons-beanutils" % "1.11.0",
+  "org.apache.commons" % "commons-configuration2" % "2.15.1",
+  "com.nimbusds" % "nimbus-jose-jwt" % "10.11",
+  "org.bouncycastle" % "bcprov-jdk18on" % "1.85.2"
+)
+dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1", "kerby-config", "kerby-pkix", "kerby-util")
+  .map("org.apache.kerby" % _ % "2.1.2")
+
+// parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
+// `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
+dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+// Spark's jars, as this build resolves them, for `dev/lib.sh` to run the demo job with where there is no `spark-submit`: one line,
+// written next to the jar each time the jar is built. Forward slashes, which Java accepts on Windows and an argument file needs.
+val sparkClasspath = taskKey[File]("Writes the classpath the demo job needs where there is no Spark install")
+sparkClasspath := {
+  val out = target.value / "spark-classpath.txt"
+  val jars = update.value.select(configurationFilter("provided")).distinct
+  IO.write(out, jars.map(_.getAbsolutePath.replace('\\', '/')).mkString(java.io.File.pathSeparator))
+  out
+}
+assembly := assembly.dependsOn(sparkClasspath).value
