@@ -1,0 +1,108 @@
+"""fetch: nothing downloaded is used unless it has its listed checksum, and nothing in the repository downloads around it."""
+import hashlib
+import os
+import re
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent
+ROOT = SCRIPTS.parents[1]
+FETCH = SCRIPTS / "fetch"
+LIST = ROOT / ".github" / "downloads.txt"
+
+
+class Fetch(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.source = self.dir / "source.tgz"
+        self.source.write_bytes(b"the archive")
+        self.url = self.source.as_uri()
+        self.out = self.dir / "out.tgz"
+
+    def fetch(self, *entries):
+        listed = self.dir / "downloads.txt"
+        listed.write_text("# a comment\n" + "".join(f"{sum_} {url}\n" for sum_, url in entries))
+        return subprocess.run([str(FETCH), self.url, str(self.out)], env=dict(os.environ, INVARACT_DOWNLOADS=str(listed)),
+                              capture_output=True, text=True)
+
+    def test_a_file_with_its_listed_checksum_is_kept(self):
+        for algorithm in (hashlib.sha256, hashlib.sha512):
+            with self.subTest(algorithm):
+                self.out.unlink(missing_ok=True)
+                result = self.fetch((algorithm(b"something else").hexdigest(), self.url + ".other"),
+                                    (algorithm(b"the archive").hexdigest(), self.url))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def test_a_file_with_another_checksum_is_refused_and_not_kept(self):
+        self.out.write_bytes(b"what was there before")
+        result = self.fetch((hashlib.sha256(b"another archive").hexdigest(), self.url))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not the file that was expected", result.stderr)
+        self.assertEqual(self.out.read_bytes(), b"what was there before")
+        self.assertEqual(list(self.dir.glob("*.unchecked")), [])
+
+    def test_a_url_that_is_not_listed_is_refused(self):
+        result = self.fetch((hashlib.sha256(b"the archive").hexdigest(), self.url + "x"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("has no checksum", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_a_url_listed_twice_or_with_something_that_is_no_checksum_is_refused(self):
+        good = hashlib.sha256(b"the archive").hexdigest()
+        self.assertEqual(self.fetch((good, self.url), (good, self.url)).returncode, 1)
+        self.assertEqual(self.fetch(("abc", self.url)).returncode, 1)
+        self.assertFalse(self.out.exists())
+
+    def test_a_download_that_fails_leaves_nothing(self):
+        self.source.unlink()
+        self.assertNotEqual(self.fetch((hashlib.sha256(b"the archive").hexdigest(), self.url)).returncode, 0)
+        self.assertFalse(self.out.exists())
+
+
+#: the files whose commands CI, the Docker image, the Codespace and the dev scripts run
+def scripts():
+    for pattern in (".github/workflows/*.yml", ".github/actions/*/action.yml", ".github/scripts/*", "docker/*", ".devcontainer/*.sh", "dev/*"):
+        for path in sorted(ROOT.glob(pattern)):
+            if path.is_file() and path != FETCH and not path.name.startswith("test_"):
+                yield path
+
+
+def downloads(text):
+    """The commands in ``text`` that download something with curl or wget, continued lines joined. A request to this machine
+    or to a service a script started is not one: it says so by naming no https:// address and writing no file."""
+    commands = re.sub(r"\\\n", " ", re.sub(r"(?m)^\s*#.*$", "", text)).splitlines()
+    return [c.strip() for c in commands if re.search(r"\b(curl|wget)\s+-", c)
+            and (re.search(r"https?://(?!localhost|127\.)", c) or re.search(r"\s-(o|O|[a-zA-Z]*[oO])\s+(?!/dev/null)\S", c) or "wget" in c)]
+
+
+class Everywhere(unittest.TestCase):
+    def test_nothing_downloads_around_fetch(self):
+        for path in scripts():
+            with self.subTest(str(path.relative_to(ROOT))):
+                self.assertEqual(downloads(path.read_text(encoding="utf-8")), [])
+
+    def test_the_check_above_finds_a_download(self):
+        for command in ('curl -fsSL "$URL" -o spark.tgz', "RUN curl -fsSL https://example.com/a.tgz \\\n  | tar xz", "wget -q $URL -O a",
+                        "wget -q $URL"):
+            self.assertEqual(len(downloads(command)), 1, command)
+        for command in ('curl -s -o /dev/null -w "%{http_code}" "$REGISTRY_URL/contracts"', "# curl -fsSL https://example.com -o a",
+                        "apt-get install -y curl \\\n  ca-certificates"):
+            self.assertEqual(downloads(command), [], command)
+
+    def test_every_listed_download_is_well_formed_and_pinned(self):
+        entries = [line.split() for line in LIST.read_text().splitlines() if line and not line.startswith("#")]
+        self.assertTrue(entries)
+        for entry in entries:
+            self.assertEqual(len(entry), 2, entry)
+            self.assertRegex(entry[0], r"^([0-9a-f]{64}|[0-9a-f]{128})$")
+            self.assertRegex(entry[1], r"^https://")
+            self.assertNotRegex(entry[1], r"/(master|main|latest)/", "an address whose content changes")
+
+
+if __name__ == "__main__":
+    unittest.main()

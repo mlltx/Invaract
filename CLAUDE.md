@@ -1100,6 +1100,10 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   `.github/scripts/sbt-retry`, which runs sbt again when Maven Central rate-limits a download) and
   `.github/actions/publish-engine-modules`
   (the local publish of the engine modules, cached) are used by the jobs above instead of copying the steps
+- **Downloads**: every archive a script, CI job or the Docker image downloads goes through `.github/scripts/fetch`, which keeps it only
+  if it has the checksum `.github/downloads.txt` lists for its URL (a version bump needs its new checksum there;
+  `test_fetch.py` fails on a `curl`/`wget` download made around it). What builds the published Python packages is pinned
+  with hashes in `.github/python-build/requirements.txt`
 - **`summary`**: gates on all of the above
 
 Exit code determines PR check status: ✓ for pass, ✗ for fail.

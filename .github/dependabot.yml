@@ -1,8 +1,8 @@
 # Dependency update automation.
 #
 # Covers only the ecosystems Dependabot actually has an updater for in this
-# repo: npm (web/, docs-site/, contributor-docs/) and github-actions (workflow
-# pins). There is
+# repo: npm (web/, docs-site/, contributor-docs/), pip (.github/python-build),
+# docker (docker/Dockerfile) and github-actions (workflow pins). There is
 # no `maven`/sbt entry here on purpose — Dependabot has no build.sbt parser,
 # so it cannot open version-bump PRs for contract/ir/spark-adapter/plugin/
 # runner's dependencies even though dependency-graph.yml (which submits
@@ -37,6 +37,35 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # What builds the Python packages release-python.yml publishes, pinned with hashes
+  - package-ecosystem: "pip"
+    directory: "/.github/python-build"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels:
+      - "dependencies"
+    groups:
+      python-build:
+        patterns: ["*"]
+
+  # docker/Dockerfile's base image, pinned by digest: this is what brings in the image's own security updates
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    labels:
+      - "dependencies"
+    ignore:
+      # the Java version is this project's choice (docs/ and CI name it), not an update
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # User-facing docs site (Astro Starlight). Build-time only — see
   # CLAUDE.md's Documentation Policy: a break here is caught by

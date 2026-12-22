@@ -53,13 +53,15 @@ or [Beam Python pipelines](/guides/using-invaract-with-beam-python/).
    java -version
    ```
 
-2. Install sbt via [Coursier](https://get-coursier.io/):
+2. Install [sbt](https://www.scala-sbt.org/download/) and check the download against its published checksum:
 
    ```bash
-   curl -fsSL https://github.com/coursier/coursier/releases/download/v2.1.9/cs-x86_64-pc-linux.gz \
-     | gzip -d > cs
-   chmod +x cs
-   ./cs install sbt
+   SBT_VERSION="1.9.8"
+   wget "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz"
+   wget "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz.sha256"
+   sha256sum -c "sbt-${SBT_VERSION}.tgz.sha256"
+   tar -xzf "sbt-${SBT_VERSION}.tgz" -C /opt
+   export PATH="/opt/sbt/bin:$PATH"
    ```
 
 3. Install Apache Spark 3.5.9 and put `spark-submit` on your `PATH`:
@@ -68,6 +70,8 @@ or [Beam Python pipelines](/guides/using-invaract-with-beam-python/).
    SPARK_VERSION="3.5.9"
    HADOOP_VERSION="3"
    wget "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz"
+   wget "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz.sha512"
+   sha512sum -c "spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz.sha512"
    tar -xzf "spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz" -C /opt
    mv "/opt/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}" /opt/spark
    export SPARK_HOME="/opt/spark"

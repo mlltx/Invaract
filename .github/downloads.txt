@@ -1,0 +1,11 @@
+# The archives and programs this repository's scripts, CI jobs and Docker image download, each with the checksum it must have.
+# .github/scripts/fetch downloads one only when it is listed here and matches, so a file replaced where it is served, or
+# a version changed without its checksum, stops the script. One per line: the checksum (SHA-256 or SHA-512, as its publisher gives it) and the URL.
+#
+# To add or update one, take the checksum its publisher lists (beside the file, as <url>.sha512 or <url>.sha256), not the
+# downloaded file's own. winutils has no published checksum: these are of the files inspected when they were added.
+66097faf48b12f8673dc13256a44d731c27c86a5831cd8ca930c6fd9dd9bdf31d40593095e959461351d55da1a8e3ad5ed95e0b4b51bea87ca3989ab002ea8ce https://archive.apache.org/dist/spark/spark-3.5.9/spark-3.5.9-bin-hadoop3.tgz
+822cb1531333847e740d942cacf24295a588255786afe11f11c8ff9695be1caae425ddbafd4fda8b0f1fce88336efa05f16d5425659ab225075864ab6b8702bf https://archive.apache.org/dist/hadoop/common/hadoop-3.4.1/hadoop-3.4.1-lean.tar.gz
+a86fffe35f066b65d5e02ebb4a2cad1cfbb418f830bf5f73d27f3073eecafdcd https://github.com/sbt/sbt/releases/download/v1.9.8/sbt-1.9.8.tgz
+496a591eb1e67df2a620f710d529ba6ddfe1c19149e6647cc4e320bb0efd8553 https://raw.githubusercontent.com/cdarlint/winutils/4c12f4040b8bb5ccc4b83938ce520602aea6c884/hadoop-3.3.6/bin/winutils.exe
+d7ab36a68518748cef142be2da5069b4c763c2cd764c1d2e6ac48c7200405be3 https://raw.githubusercontent.com/cdarlint/winutils/4c12f4040b8bb5ccc4b83938ce520602aea6c884/hadoop-3.3.6/bin/hadoop.dll
