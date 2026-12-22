@@ -591,3 +591,16 @@ strykerThresholdsLow := 92
 // killed by tests added for them (case-sensitive column names, a direct counting-source read) and a dead field was removed; the rest are
 // equivalent: a log-only branch in BeamCheck, and BeamGraph's root frame, which pushing twice leaves the same. Pinned a few points under.
 strykerThresholdsBreak := 90
+
+// Three more test-classpath findings from dev/foss-scan (docs/CVE_REMEDIATION.md, section 7ak), all arriving through
+// beam-sdks-java-io-parquet and Hadoop 3.4.3, none shipped:
+//   - parquet-jackson 1.15.2 shades Jackson 2.18.1; 1.18.2 (Java 8 class files, the same `shaded.parquet.com.fasterxml.jackson`
+//     package) shades 2.22.4. Parquet uses it only for its own metadata JSON.
+//   - hadoop-shaded-guava 1.5.0 shades Guava 33.4.8-jre; 1.6.0 shades 33.7.2-jre (Hadoop's relocated copy, so only Hadoop sees it).
+//   - org.jline:jline 3.9.0 is declared by hadoop-yarn-client alone, for YARN's interactive command line, which nothing here runs:
+//     excluded, as Jetty is above, rather than kept at a version with advisories (fixed in 3.30.14 and 3.30.15).
+dependencyOverrides ++= Seq(
+  "org.apache.parquet" % "parquet-jackson" % "1.18.2",
+  "org.apache.hadoop.thirdparty" % "hadoop-shaded-guava" % "1.6.0"
+)
+excludeDependencies += ExclusionRule("org.jline", "jline")

@@ -8,29 +8,5 @@
 # The scan fails on a finding missing here (new) and on an entry it no longer finds (stale: remove it).
 # `dev/foss-scan beam-adapter --update-baseline` rewrites this file from a scan, keeping every disposition.
 
-GHSA-2r2c-cx56-8933 org.jline:jline-remote-telnet@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-2v9w-34q6-wpqx org.jline:jline-builtins@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-3pjw-73gf-8qr5 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-47qp-hqvx-6r3f org.jline:jline-remote-telnet@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-5gvw-p9qm-jgwh com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-5jmj-h7xm-6q6v com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-5q95-hrpc-m3w3 org.jline:jline-reader@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-72hv-8253-57qq com.fasterxml.jackson.core:jackson-core@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-7hhh-6rmp-j9qf com.fasterxml.jackson.core:jackson-core@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-cxp5-3px4-pw24 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-gx83-3vf8-gh7j com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-hgj6-7826-r7m5 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-j3rv-43j4-c7qm com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-mhm7-754m-9p8w com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-p6pp-m3f8-5c89 com.fasterxml.jackson.core:jackson-core@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-ph9c-7hw9-vhhw org.jline:jline-builtins@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-q4xh-88c3-wmh7 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-r2xf-8xr9-62gw org.jline:jline-builtins@3.9.0 in:org.jline:jline@3.9.0 | untriaged
-GHSA-r7wm-3cxj-wff9 com.fasterxml.jackson.core:jackson-core@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-rmj7-2vxq-3g9f com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-vvgp-rfg2-7rr6 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-wjgm-6hv5-3cvf com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
-GHSA-wv8q-qhhj-9h54 com.fasterxml.jackson.core:jackson-databind@2.18.1 in:org.apache.parquet:parquet-jackson@1.15.2 | untriaged
 GHSA-xxph-c9ww-hj94 com.google.guava:guava@32.1.2-jre in:org.apache.beam:beam-vendor-guava-32_1_2-jre@0.1 | accepted: Beam's own vendored Guava (beam-vendor-grpc-1_69_0 and beam-vendor-guava-32_1_2-jre, both at 0.1), bundled into the Python checker jar with the rest of Beam's SDK core, so no version override reaches it; the advisory needs Java deserialization of untrusted data, and this module's code deserialises nothing (no ObjectInputStream); re-check on each Beam upgrade (docs/CVE_REMEDIATION.md, section 7aj)
 GHSA-xxph-c9ww-hj94 com.google.guava:guava@33.3.1-jre in:org.apache.beam:beam-vendor-grpc-1_69_0@0.1 | accepted: Beam's own vendored Guava (beam-vendor-grpc-1_69_0 and beam-vendor-guava-32_1_2-jre, both at 0.1), bundled into the Python checker jar with the rest of Beam's SDK core, so no version override reaches it; the advisory needs Java deserialization of untrusted data, and this module's code deserialises nothing (no ObjectInputStream); re-check on each Beam upgrade (docs/CVE_REMEDIATION.md, section 7aj)
-GHSA-xxph-c9ww-hj94 com.google.guava:guava@33.4.8-jre in:org.apache.hadoop.thirdparty:hadoop-shaded-guava@1.5.0 | untriaged
