@@ -3,6 +3,7 @@
 
 package com.invaract.contract
 
+import java.util.Locale
 import org.yaml.snakeyaml.constructor.SafeConstructor
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 
@@ -155,14 +156,14 @@ object OrgPolicyParser {
     PolicyRule(id, ruleType, properties, description, scope, when, mode)
   }
 
-  private def parseScope(raw: String, context: String): PolicyScope = raw.trim.toLowerCase match {
+  private def parseScope(raw: String, context: String): PolicyScope = raw.trim.toLowerCase(Locale.ROOT) match {
     case "inputs"  => PolicyScope.Inputs
     case "outputs" => PolicyScope.Outputs
     case "all"     => PolicyScope.All
     case other     => throw new OrgPolicyParseException(s"Invalid 'scope' in $context: '$other' (expected inputs/outputs/all)")
   }
 
-  private def parseMode(raw: String, context: String): PolicyMode = raw.trim.toLowerCase match {
+  private def parseMode(raw: String, context: String): PolicyMode = raw.trim.toLowerCase(Locale.ROOT) match {
     case "enforce" => PolicyMode.Enforce
     case "warn"    => PolicyMode.Warn
     case other     => throw new OrgPolicyParseException(s"Invalid 'mode' in $context: '$other' (expected enforce/warn)")

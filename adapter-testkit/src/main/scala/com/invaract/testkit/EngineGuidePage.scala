@@ -3,6 +3,7 @@
 
 package com.invaract.testkit
 
+import java.util.Locale
 import com.invaract.verification.{AdapterCapabilities, Capability, CapabilityCategory, Support}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -54,7 +55,7 @@ object EngineGuidePage {
 
   /** The anchor Starlight gives a heading: lower case, letters, digits, `-` and `_` kept, spaces made `-`. */
   def anchor(heading: String): String =
-    heading.toLowerCase.filter(c => c.isLetterOrDigit || c == ' ' || c == '-' || c == '_').replace(' ', '-')
+    heading.toLowerCase(Locale.ROOT).filter(c => c.isLetterOrDigit || c == ' ' || c == '-' || c == '_').replace(' ', '-')
 
   private def link(capability: Capability): String = {
     val title = CapabilityGuide.of(capability).title

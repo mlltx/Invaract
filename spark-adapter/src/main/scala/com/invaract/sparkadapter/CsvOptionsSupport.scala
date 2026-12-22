@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import java.util.Locale
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand
 import org.apache.spark.sql.execution.datasources.{HadoopFsRelation, InsertIntoHadoopFsRelationCommand, LogicalRelation}
@@ -49,7 +50,7 @@ private[sparkadapter] object CsvOptionsSupport {
 
   /** The options the job set, under the contract's names. */
   def explicit(options: Map[String, String]): Map[String, String] = {
-    val lowered = options.map { case (k, v) => k.toLowerCase -> v }
+    val lowered = options.map { case (k, v) => k.toLowerCase(Locale.ROOT) -> v }
     Spellings.flatMap { case (name, keys) => keys.collectFirst { case k if lowered.contains(k) => name -> lowered(k) } }.toMap
   }
 

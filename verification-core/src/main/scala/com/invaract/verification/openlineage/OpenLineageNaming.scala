@@ -3,6 +3,7 @@
 
 package com.invaract.verification.openlineage
 
+import java.util.Locale
 import com.invaract.verification.notification.CatalogInfo
 
 /** A dataset's OpenLineage identity: `namespace` (where it lives) and `name` (what it is there). */
@@ -51,7 +52,7 @@ object OpenLineageNaming {
           .map(dataset(_, None, workingDirectory)).getOrElse(catalog.flatMap(table).get)
       case WindowsDrive() => DatasetId("file", absolute(trimmed, workingDirectory))
       case Scheme(rawScheme, rest) =>
-        val scheme = rawScheme.toLowerCase
+        val scheme = rawScheme.toLowerCase(Locale.ROOT)
         if (scheme == "jdbc") jdbc(rest, workingDirectory)
         else if (scheme == "file") DatasetId("file", fileName(rest, workingDirectory))
         else if (rest.startsWith("//")) hierarchical(canonicalScheme(scheme), rest.substring(2))
@@ -63,7 +64,7 @@ object OpenLineageNaming {
   /** The same, for a dataset of `format`: a Kafka topic (`kafka`) or a Pub/Sub topic or subscription (`pubsub`) is
     * located as an adapter writes it, not as a path or URL, and named as the conventions name it. */
   def dataset(location: String, catalog: Option[CatalogInfo], workingDirectory: => String, format: Option[String]): DatasetId =
-    format.map(_.toLowerCase) match {
+    format.map(_.toLowerCase(Locale.ROOT)) match {
       case Some("kafka")  => kafka(location.trim)
       case Some("pubsub") => pubsub(location.trim)
       case _              => dataset(location, catalog, workingDirectory)
@@ -100,9 +101,9 @@ object OpenLineageNaming {
     val url = afterPrefix.stripPrefix("jdbc:")
     url match {
       case Scheme(rawScheme, rest) if rawScheme.equalsIgnoreCase("oracle") && oracle(rest).isDefined => oracle(rest).get
-      case Scheme(rawScheme, rest) if rest.startsWith("//") => database(canonicalScheme(rawScheme.toLowerCase), rest.substring(2))
+      case Scheme(rawScheme, rest) if rest.startsWith("//") => database(canonicalScheme(rawScheme.toLowerCase(Locale.ROOT)), rest.substring(2))
       case Scheme(rawScheme, rest) =>
-        val scheme = canonicalScheme(rawScheme.toLowerCase)
+        val scheme = canonicalScheme(rawScheme.toLowerCase(Locale.ROOT))
         rest.lastIndexOf('/') match {
           case -1  => DatasetId(scheme, withoutCredentials(rest))
           case cut => DatasetId(s"$scheme:${opaqueWithoutCredentials(rest.substring(0, cut))}", rest.substring(cut + 1))

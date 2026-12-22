@@ -3,6 +3,7 @@
 
 package com.invaract.verification
 
+import java.util.Locale
 import com.invaract.contract.{Contract, Dataset, LogicalSchema, SaveModes}
 import com.invaract.ir.{Plan, Write}
 
@@ -149,7 +150,7 @@ private[invaract] object OutputChecker {
         List(Violations.outputPartitioningMismatch(keys.mkString(", "), if (p.columns.isEmpty) "none" else p.columns.mkString(", "), writeLocation))
       case (_, Some(p))
           if saveMode.exists(_.equalsIgnoreCase(SaveModes.Overwrite)) && !p.overwriteMode.equalsIgnoreCase(expectedOutput.effectivePartitionOverwriteMode) =>
-        List(Violations.outputPartitionOverwriteMismatch(expectedOutput.effectivePartitionOverwriteMode, p.overwriteMode.toLowerCase, writeLocation))
+        List(Violations.outputPartitionOverwriteMismatch(expectedOutput.effectivePartitionOverwriteMode, p.overwriteMode.toLowerCase(Locale.ROOT), writeLocation))
       case _ => Nil
     }
 

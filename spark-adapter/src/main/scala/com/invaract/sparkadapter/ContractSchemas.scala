@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import java.util.Locale
 import com.invaract.contract.{Dataset, Field, Schema}
 
 import org.apache.spark.sql.types._
@@ -67,7 +68,7 @@ object ContractSchemas {
   private def dataTypeOf(field: Field): DataType =
     if (field.isStruct) StructType(field.properties.map(toStructField))
     else
-      field.fieldType.toLowerCase match {
+      field.fieldType.toLowerCase(Locale.ROOT) match {
         case "string"    => StringType
         case "integer"   => IntegerType
         case "long"      => LongType

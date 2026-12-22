@@ -142,3 +142,18 @@ rules:
       - pattern-not: Class.forName("...")
       - pattern-not: Class.forName("...", ...)
       - pattern-not: $LOADER.loadClass("...")
+
+  - id: invaract-locale-dependent-case
+    languages: [scala]
+    severity: WARNING
+    message: >-
+      `toLowerCase` and `toUpperCase` without a locale follow the machine's language: in Turkish `I` lowercases to a
+      dotless `ı`, so a type name, a URL scheme or the name of a secret URL parameter is no longer recognised, and a
+      secret that is found by its name is not removed (CWE-178). Pass `Locale.ROOT`.
+    metadata:
+      category: security
+      cwe: "CWE-178"
+      security-severity: Medium
+      shortDescription: "Improper handling of case sensitivity: case conversion in the machine's language"
+    pattern-either:
+      - pattern-regex: \.to(Lower|Upper)Case(\(\s*\))?(?![\w(])

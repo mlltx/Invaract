@@ -3,6 +3,7 @@
 
 package com.invaract.beamadapter
 
+import java.util.Locale
 import com.invaract.verification.{ConfigSource, InvaractConf}
 import org.apache.beam.sdk.options.{Description, PipelineOptions, PipelineOptionsRegistrar}
 
@@ -142,7 +143,7 @@ private[beamadapter] object InvaractBeamOptions {
     * flag, rather than read as false: a check-only run that went on to run the job would write where CI should not. */
   def checkOnly(options: PipelineOptions): Boolean =
     Option(options.as(classOf[InvaractBeamOptions]).getInvaractCheckOnly).map(_.trim).filter(_.nonEmpty).exists { value =>
-      value.toLowerCase match {
+      value.toLowerCase(Locale.ROOT) match {
         case "true"  => true
         case "false" => false
         case _       => throw new IllegalArgumentException(s"--invaractCheckOnly=$value must be true or false.")

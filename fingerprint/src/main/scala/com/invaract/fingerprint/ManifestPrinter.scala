@@ -3,6 +3,8 @@
 
 package com.invaract.fingerprint
 
+import java.util.Locale
+
 /** What each field of a canonical tag is, for a person: `Comparison`'s are an operator, a left side and a right side;
   * `Project`'s an input and then its columns. A change report names where a change is with these (`... › condition ›
   * right side`), and `ManifestPrinter` reads the fields by them.
@@ -226,7 +228,7 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
         case "Combined" => Some(c(0))
         case "ColumnLineage" =>
           val aggregated = child(2).filter(_.nonEmpty).fold("")(a => s", aggregated by $a")
-          Some(s"from ${child(0).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase}$aggregated)")
+          Some(s"from ${child(0).filter(_.nonEmpty).getOrElse("nothing")} (${l(1).toLowerCase(Locale.ROOT)}$aggregated)")
         case "AggregationDetail" => Some(s"${l(0)}${if (l(1) == "true") " DISTINCT" else ""}")
         case _ => None
     }
@@ -241,7 +243,7 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
           Some(List(Some(if (location.isEmpty) "write" else s"write ${short(location)}"), opt(2).map(f => s"as $f"), opt(3).map(m => s"($m)")).flatten.mkString(" "))
         case "Project" => Some(s"SELECT ${names(children.drop(1))}")
         case "Filter" => Some(s"WHERE ${c(1)}")
-        case "Join" => Some(s"${l(2).toUpperCase.replace("LEFTOUTER", "LEFT OUTER").replace("RIGHTOUTER", "RIGHT OUTER").replace("FULLOUTER", "FULL OUTER")} JOIN${opt(3).fold("")(cond => s" ON $cond")}")
+        case "Join" => Some(s"${l(2).toUpperCase(Locale.ROOT).replace("LEFTOUTER", "LEFT OUTER").replace("RIGHTOUTER", "RIGHT OUTER").replace("FULLOUTER", "FULL OUTER")} JOIN${opt(3).fold("")(cond => s" ON $cond")}")
         case "Aggregate" => Some(s"GROUP BY ${c(1)}")
         case "Union" => Some(s"UNION of ${children.size} inputs")
         case "Sort" => Some(s"ORDER BY ${all(1)}")
@@ -306,7 +308,7 @@ final class ManifestPrinter(manifest: FingerprintManifest, maxLength: Int = 160)
         case "Decimal" => (for (u <- field(0); s <- field(1)) yield scala.util.Try(BigDecimal(BigInt(u), s.toInt).toString).getOrElse(s"$u e-$s")).getOrElse("?")
         case "Double"  => field(0).flatMap(b => scala.util.Try(java.lang.Double.longBitsToDouble(b.toLong).toString).toOption).getOrElse("?")
         case "Float"   => field(0).flatMap(b => scala.util.Try(java.lang.Float.intBitsToFloat(b.toInt).toString).toOption).getOrElse("?")
-        case "Boolean" => field(0).map(_.toUpperCase).getOrElse("?")
+        case "Boolean" => field(0).map(_.toUpperCase(Locale.ROOT)).getOrElse("?")
         case "String"  => field(0).map(t => "'" + t.replace("'", "''") + "'").getOrElse("?")
         case _         => field(0).getOrElse("?")
       }

@@ -3,6 +3,7 @@
 
 package com.invaract.fingerprint
 
+import java.util.Locale
 import java.nio.charset.StandardCharsets.UTF_8
 
 /** Which literal values a manifest shows (docs/FINGERPRINT_CHANGE_REPORTS.md, "Literals and privacy"). Every literal is
@@ -45,7 +46,7 @@ object LiteralPolicy {
     case All        => true
     case NoLiterals => false
     // a date or a time Spark gives as an object (`LiteralEncoding`'s unrecognised kind), never a string or bytes
-    case Numeric    => NumericKinds(kind) || (kind == "UnrecognizedLiteralValueType" && TemporalTypes.exists(t => literalType.toLowerCase.startsWith(t)))
+    case Numeric    => NumericKinds(kind) || (kind == "UnrecognizedLiteralValueType" && TemporalTypes.exists(t => literalType.toLowerCase(Locale.ROOT).startsWith(t)))
   }
 }
 

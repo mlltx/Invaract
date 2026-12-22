@@ -3,6 +3,7 @@
 
 package com.invaract.verification.notification
 
+import com.invaract.verification.LogText
 import scala.collection.JavaConverters._
 import scala.util.control.NonFatal
 
@@ -85,7 +86,7 @@ private[invaract] class SafeNotificationSink(delegate: NotificationSink) extends
     } catch {
       case e: Exception =>
         logger.warn(
-          s"Notification sink ${delegate.getClass.getName} failed to publish a ${event.eventType} event; continuing without it.",
+          LogText.oneLine(s"Notification sink ${delegate.getClass.getName} failed to publish a ${event.eventType} event; continuing without it."),
           e
         )
     }
@@ -324,7 +325,7 @@ class HttpNotificationSink extends NotificationSink {
               // flush already handed this event to the dead letter; nothing more to do for it.
               java.util.concurrent.CompletableFuture.completedFuture[java.lang.Boolean](false)
             } else if (failure.retryable && attemptNumber < retryPolicy.maxAttempts) {
-              logger.debug(s"${failure.message}; retrying (attempt ${attemptNumber + 1} of ${retryPolicy.maxAttempts})")
+              logger.debug(LogText.oneLine(s"${failure.message}; retrying (attempt ${attemptNumber + 1} of ${retryPolicy.maxAttempts})"))
               val wait = retryPolicy.backoffMs(attemptNumber)
               java.util.concurrent.CompletableFuture
                 .supplyAsync[Void](
@@ -340,8 +341,8 @@ class HttpNotificationSink extends NotificationSink {
 
   private def giveUp(event: NotificationEvent, failure: Failure, attempts: Int): Unit = {
     logger.warn(
-      s"${failure.message} (gave up after $attempts attempt(s)" +
-        (if (deadLetter.isDefined) "; saved to the dead letter" else "; no deadLetter.path configured, so it is dropped") + ")",
+      LogText.oneLine(s"${failure.message} (gave up after $attempts attempt(s)" +
+        (if (deadLetter.isDefined) "; saved to the dead letter" else "; no deadLetter.path configured, so it is dropped") + ")"),
       failure.cause
     )
     toDeadLetter(event)
@@ -354,7 +355,7 @@ class HttpNotificationSink extends NotificationSink {
   private def toDeadLetter(event: NotificationEvent): Unit =
     deadLetter.foreach { sink =>
       try sink.publish(event)
-      catch { case e: Exception => logger.warn(s"HttpNotificationSink could not write a ${event.eventType} event to its dead letter: $e") }
+      catch { case e: Exception => logger.warn(LogText.oneLine(s"HttpNotificationSink could not write a ${event.eventType} event to its dead letter: $e")) }
     }
 
   /** Waits (bounded by `timeoutMs`) for every event still being delivered, retries
@@ -795,7 +796,7 @@ class FanOutNotificationSink extends NotificationSink {
   override def publish(event: NotificationEvent): Unit =
     targets.filter(_.accepts(event)).foreach { target =>
       try target.sink.publish(event)
-      catch { case NonFatal(e) => logger.warn(s"FanOutNotificationSink target '${target.id}' failed: $e") }
+      catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"FanOutNotificationSink target '${target.id}' failed: $e")) }
     }
 
   /** Delivered to every target that accepts it; the first that cannot deliver it is the failure (the others are tried too). */
@@ -810,13 +811,13 @@ class FanOutNotificationSink extends NotificationSink {
   override def flush(timeoutMs: Long): Unit =
     targets.foreach { target =>
       try target.sink.flush(timeoutMs)
-      catch { case NonFatal(e) => logger.warn(s"FanOutNotificationSink target '${target.id}' failed to flush: $e") }
+      catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"FanOutNotificationSink target '${target.id}' failed to flush: $e")) }
     }
 
   override def endRun(job: Option[JobInfo]): Unit =
     targets.foreach { target =>
       try target.sink.endRun(job)
-      catch { case NonFatal(e) => logger.warn(s"FanOutNotificationSink target '${target.id}' failed to end a run: $e") }
+      catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"FanOutNotificationSink target '${target.id}' failed to end a run: $e")) }
     }
 }
 

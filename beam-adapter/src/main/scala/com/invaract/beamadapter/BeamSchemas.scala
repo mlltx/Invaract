@@ -3,6 +3,7 @@
 
 package com.invaract.beamadapter
 
+import java.util.Locale
 import com.invaract.contract.{LogicalField, LogicalSchema, LogicalType}
 import org.apache.beam.sdk.coders.{
   BigEndianIntegerCoder, BigEndianLongCoder, BigEndianShortCoder, BooleanCoder, ByteArrayCoder, ByteCoder, Coder, DoubleCoder, FloatCoder,
@@ -57,7 +58,7 @@ private[beamadapter] object BeamSchemas {
     case TypeName.MAP      => LogicalType.MapType(beamType(t.getMapKeyType), beamType(t.getMapValueType))
     case TypeName.ROW      => LogicalType.StructType(fromBeam(t.getRowSchema).fields)
     case TypeName.LOGICAL_TYPE => logicalType(t.getLogicalType)
-    case other             => LogicalType.OtherType(other.name().toLowerCase)
+    case other             => LogicalType.OtherType(other.name().toLowerCase(Locale.ROOT))
   }
 
   /** Beam's logical types by identifier (`beam:logical_type:<name>:v1`, `Enum` for an enumeration), as Beam SQL and the schema
@@ -190,7 +191,7 @@ private[beamadapter] object BeamSchemas {
   private def bigQueryFields(fields: java.util.List[_]): LogicalSchema =
     LogicalSchema(fields.asScala.toList.map { f =>
       val field = f.asInstanceOf[java.util.Map[String, AnyRef]]
-      val mode = Option(field.get("mode")).map(_.toString.toUpperCase).getOrElse("NULLABLE")
+      val mode = Option(field.get("mode")).map(_.toString.toUpperCase(Locale.ROOT)).getOrElse("NULLABLE")
       val element = bigQueryType(field)
       // REPEATED is an array that is never null itself (BigQuery stores an empty array); REQUIRED is not nullable
       if (mode == "REPEATED") LogicalField(field.get("name").toString, LogicalType.ArrayType(element), nullable = false)
@@ -199,7 +200,7 @@ private[beamadapter] object BeamSchemas {
 
   private def bigQueryType(field: java.util.Map[String, AnyRef]): LogicalType = {
     def asInt(key: String): Option[Int] = Option(field.get(key)).flatMap(v => Try(v.toString.toInt).toOption)
-    Option(field.get("type")).map(_.toString.toUpperCase).getOrElse("") match {
+    Option(field.get("type")).map(_.toString.toUpperCase(Locale.ROOT)).getOrElse("") match {
       case "STRING"               => LogicalType.StringType
       case "BYTES"                => LogicalType.BinaryType
       case "INTEGER" | "INT64"    => LogicalType.LongType
@@ -222,7 +223,7 @@ private[beamadapter] object BeamSchemas {
       case "RECORD" | "STRUCT"    =>
         Option(field.get("fields")).collect { case nested: java.util.List[_] => LogicalType.StructType(bigQueryFields(nested).fields) }
           .getOrElse(LogicalType.OtherType("struct"))
-      case other                  => LogicalType.OtherType(other.toLowerCase)
+      case other                  => LogicalType.OtherType(other.toLowerCase(Locale.ROOT))
     }
   }
 }

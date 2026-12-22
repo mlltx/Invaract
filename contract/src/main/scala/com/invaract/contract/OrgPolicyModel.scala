@@ -3,6 +3,7 @@
 
 package com.invaract.contract
 
+import java.util.Locale
 import java.time.LocalDate
 import scala.collection.JavaConverters._
 
@@ -477,7 +478,7 @@ case class PolicyRule(
         case None => Some(InterpretedPolicy.ForbidControlSensitivityTags(PolicyRule.DefaultForbiddenControlTags))
         case some =>
           PolicyRule.parseStringList(some).filter(_.nonEmpty).map { rawTags =>
-            InterpretedPolicy.ForbidControlSensitivityTags(rawTags.map(_.toLowerCase).toSet)
+            InterpretedPolicy.ForbidControlSensitivityTags(rawTags.map(_.toLowerCase(Locale.ROOT)).toSet)
           }
       }
     case PolicyType.RequireControlRegistration =>
@@ -545,7 +546,7 @@ object PolicyRule {
   private[contract] def parseBoolean(raw: Any): Option[Boolean] = raw match {
     case b: java.lang.Boolean => Some(b.booleanValue())
     case s: String =>
-      s.trim.toLowerCase match {
+      s.trim.toLowerCase(Locale.ROOT) match {
         case "true"  => Some(true)
         case "false" => Some(false)
         case _       => None

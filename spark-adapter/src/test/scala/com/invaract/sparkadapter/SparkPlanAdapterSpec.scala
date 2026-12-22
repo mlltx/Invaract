@@ -69,6 +69,22 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(result.diagnostics.isEmpty)
   }
 
+  test("an aggregate's name does not depend on the machine's language") {
+    // Under a Turkish default locale "min".toUpperCase is "M\u0130N", a name nothing downstream recognises.
+    val analyzed = readSample().groupBy("id").agg(min("value").as("smallest")).queryExecution.analyzed
+    val before = java.util.Locale.getDefault
+    java.util.Locale.setDefault(new java.util.Locale("tr", "TR"))
+    val result =
+      try {
+        assert("min".toUpperCase != "MIN", "the default locale in force is not one that shows the difference")
+        SparkPlanAdapter.translate(analyzed)
+      } finally java.util.Locale.setDefault(before)
+    result.plan match {
+      case Aggregate(_, _, List(_, NamedExpr("smallest", AggregateCall(function, _, _)))) => assert(function == "MIN")
+      case other                                                                          => fail(s"expected an Aggregate, got $other")
+    }
+  }
+
   test("translates the worked example: GROUP BY with a passthrough column and a SUM aggregate") {
     val df = readSample()
     val agg = df.groupBy("id").agg(sum("value").as("lifetime_value"))

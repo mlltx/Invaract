@@ -3,6 +3,8 @@
 
 package com.invaract.contract
 
+import java.util.Locale
+
 /** The one canonical form of a dataset location, used wherever two locations are compared: a contract's declared location
   * against the one an engine reports (`verification-core`'s `LocationMatching`), two contracts' locations against each other
   * (`CrossContractValidator`), and a location against an organizational policy.
@@ -35,7 +37,7 @@ object Locations {
     val local = if (slashed.regionMatches(true, 0, "file:", 0, 5)) slashed.substring(5) else slashed
     local match {
       case UrlScheme(scheme, rest) =>
-        val lower = scheme.toLowerCase
+        val lower = scheme.toLowerCase(Locale.ROOT)
         s"${SameStore.getOrElse(lower, lower)}://${segments(rest)}"
       case _ => (if (local.startsWith("/")) "/" else "") + segments(local)
     }
@@ -67,7 +69,7 @@ object Locations {
     else location match {
       case UrlScheme(scheme, rest) =>
         val authority =
-          if (rest.indexOf('@') < 0 || NotUserInfo(scheme.toLowerCase) || MaskedUserInfo.findPrefixOf(rest).isDefined) rest
+          if (rest.indexOf('@') < 0 || NotUserInfo(scheme.toLowerCase(Locale.ROOT)) || MaskedUserInfo.findPrefixOf(rest).isDefined) rest
           else UrlUserInfo.replaceFirstIn(rest, "")
         s"$scheme://${withoutSecretParameters(authority)}"
       case _ => location
@@ -106,7 +108,7 @@ object Locations {
     val query = rest.indexOf('?')
     if (query < 0 || query > fragment) rest
     else {
-      val kept = rest.substring(query + 1, fragment).split('&').filterNot(p => SecretParameters(p.takeWhile(_ != '=').toLowerCase))
+      val kept = rest.substring(query + 1, fragment).split('&').filterNot(p => SecretParameters(p.takeWhile(_ != '=').toLowerCase(Locale.ROOT)))
       rest.substring(0, query) + (if (kept.isEmpty) "" else kept.mkString("?", "&", "")) + rest.substring(fragment)
     }
   }

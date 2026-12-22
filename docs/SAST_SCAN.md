@@ -135,6 +135,22 @@ Write it in `.github/sast/semgrep/invaract.yml` with an id that has no dots (the
 the line before code it must report, `// ok:` before code it must not). `./dev/sast-scan --test-rules` runs the tests. A rule that
 reports on code already here adds its findings to the baseline in the same change (`--update-baseline`), each with a reason.
 
+## Two patterns this repository settled in code
+
+**Case conversion names its language.** `toLowerCase`/`toUpperCase` with no `Locale` follow the machine's default language, and in
+Turkish `"I".toLowerCase` is a dotless `ı`: a contract's `INTEGER`, a location's `FILE:` scheme and a signature's `SIG=` parameter were
+not recognised on such a machine, the last leaving the signature in a location that should have been scrubbed. Every call in the
+engine now passes `Locale.ROOT`, `LocaleIndependenceTest`/`LocaleIndependenceSpec` run the names that matter under a Turkish default,
+and the rule `invaract-locale-dependent-case` (Medium) reports a new call without one. SpotBugs' `IMPROPER_UNICODE` still reports
+`equalsIgnoreCase` and a conversion compared with another string; neither depends on the machine's language, so those stay accepted.
+
+**A log line is one line.** Text that can come from outside the job (a contract's id from a registry, an exception's message, a
+step's name) goes through `LogText.oneLine` (`verification-core`), which writes out its line breaks so it cannot start a line that
+reads as one Invaract logged. Output meant to take several lines (an inferred contract, a list of unknown settings) and events
+already encoded as JSON do not, and those `CRLF_INJECTION_LOGS` findings stay accepted. SpotBugs reads one module at a time and
+cannot see what a method in another module does, so `.github/sast/spotbugs-taint.txt` tells Find Security Bugs what `oneLine`
+removes. Add a method there only when a test holds it to what the line says.
+
 ## Pinned actions
 
 Every `uses:` in the workflows and composite actions names an action by the **commit** it was written against, with the version in a

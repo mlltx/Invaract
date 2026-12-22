@@ -3,6 +3,7 @@
 
 package com.invaract.testkit
 
+import java.util.Locale
 import com.invaract.verification.{AdapterCapabilities, Capability, Support}
 import com.sun.net.httpserver.{HttpExchange, HttpServer}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
@@ -119,8 +120,8 @@ object OpenLineageConformance {
         s"no input dataset is named for the location the job read ($l); inputs named: ${inputs.map(str(_, "name")).distinct.mkString(", ")}"
       ),
       () => {
-        val expected = ReferenceAdapter.outputSchema(job).fields.map(_.name.toLowerCase)
-        val schemas = facetsOfWritten.flatMap(f => f.get("schema")).map(s => list(map(s).get("fields")).map(f => str(map(f), "name").toLowerCase))
+        val expected = ReferenceAdapter.outputSchema(job).fields.map(_.name.toLowerCase(Locale.ROOT))
+        val schemas = facetsOfWritten.flatMap(f => f.get("schema")).map(s => list(map(s).get("fields")).map(f => str(map(f), "name").toLowerCase(Locale.ROOT)))
         when(!schemas.contains(expected))(
           s"the output's schema facet should list the columns written, ${expected.mkString("[", ", ", "]")}, but it lists ${schemas.map(_.mkString("[", ", ", "]")).mkString(" and ")}"
         )

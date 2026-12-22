@@ -3,6 +3,8 @@
 
 package com.invaract.contract
 
+import java.util.Locale
+
 sealed trait ValidationSeverity
 object ValidationSeverity {
   case object Error extends ValidationSeverity
@@ -50,7 +52,7 @@ object ContractValidator {
     * `spark-adapter`'s `StructuralVerifier`; here only the keyword is checked.
     */
   private def baseType(fieldType: String): String = {
-    val trimmed = fieldType.trim.toLowerCase
+    val trimmed = fieldType.trim.toLowerCase(Locale.ROOT)
     val end = trimmed.indexWhere(c => c == '<' || c == '(')
     if (end < 0) trimmed else trimmed.substring(0, end).trim
   }
@@ -337,7 +339,7 @@ object ContractValidator {
     if (keys.nonEmpty && keys.size == dataset.schema.fields.size)
       issues += ValidationIssue(ValidationSeverity.Error, s"$path.schema", "Every field is a partition key, which leaves no data in the files")
     dataset.partitionOverwriteMode.foreach { mode =>
-      if (!PartitionOverwriteModes.All.contains(mode.trim.toLowerCase))
+      if (!PartitionOverwriteModes.All.contains(mode.trim.toLowerCase(Locale.ROOT)))
         issues += ValidationIssue(ValidationSeverity.Error, s"$path.partitionOverwriteMode",
           s"Unknown partitionOverwriteMode '$mode' (expected one of ${PartitionOverwriteModes.All.toList.sorted.mkString(", ")})")
       else if (keys.isEmpty)
@@ -422,7 +424,7 @@ object ContractValidator {
           path,
           s"constraint declares values of type '$literalType' but the field's own declared type is '${field.fieldType}'"
         )
-      case (FieldConstraintType.Length, Some(InterpretedFieldConstraint.Length(_, _, _))) if field.fieldType.toLowerCase != "string" =>
+      case (FieldConstraintType.Length, Some(InterpretedFieldConstraint.Length(_, _, _))) if field.fieldType.toLowerCase(Locale.ROOT) != "string" =>
         issues += ValidationIssue(
           ValidationSeverity.Warning,
           path,
@@ -460,7 +462,7 @@ object ContractValidator {
   ): List[ValidationIssue] = {
     val issues = List.newBuilder[ValidationIssue]
 
-    if (!NumericFieldTypes.contains(field.fieldType.toLowerCase)) {
+    if (!NumericFieldTypes.contains(field.fieldType.toLowerCase(Locale.ROOT))) {
       issues += ValidationIssue(
         ValidationSeverity.Warning,
         path,
@@ -485,7 +487,7 @@ object ContractValidator {
             bySiblingName.get(name) match {
               case None =>
                 issues += ValidationIssue(ValidationSeverity.Warning, path, s"fieldRange constraint references field '$name', which does not exist in this dataset's schema")
-              case Some(other) if !NumericFieldTypes.contains(other.fieldType.toLowerCase) =>
+              case Some(other) if !NumericFieldTypes.contains(other.fieldType.toLowerCase(Locale.ROOT)) =>
                 issues += ValidationIssue(
                   ValidationSeverity.Warning,
                   path,
@@ -507,8 +509,8 @@ object ContractValidator {
     * `long` field is not itself a mistake worth warning about).
     */
   private def typesCompatible(declaredFieldType: String, constraintLiteralType: String): Boolean = {
-    val declaredNumeric = NumericFieldTypes.contains(declaredFieldType.toLowerCase)
-    val literalNumeric = NumericFieldTypes.contains(constraintLiteralType.toLowerCase)
+    val declaredNumeric = NumericFieldTypes.contains(declaredFieldType.toLowerCase(Locale.ROOT))
+    val literalNumeric = NumericFieldTypes.contains(constraintLiteralType.toLowerCase(Locale.ROOT))
     declaredNumeric == literalNumeric
   }
 

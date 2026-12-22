@@ -3,6 +3,7 @@
 
 package com.invaract.contract
 
+import java.util.Locale
 import scala.collection.JavaConverters._
 
 /** Raised when a contract document cannot be parsed into the object model. */
@@ -354,7 +355,7 @@ object DatasetType {
     * `OrgPolicyParser.parseScope`/`parseMode`'s closed-enum precedent
     * rather than a silently-dropped unknown value.
     */
-  def parse(raw: String): Option[DatasetType] = All.find(_.name == raw.trim.toUpperCase)
+  def parse(raw: String): Option[DatasetType] = All.find(_.name == raw.trim.toUpperCase(Locale.ROOT))
 }
 
 /** A dataset the contract reads from (input) or writes to (output).
@@ -431,7 +432,7 @@ case class Dataset(
   }
 
   /** The overwrite mode that applies to this dataset: the declared one, or `static`. */
-  def effectivePartitionOverwriteMode: String = partitionOverwriteMode.map(_.trim.toLowerCase).getOrElse(PartitionOverwriteModes.Static)
+  def effectivePartitionOverwriteMode: String = partitionOverwriteMode.map(_.trim.toLowerCase(Locale.ROOT)).getOrElse(PartitionOverwriteModes.Static)
 }
 
 /** How a CSV dataset's text is laid out: each option a dataset declares is what every read and write of it must use, and an

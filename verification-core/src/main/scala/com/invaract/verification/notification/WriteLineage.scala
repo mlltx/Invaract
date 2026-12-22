@@ -3,6 +3,7 @@
 
 package com.invaract.verification.notification
 
+import java.util.Locale
 import com.invaract.contract.LogicalSchema
 import com.invaract.ir
 import com.invaract.verification.PlanFacts
@@ -78,8 +79,8 @@ object WriteLineage {
     def edge(field: Option[String], source: ir.ColumnRef, transformation: LineageTransformation) =
       locate(source).map(location => ColumnLineageEdge(field, LineageSource(location, source.name), transformation))
     val lineage = ir.Lineage.traceDetailed(plan, read => columnsByLocation.get(read.dataset.location), nestedFields)
-    val writtenNames = written.map(_.fields.map(_.name.toLowerCase).toSet)
-    val columns = lineage.columns.filter(c => writtenNames.forall(_.contains(c.lineage.output.name.toLowerCase))).flatMap { column =>
+    val writtenNames = written.map(_.fields.map(_.name.toLowerCase(Locale.ROOT)).toSet)
+    val columns = lineage.columns.filter(c => writtenNames.forall(_.contains(c.lineage.output.name.toLowerCase(Locale.ROOT)))).flatMap { column =>
       val c = column.lineage
       val name = c.output.name
       val (kind, subtype, description) = c.derivation match {

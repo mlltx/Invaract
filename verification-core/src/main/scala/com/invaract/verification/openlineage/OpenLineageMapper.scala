@@ -3,6 +3,7 @@
 
 package com.invaract.verification.openlineage
 
+import java.util.Locale
 import com.invaract.contract.{LogicalField, LogicalType}
 import com.invaract.verification.Violation
 import com.invaract.verification.notification._
@@ -304,7 +305,7 @@ private[openlineage] final class OpenLineageMapper(
     }
 
   private def lifecycle(saveMode: Option[String]): Option[(String, Any)] =
-    saveMode.map(_.toLowerCase).collect {
+    saveMode.map(_.toLowerCase(Locale.ROOT)).collect {
       case "overwrite"                          => "OVERWRITE"
       case "create" | "errorifexists" | "error" => "CREATE"
     }.flatMap(change => facet("lifecycleStateChange", standard("LifecycleStateChangeDatasetFacet", "1-0-1"), "lifecycleStateChange" -> change))
@@ -332,7 +333,7 @@ private[openlineage] final class OpenLineageMapper(
   private def assertions(e: ContractValidationEvent, d: LineageDataset): Option[(String, Any)] = {
     val contract = obj("assertion" -> "invaract_contract", "success" -> (e.status == "PASSED"), "severity" -> "error",
       "name" -> e.contract, "description" -> s"the write ${if (e.status == "PASSED") "keeps to" else "breaks"} contract ${e.contract}")
-    val violated = e.violations.map(v => obj("assertion" -> v.violationType.toLowerCase, "success" -> false, "severity" -> "error",
+    val violated = e.violations.map(v => obj("assertion" -> v.violationType.toLowerCase(Locale.ROOT), "success" -> false, "severity" -> "error",
       "column" -> v.column, "description" -> v.message, "expected" -> v.expected, "actual" -> v.actual))
     val static = e.dataQuality.map(q => obj("assertion" -> q.constraint, "success" -> (q.verdict.toString != "Violated"),
       "column" -> q.field, "severity" -> "error", "description" -> s"statically ${q.verdict}"))
@@ -387,12 +388,12 @@ private[openlineage] object OpenLineageMapper {
     new UUID(bb.getLong, bb.getLong).toString
   }
 
-  def storageLayer(format: String): String = format.toLowerCase match {
+  def storageLayer(format: String): String = format.toLowerCase(Locale.ROOT) match {
     case f @ ("delta" | "iceberg" | "hudi") => f
     case _                                  => "default"
   }
 
-  def fileFormat(format: String): String = format.toLowerCase
+  def fileFormat(format: String): String = format.toLowerCase(Locale.ROOT)
 
   /** Dataset `b`, a later report of the dataset `a` is, with `a`'s facets kept where `b` has none of that name: what a
     * run's terminal event carries for a dataset reported more than once (written twice, a check then its write's row

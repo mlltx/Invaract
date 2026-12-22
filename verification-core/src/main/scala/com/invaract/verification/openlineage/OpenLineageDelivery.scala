@@ -3,6 +3,7 @@
 
 package com.invaract.verification.openlineage
 
+import com.invaract.verification.LogText
 import com.invaract.verification.notification.{JobInfo, JsonText, NotificationEvent}
 import com.invaract.verification.notification.JsonText.Obj
 
@@ -85,7 +86,7 @@ private[openlineage] final class OpenLineageDelivery(
     else {
       closing.countDown()
       val done = await(new Close(new CountDownLatch(1)), timeoutMs)
-      if (!done) logger.warn(s"Invaract OpenLineage: ${queue.size} event(s) were still queued for ${transport.describe} when the job ended; they are not published")
+      if (!done) logger.warn(LogText.oneLine(s"Invaract OpenLineage: ${queue.size} event(s) were still queued for ${transport.describe} when the job ended; they are not published"))
       logSummary(force = true)
       done
     }
@@ -132,7 +133,7 @@ private[openlineage] final class OpenLineageDelivery(
         }
       } catch {
         case _: InterruptedException => running = false
-        case NonFatal(e) => logger.warn(s"Invaract OpenLineage: an event could not be published ($e); continuing", e)
+        case NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract OpenLineage: an event could not be published ($e); continuing"), e)
       }
       logSummary(force = false)
     }
@@ -213,7 +214,7 @@ private[openlineage] final class OpenLineageDelivery(
     }
 
   /** A WARN said now, whatever the rate (something an operator must see once). */
-  private def warnNow(message: String): Unit = logger.warn(message)
+  private def warnNow(message: String): Unit = logger.warn(LogText.oneLine(message))
 
   /** What was dropped or given up on since the last summary, said at WARN at most once a minute (or now, when forced). */
   private def logSummary(force: Boolean): Unit = {
@@ -225,9 +226,9 @@ private[openlineage] final class OpenLineageDelivery(
       val newSkips = s.skippedCircuitOpen - warnedCounts.skippedCircuitOpen
       if (newDrops + newFailures + newSkips > 0) {
         logger.warn(
-          s"Invaract OpenLineage (${transport.describe}): $newDrops event(s) dropped because the queue (${settings.queueCapacity}) was full, " +
+          LogText.oneLine(s"Invaract OpenLineage (${transport.describe}): $newDrops event(s) dropped because the queue (${settings.queueCapacity}) was full, " +
             s"$newFailures could not be delivered, $newSkips skipped while publishing was paused" +
-            (if (deadLetter.isDefined) "; those not delivered are in the dead letter" else "")
+            (if (deadLetter.isDefined) "; those not delivered are in the dead letter" else ""))
         )
         warnedCounts = s
         lastWarnNanos = now

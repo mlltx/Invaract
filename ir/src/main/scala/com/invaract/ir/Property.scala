@@ -3,6 +3,8 @@
 
 package com.invaract.ir
 
+import java.util.Locale
+
 /** A single statically-provable value-domain fact about a column — the
   * closed vocabulary `PropertyAnalysis` reasons about. See
   * docs/STATIC_DATA_QUALITY_VERIFICATION.md §2.2 for the full design
@@ -311,7 +313,7 @@ object ColumnPropertyState {
 private[invaract] object NumericLiterals {
   val Types: Set[String] = Set("integer", "long", "short", "byte", "double", "float", "decimal")
 
-  def isNumeric(literalType: String): Boolean = Types.contains(literalType.toLowerCase)
+  def isNumeric(literalType: String): Boolean = Types.contains(literalType.toLowerCase(Locale.ROOT))
 
   def toBigDecimal(value: Any): Option[BigDecimal] = value match {
     case null => None

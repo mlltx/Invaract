@@ -3,6 +3,7 @@
 
 package com.invaract.sparkadapter
 
+import java.util.Locale
 import com.invaract.ir
 
 import org.apache.spark.sql.SaveMode
@@ -268,9 +269,9 @@ private[sparkadapter] trait RelationLocations {
       def nodes(p: LogicalPlan): Seq[LogicalPlan] =
         p +: (p.children ++ p.innerChildren.collect { case c: LogicalPlan => c } ++ p.subqueries).flatMap(nodes)
       val all = nodes(parsed)
-      val ctes = all.collect { case w: org.apache.spark.sql.catalyst.plans.logical.UnresolvedWith => w.cteRelations.map(_._1.toLowerCase) }.flatten.toSet
+      val ctes = all.collect { case w: org.apache.spark.sql.catalyst.plans.logical.UnresolvedWith => w.cteRelations.map(_._1.toLowerCase(Locale.ROOT)) }.flatten.toSet
       val tables = all.collect { case r: org.apache.spark.sql.catalyst.analysis.UnresolvedRelation => r.multipartIdentifier }
-        .filterNot(parts => parts.size == 1 && ctes.contains(parts.head.toLowerCase)).map(_.mkString(".")).distinct.toList
+        .filterNot(parts => parts.size == 1 && ctes.contains(parts.head.toLowerCase(Locale.ROOT))).map(_.mkString(".")).distinct.toList
       if (tables.isEmpty) None else Some(tables)
     }
 

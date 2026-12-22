@@ -3,6 +3,7 @@
 
 package com.invaract.verification.notification
 
+import java.util.Locale
 import java.io.FileInputStream
 import java.util.{Properties => JProperties}
 
@@ -61,7 +62,7 @@ object NotificationConfig {
       in.close()
     }
 
-    val enabled = props.getProperty("sink.enabled", "false").trim.toLowerCase match {
+    val enabled = props.getProperty("sink.enabled", "false").trim.toLowerCase(Locale.ROOT) match {
       case "true"  => true
       case "false" => false
       case other =>

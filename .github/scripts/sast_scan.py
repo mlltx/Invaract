@@ -641,9 +641,13 @@ def semgrep_scan(semgrep: str, configs: list, targets: list, root: Path, exclude
         raise ScanError(f"semgrep's output is not JSON: {e}")
 
 
+# what this repository's own methods do to the text passed through them, for Find Security Bugs (see the file)
+TAINT_CONFIG = Path(__file__).resolve().parents[1] / "sast" / "spotbugs-taint.txt"
+
+
 def spotbugs_scan(java: str, classpath: str, plugin: str, classes: Path, aux: str, out: Path) -> dict:
-    cmd = [java, "-Xmx3g", "-cp", classpath, "edu.umd.cs.findbugs.FindBugs2", "-pluginList", plugin, "-effort:default", "-low",
-           "-sarif", "-output", str(out)]
+    cmd = [java, "-Xmx3g", f"-Dfindsecbugs.taint.customconfigfile={TAINT_CONFIG}", "-cp", classpath,
+           "edu.umd.cs.findbugs.FindBugs2", "-pluginList", plugin, "-effort:default", "-low", "-sarif", "-output", str(out)]
     if aux:
         cmd += ["-auxclasspath", aux]
     cmd.append(str(classes))

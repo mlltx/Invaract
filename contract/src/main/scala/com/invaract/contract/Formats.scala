@@ -2,6 +2,8 @@
 // Copyright 2024 Invaract Contributors
 package com.invaract.contract
 
+import java.util.Locale
+
 /** The canonical vocabulary for a dataset's storage or serialization format - the values
   * `Dataset.format` is written in, and the values an engine adapter reports in `ir.Write.format`.
   *
@@ -43,7 +45,7 @@ object Formats {
   val All: Set[String] = Set(Parquet, Orc, Avro, Csv, Json, Text, Excel, Feather, Table, Delta, Iceberg, Hudi, Hive, Jdbc, BigQuery, Kafka)
 
   /** Whether `format` is one of the canonical names (case-insensitively, as the check compares). */
-  def isCanonical(format: String): Boolean = All.contains(format.trim.toLowerCase)
+  def isCanonical(format: String): Boolean = All.contains(format.trim.toLowerCase(Locale.ROOT))
 }
 
 /** The canonical vocabulary for `catalog.technology`: which catalog implementation a dataset is
@@ -64,5 +66,5 @@ object CatalogTechnologies {
 
   val All: Set[String] = Set(Hive, Delta, Iceberg, Hudi, Jdbc, Glue, BigQuery, InMemory)
 
-  def isCanonical(technology: String): Boolean = All.contains(technology.trim.toLowerCase)
+  def isCanonical(technology: String): Boolean = All.contains(technology.trim.toLowerCase(Locale.ROOT))
 }

@@ -3,6 +3,7 @@
 
 package com.invaract.ir
 
+import java.util.Locale
 import scala.util.control.TailCalls._
 
 /** How an output column's *fully resolved* computation relates to its
@@ -467,7 +468,7 @@ object Lineage {
       case Function(name, args) =>
         traverseT(args)(resolveExprT(_, input)).map { ps =>
           val combined = combineOperation(ps)
-          if (MaskingFunctions(name.toLowerCase)) combined.copy(masked = combined.sources) else combined
+          if (MaskingFunctions(name.toLowerCase(Locale.ROOT))) combined.copy(masked = combined.sources) else combined
         }
       case UDF(_, args, _, _) =>
         // Opaque unconditionally, regardless of what its arguments resolve
@@ -484,7 +485,7 @@ object Lineage {
         // matters at this level.
         tailcall(resolveExprT(arg, input)).map { p =>
           val combined = combineOperation(List(p)).copy(aggregations = Set(AggregationDetail(function, distinct)))
-          if (MaskingAggregates(function.toLowerCase)) combined.copy(masked = combined.sources) else combined
+          if (MaskingAggregates(function.toLowerCase(Locale.ROOT))) combined.copy(masked = combined.sources) else combined
         }
       case UnknownExpression(_, _, children) =>
         // Opaque unconditionally, regardless of whether any children
