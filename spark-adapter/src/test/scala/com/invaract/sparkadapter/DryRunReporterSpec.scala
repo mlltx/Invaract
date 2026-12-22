@@ -78,7 +78,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
   private def reporterFor(
       sink: NotificationSink,
       jobInfo: JobInfo = job,
-      options: VerificationOptions = VerificationOptions(),
+      options: VerificationOptions = ConnectorSpecBase.lenient,
       infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
         (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
       contractMetadata: Map[String, String] = Map.empty
@@ -402,7 +402,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
 
     val (_, lenient) = {
       val sink = new TestNotificationSink
-      val r = reporterFor(sink, options = VerificationOptions(), infer = (_, _) => Some(outcome))
+      val r = reporterFor(sink, options = ConnectorSpecBase.lenient, infer = (_, _) => Some(outcome))
       r.check(spark.range(1).queryExecution.analyzed)
       (sink, inferenceEvents(sink).head)
     }
@@ -411,7 +411,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val strictSink = new TestNotificationSink
     val strict = reporterFor(
       strictSink,
-      options = VerificationOptions(rejectUndeclaredFields = true),
+      options = ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true),
       infer = (_, _) => Some(outcome)
     )
     strict.check(spark.range(1).queryExecution.analyzed)
@@ -499,7 +499,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val writePlan = capturedPlans.synchronized(capturedPlans.toList).filter(p => WriteCommandSupport.combined.isDefinedAt(p)).last
 
     val enforcement = new TestNotificationSink
-    ContractEnforcementRule.verifyOrThrow(draft, writePlan, VerificationOptions(), Some(enforcement), Some("app-9"))
+    ContractEnforcementRule.verifyOrThrow(draft, writePlan, ConnectorSpecBase.lenient, Some(enforcement), Some("app-9"))
 
     val validation = enforcement.events.collect { case e: ContractValidationEvent => e }
     assert(validation.map(_.status) == List("PASSED"))

@@ -45,7 +45,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
   private var dataPath: String = _
 
   @volatile private var activeContract: Option[Contract] = None
-  @volatile private var activeOptions: VerificationOptions = VerificationOptions()
+  @volatile private var activeOptions: VerificationOptions = ConnectorSpecBase.lenient
   @volatile private var activeSink: Option[NotificationSink] = None
   private val capturedPlans = ListBuffer.empty[LogicalPlan]
   private val registry = new CheckpointRegistry
@@ -116,7 +116,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
   private def writePlanOf(plans: Seq[LogicalPlan]): LogicalPlan =
     plans.filter(p => WriteCommandSupport.combined.isDefinedAt(p)).last
 
-  private def verdicts(yaml: String, out: String, options: VerificationOptions = VerificationOptions(), withTwin: Boolean = true)(
+  private def verdicts(yaml: String, out: String, options: VerificationOptions = ConnectorSpecBase.lenient, withTwin: Boolean = true)(
       build: (DataFrame => DataFrame) => DataFrame
   ): Verdicts = {
     val contract = ContractParser.parse(yaml)
@@ -169,7 +169,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("UNDECLARED_INPUT: a read hidden behind a checkpoint is rejected under rejectUndeclaredInputs, exactly as without it") {
     val out = outPath("undeclared.parquet")
-    val v = verdicts(contractYaml(Seq(("orders", ordersPath, ordersSchema)), out, joinedOut), out, VerificationOptions(rejectUndeclaredInputs = true))(joinedSelect)
+    val v = verdicts(contractYaml(Seq(("orders", ordersPath, ordersSchema)), out, joinedOut), out, ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))(joinedSelect)
 
     assert(v.ck.outcome == Rejected(Set(ViolationType.UndeclaredInput)))
     assertSameAsTwin(v)
@@ -178,7 +178,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("UNDECLARED_INPUT: declaring every input passes with the checkpoint, and nothing is left 'unverifiable' any more") {
     val out = outPath("undeclared_ok.parquet")
-    val v = verdicts(contractYaml(bothInputs, out, joinedOut), out, VerificationOptions(rejectUndeclaredInputs = true))(joinedSelect)
+    val v = verdicts(contractYaml(bothInputs, out, joinedOut), out, ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))(joinedSelect)
 
     assert(v.ck.outcome == Passed && v.twin.outcome == Passed)
     assert(v.ck.event.exists(_.unverifiableInputs.isEmpty))
@@ -210,7 +210,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val fewer = schema("order_id" -> "integer", "customer_id" -> "string") // no `amount`
     val v = verdicts(
       contractYaml(Seq(("orders", ordersPath, fewer), ("customers", customersPath, customersSchema)), out, joinedOut), out,
-      VerificationOptions(rejectUndeclaredFields = true)
+      ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)
     )(joinedSelect)
 
     assert(v.ck.outcome == Rejected(Set(ViolationType.UndeclaredInputColumn)))
@@ -339,7 +339,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("roleConsistency: a CONTROL input whose data reaches an output column, upstream of a checkpoint, is now a Contradicts") {
     val out = outPath("role_contradicts.parquet")
-    val v = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true)) { ck =>
+    val v = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true)) { ck =>
       val cal = csv(calendarPath); val data = csv(dataPath)
       ck(data.crossJoin(cal).select(cal("gate").as("id")))
     }
@@ -358,7 +358,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
   test("roleConsistency: a CONTROL input used only to gate rows conforms through a checkpoint") {
     val out = outPath("role_conforms.parquet")
     // `.as("id")` gives the output column a fresh attribute id - see the ambiguity test below for why that matters.
-    val v = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true))(gatingJob(_("id").as("id")))
+    val v = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true))(gatingJob(_("id").as("id")))
 
     assert(v.ck.outcome == Passed && v.twin.outcome == Passed)
     def calendarVerdict(r: Run) = r.event.flatMap(_.roleConformance.find(_.dataset == "calendar")).map(_.verdict)
@@ -374,8 +374,8 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
   // verdict (role, plan-shape rules, lineage) can be reached for this job.
   test("KNOWN LIMIT: joining with a lookup and selecting one side's columns unaliased leaves the checkpoint unresolved (aliasing resolves it)") {
     val out = outPath("role_ambiguous.parquet")
-    val ambiguous = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true))(gatingJob(_("id")))
-    val aliased = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true))(gatingJob(_("id").as("id")))
+    val ambiguous = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true))(gatingJob(_("id")))
+    val aliased = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true))(gatingJob(_("id").as("id")))
 
     assert(ambiguous.ck.outcome == Passed && ambiguous.twin.outcome == Passed)
     assert(ambiguous.ck.event.exists(_.unverifiableInputs.map(_.inputName).toSet == Set("calendar", "data")), "disclosed, not silent")
@@ -391,7 +391,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("roleConsistency: a CONTROL input read under an alias, contributing to the output, is Contradicts (checkpointed or not)") {
     val out = outPath("role_alias.parquet")
-    val v = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true)) { ck =>
+    val v = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true)) { ck =>
       val cal = csv(calendarPath).as("c"); val data = csv(dataPath).as("d")
       ck(data.crossJoin(cal).select(col("c.gate").as("id")))
     }
@@ -403,7 +403,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("roleConsistency: a CONTROL input self-joined WITHOUT aliases (location#n qualifiers), contributing to the output, is Contradicts") {
     val out = outPath("role_selfjoin.parquet")
-    val v = verdicts(roleYaml(out), out, VerificationOptions(roleConsistency = true)) { ck =>
+    val v = verdicts(roleYaml(out), out, ConnectorSpecBase.lenient.copy(roleConsistency = true)) { ck =>
       val c1 = csv(calendarPath); val c2 = csv(calendarPath); val data = csv(dataPath)
       ck(data.crossJoin(c1).join(c2, c1("gate") === c2("gate")).select(c1("gate").as("id")))
     }
@@ -418,7 +418,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val contract = ContractParser.parse(contractYaml(Seq(("orders", ordersPath, tagged)), out, schema("order_id" -> "integer", "customer_id" -> "string")))
     capturedPlans.clear()
 
-    val run = attempt(contract, VerificationOptions(), out)(ck => ck(orders.as("o").select(col("o.order_id"), col("o.customer_id"))), _.checkpoint(true))
+    val run = attempt(contract, ConnectorSpecBase.lenient, out)(ck => ck(orders.as("o").select(col("o.order_id"), col("o.customer_id"))), _.checkpoint(true))
     val plan = writePlanOf(capturedPlans.toList)
 
     assert(run.outcome == Passed)
@@ -430,7 +430,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val out = outPath("infer_alias.parquet")
     val contract = ContractParser.parse(contractYaml(bothInputs, out, joinedOut))
     capturedPlans.clear()
-    attempt(contract, VerificationOptions(), out)({ ck =>
+    attempt(contract, ConnectorSpecBase.lenient, out)({ ck =>
       val o = orders.as("o"); val c = customers.as("c")
       ck(o.join(c, col("o.customer_id") === col("c.customer_id")).select(col("o.order_id"), col("c.name")))
     }, _.checkpoint(true))
@@ -466,7 +466,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("staticDataQuality: a value the transformation provably gets wrong, upstream of a checkpoint, is now a Violated") {
     val out = outPath("dq_violated.parquet")
-    val v = verdicts(dqYaml(out), out, VerificationOptions(staticDataQuality = true))(ck => ck(spark.range(3).withColumn("currency", lit("USD"))))
+    val v = verdicts(dqYaml(out), out, ConnectorSpecBase.lenient.copy(staticDataQuality = true))(ck => ck(spark.range(3).withColumn("currency", lit("USD"))))
 
     assert(v.ck.outcome == Rejected(Set(ViolationType.DataQualityViolation)))
     assertSameAsTwin(v)
@@ -475,7 +475,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("staticDataQuality: a proven-satisfied constraint is Guaranteed through a checkpoint (it used to be NotGuaranteed)") {
     val out = outPath("dq_guaranteed.parquet")
-    val v = verdicts(dqYaml(out), out, VerificationOptions(staticDataQuality = true))(ck => ck(spark.range(3).withColumn("currency", lit("GBP"))))
+    val v = verdicts(dqYaml(out), out, ConnectorSpecBase.lenient.copy(staticDataQuality = true))(ck => ck(spark.range(3).withColumn("currency", lit("GBP"))))
 
     assert(v.ck.outcome == Passed && v.twin.outcome == Passed)
     def verdictFor(r: Run) = r.event.flatMap(_.dataQuality.find(_.field == "currency")).map(_.verdict)
@@ -493,7 +493,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val contract = ContractParser.parse(yaml)
     capturedPlans.clear()
 
-    val run = attempt(contract, VerificationOptions(), out)(ck => ck(orders.select("order_id", "customer_id")), _.checkpoint(true))
+    val run = attempt(contract, ConnectorSpecBase.lenient, out)(ck => ck(orders.select("order_id", "customer_id")), _.checkpoint(true))
     val plan = writePlanOf(capturedPlans.toList)
 
     assert(run.outcome == Passed)
@@ -513,11 +513,11 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val policy = write("org_policy.yaml", "version: \"1.0\"\ninject:\n  rules:\n    - type: forbid_cross_join\n")
     spark.conf.set(ContractEnforcementRule.OrgPolicyConfKey, policy)
     val (governed, options) =
-      try ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+      try ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       finally spark.conf.unset(ContractEnforcementRule.OrgPolicyConfKey)
     capturedPlans.clear()
 
-    val run = attempt(contract, VerificationOptions(), out)({ ck =>
+    val run = attempt(contract, ConnectorSpecBase.lenient, out)({ ck =>
       val o = orders; val c = customers
       ck(o.crossJoin(c).select(o("order_id"), c("name")))
     }, _.checkpoint(true))
@@ -533,7 +533,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
   test("fingerprint: a multi-input checkpointed job fingerprints like its un-checkpointed twin; the legacy plan did not") {
     val out = outPath("fingerprint.parquet")
-    val v = verdicts(contractYaml(bothInputs, out, joinedOut), out, VerificationOptions(computeFingerprint = true))(joinedSelect)
+    val v = verdicts(contractYaml(bothInputs, out, joinedOut), out, ConnectorSpecBase.lenient.copy(computeFingerprint = true))(joinedSelect)
 
     assert(v.ck.outcome == Passed && v.twin.outcome == Passed)
     val (ck, twin, legacy) = (v.ck.event.flatMap(_.fingerprints), v.twin.event.flatMap(_.fingerprints), v.legacy.event.flatMap(_.fingerprints))
@@ -545,7 +545,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     val out = outPath("infer.parquet")
     val contract = ContractParser.parse(contractYaml(bothInputs, out, joinedOut))
     capturedPlans.clear()
-    attempt(contract, VerificationOptions(), out)(joinedSelect, _.checkpoint(true))
+    attempt(contract, ConnectorSpecBase.lenient, out)(joinedSelect, _.checkpoint(true))
     val plan = writePlanOf(capturedPlans.toList)
 
     val resolved = ListBuffer.empty[Contract]
@@ -583,7 +583,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
       contractYaml(if (declareInput) Seq(("orders", p, ordersSchema)) else Nil, p, schema("order_id" -> "integer", "amount" -> "integer"))
     def job(ck: DataFrame => DataFrame) = ck(spark.read.parquet(p).select("order_id", "amount"))
     val declared = verdicts(yaml(declareInput = true), p, withTwin = false)(job)
-    val undeclared = verdicts(yaml(declareInput = false), p, VerificationOptions(rejectUndeclaredInputs = true), withTwin = false)(job)
+    val undeclared = verdicts(yaml(declareInput = false), p, ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true), withTwin = false)(job)
 
     assert(declared.ck.outcome == Passed)
     assert(undeclared.ck.outcome == Rejected(Set(ViolationType.UndeclaredInput)))

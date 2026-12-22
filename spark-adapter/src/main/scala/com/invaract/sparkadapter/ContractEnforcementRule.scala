@@ -831,8 +831,19 @@ object ContractEnforcementRule {
       // a CREATE TABLE AS SELECT whose catalog places the table: the append Spark fills it with names it (where it is)
       publishLineage = !WriteCommandSupport.namedByInnerWrite(plan),
       // the settings the write's results depend on, for the configuration fingerprint; only when one is computed
-      configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None
+      configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None,
+      rewritesInPlace = rewritesInPlace(plan)
     )
+  }
+
+  /** The write option Iceberg's `rewrite_data_files` marks its appends with: the files it lays out again are a task set
+    * it staged itself, and Iceberg fails a write naming one that does not exist. */
+  private[sparkadapter] val IcebergRewriteOption = "rewritten-file-scan-task-set-id"
+
+  private def rewritesInPlace(plan: LogicalPlan): Boolean = plan match {
+    case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
+      append.writeOptions.keys.exists(_.equalsIgnoreCase(IcebergRewriteOption))
+    case _ => false
   }
 
   /** The write `translated` is, as lineage sees it: `info.lineageQuery` in place of its own query (or, for a Delta table

@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.ContractViolationException
+import com.invaract.verification.{ContractViolationException, ViolationType}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
 import org.scalatest.BeforeAndAfterAll
@@ -527,6 +527,35 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
       refuses(spark.newSession(), InvaractSparkSessionExtension.DryRunConfKey -> "true")
       refuses(spark.newSession(), InvaractSparkSessionExtension.ContractConfKey -> ownContract.toString)
     } finally spark.stop()
+  }
+
+  test("attached with a contract alone, an undeclared column and an unproven constraint each refuse a write; a setting relaxes each") {
+    val output = scratchDir.resolve("strict_out.parquet").toString
+    val contractFile = Files.createTempFile(scratchDir, "strict", ".yaml")
+    Files.write(
+      contractFile,
+      passingContractYaml
+        .replace("OUTPUT_PATH", output)
+        .replace("- name: doubled\n          type: long\n          required: true",
+          "- name: doubled\n          type: long\n          required: true\n          constraints:\n            - {type: range, lte: 5}")
+        .getBytes("UTF-8")
+    )
+    def violations(confs: (String, String)*)(extra: Boolean): List[String] = {
+      val spark = buildSession((InvaractSparkSessionExtension.ContractConfKey -> contractFile.toString) +: confs: _*)
+      try {
+        val base = spark.range(3).withColumn("doubled", col("id") * 2)
+        val written = if (extra) base.withColumn("extra", col("id")) else base
+        written.write.mode("overwrite").parquet(output)
+        Nil
+      } catch {
+        case e: ContractViolationException => e.result.violations.map(_.violationType)
+      } finally spark.stop()
+    }
+    assert(violations()(extra = false) == List(ViolationType.DataQualityUnproven))
+    val unproven = ContractEnforcementRule.RequireProvenConstraintsConfKey -> "false"
+    assert(violations(unproven)(extra = false) == Nil)
+    assert(violations(unproven)(extra = true) == List(ViolationType.UndeclaredOutputColumn))
+    assert(violations(unproven, ContractEnforcementRule.RejectUndeclaredFieldsConfKey -> "false")(extra = true) == Nil)
   }
 
   test("dry-run with a sink.class that cannot be built falls back the same way") {

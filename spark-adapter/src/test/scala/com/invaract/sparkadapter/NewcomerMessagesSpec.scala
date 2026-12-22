@@ -64,7 +64,8 @@ class NewcomerMessagesSpec extends AnyFunSuite {
     )
     @volatile var armed = false
     val spark = session("NewcomerMessagesSpec-b") { _ =>
-      val rule = ContractEnforcementRule.forContract(contract)
+      // the contract declares no input, and the advice under test is about nullability
+      val rule = ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient)
       s => { val r = rule(s); p => if (armed) r(p) }
     }
     try {

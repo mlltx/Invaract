@@ -32,7 +32,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
   // session serve every test in this suite without the overhead of
   // stopping and rebuilding a SparkSession (and its SparkContext) per case.
   @volatile private var activeContract: Option[com.invaract.contract.Contract] = None
-  @volatile private var activeOptions: VerificationOptions = VerificationOptions()
+  @volatile private var activeOptions: VerificationOptions = ConnectorSpecBase.lenient
   @volatile private var activeSink: Option[NotificationSink] = None
 
   // Not read by any enforcement test above — a raw capture of every
@@ -86,7 +86,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   private def parseContract(yaml: String) = ContractParser.parse(yaml)
 
-  private def withContract[T](yaml: String, options: VerificationOptions = VerificationOptions(), sink: Option[NotificationSink] = None)(
+  private def withContract[T](yaml: String, options: VerificationOptions = ConnectorSpecBase.lenient, sink: Option[NotificationSink] = None)(
       body: => T
   ): T = {
     activeContract = Some(parseContract(yaml))
@@ -159,7 +159,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
   test("FAIL: the refusal's message shows the plan without the text, dates and classified values the job compares with") {
     val outputPath = scratchDir.resolve("fail_hidden_literals.parquet").toString
     val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath).replace("          type: long\n          required: true\n        - name: doubled", "          type: long\n          required: true\n          sensitivityTags: [pii]\n        - name: doubled")
-    val ex = withContract(yaml, VerificationOptions(rejectUndeclaredFields = true)) {
+    val ex = withContract(yaml, ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)) {
       val df = spark.range(5)
         .filter(col("id") =!= lit("SSN-123-45-6789").cast("long"))
         .filter(col("id") < 4)
@@ -772,7 +772,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     def fingerprintJob(checkpoint: Boolean): (com.invaract.fingerprint.TransformationFingerprint, List[String]) = {
       val sink = new TestNotificationSink
       val (_, warnings) = enforcementRuleWarnings {
-        withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+        withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
           val base = spark.range(5)
           (if (checkpoint) base.checkpoint(true) else base).withColumn("doubled", col("id") * 2)
             .write.format("delta").mode("overwrite").save(outputPath)
@@ -802,7 +802,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
          |""".stripMargin
     def fingerprintOf(f: org.apache.spark.sql.expressions.UserDefinedFunction, computeFingerprint: Boolean = true) = {
       val sink = new TestNotificationSink
-      withContract(yaml, options = VerificationOptions(computeFingerprint = computeFingerprint), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = computeFingerprint), sink = Some(sink)) {
         spark.range(3).withColumn("v", f(col("id"))).write.mode("overwrite").parquet(outputPath)
       }
       sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
@@ -853,7 +853,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
     val (_, warnings) = enforcementRuleWarnings {
       // a plain query is not a write, so the only thing that can throw here is the registry
-      ContractEnforcementRule.verifyOrThrow(contract, spark.range(3).queryExecution.analyzed, VerificationOptions(), checkpointRegistry = Some(throwing))
+      ContractEnforcementRule.verifyOrThrow(contract, spark.range(3).queryExecution.analyzed, ConnectorSpecBase.lenient, checkpointRegistry = Some(throwing))
     }
 
     val registryWarnings = warnings.filter(_.contains("CheckpointRegistry could not"))
@@ -964,7 +964,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val (paths, out1, out2) = lineageFixture("lineage_extra")
     val yaml = lineageYaml(paths, out1, out2, "\n    derivedFrom: [a, b]", "\n    derivedFrom: [c]")
 
-    val ex = withContract(yaml, options = VerificationOptions(rejectUndeclaredInputs = true)) {
+    val ex = withContract(yaml, options = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)) {
       intercept[ContractViolationException] {
         readCsv(paths("c")).union(readCsv(paths("a"))).write.mode("overwrite").parquet(out2)
       }
@@ -1069,21 +1069,21 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("resolveVerificationOptions: no conf set leaves options exactly as the caller passed them") {
-    val options = VerificationOptions(rejectUndeclaredInputs = true)
+    val options = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
     assert(ContractEnforcementRule.resolveVerificationOptions(options, spark) == options)
-    assert(ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark) == VerificationOptions())
+    assert(ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark) == ConnectorSpecBase.lenient)
   }
 
   test("resolveVerificationOptions: a conf key of 'false' does not turn its flag on") {
     val resolved = withConf(ContractEnforcementRule.RejectUndeclaredInputsConfKey, "false") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(!resolved.rejectUndeclaredInputs)
   }
 
   test("resolveVerificationOptions: spark.invaract.rejectUndeclaredInputs=true turns the flag on even when the caller left it false") {
     val resolved = withConf(ContractEnforcementRule.RejectUndeclaredInputsConfKey, "true") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(resolved.rejectUndeclaredInputs)
     // Only this one flag moves - the other two stay at their defaults.
@@ -1093,20 +1093,20 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("resolveVerificationOptions: spark.invaract.rejectUndeclaredFields=true turns the flag on even when the caller left it false") {
     val resolved = withConf(ContractEnforcementRule.RejectUndeclaredFieldsConfKey, "true") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(resolved.rejectUndeclaredFields)
   }
 
   test("resolveVerificationOptions: spark.invaract.computeFingerprint=true turns the flag on even when the caller left it false") {
     val resolved = withConf(ContractEnforcementRule.ComputeFingerprintConfKey, "true") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(resolved.computeFingerprint)
   }
 
   test("resolveVerificationOptions: a flag the caller already set true stays true even if its conf key is unset") {
-    val resolved = ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(computeFingerprint = true), spark)
+    val resolved = ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient.copy(computeFingerprint = true), spark)
     assert(resolved.computeFingerprint)
   }
 
@@ -1147,7 +1147,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
       val writePlan = capturedPlans.reverseIterator.find(WriteCommandSupport.combined.isDefinedAt).getOrElse(fail("no write plan captured"))
       val sink = new TestNotificationSink
       withConf("spark.invaract.fingerprintManifest", policy) {
-        ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(spark)(writePlan) // nothing in code turns fingerprints on
+        ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient, sink)(spark)(writePlan) // nothing in code turns fingerprints on
       }
       sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }.last.fingerprints
     }
@@ -1296,7 +1296,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sink = new TestNotificationSink
     capturedPlans.clear()
 
-    val ex = withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+    val ex = withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
       val df = spark.range(5).withColumn("doubled", col("id") * 2)
       intercept[ContractViolationException] {
         df.write.mode("overwrite").parquet(outputPath)
@@ -1342,7 +1342,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
            |          required: true
            |""".stripMargin
       val sink = new TestNotificationSink
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
         val df = spark.range(5).withColumn("r", rand())
         df.write.mode("overwrite").parquet(outputPath) // must not throw - this contract declares no rule
       }
@@ -1382,7 +1382,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
            |          required: true
            |""".stripMargin
       val sink = new TestNotificationSink
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
         val base = spark.range(5)
         val checkpointed = if (checkpoint) base.checkpoint(true) else base
         val df = checkpointed.withColumn("doubled", col("id") * 2)
@@ -1415,7 +1415,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     def fingerprintJob(checkpoint: Boolean): (com.invaract.fingerprint.TransformationFingerprint, List[String]) = {
       val sink = new TestNotificationSink
       val (_, warnings) = enforcementRuleWarnings {
-        withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+        withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
           val base = spark.range(5).withColumn("k", col("id") % 2)
           val ck = if (checkpoint) base.checkpoint(true) else base
           ck.as("l").join(ck.as("r"), col("l.k") === col("r.k"))
@@ -1479,7 +1479,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath)
     val sink = new TestNotificationSink
     val (_, warnings) = enforcementRuleWarnings {
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
         dataset.withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(outputPath) // must not throw
       }
     }
@@ -1509,7 +1509,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath)
     val sink = new TestNotificationSink
     val (_, captured) = enforcementRuleWarnings {
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
         val base = spark.range(5)
         val filtered = base.filter(col("id") > 0) // a filter shares its input's output attribute ids
         filtered.checkpoint(true).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(outputPath)
@@ -1531,7 +1531,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val outputPath = scratchDir.resolve("fp_warn_none.parquet").toString
     val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath)
     val (_, captured) = enforcementRuleWarnings {
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true)) {
         // A cleanly resolved checkpoint, and a plain job with none.
         spark.range(5).checkpoint(true).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(outputPath)
         spark.range(5).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(outputPath)
@@ -1596,7 +1596,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sink = new TestNotificationSink
     capturedPlans.clear()
 
-    withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+    withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
       val left = spark.table(tableName)
       val right = spark.table(tableName)
       val joined = left.join(right, left("id") === right("id"))
@@ -1817,10 +1817,10 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.sql("DROP TABLE IF EXISTS named_in_tbl")
     spark.range(3).write.saveAsTable("named_in_tbl")
     val outputPath = scratchDir.resolve("named_in_out").toString
-    withContract(tableContract(outputPath, Some("default/named_in_tbl")), VerificationOptions(rejectUndeclaredInputs = true)) {
+    withContract(tableContract(outputPath, Some("default/named_in_tbl")), ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)) {
       spark.table("named_in_tbl").write.mode("overwrite").parquet(outputPath) // must not throw: read, and declared
     }
-    val ex = withContract(tableContract(outputPath, Some("default/other_in_tbl")), VerificationOptions(rejectUndeclaredInputs = true)) {
+    val ex = withContract(tableContract(outputPath, Some("default/other_in_tbl")), ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)) {
       intercept[ContractViolationException](spark.table("named_in_tbl").write.mode("overwrite").parquet(outputPath))
     }
     assert(ex.result.violations.map(_.violationType).toSet == Set(ViolationType.MissingInput, ViolationType.UndeclaredInput))
@@ -2274,7 +2274,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
          |          required: false
          |""".stripMargin
 
-    withContract(yaml, VerificationOptions(rejectUndeclaredFields = true)) {
+    withContract(yaml, ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)) {
       spark.sql(
         s"""MERGE INTO $tableName t
            |USING (SELECT 99L as id, 198L as doubled, 'new' as extra_col) s
@@ -3229,7 +3229,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
            |""".stripMargin
       val sink = new TestNotificationSink
 
-      withContract(yaml, options = VerificationOptions(computeFingerprint = true), sink = Some(sink)) {
+      withContract(yaml, options = ConnectorSpecBase.lenient.copy(computeFingerprint = true), sink = Some(sink)) {
         spark.sql(
           s"""MERGE INTO $tableName t
              |USING (SELECT 99L as id, 198L as doubled, 'us' as region) s
@@ -4112,7 +4112,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
     val strictOutputPath = scratchDir.resolve("fail_undeclared_strict.parquet").toString
     val strictYaml = yaml.replace(outputPath, strictOutputPath)
-    withContract(strictYaml, VerificationOptions(rejectUndeclaredFields = true)) {
+    withContract(strictYaml, ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)) {
       val df = spark.range(5).withColumn("doubled", col("id") * 2)
       intercept[ContractViolationException] {
         df.write.mode("overwrite").parquet(strictOutputPath)
@@ -4148,7 +4148,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val yaml = passingContractYaml.replace("OUTPUT_PATH", outputPath)
     val contract = parseContract(yaml)
     val sink = new TestNotificationSink
-    val rule = ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)
+    val rule = ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient, sink)
 
     withContract(yaml) {
       // Populates capturedPlans with a real analyzed write plan, verified
@@ -4269,7 +4269,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val outputPath = scratchDir.resolve("dq_guaranteed_pass.parquet").toString
     val yaml = dataQualityContractYaml.replace("OUTPUT_PATH", outputPath)
 
-    withContract(yaml, options = VerificationOptions(staticDataQuality = true)) {
+    withContract(yaml, options = ConnectorSpecBase.lenient.copy(staticDataQuality = true)) {
       val df = spark.range(5).withColumn("currency", lit("GBP"))
       df.write.mode("overwrite").parquet(outputPath) // must not throw: the transformation provably always writes "GBP"
     }
@@ -4281,7 +4281,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val yaml = dataQualityContractYaml.replace("OUTPUT_PATH", outputPath)
     val sink = new TestNotificationSink
 
-    val ex = withContract(yaml, options = VerificationOptions(staticDataQuality = true), sink = Some(sink)) {
+    val ex = withContract(yaml, options = ConnectorSpecBase.lenient.copy(staticDataQuality = true), sink = Some(sink)) {
       val df = spark.range(5).withColumn("currency", lit("USD"))
       intercept[ContractViolationException] {
         df.write.mode("overwrite").parquet(outputPath)
@@ -4307,7 +4307,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     // either direction, and NotGuaranteed must never behave like Violated.
     val yaml = dataQualityContractYaml.replace("OUTPUT_PATH", outputPath)
 
-    withContract(yaml, options = VerificationOptions(staticDataQuality = true)) {
+    withContract(yaml, options = ConnectorSpecBase.lenient.copy(staticDataQuality = true)) {
       // A plain Cast of an unaxiomed column: Cast preserves NotNull only, never
       // EqualsConstant/OneOf/Range (see PropertyAnalysis's Cast handling), so
       // neither the NOT NULL nor the `= GBP` check is proven in either
@@ -4320,7 +4320,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("resolveVerificationOptions: spark.invaract.staticDataQuality=true turns the flag on even when the caller left it false") {
     val resolved = withConf(ContractEnforcementRule.StaticDataQualityConfKey, "true") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(resolved.staticDataQuality)
     // Only this one flag moves - the others stay at their defaults.
@@ -4342,8 +4342,9 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
       fail("no analyzed write plan was captured to reuse")
     )
 
-    val rule = ContractEnforcementRule.forContract(contract) // options left at every default: staticDataQuality = false
-    rule(spark)(writePlan) // must not throw: the flag is off, so no data-quality analysis runs at all
+    // the proof requirement off, and staticDataQuality at its default (false)
+    val rule = ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient)
+    rule(spark)(writePlan) // must not throw: neither asks for data-quality analysis
 
     withConf(ContractEnforcementRule.StaticDataQualityConfKey, "true") {
       intercept[ContractViolationException] {
@@ -4430,7 +4431,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.range(1).withColumnRenamed("id", "gate").write.mode("overwrite").parquet(calendarPath)
     spark.range(5).write.mode("overwrite").parquet(dataPath)
 
-    val ex = withContract(yaml, options = VerificationOptions(roleConsistency = true), sink = Some(sink)) {
+    val ex = withContract(yaml, options = ConnectorSpecBase.lenient.copy(roleConsistency = true), sink = Some(sink)) {
       val calendar = spark.read.parquet(calendarPath)
       val data = spark.read.parquet(dataPath)
       val joined = data.crossJoin(calendar).select(calendar("gate").as("id"))
@@ -4459,7 +4460,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.range(1, 2).withColumnRenamed("id", "gate").write.mode("overwrite").parquet(calendarPath)
     spark.range(5).write.mode("overwrite").parquet(dataPath)
 
-    withContract(yaml, options = VerificationOptions(roleConsistency = true)) {
+    withContract(yaml, options = ConnectorSpecBase.lenient.copy(roleConsistency = true)) {
       val calendar = spark.read.parquet(calendarPath)
       val data = spark.read.parquet(dataPath)
       // "gate" only ever appears in the Filter condition - the final
@@ -4474,7 +4475,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("resolveVerificationOptions: spark.invaract.roleConsistency=true turns the flag on even when the caller left it false") {
     val resolved = withConf(ContractEnforcementRule.RoleConsistencyConfKey, "true") {
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), spark)
+      ContractEnforcementRule.resolveVerificationOptions(ConnectorSpecBase.lenient, spark)
     }
     assert(resolved.roleConsistency)
     // Only this one flag moves - the others stay at their defaults.
@@ -4535,7 +4536,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.conf.set(DryRunReporter.JobIdConfKey, "orders_nightly")
     spark.conf.set(DryRunReporter.JobMetadataConfPrefix + "team", "data-eng")
     try {
-      val rule = ContractEnforcementRule.forContract(parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath)), VerificationOptions(), sink)
+      val rule = ContractEnforcementRule.forContract(parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath)), ConnectorSpecBase.lenient, sink)
       rule(spark)(plan)
     } finally {
       spark.conf.unset(DryRunReporter.JobIdConfKey)
@@ -4559,7 +4560,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.conf.set("spark.invaract.jobAttributes", "team=orders, dag=orders_daily")
     spark.conf.set(DryRunReporter.JobMetadataConfPrefix + "team", "data-eng")
     try {
-      val rule = ContractEnforcementRule.forContract(parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath)), VerificationOptions(), sink)
+      val rule = ContractEnforcementRule.forContract(parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath)), ConnectorSpecBase.lenient, sink)
       rule(spark)(plan)
     } finally {
       spark.conf.unset("spark.invaract.jobAttributes")
@@ -4573,7 +4574,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val outputPath = scratchDir.resolve("job_fail.parquet").toString
     val sink = new TestNotificationSink
     val rule = ContractEnforcementRule.forContract(
-      parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath).replace("doubled", "not_produced")), VerificationOptions(), sink
+      parseContract(passingContractYaml.replace("OUTPUT_PATH", outputPath).replace("doubled", "not_produced")), ConnectorSpecBase.lenient, sink
     )
     intercept[ContractViolationException](rule(spark)(plan))
     val event = validationEventsOf(sink).last
@@ -4586,7 +4587,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val job = com.invaract.verification.notification.JobInfo(engine = Some("spark"), jobId = Some("closed"))
     val contract = parseContract(passingContractYaml.replace("OUTPUT_PATH", scratchDir.resolve("job_closed.parquet").toString))
     intercept[ContractViolationException] {
-      ContractEnforcementRule.verifyOrThrow(contract, ContractEnforcementRuleSpec.UnmodelledCommand(), VerificationOptions(), Some(sink), None, job = Some(job))
+      ContractEnforcementRule.verifyOrThrow(contract, ContractEnforcementRuleSpec.UnmodelledCommand(), ConnectorSpecBase.lenient, Some(sink), None, job = Some(job))
     }
     assert(validationEventsOf(sink).map(e => e.status -> e.job) == List("FAILED" -> Some(job)))
     assert(validationEventsOf(sink).head.violations.map(_.violationType) == List(ViolationType.UnverifiableWrite))

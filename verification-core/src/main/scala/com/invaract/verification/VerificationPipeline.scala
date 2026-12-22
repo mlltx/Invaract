@@ -70,7 +70,10 @@ final case class CheckedWrite(
     publishLineage: Boolean = true,
     // the configuration the plan's results depend on, each setting `name=value` (`evalMode=ANSI`), as the adapter reports
     // it, for the configuration fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 17); `None` when it does not
-    configuration: Option[Set[String]] = None
+    configuration: Option[Set[String]] = None,
+    // the write lays the target's own rows out again and adds none (Iceberg's rewrite_data_files): like a row-level
+    // change, its read of the target is not an input, and there is no value in it to prove
+    rewritesInPlace: Boolean = false
 )
 
 /** How a write lays out its data: the columns it partitions by, in order (empty when it does not partition), and what an
@@ -177,8 +180,9 @@ object VerificationPipeline {
     // Every rule/data-quality finding below is about this write.
     val writeLocation = PlanRuleVerifier.writeLocation(planFacts)
 
-    // A row-level change (DELETE / UPDATE / MERGE) happens in place: the table it reads is the one it changes.
-    val inPlaceTarget = if (checked.rowMutation.isDefined) writeLocation else None
+    // A row-level change (DELETE / UPDATE / MERGE) or a compaction happens in place: the table it reads is the one it
+    // changes.
+    val inPlaceTarget = if (checked.rowMutation.isDefined || checked.rewritesInPlace) writeLocation else None
     val structuralResult =
       StructuralVerifier.verify(
         contract, planFacts, checked.inputSchemas, checked.outputSchema, options, checked.caseSensitive, checked.lineageBoundaryTypes, inPlaceTarget
@@ -246,8 +250,8 @@ object VerificationPipeline {
       writeLocation.toList.flatMap(StaticDataQualityVerifier.unproven(contract, _, results))
     val mustProve = options.mustProveConstraints && canProve && unprovenIn(Nil).nonEmpty
     val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verify(contract, planFacts) else Nil
-    // A DELETE adds no values, so it has nothing to prove.
-    val addsValues = !checked.rowMutation.exists(_.kind == MutationKind.Delete)
+    // A DELETE and a compaction add no values, so they have nothing to prove.
+    val addsValues = !checked.rewritesInPlace && !checked.rowMutation.exists(_.kind == MutationKind.Delete)
     val unproven = if (addsValues && !options.runtimeDataQuality) unprovenIn(dataQualityResults) else Nil
     val unprovenViolations =
       if (options.requireProvenConstraints && canProve)

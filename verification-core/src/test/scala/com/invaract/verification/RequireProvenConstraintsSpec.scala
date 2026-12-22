@@ -94,6 +94,18 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     assert(types(check(plan = change, mutation = of(MutationKind.Merge))).contains(ViolationType.DataQualityUnproven))
   }
 
+  test("a compaction reads only the table it rewrites and adds no values, so it needs neither an input nor a proof") {
+    val rewrite = Write(DatasetRef("out/path"), Read(DatasetRef("out/path")))
+    def evaluate(inPlace: Boolean) = VerificationPipeline.evaluateWrite(
+      constrained,
+      CheckedWrite(rewrite, Nil, Cols().add("amount", LogicalType.LongType), caseSensitive = false, None, Set.empty, rewritesInPlace = inPlace),
+      VerificationOptions(), None)
+    assert(types(evaluate(inPlace = false)).contains(ViolationType.UndeclaredInput))
+    assert(types(evaluate(inPlace = false)).contains(ViolationType.DataQualityUnproven))
+    assert(!types(evaluate(inPlace = true)).contains(ViolationType.UndeclaredInput))
+    assert(!types(evaluate(inPlace = true)).contains(ViolationType.DataQualityUnproven))
+  }
+
   test("an output with no value constraints is not analysed: nullable false alone is the schema check's business") {
     val plain = contract(List(Field("amount", "long", nullable = false)))
     val result = check(plain)

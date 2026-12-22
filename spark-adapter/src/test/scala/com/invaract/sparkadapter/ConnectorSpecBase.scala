@@ -31,7 +31,8 @@ import org.scalatest.funsuite.AnyFunSuite
 object ConnectorSpecBase {
   /** The default of every connector spec: these are about what a connector's plans show, with contracts that declare only
     * what each case is about, so the checks that are strict by default are off unless a test asks for them. */
-  val lenient: VerificationOptions = VerificationOptions(rejectUndeclaredInputs = false, rejectUndeclaredFields = false)
+  val lenient: VerificationOptions =
+    VerificationOptions(rejectUndeclaredInputs = false, rejectUndeclaredFields = false, requireProvenConstraints = false)
 }
 
 trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {

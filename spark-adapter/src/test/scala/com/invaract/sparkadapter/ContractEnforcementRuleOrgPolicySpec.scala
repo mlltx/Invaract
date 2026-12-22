@@ -278,7 +278,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
         |""".stripMargin
     )
     val sink = new TestNotificationSink
-    val rule = ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)
+    val rule = ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient, sink)
 
     withOrgPolicyConf(policyPath) {
       rule(spark) // must not throw
@@ -306,7 +306,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
         |""".stripMargin
     )
     val sink = new TestNotificationSink
-    val rule = ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)
+    val rule = ContractEnforcementRule.forContract(contract, ConnectorSpecBase.lenient, sink)
 
     withOrgPolicyConf(policyPath) {
       intercept[ContractViolationException] { rule(spark) }
@@ -334,7 +334,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
         |""".stripMargin
     )
     val (governedContract, _) = withOrgPolicyConf(policyPath) {
-      ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+      ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
     }
     assert(governedContract.rules == List(ContractRule("forbid_unconditional_delete", Map.empty)))
   }
@@ -350,7 +350,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
         |""".stripMargin
     )
     val (_, governedOptions) = withOrgPolicyConf(policyPath) {
-      ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+      ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
     }
     assert(governedOptions.rejectUndeclaredFields)
     // Only the floor named by the policy moves - the others stay at
@@ -375,7 +375,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     )
     val ex = withOrgPolicyConf(policyPath) {
       intercept[OrgPolicyParseException] {
-        ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+        ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       }
     }
     assert(ex.getMessage.contains("rejectUndeclredFields"))
@@ -385,7 +385,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     val contract = parseContract(catalogRegisteredContractYaml)
     val policyPath = writePolicy("inject_options_noop.yaml", "version: \"1.0\"\n")
     val (_, governedOptions) = withOrgPolicyConf(policyPath) {
-      ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(computeFingerprint = true), spark, None, None)
+      ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient.copy(computeFingerprint = true), spark, None, None)
     }
     assert(governedOptions.computeFingerprint)
   }
@@ -407,7 +407,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     )
     withOrgPolicyConf(policyPath) {
       intercept[OrgPolicyParseException] {
-        ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+        ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       }
     }
   }
@@ -417,7 +417,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     val policyPath = writePolicy("invalid_no_version.yaml", "policies: []\n") // missing required 'version'
     withOrgPolicyConf(policyPath) {
       intercept[OrgPolicyParseException] {
-        ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+        ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       }
     }
   }
@@ -602,7 +602,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
         |""".stripMargin
     )
     val (governedContract, governedOptions) = withOrgPolicyLayers(basePath, overlayPath) {
-      ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+      ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
     }
     assert(
       governedContract.rules == List(
@@ -634,7 +634,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     )
     val ex = withOrgPolicyLayers(basePath, overlayPath) {
       intercept[OrgPolicyParseException] {
-        ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+        ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       }
     }
     assert(ex.getMessage.contains(overlayPath))
@@ -653,7 +653,7 @@ class ContractEnforcementRuleOrgPolicySpec extends AnyFunSuite with BeforeAndAft
     )
     val ex = withOrgPolicyLayers(basePath, overlayPath) {
       intercept[OrgPolicyParseException] {
-        ContractEnforcementRule.enforceOrgPolicy(contract, VerificationOptions(), spark, None, None)
+        ContractEnforcementRule.enforceOrgPolicy(contract, ConnectorSpecBase.lenient, spark, None, None)
       }
     }
     assert(ex.getMessage.contains(overlayPath))
