@@ -188,4 +188,26 @@ class SparkCsvOptionsSpec extends ConnectorSpecBase {
     assert(draft.outputs.head.csv.contains(CsvOptions(delimiter = Some("|"), header = Some(true))))
     assert(draft.inputs.head.csv.contains(CsvOptions(delimiter = Some(";"), header = Some(false))))
   }
+
+  test("a CREATE TABLE AS SELECT is a CSV write only when its table names the csv provider") {
+    import org.apache.spark.sql.SaveMode
+    import org.apache.spark.sql.catalyst.TableIdentifier
+    import org.apache.spark.sql.catalyst.catalog.{CatalogStorageFormat, CatalogTable, CatalogTableType}
+    import org.apache.spark.sql.catalyst.plans.logical.LocalRelation
+    import org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand
+
+    val options = Map("sep" -> ";")
+    def ctas(provider: Option[String]) = CreateDataSourceTableAsSelectCommand(
+      CatalogTable(
+        TableIdentifier("orders"), CatalogTableType.MANAGED, CatalogStorageFormat.empty.copy(properties = options),
+        new org.apache.spark.sql.types.StructType(), provider
+      ),
+      SaveMode.ErrorIfExists, LocalRelation(), Nil
+    )
+    assert(CsvOptionsSupport.ofWrite(ctas(Some("csv"))).contains(options))
+    assert(CsvOptionsSupport.ofWrite(ctas(Some("CSV"))).contains(options))
+    assert(CsvOptionsSupport.ofWrite(ctas(Some("parquet"))).isEmpty)
+    // Spark leaves the provider out of a table it has not resolved a format for: not a CSV write
+    assert(CsvOptionsSupport.ofWrite(ctas(None)).isEmpty)
+  }
 }
