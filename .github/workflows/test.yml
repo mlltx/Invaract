@@ -1878,6 +1878,10 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_runner_loss
 
+      - name: Check the conditions of jobs that depend on another's result
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_workflow_conditions
+
       - name: Unit-test sbt-retry
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_sbt_retry
@@ -2503,10 +2507,12 @@ jobs:
   # Once the whole suite has passed on a push to main: the dependency graph (what Dependabot reads) and the rolling release of the
   # engine jars. Both were `workflow_run` workflows; called from here they need no trigger that runs with the repository's token
   # whatever started it. Each asks for the write access it uses and no job of this workflow does.
+  # `!cancelled()` is what lets them run at all: a condition that calls no status function has `success()` added to it, which is false
+  # when any job before `summary` was skipped, and api-compatibility always is on a push (test_workflow_conditions.py).
   dependency-graph:
     name: Dependency graph
     needs: [summary]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success' }}
     permissions:
       contents: write
     uses: $/.github/workflows/dependency-graph.yml
@@ -2514,7 +2520,7 @@ jobs:
   publish-spark-jars:
     name: Publish Spark engine jars
     needs: [summary]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success'
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success' }}
     permissions:
       contents: write
     uses: $/.github/workflows/publish-spark-jars.yml
