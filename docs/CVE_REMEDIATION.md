@@ -2265,8 +2265,8 @@ fixed versions (`export Test/fullClasspath`, before and after).
 **ZooKeeper 3.9.5 → 3.9.7 in every module that pins it** (`spark-adapter`, `plugin`, `runner`, `beam-adapter`,
 `lineage-crosscheck`), so they stay on one version. 3.9.7 is the newest 3.9.x. 3.10.0, the newest release, was not
 taken: its class files are Java 17's (major version 61, checked on `ZooKeeper.class`; 3.9.7's are Java 8's), and CI's
-`test` matrix runs `plugin`, `runner` and `spark-adapter` on Java 11. In `runner` this is compile scope: its assembled
-jar bundles Spark's tree, so the demo job's `spark-submit` runs on it. Each module's test classpath resolves
+`test` matrix runs `plugin`, `runner` and `spark-adapter` on Java 11. In `runner` this was compile scope: its assembled
+jar bundled Spark's tree (until §7al), so the demo job's `spark-submit` ran on it. Each module's test classpath resolves
 `zookeeper`/`zookeeper-jute` 3.9.7 alone, with Netty still 4.1.137.Final (`netty-tcnative` moves to 2.0.84.Final with it;
 `beam-adapter` keeps its own 2.0.52.Final).
 
@@ -2432,8 +2432,8 @@ what had to change to make it true for modules that are not `spark-adapter`:
 | `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 93 → 23 by §7ak; every remaining one accepted with its reason |
 | `beam-adapter` | 555 | 26 | 2 shipped, 24 test only | 2 accepted (below); the 24 fixed by §7ak |
 | `plugin` | 202 | 78 | provided by Spark | 78 → 8 by §7ak; every remaining one accepted with its reason |
-| `runner` | 187 | 78 | in the demo job's own jar | accepted: example demo job, never published |
-| `lineage-crosscheck` | 287 | 95 | test only | accepted: CI-only, never published |
+| `runner` | 187 | 78 | in the demo job's own jar | 78 → 8 by §7al, none in the jar any more |
+| `lineage-crosscheck` | 287 | 95 | test only | 95 → 25 by §7al; the rest accepted: CI-only, never published |
 
 **jawn-parser, in five modules' plugin builds.** `sbt-sbom` brings `jawn-parser` 1.6.0 through circe (two High
 advisories, fixed in 1.7.0). `contract`, `plugin`, `runner`, `notification-kafka` and `lineage-crosscheck` had it; the
@@ -2506,12 +2506,26 @@ the others are what the scan's list and the published releases say:
 | Spark's own shaded Jetty (4) and Guava (4) | 0 | 0 | not possible on Spark 3.5: needs Spark 4 (Scala 2.13, Java 17), and Spark 4.3.0, the newest, declares Jetty 12.1.8 (fixes: 12.1.9, 12.1.10) and Guava 33.6.0 (fix: 33.7.2), so not zero there yet either |
 
 None of this changes a shipped jar: every one of these is on the build and test classpath, and a user's own Spark brings its own copies.
-`runner` is unchanged: it bundles Spark into the demo jar, so a different Hadoop there would sit beside the Spark install's own at
-`spark-submit` time. `lineage-crosscheck` is unchanged: it runs three third-party Spark agents, and its own CI job is the only
-place to prove a Hadoop change there.
+`runner` and `lineage-crosscheck` followed in §7al.
 
 The direct dependencies of `spark-adapter` (`contract`, `ir`, `fingerprint`, `verification-core`, `adapter-testkit`) have no
 findings.
+
+## 7al. The demo job stops bundling Spark, and the lineage cross-check moves to unshaded Hadoop
+
+**`runner`: 78 findings → 8, and none in its jar.** The demo job declared Spark at compile scope, so its jar carried a second copy
+of Spark and Hadoop next to the one `spark-submit` runs it on. Spark is now `provided`, as in a real job: the jar goes from 229 MB
+to 9 MB, and holds Invaract and the demo job only. With the unshaded Hadoop client of §7ak, the 8 left are Spark 3.5's own Jetty
+and Guava, as in `plugin`.
+
+`dev/lib.sh` also runs the demo job with plain `java` where there is no `spark-submit`, which used to work because the jar carried
+Spark. `runner/build.sbt`'s `sparkClasspath` now writes where the build's own Spark jars are (`runner/target/spark-classpath.txt`)
+each time the jar is built, and `dev/lib.sh` adds them. The regression pack passes both ways, 10 of 10 cases each: with
+`spark-submit`, and with it taken off the `PATH`.
+
+**`lineage-crosscheck`: 95 findings → 25**, the one Critical (Avro 1.7.7) included, by the same change as §7ak. Left: the Iceberg
+runtime's shaded Jackson and Guava (12), Spark's own Jetty and Guava (8), Hive 2.3.9 and `commons-lang` 2.6 (3), and
+`commons-configuration` 1.10 (2, one of them inside Spline's agent), which has no fixed 1.x release.
 
 ## 8. Next steps checklist
 
