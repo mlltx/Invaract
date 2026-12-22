@@ -237,7 +237,6 @@ Files to update for release:
 
 - `plugin/build.sbt`: `version := "X.Y.Z"`
 - `runner/build.sbt`: `version := "X.Y.Z"`
-- `web/package.json`: `"version": "X.Y.Z"`
 - `CHANGELOG.md`: Add [X.Y.Z] section with date
 - `ROADMAP.md`: Update timeline if relevant
 

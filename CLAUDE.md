@@ -22,14 +22,14 @@ guarantees `contract`/`ir`/`spark-adapter` have, and `release.yml` publishes it 
 Maven Central with the others (so do `verification-core` and `adapter-testkit`; see
 docs/RELEASING.md). This is what a real user of Invaract would depend on.
 
-**`plugin/`, `runner/`, `demo/`, and `web/` are an example integration and
+**`plugin/`, `runner/`, and `demo/` are an example integration and
 test harness, not the product.** `plugin/` is a small illustrative Spark
 transformation (`InvaractPlugin`) standing in for "some real job's
 logic." `runner/` is `DemoJobHarness` — an example Spark job that installs
 the verification engine and drives `InvaractPlugin` through it, exactly
 the way a real user's job would install it, then captures the outcome as
-`demo/output/report.json`. `web/` is a mobile-friendly viewer for that
-report. None of `InvaractPlugin`, `DemoJobHarness`, or `report.json` is
+`demo/output/report.json`, which `./dev/report` prints as a short
+summary. None of `InvaractPlugin`, `DemoJobHarness`, or `report.json` is
 something a real Invaract user imports or depends on — they exist so
 `./dev/test` can prove the engine works against a real Spark execution,
 not just unit tests.
@@ -121,7 +121,7 @@ don't present it as something external consumers would bind to.
   `dev/build`'s comments give the cross-module dependency graph. The opt-in
   modules (`notification-kafka`, `registry-client`) are not built by `./dev/build`.
 - **Test Execution**: Local Spark master (`local[*]`)
-- **Results Viewer**: Next.js web UI, mobile-responsive
+- **Results summary**: `./dev/report` (`./dev/test` ends with it)
 
 ## Critical Requirement
 
@@ -132,10 +132,9 @@ You MUST:
 
 1. Run `./dev/test`
 2. Verify the exit code is `0`
-3. Examine the generated `demo/output/report.json`
-4. Open the results in the web UI via `./dev/report`
-5. Confirm the **Status** field is **PASS**
-6. Visually inspect input/output data and schema
+3. Read the summary it ends with (`./dev/report` prints it again from `demo/output/report.json`)
+4. Confirm the job's verdict is **PASS** and the contract's is **PASSED**
+5. Check the input/output rows and columns are what the change should produce
 
 Real Spark execution is the source of truth. Unit tests passing ≠ the
 engine actually verifying anything inside a real Spark job. If your change
@@ -689,18 +688,6 @@ would be.
 │   ├── src/test/scala/com/invaract/verification/notification/kafka/
 │   └── build.sbt                # unmanagedJars against spark-adapter's assembly jar
 │
-├── web/                          # Example harness: mobile-friendly results UI
-│   ├── app/
-│   │   ├── layout.tsx
-│   │   ├── page.tsx             # Main report viewer component
-│   │   ├── page.module.css      # Mobile-first styling
-│   │   ├── globals.css
-│   │   └── api/report/route.ts  # API endpoint for report JSON
-│   ├── package.json             # Next.js + TypeScript
-│   ├── tsconfig.json
-│   ├── next.config.js
-│   └── .eslintrc.json
-│
 ├── lineage-crosscheck/           # Invaract's Spark lineage vs openlineage-spark, Spline and DataHub, on real jobs (test-only)
 │   └── src/test/scala/com/invaract/crosscheck/
 │       ├── Corpus.scala                       # the jobs, and why each differs where it does
@@ -714,7 +701,7 @@ would be.
 │   ├── build                    # Builds every `built` module in modules.json, in dependency order
 │   ├── test                     # End-to-end harness run (7-step verification)
 │   ├── regression                # Docker-based pass/fail enforcement proof
-│   ├── report                   # Launch web UI
+│   ├── report                   # Print a run's report as a short summary (plain Python)
 │   ├── fingerprint-diff         # What changed between two runs, from their events (plain Java)
 │   ├── foss-scan                # Known vulnerabilities in a module's open-source components, against its baseline
 │   ├── sast-scan                # Security flaws in the repository's own code (Semgrep, SpotBugs, zizmor, CodeQL), against its baseline
@@ -779,10 +766,9 @@ would be.
    enforcement) to prove it against a real Spark job — per "Critical
    Requirement," this is not optional
 
-### Working on the example harness (`plugin`/`runner`/`demo`/`web`)
+### Working on the example harness (`plugin`/`runner`/`demo`)
 
-Useful for demonstrating new engine behavior, adding fixtures, or
-improving the results viewer — not for engine logic itself.
+Useful for demonstrating new engine behavior or adding fixtures — not for engine logic itself.
 
 #### 1. Initial Setup
 
@@ -794,7 +780,7 @@ When opening the repository in GitHub Codespaces:
 # - sbt
 # - Scala 2.12.18
 # - Apache Spark 3.5.9
-# - Node.js 20
+# - Node.js 22
 
 # After container is ready, nothing else is needed
 ```
@@ -847,34 +833,26 @@ Step 7/7: Validating execution report...
   Plugin Version: 0.1.0
   Duration: 2345ms
 
+[the summary: verdicts, violations, rows and columns]
+
 ✓ All validation passed
 ✓ Execution report: demo/output/report.json
 
-To view results in web UI:
-  ./dev/report
+To see this summary again, with the translated plan and where each column comes from:
+  ./dev/report --plan
 ```
 
 #### 4. View Results
 
-Start the mobile-friendly web UI:
+`./dev/test` ends with a summary of the run: the job's verdict and the contract's, any violations with their fixes, and
+the rows and columns read and written. It fits a phone's screen, so a Codespaces terminal is enough. To print it again, for
+this or another report:
 
 ```bash
-./dev/report
+./dev/report                                             # the last run
+./dev/report --plan                                      # with the translated plan and column lineage
+./dev/report demo/output/regression_fail_report.json     # a regression case
 ```
-
-The UI will start on `http://localhost:3000` and show:
-
-- **Status Badge**: ✓ PASS or ✕ FAIL (large, mobile-visible)
-- **Build Information**: Plugin/Spark/Java versions, duration
-- **Test Results**: Unit and integration test pass/fail counts
-- **Input/Output Data**: Row count, schema, sample rows
-- **Transformation IR**: The translated plan, rendered
-- **Contract Verification**: PASSED/FAILED, with violation detail
-- **Plugin Events**: Execution timeline and diagnostics
-- **Errors**: Full error messages if execution failed
-
-Forward the Codespaces port to your phone and open the URL in a mobile
-browser. The UI is fully responsive for screens as narrow as 375px.
 
 #### 5. Iterate
 
@@ -882,7 +860,7 @@ If `./dev/test` fails:
 
 1. Examine the error output
 2. Check `demo/output/report.json` for diagnostics
-3. Review plugin events and contract verification detail in the web UI
+3. Read the contract verdict and violations in the summary (`./dev/report`)
 4. Fix the code (engine or harness, depending on where the failure is)
 5. Run `./dev/test` again
 6. Repeat until exit code is `0`
@@ -1040,8 +1018,7 @@ To modify it:
 | Scala     | 2.12.18 | Spark 3.5 standard binary |
 | Spark     | 3.5.9   | `spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`; CI also tests 3.5.6 and 3.5.7 |
 | sbt       | 1.9.8 (`contract`/`plugin`/`runner`), 1.11.7 (`ir`/`spark-adapter`) | Stryker4s 1.1.1 needs sbt ≥ 1.11.2; the other three modules stayed on the older, more broadly-tested version |
-| Next.js   | 14.1.0  | Latest stable, Vercel-maintained |
-| Node.js   | 20      | LTS, stable |
+| Node.js   | 22      | LTS, for the documentation sites (Astro needs 22.12 or later) |
 
 ### Java Compatibility
 
@@ -1129,11 +1106,10 @@ Look for:
 - `"error"` field (contains error message)
 - `"plugin.events"` array (execution timeline)
 
-### 3. View in web UI
+### 3. Read the summary
 
 ```bash
-./dev/report
-# Open in browser and inspect the Contract Verification and Plugin Events sections
+./dev/report --plan
 ```
 
 ### 4. Check Spark logs
@@ -1191,8 +1167,7 @@ versioned API — see "Build Artifacts and Outputs" above). To add fields:
 
 1. Update `ExecutionReport` case class in `DemoJobHarness.scala`
 2. Add corresponding fields to `reportToJson` serialization
-3. Update `web/app/page.tsx` to display new fields
-4. Update `web/app/page.module.css` for styling
+3. Print it in `dev/report` if a person reading the run needs it (`.github/scripts/test_dev_report.py`)
 
 ### Supporting Multiple Spark Versions
 
@@ -1250,14 +1225,6 @@ spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spar
 // scala> result.show()
 ```
 
-## Mobile Development Tips
-
-- **Port Forwarding**: Codespaces auto-forwards ports 3000 and 4040. Open the forwarded URL on your phone.
-- **Browser Compatibility**: Works in Safari, Chrome, Firefox on iOS and Android.
-- **Screen Width**: UI optimized for 375–430px (iPhone SE to Pro Max).
-- **Offline**: Web UI requires connection to Codespace; cannot work offline.
-- **Real-time Updates**: Web UI polls for new reports every 2 seconds while open.
-
 ## Typical Development Session
 
 ```bash
@@ -1272,9 +1239,8 @@ edit spark-adapter/src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.sca
 ./dev/test
 # Wait for result (~30-60s)
 
-# 4. View results on phone
-./dev/report
-# Open http://localhost:3000 on phone (via forwarded Codespaces port)
+# 4. Read the summary it ends with; for the plan and lineage too:
+./dev/report --plan
 
 # 5. Iterate
 # Make more changes, run ./dev/test, check results
@@ -1294,7 +1260,7 @@ For issues:
 1. Check that `./dev/test` produces non-zero exit code
 2. Review `demo/output/report.json` for error details
 3. Examine each module's `src/test/scala/...` tests
-4. Check plugin events and contract verification detail in the web UI
+4. Check the contract verdict and violations in the summary (`./dev/report`)
 5. Verify Spark is running: `spark-submit --version`
 
 ## Performance Expectations
@@ -1306,8 +1272,6 @@ per-module build breakdown. Headline numbers:
 - Subsequent builds: ~15-30s per module (incremental)
 - **Total `./dev/test`**: ~30-60s (after first build)
 - Mutation testing (`ir`/`spark-adapter`, CI-only, not part of `./dev/test`): ~1-5 min
-
-On mobile network, the web UI may be slower due to data volume (~100KB report).
 
 ## References
 
@@ -1321,12 +1285,11 @@ On mobile network, the web UI may be slower due to data volume (~100KB report).
 - [Apache Spark](https://spark.apache.org/)
 - [Scala 2.12](https://docs.scala-lang.org/2.12/)
 - [sbt](https://www.scala-sbt.org/)
-- [Next.js](https://nextjs.org/)
 - [GitHub Codespaces](https://github.com/features/codespaces)
 - [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
 
 ---
 
 **Last Updated**: 2026-08-23
-**Status**: Phase 1 (verification engine) complete; example harness and
-web UI stable. See ROADMAP.md for what's next.
+**Status**: Phase 1 (verification engine) complete; example harness
+stable. See ROADMAP.md for what's next.

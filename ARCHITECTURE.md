@@ -100,7 +100,6 @@ see "Module Dependencies" below.
 | `plugin/` | `com.invaract.plugin` | `InvaractPlugin`: a small, illustrative Spark transformation (validate a schema, add a computed column) standing in for "some real job's transformation logic." Not part of the engine — it's what the engine is demonstrated against. |
 | `runner/` | `com.invaract.runner` | `DemoJobHarness`: an example Spark job, run as a test harness. It builds a real `SparkSession` with the verification engine installed exactly the way a real user's job would, drives `InvaractPlugin`'s transformation through it, and captures the outcome as `demo/output/report.json`. Despite the historical directory name `runner/`, this is not "the thing that runs the engine" — it's one example caller of it. |
 | `demo/` | — | Deterministic fixtures (`demo/input/sample.csv`), example contracts (`demo/contracts/*.yaml`, including a deliberately-broken one used to prove rejection works), and generated, gitignored output (`demo/output/`). |
-| `web/` | — | A Next.js viewer for `demo/output/report.json` — lets a human (on a phone, via forwarded Codespaces ports) see a harness run's PASS/FAIL status, schemas, and diagnostics without reading raw JSON. |
 
 `./dev/test` running this harness end-to-end via real `spark-submit` (not
 mocked Spark) is the project's actual source of truth that the engine
@@ -178,7 +177,7 @@ ExecutionReport (Scala case class, runner/DemoJobHarness.scala)
         demo/output/report.json
             │
             ▼
-        Web UI fetches via GET /api/report, renders it
+        ./dev/report prints it as a short summary (./dev/test ends with it)
 ```
 
 ## Architectural Decisions
@@ -282,8 +281,8 @@ of truth — see CLAUDE.md's "Critical Requirement."
 **Decision:** `demo/output/report.json` is plain JSON, hand-serialized
 (no library dependency).
 
-**Rationale:** Human-readable for local debugging, trivial for the web UI
-to consume, clean in Git-tracked golden fixtures if/when golden-file
+**Rationale:** Human-readable for local debugging, trivial for a script
+to summarise, clean in Git-tracked golden fixtures if/when golden-file
 regression testing is added (ROADMAP.md, future scope). This format is
 specific to the demo harness — it is not a public API of the verification
 engine, and nothing outside this repository is expected to parse it.
@@ -478,9 +477,8 @@ spark-adapter/    depends on: contract, ir, fingerprint, verification-core
                   org.scalatestplus:scalacheck (test, property-based fuzzing)
 plugin/           org.apache.spark:spark-sql (provided)
 runner/           depends on: contract, ir, plugin, spark-adapter
-                  org.apache.spark:spark-sql/spark-core (compile — needed
-                  for spark-submit execution, not just provided)
-web/              next, react, typescript — independent of every Scala module
+                  org.apache.spark:spark-sql/spark-core (provided; dev/lib.sh
+                  adds them where there is no spark-submit)
 ```
 
 Cross-module references go through real `libraryDependencies` against each
@@ -660,7 +658,6 @@ this contract," "assess the blast radius of a contract change,"
 - [Apache Spark Documentation](https://spark.apache.org/docs/3.5.1/)
 - [Scala Language Documentation](https://docs.scala-lang.org/2.12/)
 - [sbt Documentation](https://www.scala-sbt.org/)
-- [Next.js Documentation](https://nextjs.org/docs)
 - [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
 - [OpenLineage Specification](https://openlineage.io/docs/)
 

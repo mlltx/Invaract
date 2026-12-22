@@ -178,7 +178,6 @@ catch {
 
 ### Phase 0 (Current)
 
-- **No authentication/authorization** in web UI (assumes local/trusted network)
 - **No encryption** for data at rest or in transit
 - **No audit logging** of who accessed what
 - **Local Spark only** (no remote cluster security)

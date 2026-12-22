@@ -121,10 +121,13 @@ DURATION=$(grep -o '"durationMs": [0-9]*' "$REPORT_FILE" | head -1 | cut -d' ' -
 echo "  Status: $STATUS"
 echo "  Plugin Version: $PLUGIN_VERSION"
 echo "  Duration: ${DURATION}ms"
+echo ""
+# What the run read, wrote and checked, from the report (dev/report). It only prints: what passes or fails is decided below.
+python3 dev/report "$REPORT_FILE" || echo "  (could not summarise $REPORT_FILE; it is JSON, and can be read as it is)"
+echo ""
 
 if [ "$STATUS" != "PASS" ]; then
-  echo -e "${RED}✗ Plugin execution failed${NC}"
-  cat "$REPORT_FILE"
+  echo -e "${RED}✗ Plugin execution failed${NC} (the whole report: $REPORT_FILE)"
   exit 1
 fi
 
@@ -154,8 +157,8 @@ echo -e "${GREEN}✓ All validation passed${NC}"
 echo -e "${GREEN}✓ Plugin JAR is ready: $PLUGIN_JAR${NC}"
 echo -e "${GREEN}✓ Execution report: $REPORT_FILE${NC}"
 echo ""
-echo "To view results in web UI:"
-echo "  ./dev/report"
+echo "To see this summary again, with the translated plan and where each column comes from:"
+echo "  ./dev/report --plan"
 echo ""
 
 exit 0
