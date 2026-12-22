@@ -150,6 +150,9 @@ object VerificationSetup {
     val configuredKey = ConfigSource.secret(config, InvaractConf.FingerprintKeyEnv, config.environment, new IllegalArgumentException(_))(
       com.invaract.fingerprint.FingerprintKey(_))
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
+    // For the checks that are on by default, so that a configuration can turn one off as well as on.
+    def strict(name: String, current: Boolean): Boolean =
+      ConfigSource.choice(config, name, List("true" -> true, "false" -> false)).getOrElse(current)
     // Either side turns the manifest on; where both choose a literal policy, the more restrictive holds, so a job's own
     // code cannot show more than its configuration - which a platform can pin - allows, nor the other way round. A value
     // that names no policy is refused, as a flag's is, rather than read as off.
@@ -158,8 +161,9 @@ object VerificationSetup {
     val configured = ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten
     val manifest = (options.fingerprintManifest.toList ++ configured).reduceOption(LiteralPolicy.mostRestrictive)
     options.copy(
-      rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
-      rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
+      rejectUndeclaredInputs = strict(InvaractConf.RejectUndeclaredInputs, options.rejectUndeclaredInputs),
+      rejectUndeclaredFields = strict(InvaractConf.RejectUndeclaredFields, options.rejectUndeclaredFields),
+      requireProvenConstraints = strict(InvaractConf.RequireProvenConstraints, options.requireProvenConstraints),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
       fingerprintManifest = manifest,
       fingerprintKey = configuredKey.orElse(options.fingerprintKey),
@@ -261,7 +265,8 @@ object VerificationSetup {
     }
 
   private val KnownMinVerificationOptionKeys =
-    Set("rejectUndeclaredInputs", "rejectUndeclaredFields", "computeFingerprint", "staticDataQuality", "roleConsistency", "runtimeDataQuality")
+    Set("rejectUndeclaredInputs", "rejectUndeclaredFields", "computeFingerprint", "staticDataQuality", "roleConsistency", "runtimeDataQuality",
+      "requireProvenConstraints")
 
   /** A policy's `inject.minVerificationOptions` naming an option this engine
     * doesn't know would otherwise be silently ignored - a typo'd floor that
@@ -290,7 +295,8 @@ object VerificationSetup {
       computeFingerprint = floor("computeFingerprint", options.computeFingerprint),
       staticDataQuality = floor("staticDataQuality", options.staticDataQuality),
       roleConsistency = floor("roleConsistency", options.roleConsistency),
-      runtimeDataQuality = floor("runtimeDataQuality", options.runtimeDataQuality)
+      runtimeDataQuality = floor("runtimeDataQuality", options.runtimeDataQuality),
+      requireProvenConstraints = floor("requireProvenConstraints", options.requireProvenConstraints)
     )
   }
 

@@ -59,6 +59,9 @@ object CapabilityCheck {
       when((ruleTypes & RuleType.PlanShapeTypes).nonEmpty, Capability.RulesPlanShape, s"it declares transformation-shape rule(s): ${(ruleTypes & RuleType.PlanShapeTypes).toList.sorted.mkString(", ")}"),
       when(contract.customRuleTypes.nonEmpty, Capability.RulesCustom, s"it declares custom rule type(s): ${contract.customRuleTypes.keys.toList.sorted.mkString(", ")}"),
       when(options.staticDataQuality, Capability.AnalysisStaticDataQuality, "staticDataQuality is enabled"),
+      when(!options.staticDataQuality && options.mustProveConstraints && firstConstrained.isDefined, Capability.AnalysisStaticDataQuality,
+        firstConstrained.map(f => s"output field '${f.name}' declares constraints, which requireProvenConstraints wants shown to hold (set it to false to write them " +
+          "unchecked, or turn runtimeDataQuality on where the engine has it)").getOrElse("")),
       when(options.roleConsistency, Capability.AnalysisRoleConsistency, "roleConsistency is enabled"),
       when(options.fingerprintRequested, Capability.AnalysisFingerprint, "computeFingerprint is enabled"),
       when(firstSensitive.isDefined, Capability.AnalysisSensitivityPropagation, firstSensitive.map(f => s"field '${f.name}' carries sensitivity tags").getOrElse(""))

@@ -742,7 +742,7 @@ class OpenLineageMapperSpec extends AnyFunSuite {
                     configuration: Option[Set[String]] = None, fingerprinting: Boolean = false): ContractValidationEvent = {
     val sink = new TestNotificationSink
     try VerificationPipeline.verifyWrite(contract, CheckedWrite(plan, List(orders -> inputSchema), outputSchema, caseSensitive = false, None, Set.empty,
-      configuration = configuration), VerificationOptions(computeFingerprint = fingerprinting), Some(sink), None, None, jobInfo)
+      configuration = configuration), VerificationOptions(computeFingerprint = fingerprinting, rejectUndeclaredFields = false, rejectUndeclaredInputs = false), Some(sink), None, None, jobInfo)
     catch { case _: ContractViolationException => () }
     sink.events.collect { case e: ContractValidationEvent => e }.head
   }

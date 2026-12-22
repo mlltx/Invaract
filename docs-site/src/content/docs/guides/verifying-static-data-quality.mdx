@@ -75,8 +75,18 @@ for the full `constraints` shape.
 
 ## Enable it
 
-Like fingerprinting, this is real additional analysis work Invaract shouldn't impose on
-every existing caller by default — off unless you turn it on, via `spark-submit --conf`:
+A contract's `constraints` are enforced by default: a write is refused unless each one is
+proven, or checked on the data (`runtimeDataQuality`, Python jobs). A constraint nothing can
+prove is `DATA_QUALITY_UNPROVEN`. To write such data anyway, set
+`spark.invaract.requireProvenConstraints=false`; the driver's log then names what was not
+checked:
+
+```
+Invaract: NOT CHECKED: the write to /data/out goes ahead although nothing shows it meets amount (<= 5), as requireProvenConstraints is false.
+```
+
+With that off, `spark.invaract.staticDataQuality=true` still blocks what the logic proves
+broken, and reports the rest:
 
 ```bash
 spark-submit \

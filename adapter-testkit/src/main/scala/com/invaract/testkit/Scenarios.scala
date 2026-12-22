@@ -370,19 +370,20 @@ object Scenarios {
       job(), defaults, Expectation.Reject(Set(ViolationType.OutputFieldNullabilityMismatch))
     ),
     Scenario(
-      "undeclared-output-column-allowed-by-default",
-      "an output column the contract does not declare is allowed unless rejectUndeclaredFields is on",
-      "A job adds an extra column the contract does not list. By default Invaract allows extras, because most teams add columns over time.",
+      "undeclared-output-column-allowed-when-relaxed",
+      "with rejectUndeclaredFields turned off, an output column the contract does not declare is allowed",
+      "A team that adds columns over time turns the no-extra-columns check off. A job that adds an unlisted column then goes through.",
       Set(Capability.CheckSchema),
-      contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))), defaults, Expectation.Pass
+      contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))), defaults.copy(rejectUndeclaredFields = false),
+      Expectation.Pass
     ),
     Scenario(
       "undeclared-output-column-rejected",
-      "with rejectUndeclaredFields, an output column the contract does not declare is blocked",
-      "A strict team turns on the no-extra-columns option. A job that adds an unlisted column, perhaps by accident or perhaps personal data, is stopped.",
+      "by default, an output column the contract does not declare is blocked",
+      "A job adds a column the contract does not list, perhaps by accident or perhaps personal data. Invaract stops it without being asked to.",
       Set(Capability.CheckSchema),
       contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))),
-      defaults.copy(rejectUndeclaredFields = true), Expectation.Reject(Set(ViolationType.UndeclaredOutputColumn))
+      defaults, Expectation.Reject(Set(ViolationType.UndeclaredOutputColumn))
     ),
     Scenario(
       "declared-input-not-read",
@@ -423,7 +424,8 @@ object Scenarios {
       "reading an input that is not a source of the output does not stand in for the one that is",
       "The job's write of one output skips the input that output is built from and reads the other output's source instead. Invaract still reports the missing input.",
       Set(Capability.CheckInputExistence),
-      twoOutputContract("customers"), job(extraWrites = writesAudit), defaults, Expectation.Reject(Set(ViolationType.MissingInput))
+      twoOutputContract("customers"), job(extraWrites = writesAudit), defaults.copy(rejectUndeclaredInputs = false),
+      Expectation.Reject(Set(ViolationType.MissingInput))
     ),
     Scenario(
       "derived-from-rejects-a-read-of-another-outputs-source",
@@ -660,11 +662,19 @@ object Scenarios {
     ),
     Scenario(
       "static-data-quality-cannot-prove-a-passthrough",
-      "with staticDataQuality, a range declared on a column copied from an unconstrained input is reported not guaranteed, and does not block",
-      "The contract gives a range for a column that is simply copied from an input. Invaract cannot know the input's values, so it reports not guaranteed, and does not block.",
+      "with requireProvenConstraints off, a range declared on a column copied from an unconstrained input is reported not guaranteed, and does not block",
+      "A team writes values Invaract cannot vouch for and turns the proof requirement off. The range on a copied column is reported as not guaranteed, and does not block.",
       Set(Capability.AnalysisStaticDataQuality),
-      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), staticDq, Expectation.Pass,
-      analysis = Analysis(dataQuality = Some(Set("id" -> "NotGuaranteed", "total" -> "Guaranteed")))
+      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), staticDq.copy(requireProvenConstraints = false),
+      Expectation.Pass, analysis = Analysis(dataQuality = Some(Set("id" -> "NotGuaranteed", "total" -> "Guaranteed")))
+    ),
+    Scenario(
+      "an-unproven-constraint-is-blocked-by-default",
+      "by default, a range declared on a column copied from an unconstrained input refuses the write: nothing shows it holds",
+      "The contract gives a range for a column that is simply copied from an input. Nothing shows the values are in range, so Invaract stops the write rather than let the contract look enforced.",
+      Set(Capability.AnalysisStaticDataQuality),
+      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), defaults,
+      Expectation.Reject(Set(ViolationType.DataQualityUnproven))
     ),
     Scenario(
       "static-data-quality-violation-blocks",

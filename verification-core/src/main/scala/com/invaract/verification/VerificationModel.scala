@@ -207,6 +207,12 @@ object ViolationType {
     */
   val DataQualityViolation = "DATA_QUALITY_VIOLATION"
 
+  /** Produced by `StaticDataQualityVerifier` under `VerificationOptions.requireProvenConstraints`: a value constraint an
+    * output declares could be neither proven nor disproven from the job's logic, and nothing checks the data. Unlike
+    * `DataQualityViolation`, the job may well be producing valid values: Invaract cannot show that it does.
+    */
+  val DataQualityUnproven = "DATA_QUALITY_UNPROVEN"
+
   /** Produced by `RoleConsistencyVerifier` — a high-confidence contradiction
     * between a dataset's declared `DatasetType` and its observed role in the
     * transformation (see docs/CONTRACT_MODEL.md's "Input and Output Types"
@@ -476,16 +482,22 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * default) hashes with plain SHA-256. It does not turn fingerprinting on.
   */
 case class VerificationOptions(
-  rejectUndeclaredInputs: Boolean = false,
-  rejectUndeclaredFields: Boolean = false,
+  rejectUndeclaredInputs: Boolean = true,
+  rejectUndeclaredFields: Boolean = true,
   computeFingerprint: Boolean = false,
   staticDataQuality: Boolean = false,
   roleConsistency: Boolean = false,
   runtimeDataQuality: Boolean = false,
   fingerprintManifest: Option[com.invaract.fingerprint.LiteralPolicy] = None,
   fingerprintKey: Option[com.invaract.fingerprint.FingerprintKey] = None,
-  requireEventDelivery: Boolean = false
+  requireEventDelivery: Boolean = false,
+  // Strict by default: an output's declared value constraint that is neither proven from the job's logic nor checked on
+  // its data (`runtimeDataQuality`) refuses the write. `false` writes it anyway and logs what went unchecked.
+  requireProvenConstraints: Boolean = true
 ) {
+  /** Whether value constraints must be proven: asked for, and not checked on the data instead. */
+  def mustProveConstraints: Boolean = requireProvenConstraints && !runtimeDataQuality
+
   /** Whether a fingerprint is computed: asked for itself, or for its manifest. */
   def fingerprintRequested: Boolean = computeFingerprint || fingerprintManifest.isDefined
 }

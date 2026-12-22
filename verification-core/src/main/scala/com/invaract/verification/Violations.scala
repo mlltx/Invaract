@@ -388,6 +388,18 @@ private[invaract] object Violations {
   // ---- static analysis ------------------------------------------------------------------------------
 
   /** `location`: the output the field belongs to; `constraint` (the declared property) is also reported as `expected`. */
+  def dataQualityUnproven(field: String, constraint: String, location: Option[String]): Violation =
+    Violation(
+      ViolationType.DataQualityUnproven,
+      s"the contract requires output field '$field' to meet its declared constraint ($constraint), but nothing shows that it does",
+      remediation =
+        s"Make the job's logic establish it (a filter, clamp or literal on '$field'), or declare the same constraint on the input it " +
+          "comes from, if the data there is known to meet it. To write without checking it, set requireProvenConstraints to false.",
+      column = Some(field),
+      location = location,
+      expected = Some(constraint)
+    )
+
   def dataQuality(field: String, constraint: String, location: Option[String]): Violation =
     Violation(
       ViolationType.DataQualityViolation,

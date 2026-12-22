@@ -215,6 +215,9 @@ object ContractEnforcementRule {
     */
   val StaticDataQualityConfKey = "spark.invaract.staticDataQuality"
 
+  /** `false` writes outputs whose value constraints nothing proves, and logs them; on when unset. */
+  val RequireProvenConstraintsConfKey = "spark.invaract.requireProvenConstraints"
+
   /** Attaches `VerificationOptions.roleConsistency` — see that field's own
     * doc and docs/CONTRACT_MODEL.md's "Input and Output Types" section —
     * the same `spark-submit --conf spark.invaract.roleConsistency=true`

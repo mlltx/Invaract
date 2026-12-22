@@ -319,7 +319,11 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   // Scenarios that are a negative control (the happy path, or the default of an option) rather than the catch for a mistake.
   private val controls: Map[String, Exemption] = Map(
-    "undeclared-output-column-allowed-by-default" -> ControlFor("undeclared-output-column-rejected", "the default of rejectUndeclaredFields"),
+    "undeclared-output-column-allowed-when-relaxed" -> ControlFor("undeclared-output-column-rejected", "rejectUndeclaredFields turned off"),
+    "an-unproven-constraint-is-blocked-by-default" -> HeldByCore(
+      "verification-core/src/test/scala/com/invaract/verification/RequireProvenConstraintsSpec.scala",
+      "by default, a constraint nothing proves or checks refuses the write, naming the field and the constraint",
+      "the shared proof requirement"),
     "fingerprint-flags-nothing-for-a-deterministic-job" -> ControlFor("fingerprint-flags-a-generated-id", "the deterministic job a generated id is told apart from"),
     "filtered-delete-allowed" -> ControlFor("unconditional-delete-forbidden", "the delete the rule must not block"),
     "runtime-data-quality-passes" -> ControlFor("runtime-data-quality-violation-blocks", "the rows that meet the constraint, a value at its bound and an empty one among them"),
@@ -446,7 +450,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(problems(ControlFor(unguarded, "x")).exists(_.contains("nothing guards")))
     // a scenario exempted for a reason of its own guards its pair; one that is only a pairing does not
     assert(problems(ControlFor("undeclared-output-column-rejected", "x")) == Nil)
-    assert(problems(ControlFor("undeclared-output-column-allowed-by-default", "x")).exists(_.contains("nothing guards")))
+    assert(problems(ControlFor("undeclared-output-column-allowed-when-relaxed", "x")).exists(_.contains("nothing guards")))
   }
 
   test("a 'caught bluntly' exemption holds only for a scenario a blunt mistake lists") {

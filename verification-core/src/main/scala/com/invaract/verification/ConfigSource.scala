@@ -113,6 +113,8 @@ object InvaractConf {
     * signed with (`FingerprintSigning`): the name, so the key itself never appears in a job's configuration. */
   val FingerprintSigningKeyEnv = "fingerprintSigningKeyEnv"
   val StaticDataQuality = "staticDataQuality"
+  /** `false` writes an output whose value constraints nothing proves or checks, and logs them (`true` when unset). */
+  val RequireProvenConstraints = "requireProvenConstraints"
   val RoleConsistency = "roleConsistency"
   /** `"true"` checks the values each write puts in an output against its fields' declared constraints (`RuntimeDataQuality`). */
   val RuntimeDataQuality = "runtimeDataQuality"
@@ -173,6 +175,6 @@ object InvaractConf {
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
     RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
-    RequireVerifiedVersions, RequireEventDelivery, JobId, JobAttributes, ContractMetadata
+    RequireVerifiedVersions, RequireEventDelivery, JobId, JobAttributes, ContractMetadata, RequireProvenConstraints
   )
 }

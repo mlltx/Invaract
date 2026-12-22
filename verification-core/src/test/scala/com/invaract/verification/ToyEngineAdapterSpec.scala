@@ -158,13 +158,11 @@ class ToyEngineAdapterSpec extends AnyFunSuite {
 
   // --- external attachability: the platform turns a capability on without touching the job ----------
 
-  test("a platform turns on rejectUndeclaredFields through the engine's own config surface, with no change to the job") {
+  test("a platform turns off rejectUndeclaredFields, on by default, through the engine's own config surface, with no change to the job") {
     val extra = job.copy(outCols = List(ToyColumn("user_id", Int64, notNull = true), ToyColumn("debug", Str)))
-    ToyAdapter.enforce(contract, extra, ConfigSource.empty) // permitted by default
-    val ex = intercept[ContractViolationException] {
-      ToyAdapter.enforce(contract, extra, ToyAdapter.configFrom(Map("TOY_INVARACT_REJECTUNDECLAREDFIELDS" -> "true")))
-    }
+    val ex = intercept[ContractViolationException] { ToyAdapter.enforce(contract, extra, ConfigSource.empty) }
     assert(ex.result.violations.map(_.violationType) == List(ViolationType.UndeclaredOutputColumn))
+    ToyAdapter.enforce(contract, extra, ToyAdapter.configFrom(Map("TOY_INVARACT_REJECTUNDECLAREDFIELDS" -> "false")))
   }
 
   test("the toy engine's fail-closed path uses the same rejection every engine does") {

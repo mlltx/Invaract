@@ -52,7 +52,7 @@ that sets them, so a consumer can group or route findings without special-casing
 | `UNDECLARED_*_COLUMN` | dataset | path | — / actual type | — |
 | `*_FIELD_TYPE_MISMATCH`, `*_FIELD_NULLABILITY_MISMATCH` | dataset | path | declared / actual | — |
 | `ROLE_CONSISTENCY_VIOLATION` | the input | — | — | — |
-| `DATA_QUALITY_VIOLATION` | write | field | declared constraint / — | — |
+| `DATA_QUALITY_VIOLATION`, `DATA_QUALITY_UNPROVEN` | write | field | declared constraint / — | — |
 | `RUNTIME_DATA_QUALITY_VIOLATION` | write | field | declared constraint / failing rows, with example values | — |
 | `OUTPUT_PARTITIONING_MISMATCH` | write | — | declared partition keys or overwrite mode / the write's | — |
 | `INPUT_CSV_OPTIONS_MISMATCH`, `OUTPUT_CSV_OPTIONS_MISMATCH` | the read or write | — | declared CSV options / the ones used (only those that differ) | — |
@@ -124,15 +124,16 @@ rather than one extracted DML operation:
 
 ## Static data-quality violations
 
-Produced when a contract declares an output field's `nullable: false` or a
-[static data-quality constraint](/guides/verifying-static-data-quality/) and the
-transformation's own semantics *prove* it cannot hold — never merely that it
-might fail, which is reported (not enforced) instead. Only checked when
-`staticDataQuality` is enabled (off by default; see the guide linked above for
-both ways to enable it, the identical mechanism `computeFingerprint` uses).
+An output field's [value constraints](/guides/verifying-static-data-quality/) must be shown
+to hold: proven from the transformation's own logic, or checked on the data with
+`runtimeDataQuality` where the engine can. A write with a constraint that is neither is refused
+(`DATA_QUALITY_UNPROVEN`) unless `requireProvenConstraints` is set to `false`, which writes it and
+logs what went unchecked. A constraint the logic *proves* broken is refused
+(`DATA_QUALITY_VIOLATION`) whenever constraints are being proven, or `staticDataQuality` is on.
 
 | Type | Meaning |
 |---|---|
+| `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp or literal in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
 | `DATA_QUALITY_VIOLATION` | The transformation's own logic provably guarantees an output field can produce a value that violates its declared `nullable: false`/`equals`/`oneOf`/`range` constraint — e.g. a filter's negation, or an arithmetic operation, that demonstrably crosses a declared bound. |
 
 ## Runtime data-quality violations

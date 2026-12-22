@@ -8,7 +8,7 @@ extended-type-not-produced
 catalog-required-output-unregistered
 catalog-required-output-registered
 output-nullability-mismatch
-undeclared-output-column-allowed-by-default
+undeclared-output-column-allowed-when-relaxed
 undeclared-output-column-rejected
 declared-input-not-read
 undeclared-input-rejected
@@ -45,6 +45,7 @@ required-group-by-present
 required-group-by-wrong-keys
 static-data-quality-proves-a-constant
 static-data-quality-cannot-prove-a-passthrough
+an-unproven-constraint-is-blocked-by-default
 static-data-quality-violation-blocks
 runtime-data-quality-passes
 runtime-data-quality-violation-blocks

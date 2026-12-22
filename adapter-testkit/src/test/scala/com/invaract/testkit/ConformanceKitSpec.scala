@@ -97,7 +97,7 @@ class ConformanceKitSpec extends AnyFunSuite {
     val attached = Scenarios.all.find(_.attach.isDefined).get
     val plain = Scenarios.all.find(s => s.attach.isEmpty && s.expect == Expectation.Pass).get
     assert(attached.copy(id = "copy").attach == attached.attach) // its own shape constructs
-    intercept[IllegalArgumentException](attached.copy(options = com.invaract.verification.VerificationOptions(rejectUndeclaredFields = true)))
+    intercept[IllegalArgumentException](attached.copy(options = com.invaract.verification.VerificationOptions(rejectUndeclaredFields = false)))
     intercept[IllegalArgumentException](attached.copy(expectNonDeterministic = Some(Set.empty)))
     intercept[IllegalArgumentException](attached.copy(analysis = Analysis(unverifiableInputs = Some(Set.empty))))
     intercept[IllegalArgumentException](plain.copy(expect = Expectation.Stopped(Set("x"))))

@@ -129,7 +129,7 @@ class InputOutputCheckerSpec extends AnyFunSuite {
         |""".stripMargin
     )
     val write = Write(DatasetRef("gold/typo"), Read(DatasetRef("src")), format = Some("csv"), saveMode = Some("append"))
-    val vs = OutputChecker.check(contract, write, Cols().add("x", StringType), VerificationOptions(), caseSensitive = false)
+    val vs = OutputChecker.check(contract, write, Cols().add("x", StringType), VerificationOptions(rejectUndeclaredFields = false), caseSensitive = false)
     assert(
       vs.map(_.violationType) == List(
         ViolationType.OutputLocationMismatch,

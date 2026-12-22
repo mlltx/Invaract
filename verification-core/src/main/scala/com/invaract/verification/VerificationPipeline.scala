@@ -239,8 +239,22 @@ object VerificationPipeline {
     // report-only (every verdict, kept for VerificationResult.dataQuality),
     // while only its Violated entries become real Violations that can fail
     // this check and abort the write.
-    val dataQualityResults = if (options.staticDataQuality) StaticDataQualityVerifier.verify(contract, planFacts) else Nil
-    val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation)
+    // Under requireProvenConstraints (the default) the analysis runs whether or not it was asked for, and what it cannot
+    // decide refuses the write too. An engine whose plans cannot be analysed is refused by CapabilityCheck above instead.
+    val canProve = !capabilities.exists(_.supportOf(Capability.AnalysisStaticDataQuality) == Support.Unsupported)
+    def unprovenIn(results: List[DataQualityCheckResult]) =
+      writeLocation.toList.flatMap(StaticDataQualityVerifier.unproven(contract, _, results))
+    val mustProve = options.mustProveConstraints && canProve && unprovenIn(Nil).nonEmpty
+    val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verify(contract, planFacts) else Nil
+    // A DELETE adds no values, so it has nothing to prove.
+    val addsValues = !checked.rowMutation.exists(_.kind == MutationKind.Delete)
+    val unproven = if (addsValues && !options.runtimeDataQuality) unprovenIn(dataQualityResults) else Nil
+    val unprovenViolations =
+      if (options.requireProvenConstraints && canProve)
+        unproven.map { case (field, constraint) => Violations.dataQualityUnproven(field, constraint, writeLocation) }
+      else Nil
+    if (!options.requireProvenConstraints && unproven.nonEmpty) logger.warn(LogText.oneLine(uncheckedConstraints(unproven, writeLocation)))
+    val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation) ++ unprovenViolations
     // See VerificationOptions.roleConsistency's own doc and
     // docs/CONTRACT_MODEL.md's "Input and Output Types" section: only
     // Contradicts entries become Violations; the rest are report-only.
@@ -262,6 +276,12 @@ object VerificationPipeline {
       structuralResult.unverifiableInputs
     )
   }
+
+  /** What is logged when a write goes ahead with constraints nothing checked (`requireProvenConstraints` off). */
+  private[invaract] def uncheckedConstraints(unproven: List[(String, String)], location: Option[String]): String =
+    s"Invaract: NOT CHECKED: the write to ${location.getOrElse("an output")} goes ahead although nothing shows it meets " +
+      unproven.map { case (field, constraint) => s"$field ($constraint)" }.mkString(", ") +
+      ", as requireProvenConstraints is false."
 
   /** The distinct `sourceType`s of `unknownPlans` the engine declared a lineage boundary, in
     * first-seen order - a plain unrecognized node is not a boundary and is not reported.

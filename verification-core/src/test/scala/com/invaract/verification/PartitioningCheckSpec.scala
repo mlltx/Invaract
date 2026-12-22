@@ -24,6 +24,9 @@ class PartitioningCheckSpec extends AnyFunSuite {
        |""".stripMargin
   )
 
+  // These tests are about partitioning: the plan reads an input their contract does not declare.
+  private val lenient = VerificationOptions(rejectUndeclaredInputs = false)
+
   private def write(saveMode: Option[String] = Some("overwrite"), location: String = "out/report") =
     Write(DatasetRef(location), Read(DatasetRef("in/orders")), Some("parquet"), saveMode)
 
@@ -97,8 +100,8 @@ class PartitioningCheckSpec extends AnyFunSuite {
     val schema = LogicalSchema(List(LogicalField("region", LogicalType.StringType, nullable = true), LogicalField("day", LogicalType.DateType, nullable = true),
       LogicalField("total", LogicalType.LongType, nullable = true)))
     val checked = CheckedWrite(write(), List("in/orders" -> LogicalSchema(Nil)), schema, caseSensitive = true, None, Set.empty)
-    assert(VerificationPipeline.evaluateWrite(contract(), checked.copy(partitioning = static("region", "day")), VerificationOptions(), None).passed)
-    val refused = VerificationPipeline.evaluateWrite(contract(), checked.copy(partitioning = static("day")), VerificationOptions(), None)
+    assert(VerificationPipeline.evaluateWrite(contract(), checked.copy(partitioning = static("region", "day")), lenient, None).passed)
+    val refused = VerificationPipeline.evaluateWrite(contract(), checked.copy(partitioning = static("day")), lenient, None)
     assert(refused.violations.map(_.violationType) == List(ViolationType.OutputPartitioningMismatch))
   }
 

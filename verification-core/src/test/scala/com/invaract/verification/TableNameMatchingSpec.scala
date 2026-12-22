@@ -164,7 +164,8 @@ class TableNameMatchingSpec extends AnyFunSuite {
   test("the output a write matches by table name is the one checked: its schema, not another output's") {
     val outputs = List(ds("a", "gold/orders", Field("id", "integer")), ds("b", "silver/orders", Field("other", "string")))
     val write = writeOf(Read(DatasetRef("in")), Files, Some(orders))
-    val violations = StructuralVerifier.verify(contract(Nil, outputs), write, Nil, LogicalSchema(List(LogicalField("id", IntegerType)))).violations
+    val violations = StructuralVerifier.verify(contract(Nil, outputs), write, Nil, LogicalSchema(List(LogicalField("id", IntegerType))),
+      VerificationOptions(rejectUndeclaredInputs = false)).violations
     assert(violations.isEmpty, violations.toString)
   }
 
