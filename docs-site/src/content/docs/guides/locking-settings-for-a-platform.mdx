@@ -13,6 +13,12 @@ cannot loosen what the platform set. This guide sets up both.
 
 ## What can and cannot be promised
 
+Without any of this, an application launched with `spark.invaract.contract` already holds its
+settings while it runs: `spark.conf.set` and `newSession()` cannot change them
+([Pinned settings](/reference/configuration/#pinned-settings-spark)). What a job can still do
+is set them in `SparkSession.builder.config(...)` before Spark starts, or drop Invaract by
+setting `spark.plugins` or `spark.sql.extensions`. This setup closes both.
+
 A job's code runs inside the Spark driver with every permission the driver has, so nothing
 inside that process can stop an author who sets out to defeat a check. What this setup does
 promise:

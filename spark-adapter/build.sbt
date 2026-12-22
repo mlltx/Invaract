@@ -1087,6 +1087,16 @@ libraryDependencies ++= Seq(
 )
 
 assembly / assemblyJarName := "invaract-spark-adapter-0.11.0.jar"
+
+// The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
+// Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,
+// older SnakeYAML: ours is renamed, so Invaract always runs the version it was built and tested with, whatever the
+// cluster puts first (`spark.driver.userClassPathFirst` included). `.github/scripts/check_spark_jar.py` holds the
+// built jar to this.
+assembly / assemblyOption ~= { _.withIncludeScala(false) }
+assembly / assemblyShadeRules := Seq(
+  ShadeRule.rename("org.yaml.snakeyaml.**" -> "com.invaract.shaded.snakeyaml.@1").inAll
+)
 // Same fix as runner/build.sbt's assembly merge strategy, and for the
 // identical reason: a blanket META-INF discard drops log4j-core's own
 // META-INF/services/org.apache.logging.log4j.spi.Provider registration,

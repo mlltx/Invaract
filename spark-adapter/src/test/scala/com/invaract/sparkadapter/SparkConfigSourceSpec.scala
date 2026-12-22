@@ -52,6 +52,70 @@ class SparkConfigSourceSpec extends AnyFunSuite {
     } finally spark.stop()
   }
 
+  test("an application launched with a contract is one whose settings are fixed: a non-blank contract, and not dry run") {
+    val contract = "spark.invaract.contract" -> "/c.yaml"
+    assert(LaunchSettings.fixed(Map(contract, "spark.invaract.locationMap" -> "/m", "spark.master" -> "local")) ==
+      Some(Map(contract, "spark.invaract.locationMap" -> "/m")), "the Invaract settings only")
+    assert(LaunchSettings.fixed(Map(contract, "spark.invaract.dryRun" -> "false")).isDefined)
+    assert(LaunchSettings.fixed(Map(contract, "spark.invaract.dryRun" -> " TRUE ")).isEmpty, "launched in dry-run mode")
+    assert(LaunchSettings.fixed(Map.empty[String, String]).isEmpty)
+    assert(LaunchSettings.fixed(Map("spark.invaract.locationMap" -> "/m")).isEmpty, "no contract")
+    assert(LaunchSettings.fixed(Map("spark.invaract.contract" -> "  ")).isEmpty, "a blank contract")
+  }
+
+  test("the settings ignored after launch are the ones Invaract reads that the launch does not hold with that value, in key order") {
+    val launched = Some(Map("spark.invaract.contract" -> "/c.yaml", "spark.invaract.rejectUndeclaredInputs" -> "true"))
+    val session = Map(
+      "spark.invaract.rejectUndeclaredInputs" -> "false",
+      "spark.invaract.dryRun" -> "true",
+      "spark.invaract.contract" -> "/c.yaml",
+      "spark.invaract.job.metadata.team" -> "a",
+      "spark.sql.shuffle.partitions" -> "2"
+    )
+    assert(LaunchSettings.ignored(launched, session) == List("spark.invaract.dryRun", "spark.invaract.rejectUndeclaredInputs"))
+    assert(LaunchSettings.ignored(None, session) == Nil, "nothing is fixed")
+    assert(
+      SparkSettingNames.changedMessage(List("spark.invaract.a", "spark.invaract.b")) ==
+        "Invaract: the application was launched with a contract, so Invaract reads the settings it was launched with and " +
+        "ignores spark.invaract.a, spark.invaract.b, set while it runs. Set it at launch to use it."
+    )
+  }
+
+  test("launched with a contract, no session can change what Invaract reads, and is warned without the values") {
+    val spark = SparkSession
+      .builder()
+      .master("local[1]")
+      .appName("SparkConfigSourceSpec")
+      .config("spark.ui.enabled", "false")
+      .config("spark.invaract.contract", "/c.yaml")
+      .getOrCreate()
+    try {
+      spark.conf.set("spark.invaract.dryRun", "true")
+      val other = spark.newSession()
+      other.conf.set("spark.invaract.contract", "/secret/mine.yaml")
+      other.conf.set("spark.invaract.dryRun", "true")
+      List(spark, other).foreach { s =>
+        val source = SparkConfigSource(s)
+        assert(source.get(InvaractConf.Contract).contains("/c.yaml"))
+        assert(source.get(InvaractConf.DryRun).isEmpty)
+      }
+      val logger = SparkSettingNames.getClass.getName
+      def warnings(body: => Unit) = LogCapture.messages(logger, org.apache.logging.log4j.Level.WARN)(body)._2
+      val warned = warnings(SparkSettingNames.check(other, enforcing = true))
+      assert(warned == List(SparkSettingNames.changedMessage(List("spark.invaract.contract", "spark.invaract.dryRun"))), warned)
+      assert(!warned.head.contains("/secret"))
+
+      // A pin file still wins, and is the one reported.
+      val pinned = spark.newSession()
+      pinned.conf.set("spark.invaract.dryRun", "true")
+      PinnedSettings.withPinsForTest(Map("spark.invaract.contract" -> "/pinned.yaml")) {
+        assert(SparkConfigSource(pinned).get(InvaractConf.Contract).contains("/pinned.yaml"))
+        val reported = warnings(SparkSettingNames.check(pinned, enforcing = true))
+        assert(reported == List(SparkSettingNames.ignoredMessage(List("spark.invaract.contract", "spark.invaract.dryRun"))), reported)
+      }
+    } finally spark.stop()
+  }
+
   test("while a pin file is in force it is the only source: a pinned setting wins, an unpinned one is unset whatever the session says") {
     val spark = SparkSession
       .builder()

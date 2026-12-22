@@ -98,9 +98,11 @@ spark-submit \
   my-real-job.jar
 ```
 
-A job can still change Invaract's own settings through its Spark configuration (for
-example, turn on `spark.invaract.dryRun`). A platform that must stop that gives Invaract its
-settings in a file the job cannot change: see
+When the application is launched with a contract, a running job cannot change Invaract's
+settings: `spark.conf.set("spark.invaract.dryRun", "true")`, on the session or a
+`newSession()`, is ignored with a warning. A job that builds the application itself can
+still replace them with `SparkSession.builder.config(...)` before Spark starts. A platform
+that must stop that gives Invaract its settings in a file the job cannot change: see
 [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
 
 Every other `spark.invaract.*` setting works with this too — the location map, the stricter

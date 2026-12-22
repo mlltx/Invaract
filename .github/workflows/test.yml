@@ -1882,6 +1882,10 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_sbt_retry
 
+      - name: Unit-test check_spark_jar.py
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_check_spark_jar
+
       # modules.json is the one list of the repository's sbt modules; every file that keeps its own
       # (the CI loops, the release steps, dev/build, the warm-up list, the dependency graph, the mutation
       # jobs) must agree with it, and each adapter must run the conformance kit. See check_modules.py.
@@ -2266,6 +2270,11 @@ jobs:
       - name: Build spark-adapter
         shell: bash
         run: cd spark-adapter && sbt assembly
+
+      # The jar goes beside Spark's own classes: no second Scala library, no SnakeYAML under its own name.
+      - name: Check the spark-adapter jar
+        shell: bash
+        run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
 
       - name: Test notification-kafka
         run: cd notification-kafka && sbt test
