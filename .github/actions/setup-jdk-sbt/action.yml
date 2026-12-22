@@ -11,9 +11,10 @@ description: >
 # Run it after `actions/checkout` (a local action lives in the checkout, and the sbt cache
 # key is a hash of the checked-out build files).
 #
-# Maven Central rate-limits (HTTP 429) the many runners a pull request starts at once. Two
-# things here keep that from failing a run: the dependency cache below, and `sbt` as
-# .github/scripts/sbt-retry (see its header) ahead of the real one.
+# Maven Central rate-limits (HTTP 429) the many runners a pull request starts at once. Three
+# things here keep that from failing a run: the dependency cache below, `sbt` as
+# .github/scripts/sbt-retry (see its header) ahead of the real one, and downloading from
+# Google's mirror of Maven Central first (`maven-mirror`).
 
 inputs:
   java-version:
@@ -37,6 +38,13 @@ inputs:
       matrix's cache is left as it is. Empty: the shared cache.
     required: false
     default: ''
+  maven-mirror:
+    description: >
+      'true': sbt downloads from Google's mirror of Maven Central first, then from Maven Central
+      (.github/scripts/maven-mirror.repositories). 'false' in the release workflows, whose jars are signed and
+      published: they download from Maven Central only. Windows always does, having no wrapper to set it.
+    required: false
+    default: 'true'
 
 outputs:
   sbt-cache-hit:
@@ -60,17 +68,22 @@ runs:
     # Central for everything at once, and a cache no job has saved yet does the same: the 429s this
     # exists to avoid. The month in the key has the saving job store what it downloaded since. A job with a
     # `cache-scope` keeps a cache of its own, named with it after the JDK, and starts from the newest
-    # shared one when it has none yet (the `jdk` restore key matches both).
+    # shared one when it has none yet (the `jdk` restore key matches both). sbt files what it downloads under the
+    # address it came from, so a cache filled from the mirror is no use to a job that does not download from it, or
+    # the other way round: the two are named apart.
     - name: Name sbt's dependency cache
       id: sbt-cache
       shell: bash
       env:
         JAVA_VERSION: ${{ inputs.java-version }}
         CACHE_SCOPE: ${{ inputs.cache-scope }}
+        MAVEN_MIRROR: ${{ inputs.maven-mirror }}
         RUNNER_OS_NAME: ${{ runner.os }}
         RUNNER_ARCH_NAME: ${{ runner.arch }}
       run: |
-        base="sbt-deps-${RUNNER_OS_NAME}-${RUNNER_ARCH_NAME}-"
+        source=""
+        if [ "$MAVEN_MIRROR" = true ] && [ "$RUNNER_OS_NAME" != Windows ]; then source="mirror-"; fi
+        base="sbt-deps-${source}${RUNNER_OS_NAME}-${RUNNER_ARCH_NAME}-"
         echo "any=${base}" >> "$GITHUB_OUTPUT"
         echo "jdk=${base}jdk${JAVA_VERSION}-" >> "$GITHUB_OUTPUT"
         echo "prefix=${base}jdk${JAVA_VERSION}-${CACHE_SCOPE:+$CACHE_SCOPE-}$(date -u +%Y-%m)-" >> "$GITHUB_OUTPUT"
@@ -148,9 +161,11 @@ runs:
     # The wrapper takes sbt's own place instead of going ahead of it on PATH: sbt moves to `sbt.real` in the same directory (it
     # finds its launcher jar from there) and the wrapper is linked where sbt was, reading the path of the real one from a file
     # beside it. So nothing is written to GITHUB_ENV or GITHUB_PATH, which every later step of the job would trust.
-    - name: Run sbt again when a repository refuses a download
+    - name: Run sbt again when a repository refuses a download, and download from the mirror first
       if: runner.os != 'Windows'
       shell: bash
+      env:
+        MAVEN_MIRROR: ${{ inputs.maven-mirror }}
       run: |
         sbt_path="$(command -v sbt)"
         sbt_dir="$(dirname "$sbt_path")"
@@ -165,3 +180,8 @@ runs:
           echo "$sbt_dir/sbt.real" > "$sbt_dir/real-sbt"
         fi
         ln -sf "$GITHUB_WORKSPACE/.github/scripts/sbt-retry" "$sbt_path"
+        # the wrapper downloads from the repositories in the file of this name beside it, when there is one
+        rm -f "$sbt_dir/sbt-repositories"
+        if [ "$MAVEN_MIRROR" = true ]; then
+          ln -s "$GITHUB_WORKSPACE/.github/scripts/maven-mirror.repositories" "$sbt_dir/sbt-repositories"
+        fi

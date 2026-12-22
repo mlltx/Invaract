@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sbt-retry")
+REPOSITORIES = os.path.join(os.path.dirname(SCRIPT), "maven-mirror.repositories")
 
 # As the real runs printed them (PR #246, run 47334859775; PR #240, run 46582840947)
 LAUNCHER_429 = (
@@ -155,6 +156,37 @@ class SbtRetry(unittest.TestCase):
         env = dict(os.environ, INVARACT_REAL_SBT=good, INVARACT_SBT_ATTEMPTS="1")
         result = subprocess.run([os.path.join(link_dir, "sbt"), "test"], env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def installed(self, with_repositories):
+        """The wrapper linked as `sbt` in a directory of its own, as setup-jdk-sbt installs it, over a fake sbt."""
+        link_dir = os.path.join(tempfile.mkdtemp(), "with space")
+        self.addCleanup(shutil.rmtree, os.path.dirname(link_dir), ignore_errors=True)
+        os.mkdir(link_dir)
+        os.symlink(SCRIPT, os.path.join(link_dir, "sbt"))
+        if with_repositories:
+            os.symlink(REPOSITORIES, os.path.join(link_dir, "sbt-repositories"))
+        return link_dir
+
+    def test_sbt_downloads_from_the_repositories_file_next_to_the_wrapper(self):
+        link_dir = self.installed(with_repositories=True)
+        sbt = self.script(f'printf "%s\\n" "$@" > {self.calls!r}\n')
+        env = dict(os.environ, INVARACT_REAL_SBT=sbt)
+        subprocess.run([os.path.join(link_dir, "sbt"), "-batch", "stryker --mutate a b"], env=env, check=True, capture_output=True)
+        self.assertEqual(self.calls_made(), [
+            "-Dsbt.override.build.repos=true", f"-Dsbt.repository.config={link_dir}/sbt-repositories",
+            "-batch", "stryker --mutate a b"])
+
+    def test_without_that_file_sbt_is_run_as_it_was_asked_to_be(self):
+        link_dir = self.installed(with_repositories=False)
+        env = dict(os.environ, INVARACT_REAL_SBT=self.fake_sbt((0, "ok\n")))
+        subprocess.run([os.path.join(link_dir, "sbt"), "-batch", "test"], env=env, check=True, capture_output=True)
+        self.assertEqual(self.calls_made(), ["-batch test"])
+
+    def test_the_mirror_comes_after_local_and_before_maven_central(self):
+        with open(REPOSITORIES) as f:
+            lines = [line.strip() for line in f]
+        self.assertEqual(lines[:4], ["[repositories]", "local", "maven-central-mirror: "
+                                     "https://maven-central.storage-download.googleapis.com/maven2/", "maven-central"])
 
     def test_the_real_sbt_must_be_named(self):
         result = self.run_wrapper(self.script("exit 0\n"), real=False)
