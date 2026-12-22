@@ -19,10 +19,8 @@ import java.nio.file.Files
   * `append`) against `file://` confirms the same logic against `hdfs://`/
   * `s3a://`/`gs://`, which this environment cannot stand up for real
   * (no cluster, no cloud credentials, and adding a real in-process HDFS
-  * test cluster — Hadoop's own `MiniDFSCluster` — would pull in the
-  * unshaded `hadoop-common`/`hadoop-hdfs` artifacts alongside the shaded
-  * `hadoop-client-api`/`hadoop-client-runtime` Spark 3.5.7 already
-  * resolves, risking exactly the kind of transitive classpath conflict
+  * test cluster — Hadoop's own `MiniDFSCluster` — would bring
+  * HDFS's servers and the embedded Jetty this build excludes, risking exactly the kind of transitive classpath conflict
   * this module's own `build.sbt` has extensively documented fighting for
   * Netty/Jackson/Arrow — not worth reopening for a test whose real
   * assertions are about this sink's own logic, not Hadoop's).

@@ -2106,11 +2106,11 @@ through, where the URI scheme (`s3a://`, `gs://`, `hdfs://`, `abfs://`,
 plain `file://`) picks the concrete implementation at runtime via Hadoop's
 own configuration-driven lookup, never a compile-time link to a vendor
 SDK. This needs no new dependency in `spark-adapter` itself:
-`hadoop-client-api`/`hadoop-client-runtime` (confirmed via
-`sbt Test/dependencyTree` to be the shaded 3.3.4 artifacts Spark 3.5.7
-actually resolves — not the classic unshaded `hadoop-common`) already
-carry `FileSystem`/`Path` transitively through the existing `provided`
-`spark-core`/`spark-sql` dependencies. It costs a real user nothing extra
+Spark itself carries `FileSystem`/`Path` (Spark 3.5 ships Hadoop's shaded
+`hadoop-client-api`/`hadoop-client-runtime`). This module's own build
+compiles and tests against the unshaded `hadoop-client` instead, also
+`provided`, so its libraries can be pinned to fixed versions
+(docs/CVE_REMEDIATION.md, section 7ak). It costs a real user nothing extra
 either, for a structural reason, not a coincidence: if a contract's own
 `location:` already points at `s3a://`/`gs://`, the job's runtime
 classpath already carries `hadoop-aws`/the GCS connector for that write to
@@ -2137,12 +2137,11 @@ Tested against a real `file://` `LocalFileSystem` — Hadoop's own built-in
 the abstraction (Hadoop itself tests every `FileSystem` implementation
 for consistent semantics against the same contract). Deliberately
 *not* tested against a real HDFS cluster in this repository: Hadoop's own
-`MiniDFSCluster` would need to be added as a dependency, and it pulls in
-the classic, unshaded `hadoop-common`/`hadoop-hdfs` artifacts alongside
-the shaded `hadoop-client-api`/`hadoop-client-runtime` Spark 3.5.7 already
-resolves — real risk of reopening exactly the kind of transitive
-classpath conflict this module's own `build.sbt` has extensively
-documented fighting for Netty/Jackson/Arrow, for a test whose real
+`MiniDFSCluster` would need to be added as a dependency, and it brings
+HDFS's servers and the embedded Jetty this build excludes — real risk of
+reopening exactly the kind of transitive classpath conflict this module's
+own `build.sbt` has extensively documented fighting for
+Netty/Jackson/Arrow, for a test whose real
 assertions are about this sink's own logic (path resolution, one-file-
 per-event, the `hadoop.*` passthrough), not about Hadoop's `FileSystem`
 contract itself. Real S3/GCS backends are further out of reach for this

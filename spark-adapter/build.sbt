@@ -1622,16 +1622,34 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.apply")
 )
 
-// Hadoop's shaded clients, for the test classpath only. Spark 3.5 brings hadoop-client-api/-runtime 3.3.4, whose shaded copies
-// (Avro 1.7.7, commons-compress 1.21, woodstox 5.3.0, Kerby 1.0.1, nimbus-jose-jwt 9.8.1, Jetty 9.4.43, ...) are most of what
-// dev/foss-scan reports for this module. 3.4.3 is the newest Hadoop with Java 8 class files (3.5.0 needs Java 17, and the CI
-// matrix tests Java 11), and beam-adapter already runs on it (docs/CVE_REMEDIATION.md, section 7af). Spark is `provided`, so the
-// shipped jar and a user's own Spark are unchanged.
-//
-// parquet-jackson is the same kind of thing: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
-// `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
-dependencyOverrides ++= Seq(
-  "org.apache.hadoop" % "hadoop-client-api" % "3.4.3",
-  "org.apache.hadoop" % "hadoop-client-runtime" % "3.4.3",
-  "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+// Hadoop's unshaded client in place of the shaded ones Spark 3.5 brings (hadoop-client-api/-runtime 3.3.4), for this module's own
+// compile and test classpath only. The shaded jars carry private copies of some twenty libraries that no version override reaches,
+// and they were most of what dev/foss-scan reported here; with the unshaded client each library is an ordinary dependency, pinned
+// below. 3.4.3 is the newest Hadoop with Java 8 class files (3.5.0's API jar needs Java 17, and CI tests Java 11), and
+// beam-adapter runs on the same set (docs/CVE_REMEDIATION.md, sections 7af and 7ak). `provided`, like Spark: it is not in the
+// shipped jar, and a user's own Spark still brings its own Hadoop. The cost is that these tests run on Hadoop jars that Spark
+// itself does not ship.
+libraryDependencies += "org.apache.hadoop" % "hadoop-client" % "3.4.3" % "provided"
+excludeDependencies ++= Seq(
+  ExclusionRule("org.apache.hadoop", "hadoop-client-api"),
+  ExclusionRule("org.apache.hadoop", "hadoop-client-runtime"),
+  // Only Hadoop's own web UIs (Jetty) and YARN's interactive command line (jline) use these, and nothing here runs either.
+  // Spark's web UI has its own shaded Jetty, and Spark's shell uses a different jline (jline:jline), so neither is affected.
+  ExclusionRule("org.eclipse.jetty"),
+  ExclusionRule("org.eclipse.jetty.websocket"),
+  ExclusionRule("org.jline", "jline")
 )
+// What the unshaded client brings below a fixed version. Kerby is one family and has to move together.
+dependencyOverrides ++= Seq(
+  "org.apache.hadoop.thirdparty" % "hadoop-shaded-guava" % "1.6.0",
+  "commons-beanutils" % "commons-beanutils" % "1.11.0",
+  "org.apache.commons" % "commons-configuration2" % "2.15.1",
+  "com.nimbusds" % "nimbus-jose-jwt" % "10.11",
+  "org.bouncycastle" % "bcprov-jdk18on" % "1.85.2"
+)
+dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1", "kerby-config", "kerby-pkix", "kerby-util")
+  .map("org.apache.kerby" % _ % "2.1.2")
+
+// parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
+// `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
+dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"

@@ -2429,9 +2429,9 @@ what had to change to make it true for modules that are not `spark-adapter`:
 | Module | Components | Findings | Where | Disposition |
 |---|---:|---:|---|---|
 | `contract`, `ir`, `fingerprint`, `verification-core`, `adapter-testkit`, `pythonio-adapter`, `registry-client`, `notification-kafka` | 60-180 | 0 | | clean |
-| `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 93 → 50 by §7ak; every remaining one accepted with its reason |
+| `spark-adapter` | 397 | 93 | 78 provided by Spark, 15 test only | 93 → 23 by §7ak; every remaining one accepted with its reason |
 | `beam-adapter` | 555 | 26 | 2 shipped, 24 test only | 2 accepted (below); the 24 fixed by §7ak |
-| `plugin` | 202 | 78 | provided by Spark | 78 → 35 by §7ak; every remaining one accepted with its reason |
+| `plugin` | 202 | 78 | provided by Spark | 78 → 8 by §7ak; every remaining one accepted with its reason |
 | `runner` | 187 | 78 | in the demo job's own jar | accepted: example demo job, never published |
 | `lineage-crosscheck` | 287 | 95 | test only | accepted: CI-only, never published |
 
@@ -2475,33 +2475,37 @@ them". That was too quick: most sit in two shaded jars Spark 3.5 declares, and b
 Spark 3.5.10, the newest 3.5 release, changes nothing: its parent POM declares the same Hadoop (3.3.4), Parquet (1.13.1),
 Jetty (9.4.58) and Guava (14.0.1) as 3.5.9.
 
-| Override (`dependencyOverrides`, test classpath only) | Brings | Why this version |
+| Change (build and test classpath only) | Effect | Why this version |
 |---|---|---|
-| `hadoop-client-api`, `hadoop-client-runtime` 3.3.4 → 3.4.3 | Avro 1.11.4, commons-compress 1.26.1, woodstox 5.4.0, Jetty 9.4.57, nimbus-jose-jwt 10.x, Kerby 2.0.3 | the newest Hadoop with Java 8 class files (3.5.0's `javac.version` is 17 and CI tests Java 11); `beam-adapter` already runs on it (§7af) |
+| shaded `hadoop-client-api`, `hadoop-client-runtime` 3.3.4 → unshaded `hadoop-client` 3.4.3, `provided` | Hadoop's libraries become ordinary dependencies, so the pins reach them: the ones both builds already had, plus `hadoop-shaded-guava` 1.6.0, `commons-beanutils` 1.11.0, `commons-configuration2` 2.15.1, `nimbus-jose-jwt` 10.11, `bcprov-jdk18on` 1.85.2 and Kerby 2.1.2 | the newest Hadoop with Java 8 class files (3.5.0's `javac.version` is 17 and CI tests Java 11); `beam-adapter` already runs on the same set (§7af) |
+| `org.eclipse.jetty` and `org.jline:jline` excluded | Hadoop's own web UIs and YARN's command line, which nothing here runs | Spark's UI uses its own shaded Jetty, and its shell `jline:jline` |
 | `parquet-jackson` 1.13.1 → 1.18.2 | Jackson 2.13.4 → 2.22.4 | same `shaded.parquet.com.fasterxml.jackson` package, Java 8 class files; Parquet uses it only for its own metadata JSON |
 
-`spark-adapter`: 93 findings → 50, and the one Critical (Avro 1.7.7, CVE-2024-47561) is gone. `plugin`: 78 → 35. Spark stays
-`provided`, so the shipped jar and a user's own Spark are unchanged: this changes what the module's tests run against, not
-what anyone deploys. The full `spark-adapter` suite passes on it (1,267 tests, 0 failures; the 29 cancelled are the opt-in
-performance measurements and the Docker database tests, which CI's `jdbc-databases` job runs), and so does `plugin`'s.
+`spark-adapter`: 93 findings → 23, and the one Critical (Avro 1.7.7, CVE-2024-47561) is gone. `plugin`: 78 → 8. It was done in two
+steps: overriding the shaded clients to 3.4.3 left 50 and 35, because 3.4.3 still shades Jackson 2.12.7, jline 3.9.0 and Kerby
+2.0.3; replacing them cleared the other 27 in each. Spark stays `provided`, so the shipped jar and a user's own Spark are
+unchanged. The cost: these tests now run on Hadoop jars that Spark 3.5 does not ship, so a problem only Spark's shaded client has
+would not show here; `runner` (and with it `./dev/regression`, CI's Docker pack) still runs on Spark's own. The full
+`spark-adapter` suite passes on Java 21 (1,267 tests, 0 failures; the 29 cancelled are the opt-in performance measurements and the
+Docker database tests, which CI's `jdbc-databases` job runs), and so does `plugin`'s (5).
 
 **`beam-adapter`: 26 findings → 2.** `parquet-jackson` 1.15.2 → 1.18.2 (17 findings), Hadoop's `hadoop-shaded-guava` 1.5.0 →
 1.6.0 (Guava 33.7.2), and `org.jline:jline` excluded: only `hadoop-yarn-client` declares it, for YARN's interactive command line
 (6 findings), the way §7af removed Jetty. Its suite passes (418 tests; the 26 cancelled are scenarios its declaration rules out).
 The 2 left are Beam's own vendored Guava, accepted in §7aj.
 
-**What is left in `spark-adapter` (50) and `plugin` (35), and what would clear it.** Each step was tried on a copy, not applied:
+**What is left in `spark-adapter` (23) and `plugin` (8), and what would clear it.** The Iceberg step was tried on a copy, not applied;
+the others are what the scan's list and the published releases say:
 
 | Step | `spark-adapter` | `plugin` | Result, and what it costs |
 |---|---:|---:|---|
-| now | 50 | 35 | |
-| exclude the shaded Hadoop clients; use unshaded `hadoop-client` 3.4.3 with `beam-adapter`'s pins, no Jetty, no jline | 23 | 8 | both full suites pass on Java 21 (1,267 and 5 tests); the tests then run on Hadoop jars Spark 3.5 does not ship |
+| now | 23 | 8 | |
 | replace `iceberg-spark-runtime` with the unshaded Iceberg modules, and Avro 1.11.4 → 1.12.2 | 12 | | the Iceberg, Avro and plan-adapter suites pass (125 tests; the full suite was not run); without Avro 1.12 44 fail; users run the shaded runtime jar this stops testing |
 | drop Hive 2.3.9 from the test classpath (`hive-exec`, `hive-llap-common`, `commons-lang` 2.6) | 9 | | loses the Hive connector tests, unless they move to a module of their own; Spark 4.3 still declares Hive 2.3.10, and the fixes are in Hive 4.0 |
 | an Iceberg release whose bundled Guava is 33.7.2 | 8 | | not released (1.12.0 is the newest) |
 | Spark's own shaded Jetty (4) and Guava (4) | 0 | 0 | not possible on Spark 3.5: needs Spark 4 (Scala 2.13, Java 17), and Spark 4.3.0, the newest, declares Jetty 12.1.8 (fixes: 12.1.9, 12.1.10) and Guava 33.6.0 (fix: 33.7.2), so not zero there yet either |
 
-None of this changes a shipped jar: every one of these is on the test classpath, and a user's own Spark brings its own copies.
+None of this changes a shipped jar: every one of these is on the build and test classpath, and a user's own Spark brings its own copies.
 `runner` is unchanged: it bundles Spark into the demo jar, so a different Hadoop there would sit beside the Spark install's own at
 `spark-submit` time. `lineage-crosscheck` is unchanged: it runs three third-party Spark agents, and its own CI job is the only
 place to prove a Hadoop change there.
