@@ -64,60 +64,60 @@ versions of the <em>same</em> contract (matched by <code dir="auto">id</code>) a
 </div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">val</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C5E478;--1:#3B61B0">report</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">ContractCompatibility</span><span style="--0:#D6DEEB;--1:#403F53">.diff(previousContract, nextContract)</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.requiredLevel </span><span style="--0:#919F9F;--1:#5D6376">// Patch | Minor | Breaking</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.isBreaking     </span><span style="--0:#919F9F;--1:#5D6376">// true iff any Breaking change is present</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.changes        </span><span style="--0:#919F9F;--1:#5D6376">// every detected change, each tagged with a level and a path</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="import com.invaract.contract.ContractCompatibilityval report = ContractCompatibility.diff(previousContract, nextContract)report.requiredLevel // Patch | Minor | Breakingreport.isBreaking     // true iff any Breaking change is presentreport.changes        // every detected change, each tagged with a level and a path"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h2"><h2 id="whats-classified-and-how">What’s classified, and how</h2><a class="sl-anchor-link" href="#whats-classified-and-how"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What’s classified, and how”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Change</th><th>Level</th></tr></thead><tbody><tr><td>Dataset removed</td><td>Breaking</td></tr><tr><td>Dataset added</td><td>Minor</td></tr><tr><td>Dataset <code dir="auto">location</code> changed</td><td>Breaking</td></tr><tr><td>Field removed</td><td>Breaking</td></tr><tr><td>Optional field added</td><td>Minor</td></tr><tr><td>Required field added (no default)</td><td>Breaking</td></tr><tr><td>Field <code dir="auto">type</code> changed</td><td>Breaking</td></tr><tr><td>Field changed optional → required</td><td>Breaking</td></tr><tr><td>Field changed nullable → non-nullable</td><td>Breaking</td></tr><tr><td>Contract <code dir="auto">id</code> changed</td><td>Breaking</td></tr><tr><td>The inputs an output is built from (<code dir="auto">derivedFrom</code>, or every input when unset) changed</td><td>Breaking</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dataset removed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Dataset added</td>
+<td>Minor</td>
+</tr>
+<tr>
+<td>Dataset <code dir="auto">location</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field removed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Optional field added</td>
+<td>Minor</td>
+</tr>
+<tr>
+<td>Required field added (no default)</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field <code dir="auto">type</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field changed optional → required</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field changed nullable → non-nullable</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Contract <code dir="auto">id</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>The inputs an output is built from (<code dir="auto">derivedFrom</code>, or every input when unset) changed</td>
+<td>Breaking</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="verify-a-version-bump-matches-its-scope">Verify a version bump matches its scope</h2><a class="sl-anchor-link" href="#verify-a-version-bump-matches-its-scope"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Verify a version bump matches its scope”</span></a></div>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">val</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C5E478;--1:#3B61B0">problems</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">ContractCompatibility</span><span style="--0:#D6DEEB;--1:#403F53">.verifyVersionBump(previous, next)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// Nil if the bump is consistent with (or more conservative than) the diff;</span></div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5D6376">// otherwise, human-readable messages naming the required bump level.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="val problems = ContractCompatibility.verifyVersionBump(previous, next)// Nil if the bump is consistent with (or more conservative than) the diff;// otherwise, human-readable messages naming the required bump level."><div></div></button></div></figure></div>
 <p>This is the check a CI pipeline would run on a pull request that modifies a contract

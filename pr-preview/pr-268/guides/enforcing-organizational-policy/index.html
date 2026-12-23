@@ -85,61 +85,6 @@ extension — the same convention Invaract’s own demo contracts use for
 ones most policies start from are below. That’s not everything an organization needs,
 though: see <a href="#write-your-own-policy-type">Write your own policy type</a> below for a type
 outside this set, with no Invaract source change or release needed.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 <table><thead><tr><th>Type</th><th>Properties</th><th>Checks</th></tr></thead><tbody><tr><td><code dir="auto">require_catalog</code></td><td><code dir="auto">technology</code> (optional)</td><td>The dataset declares <code dir="auto">catalog.required: true</code>, optionally pinned to a specific <code dir="auto">technology</code> (e.g. <code dir="auto">hive</code>).</td></tr><tr><td><code dir="auto">require_field</code></td><td><code dir="auto">name</code> (required), <code dir="auto">fieldType</code> (optional)</td><td>The dataset’s schema declares a top-level field named <code dir="auto">name</code>, optionally of <code dir="auto">fieldType</code>.</td></tr><tr><td><code dir="auto">field_naming_convention</code></td><td><code dir="auto">pattern</code> (required)</td><td>Every field name — including nested struct fields — fully matches the regular expression <code dir="auto">pattern</code>.</td></tr><tr><td><code dir="auto">require_extension</code></td><td><code dir="auto">key</code> (required), <code dir="auto">value</code> (optional)</td><td>The <strong>contract itself</strong> declares <code dir="auto">key</code> in its top-level <code dir="auto">extensions</code> map, optionally pinned to an exact <code dir="auto">value</code>.</td></tr><tr><td><code dir="auto">require_format</code></td><td><code dir="auto">formats</code> (required)</td><td>The dataset declares <code dir="auto">format</code> as one of <code dir="auto">formats</code> (a string or a list), matched case-insensitively.</td></tr><tr><td><code dir="auto">require_dataset_description</code></td><td><em>(none)</em></td><td>The dataset declares a non-blank <code dir="auto">description</code>.</td></tr><tr><td><code dir="auto">require_absolute_location</code></td><td><code dir="auto">catalogs</code> (optional)</td><td>The dataset’s <code dir="auto">location</code> is a URL or a path from the root, never a relative location that matches anything ending in it. See <a href="#common-organizational-policy-patterns">Pin every location</a> below.</td></tr><tr><td><code dir="auto">require_dataset_type</code></td><td><code dir="auto">types</code> (optional)</td><td>The dataset declares a <code dir="auto">type</code> at all, optionally pinned to one of <code dir="auto">types</code> (a string or a list). See <a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/#make-it-mandatory-with-an-organizational-policy">Declare Input and Output Types</a>.</td></tr><tr><td><code dir="auto">require_extension_if</code></td><td><code dir="auto">ifKey</code>/<code dir="auto">thenKey</code> (required), <code dir="auto">ifValue</code>/<code dir="auto">thenValue</code> (optional)</td><td>A conditional <code dir="auto">require_extension</code> — only once the contract satisfies <code dir="auto">ifKey</code> must it also satisfy <code dir="auto">thenKey</code>. See <a href="#conditional-requirements-require_extension_if">Conditional requirements</a> below.</td></tr></tbody></table>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">policies</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">id</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">catalog-required</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">require_catalog</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">scope</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">outputs</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">id</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">pii-flag-required</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">require_field</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">pii_reviewed</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">fieldType</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">boolean</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">scope</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">outputs</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">id</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">snake-case-fields</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">field_naming_convention</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">pattern</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">^[a-z][a-z0-9_]*$</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">id</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">owner-required</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">require_extension</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">key</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">owner</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">description</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">Every contract must declare an owning team.</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="policies:  - id: catalog-required    type: require_catalog    scope: outputs  - id: pii-flag-required    type: require_field    name: pii_reviewed    fieldType: boolean    scope: outputs  - id: snake-case-fields    type: field_naming_convention    pattern: &#x22;^[a-z][a-z0-9_]*$&#x22;  - id: owner-required    type: require_extension    key: owner    description: &#x22;Every contract must declare an owning team.&#x22;"><div></div></button></div></figure></div>
 <p>A contract satisfies <code dir="auto">owner-required</code> by declaring the extension at its own top level:</p>

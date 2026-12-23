@@ -156,32 +156,32 @@ in an <a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-polic
 <div class="sl-heading-wrapper level-h3"><h3 id="the-three-verdicts">The three verdicts</h3><a class="sl-anchor-link" href="#the-three-verdicts"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The three verdicts”</span></a></div>
 <p>Every check reaches one of three verdicts — deliberately never collapsed to a simple
 pass/fail, so an unproven contradiction is never mistaken for a confirmed one:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Verdict</th><th>Meaning</th><th>Blocks the write?</th></tr></thead><tbody><tr><td><code dir="auto">Contradicts</code></td><td>A <code dir="auto">CONTROL</code>-declared input’s data reaches a produced output column.</td><td><strong>Yes</strong> — <code dir="auto">ROLE_CONSISTENCY_VIOLATION</code>, same abort path as any other violation.</td></tr><tr><td><code dir="auto">Conforms</code></td><td>A <code dir="auto">CONTROL</code>-declared input observed only in a filter/join condition, never in output data; or a <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>-declared input that does contribute to output data.</td><td>No.</td></tr><tr><td><code dir="auto">CannotDetermine</code></td><td>A <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>-declared input observed only in a filter/join condition, never in output data. Genuinely ambiguous — a join-only input can still gate which rows survive without any column of its own reaching the output.</td><td>No.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Verdict</th>
+<th>Meaning</th>
+<th>Blocks the write?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Contradicts</code></td>
+<td>A <code dir="auto">CONTROL</code>-declared input’s data reaches a produced output column.</td>
+<td><strong>Yes</strong> — <code dir="auto">ROLE_CONSISTENCY_VIOLATION</code>, same abort path as any other violation.</td>
+</tr>
+<tr>
+<td><code dir="auto">Conforms</code></td>
+<td>A <code dir="auto">CONTROL</code>-declared input observed only in a filter/join condition, never in output data; or a <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>-declared input that does contribute to output data.</td>
+<td>No.</td>
+</tr>
+<tr>
+<td><code dir="auto">CannotDetermine</code></td>
+<td>A <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>-declared input observed only in a filter/join condition, never in output data. Genuinely ambiguous — a join-only input can still gate which rows survive without any column of its own reaching the output.</td>
+<td>No.</td>
+</tr>
+</tbody>
+</table>
 <p>An input with no declared <code dir="auto">type</code>, or never observed at all in the plan (already a
 <code dir="auto">MISSING_INPUT</code> violation’s own job), produces no role-consistency result at all.</p>
 <p>An input is recognized however the job reads it: under an alias (<code dir="auto">df.as("calendar")</code>), joined

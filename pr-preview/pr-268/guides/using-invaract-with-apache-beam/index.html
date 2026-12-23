@@ -141,48 +141,48 @@ to any <code dir="auto">gs://</code> path (nothing is written there). Files, Kaf
 check-only run was confirmed with a file pattern that matches nothing, an unreachable broker, an
 unreachable database and a topic that does not exist (Beam 2.77).</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="how-locations-are-written-in-a-contract">How locations are written in a contract</h2><a class="sl-anchor-link" href="#how-locations-are-written-in-a-contract"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “How locations are written in a contract”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>In the job</th><th>Declared in the contract</th></tr></thead><tbody><tr><td><code dir="auto">ParquetIO.read(...).from("in/orders/*.parquet")</code> (or <code dir="auto">TextIO</code>, <code dir="auto">AvroIO</code>), <code dir="auto">FileIO.match().filepattern(...)</code></td><td>the folder, <code dir="auto">in/orders</code> (also for <code dir="auto">in/orders/date=*/part-*.parquet</code> or <code dir="auto">in/orders/**</code>)</td></tr><tr><td><code dir="auto">FileIO.write().to("out/report")</code>, <code dir="auto">FileIO.writeDynamic()...to("out/report")</code></td><td>the directory, <code dir="auto">out/report</code></td></tr><tr><td><code dir="auto">TextIO.write().to("out/text")</code>, <code dir="auto">AvroIO.write...to("out/avro/part")</code>, <code dir="auto">CsvIO.writeRows("out/csv/part", ...)</code></td><td>the prefix as passed to <code dir="auto">.to()</code>, <code dir="auto">out/text</code></td></tr><tr><td><code dir="auto">BigQueryIO...from("proj:ds.orders")</code>, <code dir="auto">BigQueryIO.write()...to("proj:ds.report")</code></td><td><code dir="auto">proj/ds/orders</code>, or <code dir="auto">ds/orders</code> for that table in any project</td></tr><tr><td><code dir="auto">KafkaIO...withBootstrapServers("broker:9092").withTopic("orders")</code></td><td><code dir="auto">broker:9092/orders</code>, or <code dir="auto">orders</code> on any cluster</td></tr><tr><td><code dir="auto">JdbcIO</code> with URL <code dir="auto">jdbc:postgresql://db/shop</code>, table <code dir="auto">orders</code></td><td><code dir="auto">jdbc:postgresql://db/shop/orders</code>, or <code dir="auto">orders</code></td></tr><tr><td><code dir="auto">PubsubIO...fromTopic("projects/p/topics/orders")</code></td><td><code dir="auto">projects/p/topics/orders</code></td></tr><tr><td><code dir="auto">PubsubIO...fromSubscription("projects/p/subscriptions/orders-sub")</code></td><td><code dir="auto">projects/p/subscriptions/orders-sub</code> (the pipeline does not say which topic a subscription follows)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>In the job</th>
+<th>Declared in the contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ParquetIO.read(...).from("in/orders/*.parquet")</code> (or <code dir="auto">TextIO</code>, <code dir="auto">AvroIO</code>), <code dir="auto">FileIO.match().filepattern(...)</code></td>
+<td>the folder, <code dir="auto">in/orders</code> (also for <code dir="auto">in/orders/date=*/part-*.parquet</code> or <code dir="auto">in/orders/**</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">FileIO.write().to("out/report")</code>, <code dir="auto">FileIO.writeDynamic()...to("out/report")</code></td>
+<td>the directory, <code dir="auto">out/report</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TextIO.write().to("out/text")</code>, <code dir="auto">AvroIO.write...to("out/avro/part")</code>, <code dir="auto">CsvIO.writeRows("out/csv/part", ...)</code></td>
+<td>the prefix as passed to <code dir="auto">.to()</code>, <code dir="auto">out/text</code></td>
+</tr>
+<tr>
+<td><code dir="auto">BigQueryIO...from("proj:ds.orders")</code>, <code dir="auto">BigQueryIO.write()...to("proj:ds.report")</code></td>
+<td><code dir="auto">proj/ds/orders</code>, or <code dir="auto">ds/orders</code> for that table in any project</td>
+</tr>
+<tr>
+<td><code dir="auto">KafkaIO...withBootstrapServers("broker:9092").withTopic("orders")</code></td>
+<td><code dir="auto">broker:9092/orders</code>, or <code dir="auto">orders</code> on any cluster</td>
+</tr>
+<tr>
+<td><code dir="auto">JdbcIO</code> with URL <code dir="auto">jdbc:postgresql://db/shop</code>, table <code dir="auto">orders</code></td>
+<td><code dir="auto">jdbc:postgresql://db/shop/orders</code>, or <code dir="auto">orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">PubsubIO...fromTopic("projects/p/topics/orders")</code></td>
+<td><code dir="auto">projects/p/topics/orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">PubsubIO...fromSubscription("projects/p/subscriptions/orders-sub")</code></td>
+<td><code dir="auto">projects/p/subscriptions/orders-sub</code> (the pipeline does not say which topic a subscription follows)</td>
+</tr>
+</tbody>
+</table>
 <p>A relative location matches any path that ends with it, so a contract need not know where a
 deployment keeps its data; declare an absolute location to pin one.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="formats-types-and-what-cannot-be-told">Formats, types and what cannot be told</h2><a class="sl-anchor-link" href="#formats-types-and-what-cannot-be-told"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Formats, types and what cannot be told”</span></a></div>

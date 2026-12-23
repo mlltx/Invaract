@@ -82,37 +82,37 @@ observe it after the fact. Preventing a write requires a hook that runs <em>befo
 execution and can throw. Spark provides that through a different extension point
 (<code dir="auto">SparkSessionExtensions.injectCheckRule</code>) entirely. Neither mechanism can do the other’s
 job:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th></th><th><code dir="auto">SparkAdapterListener</code></th><th><code dir="auto">ContractEnforcementRule</code></th></tr></thead><tbody><tr><td>Runs</td><td>After a query executes</td><td>Before a query executes</td></tr><tr><td>Can block a write</td><td>No</td><td>Yes</td></tr><tr><td>Purpose</td><td>Reporting / observability</td><td>Prevention</td></tr><tr><td>Extension point</td><td><code dir="auto">QueryExecutionListener</code></td><td><code dir="auto">SparkSessionExtensions</code> check rule</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code dir="auto">SparkAdapterListener</code></th>
+<th><code dir="auto">ContractEnforcementRule</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Runs</td>
+<td>After a query executes</td>
+<td>Before a query executes</td>
+</tr>
+<tr>
+<td>Can block a write</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Purpose</td>
+<td>Reporting / observability</td>
+<td>Prevention</td>
+</tr>
+<tr>
+<td>Extension point</td>
+<td><code dir="auto">QueryExecutionListener</code></td>
+<td><code dir="auto">SparkSessionExtensions</code> check rule</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">InvaractSparkSessionExtension</code> always installs the check rule, which decides whether a
 write happens at all. With a notification sink configured, it also registers the listener,
 which reports the writes that went ahead. See

@@ -103,209 +103,209 @@ stream wrote:</p>
 <p>Each row is counted once, so a stream with a one-second trigger sends about 60 events an hour, not 3,600. A
 <code dir="auto">foreachBatch</code> stream’s writes are ordinary batch writes, so each write is reported as it completes.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="what-each-facet-holds">What each facet holds</h3><a class="sl-anchor-link" href="#what-each-facet-holds"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What each facet holds”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Facet</th><th>On</th><th>Holds</th></tr></thead><tbody><tr><td><code dir="auto">schema</code></td><td>each dataset</td><td>its columns and types, nested columns included</td></tr><tr><td><code dir="auto">columnLineage</code></td><td>the output</td><td>where each output column comes from, and how. <code dir="auto">DIRECT</code>: identity, transformation, aggregation, and <code dir="auto">masking</code> when a column reaches the output only through a hash, <code dir="auto">mask</code> or a count. Each source is typed as it reaches the column: one copied by a MERGE’s <code dir="auto">UPDATE</code> and computed by its <code dir="auto">INSERT</code> is both <code dir="auto">IDENTITY</code> and <code dir="auto">TRANSFORMATION</code>. <code dir="auto">INDIRECT</code>: what decides an output column’s value (a <code dir="auto">CASE WHEN</code>’s tests, a window’s partitioning and ordering), or the output’s rows (filters, joins, groupings, sorts). Only on engines that trace columns: Spark. See <a href="/Invaract/pr-preview/pr-268/reference/spark-column-lineage/">Spark Column Lineage Coverage</a> for how complete it is</td></tr><tr><td><code dir="auto">storage</code></td><td>each dataset</td><td>its format (<code dir="auto">parquet</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, …)</td></tr><tr><td><code dir="auto">symlinks</code>, <code dir="auto">catalog</code></td><td>each dataset</td><td>the catalog table it is registered as, named as openlineage-spark names it (see below)</td></tr><tr><td><code dir="auto">lifecycleStateChange</code></td><td>the output</td><td><code dir="auto">OVERWRITE</code> or <code dir="auto">CREATE</code>, from the write’s save mode</td></tr><tr><td><code dir="auto">invaract_contract</code></td><td>the output</td><td>the contract, the dataset’s declared name, the verdict, the violations, and the transformation’s fingerprint when one is computed (its <code dir="auto">value</code>, its <code dir="auto">logic</code>, its <code dir="auto">code</code> with the functions identified and not, and the <code dir="auto">configuration</code> its results depend on: see <a href="/Invaract/pr-preview/pr-268/guides/fingerprinting-transformations/">Fingerprint a Transformation</a>)</td></tr><tr><td><code dir="auto">dataQualityAssertions</code></td><td>the output</td><td>the verdict and each violation as an assertion, for backends that show data quality</td></tr><tr><td><code dir="auto">outputStatistics</code>, <code dir="auto">version</code></td><td>the output</td><td>rows, bytes and files written, and the Delta version or Iceberg snapshot, when the engine reports them</td></tr><tr><td><code dir="auto">processing_engine</code>, <code dir="auto">jobType</code>, <code dir="auto">parent</code></td><td>the run, the job</td><td>the engine and its version; the run’s orchestrator run, when set</td></tr><tr><td><code dir="auto">invaract_run</code></td><td>the run</td><td>dry run or enforcement, Invaract’s own run id, the job id and attributes, and the run’s totals on its last event</td></tr><tr><td><code dir="auto">errorMessage</code></td><td>the run</td><td>why a write was refused</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Facet</th>
+<th>On</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">schema</code></td>
+<td>each dataset</td>
+<td>its columns and types, nested columns included</td>
+</tr>
+<tr>
+<td><code dir="auto">columnLineage</code></td>
+<td>the output</td>
+<td>where each output column comes from, and how. <code dir="auto">DIRECT</code>: identity, transformation, aggregation, and <code dir="auto">masking</code> when a column reaches the output only through a hash, <code dir="auto">mask</code> or a count. Each source is typed as it reaches the column: one copied by a MERGE’s <code dir="auto">UPDATE</code> and computed by its <code dir="auto">INSERT</code> is both <code dir="auto">IDENTITY</code> and <code dir="auto">TRANSFORMATION</code>. <code dir="auto">INDIRECT</code>: what decides an output column’s value (a <code dir="auto">CASE WHEN</code>’s tests, a window’s partitioning and ordering), or the output’s rows (filters, joins, groupings, sorts). Only on engines that trace columns: Spark. See <a href="/Invaract/pr-preview/pr-268/reference/spark-column-lineage/">Spark Column Lineage Coverage</a> for how complete it is</td>
+</tr>
+<tr>
+<td><code dir="auto">storage</code></td>
+<td>each dataset</td>
+<td>its format (<code dir="auto">parquet</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, …)</td>
+</tr>
+<tr>
+<td><code dir="auto">symlinks</code>, <code dir="auto">catalog</code></td>
+<td>each dataset</td>
+<td>the catalog table it is registered as, named as openlineage-spark names it (see below)</td>
+</tr>
+<tr>
+<td><code dir="auto">lifecycleStateChange</code></td>
+<td>the output</td>
+<td><code dir="auto">OVERWRITE</code> or <code dir="auto">CREATE</code>, from the write’s save mode</td>
+</tr>
+<tr>
+<td><code dir="auto">invaract_contract</code></td>
+<td>the output</td>
+<td>the contract, the dataset’s declared name, the verdict, the violations, and the transformation’s fingerprint when one is computed (its <code dir="auto">value</code>, its <code dir="auto">logic</code>, its <code dir="auto">code</code> with the functions identified and not, and the <code dir="auto">configuration</code> its results depend on: see <a href="/Invaract/pr-preview/pr-268/guides/fingerprinting-transformations/">Fingerprint a Transformation</a>)</td>
+</tr>
+<tr>
+<td><code dir="auto">dataQualityAssertions</code></td>
+<td>the output</td>
+<td>the verdict and each violation as an assertion, for backends that show data quality</td>
+</tr>
+<tr>
+<td><code dir="auto">outputStatistics</code>, <code dir="auto">version</code></td>
+<td>the output</td>
+<td>rows, bytes and files written, and the Delta version or Iceberg snapshot, when the engine reports them</td>
+</tr>
+<tr>
+<td><code dir="auto">processing_engine</code>, <code dir="auto">jobType</code>, <code dir="auto">parent</code></td>
+<td>the run, the job</td>
+<td>the engine and its version; the run’s orchestrator run, when set</td>
+</tr>
+<tr>
+<td><code dir="auto">invaract_run</code></td>
+<td>the run</td>
+<td>dry run or enforcement, Invaract’s own run id, the job id and attributes, and the run’s totals on its last event</td>
+</tr>
+<tr>
+<td><code dir="auto">errorMessage</code></td>
+<td>the run</td>
+<td>why a write was refused</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">invaract_contract</code> and <code dir="auto">invaract_run</code> are Invaract’s own facets. Their schemas are published at
 <code dir="auto">https://mlltx.github.io/Invaract/schemas/openlineage/1-0-0/</code>.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="how-datasets-are-named">How datasets are named</h3><a class="sl-anchor-link" href="#how-datasets-are-named"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “How datasets are named”</span></a></div>
 <p>Datasets are named by the <a href="https://openlineage.io/docs/spec/naming">OpenLineage naming conventions</a>, so a dataset Invaract
 publishes is the same node as one another integration publishes:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Location</th><th>Namespace</th><th>Name</th></tr></thead><tbody><tr><td><code dir="auto">/data/orders</code> or <code dir="auto">file:/data/orders</code></td><td><code dir="auto">file</code></td><td><code dir="auto">/data/orders</code></td></tr><tr><td><code dir="auto">C:\data\orders</code> or <code dir="auto">file:/C:/data/orders</code> (Windows)</td><td><code dir="auto">file</code></td><td><code dir="auto">C:/data/orders</code></td></tr><tr><td><code dir="auto">s3a://bucket/orders</code></td><td><code dir="auto">s3://bucket</code></td><td><code dir="auto">orders</code></td></tr><tr><td><code dir="auto">gs://bucket/orders</code></td><td><code dir="auto">gs://bucket</code></td><td><code dir="auto">orders</code></td></tr><tr><td><code dir="auto">abfss://lake@acct.dfs.core.windows.net/orders</code> (or <code dir="auto">abfs://</code>)</td><td><code dir="auto">abfss://lake@acct.dfs.core.windows.net</code></td><td><code dir="auto">orders</code></td></tr><tr><td><code dir="auto">hdfs://nn:8020/warehouse/orders</code></td><td><code dir="auto">hdfs://nn:8020</code></td><td><code dir="auto">/warehouse/orders</code></td></tr><tr><td><code dir="auto">jdbc:postgresql://db:5432/sales/public/orders</code></td><td><code dir="auto">postgres://db:5432</code></td><td><code dir="auto">sales.public.orders</code></td></tr><tr><td><code dir="auto">jdbc:sqlserver://db;databaseName=sales</code>, table <code dir="auto">dbo.orders</code></td><td><code dir="auto">sqlserver://db</code></td><td><code dir="auto">sales.dbo.orders</code></td></tr><tr><td><code dir="auto">jdbc:oracle:thin:@db:1521:orcl</code>, table <code dir="auto">SALES.ORDERS</code></td><td><code dir="auto">oracle://db:1521</code></td><td><code dir="auto">orcl.SALES.ORDERS</code></td></tr><tr><td>an opaque JDBC URL: <code dir="auto">jdbc:h2:mem:bank</code>, table <code dir="auto">ACCOUNTS</code></td><td><code dir="auto">h2:mem:bank</code></td><td><code dir="auto">ACCOUNTS</code></td></tr><tr><td>a Kafka topic (Beam’s <code dir="auto">KafkaIO</code>, servers <code dir="auto">broker:9092</code>, topic <code dir="auto">orders</code>)</td><td><code dir="auto">kafka://broker:9092</code></td><td><code dir="auto">orders</code></td></tr><tr><td>a Pub/Sub topic (<code dir="auto">projects/p/topics/orders</code>)</td><td><code dir="auto">pubsub</code></td><td><code dir="auto">topic:p:orders</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Location</th>
+<th>Namespace</th>
+<th>Name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">/data/orders</code> or <code dir="auto">file:/data/orders</code></td>
+<td><code dir="auto">file</code></td>
+<td><code dir="auto">/data/orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">C:\data\orders</code> or <code dir="auto">file:/C:/data/orders</code> (Windows)</td>
+<td><code dir="auto">file</code></td>
+<td><code dir="auto">C:/data/orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">s3a://bucket/orders</code></td>
+<td><code dir="auto">s3://bucket</code></td>
+<td><code dir="auto">orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">gs://bucket/orders</code></td>
+<td><code dir="auto">gs://bucket</code></td>
+<td><code dir="auto">orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">abfss://lake@acct.dfs.core.windows.net/orders</code> (or <code dir="auto">abfs://</code>)</td>
+<td><code dir="auto">abfss://lake@acct.dfs.core.windows.net</code></td>
+<td><code dir="auto">orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">hdfs://nn:8020/warehouse/orders</code></td>
+<td><code dir="auto">hdfs://nn:8020</code></td>
+<td><code dir="auto">/warehouse/orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">jdbc:postgresql://db:5432/sales/public/orders</code></td>
+<td><code dir="auto">postgres://db:5432</code></td>
+<td><code dir="auto">sales.public.orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">jdbc:sqlserver://db;databaseName=sales</code>, table <code dir="auto">dbo.orders</code></td>
+<td><code dir="auto">sqlserver://db</code></td>
+<td><code dir="auto">sales.dbo.orders</code></td>
+</tr>
+<tr>
+<td><code dir="auto">jdbc:oracle:thin:@db:1521:orcl</code>, table <code dir="auto">SALES.ORDERS</code></td>
+<td><code dir="auto">oracle://db:1521</code></td>
+<td><code dir="auto">orcl.SALES.ORDERS</code></td>
+</tr>
+<tr>
+<td>an opaque JDBC URL: <code dir="auto">jdbc:h2:mem:bank</code>, table <code dir="auto">ACCOUNTS</code></td>
+<td><code dir="auto">h2:mem:bank</code></td>
+<td><code dir="auto">ACCOUNTS</code></td>
+</tr>
+<tr>
+<td>a Kafka topic (Beam’s <code dir="auto">KafkaIO</code>, servers <code dir="auto">broker:9092</code>, topic <code dir="auto">orders</code>)</td>
+<td><code dir="auto">kafka://broker:9092</code></td>
+<td><code dir="auto">orders</code></td>
+</tr>
+<tr>
+<td>a Pub/Sub topic (<code dir="auto">projects/p/topics/orders</code>)</td>
+<td><code dir="auto">pubsub</code></td>
+<td><code dir="auto">topic:p:orders</code></td>
+</tr>
+</tbody>
+</table>
 <p>A database URL with no port gets the database’s default (<code dir="auto">jdbc:postgresql://db/sales</code> is <code dir="auto">postgres://db:5432</code>), as
 openlineage-spark names it. A relative path is made absolute against the job’s working directory, and a trailing <code dir="auto">/</code> is dropped (<code dir="auto">s3://bucket/orders/</code>
 is <code dir="auto">s3://bucket</code>, <code dir="auto">orders</code>). User names and passwords in a location are never published.</p>
 <p>A dataset that is a catalog’s table also carries a <code dir="auto">symlinks</code> facet naming that table, the way openlineage-spark names
 it, so lineage from either one meets on the same table:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The table’s catalog</th><th>Namespace</th><th>Name</th></tr></thead><tbody><tr><td>the AWS Glue Data Catalog</td><td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;catalog id></code></td><td><code dir="auto">table/sales/orders</code></td></tr><tr><td>a Hive metastore at <code dir="auto">thrift://meta:9083</code></td><td><code dir="auto">hive://meta:9083</code></td><td><code dir="auto">sales.orders</code></td></tr><tr><td>a catalog whose warehouse is <code dir="auto">s3://bucket/warehouse</code> (Spark’s <code dir="auto">spark.sql.warehouse.dir</code>, an Iceberg catalog’s <code dir="auto">warehouse</code>)</td><td><code dir="auto">s3://bucket/warehouse</code></td><td><code dir="auto">sales.orders</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The table’s catalog</th>
+<th>Namespace</th>
+<th>Name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the AWS Glue Data Catalog</td>
+<td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;catalog id></code></td>
+<td><code dir="auto">table/sales/orders</code></td>
+</tr>
+<tr>
+<td>a Hive metastore at <code dir="auto">thrift://meta:9083</code></td>
+<td><code dir="auto">hive://meta:9083</code></td>
+<td><code dir="auto">sales.orders</code></td>
+</tr>
+<tr>
+<td>a catalog whose warehouse is <code dir="auto">s3://bucket/warehouse</code> (Spark’s <code dir="auto">spark.sql.warehouse.dir</code>, an Iceberg catalog’s <code dir="auto">warehouse</code>)</td>
+<td><code dir="auto">s3://bucket/warehouse</code></td>
+<td><code dir="auto">sales.orders</code></td>
+</tr>
+</tbody>
+</table>
 <p>For Glue, set the catalog id (<code dir="auto">--conf spark.hadoop.hive.metastore.glue.catalogid=&#x3C;account></code>, or
 <code dir="auto">spark.glue.accountId</code>) and the region (<code dir="auto">AWS_DEFAULT_REGION</code> or <code dir="auto">AWS_REGION</code> in the driver’s environment). Invaract
 does not ask AWS for them; without both, the table is named <code dir="auto">hive://spark_catalog</code>.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="when-a-run-ends">When a run ends</h3><a class="sl-anchor-link" href="#when-a-run-ends"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “When a run ends”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Engine</th><th>The run ends</th></tr></thead><tbody><tr><td>Spark</td><td>when the application stops (<code dir="auto">spark.stop()</code>, or the driver exiting)</td></tr><tr><td>Beam Java</td><td>when the pipeline is refused, or once it is checked and handed to its runner (for a runner that blocks, when the pipeline finishes)</td></tr><tr><td>Beam Python</td><td>when the checker has checked the pipeline: refused, or let through to be submitted</td></tr><tr><td>Python</td><td>when the job’s Invaract run finishes</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th>The run ends</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spark</td>
+<td>when the application stops (<code dir="auto">spark.stop()</code>, or the driver exiting)</td>
+</tr>
+<tr>
+<td>Beam Java</td>
+<td>when the pipeline is refused, or once it is checked and handed to its runner (for a runner that blocks, when the pipeline finishes)</td>
+</tr>
+<tr>
+<td>Beam Python</td>
+<td>when the checker has checked the pipeline: refused, or let through to be submitted</td>
+</tr>
+<tr>
+<td>Python</td>
+<td>when the job’s Invaract run finishes</td>
+</tr>
+</tbody>
+</table>
 <p>A process that ends before saying so (it was killed, or never stopped its session) has its open runs ended as it exits,
 within <code dir="auto">shutdownTimeoutMs</code>. A process killed outright (<code dir="auto">kill -9</code>) cannot: the backend shows that run as still running.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="the-configuration-file">The configuration file</h2><a class="sl-anchor-link" href="#the-configuration-file"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The configuration file”</span></a></div>
@@ -313,147 +313,147 @@ within <code dir="auto">shutdownTimeoutMs</code>. A process killed outright (<co
 <code dir="auto">transport</code> other than <code dir="auto">http</code> must be set. A key Invaract does not know is refused, so a typo is caught rather than ignored.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="properties"><code><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># where events go</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">url</span><span style="--0:#D6DEEB;--1:#403F53">=https://marquez.internal:5000</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">endpoint</span><span style="--0:#D6DEEB;--1:#403F53">=api/v1/lineage</span></div></div><div class="ec-line"><div class="code"><span style="--0:#919F9F;--1:#5F636F"># the API key is read from this environment variable (default OPENLINEAGE_API_KEY), sent as a bearer token</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">apiKeyEnv</span><span style="--0:#D6DEEB;--1:#403F53">=MARQUEZ_API_KEY</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">header.X-Team</span><span style="--0:#D6DEEB;--1:#403F53">=orders</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">compression</span><span style="--0:#D6DEEB;--1:#403F53">=gzip</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">timeoutMs</span><span style="--0:#D6DEEB;--1:#403F53">=5000</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">namespace</span><span style="--0:#D6DEEB;--1:#403F53">=orders-platform</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">jobName</span><span style="--0:#D6DEEB;--1:#403F53">=orders_daily</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="# where events gourl=https://marquez.internal:5000endpoint=api/v1/lineage# the API key is read from this environment variable (default OPENLINEAGE_API_KEY), sent as a bearer tokenapiKeyEnv=MARQUEZ_API_KEYheader.X-Team=orderscompression=gziptimeoutMs=5000namespace=orders-platformjobName=orders_daily"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Default</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">transport</code></td><td><code dir="auto">http</code></td><td><code dir="auto">http</code>, <code dir="auto">file</code> (one event per line, appended to <code dir="auto">path</code>), or <code dir="auto">console</code> (the log)</td></tr><tr><td><code dir="auto">url</code></td><td></td><td>the backend’s base URL; <code dir="auto">openLineageUrl</code> overrides it</td></tr><tr><td><code dir="auto">endpoint</code></td><td><code dir="auto">api/v1/lineage</code></td><td>the path events are POSTed to</td></tr><tr><td><code dir="auto">apiKeyEnv</code></td><td><code dir="auto">OPENLINEAGE_API_KEY</code></td><td>the environment variable holding the API key: the variable’s name, never the key</td></tr><tr><td><code dir="auto">header.&#x3C;name></code></td><td></td><td>an extra header on every request</td></tr><tr><td><code dir="auto">allowPlainHttpCredentials</code></td><td><code dir="auto">false</code></td><td><code dir="auto">true</code> lets the API key, or a header named like a credential, go to a plain <code dir="auto">http://</code> URL on another machine, for a connection encrypted another way (a service mesh’s TLS, a tunnel). Without it, that stops the job: credentials only go over <code dir="auto">https://</code>, or to <code dir="auto">localhost</code></td></tr><tr><td><code dir="auto">compression</code></td><td><code dir="auto">none</code></td><td><code dir="auto">gzip</code> compresses each request; worth it for wide jobs</td></tr><tr><td><code dir="auto">timeoutMs</code></td><td><code dir="auto">5000</code></td><td>how long one request may take</td></tr><tr><td><code dir="auto">path</code></td><td></td><td>the file the <code dir="auto">file</code> transport appends to</td></tr><tr><td><code dir="auto">namespace</code></td><td><code dir="auto">default</code></td><td>the namespace the job is published under; <code dir="auto">openLineageNamespace</code> overrides it</td></tr><tr><td><code dir="auto">jobName</code></td><td></td><td>the job’s name; default: <code dir="auto">jobId</code>, else the engine’s name for the application</td></tr><tr><td><code dir="auto">parent.runId</code>, <code dir="auto">parent.job.namespace</code>, <code dir="auto">parent.job.name</code></td><td></td><td>the orchestrator run this run belongs to (all three, or none). Default: the <code dir="auto">OPENLINEAGE_PARENT_ID</code> environment variable, in the <code dir="auto">namespace/name/runId</code> form Airflow’s <code dir="auto">lineage_parent_id</code> macro renders, with <code dir="auto">OPENLINEAGE_ROOT_PARENT_ID</code> as the root run above it. On Spark, the <code dir="auto">spark.openlineage.parentJobNamespace</code>/<code dir="auto">parentJobName</code>/<code dir="auto">parentRunId</code> and <code dir="auto">rootParentJobNamespace</code>/<code dir="auto">rootParentJobName</code>/<code dir="auto">rootParentRunId</code> settings Airflow’s OpenLineage provider injects are read first, so a job Airflow launches is its task’s child with nothing to configure</td></tr><tr><td><code dir="auto">facets.disabled</code></td><td></td><td>comma-separated facets to leave out, by the names in <a href="#what-each-facet-holds">the facet table</a></td></tr><tr><td><code dir="auto">schema.maxFields</code></td><td><code dir="auto">1000</code></td><td>at most this many columns in a <code dir="auto">schema</code> facet</td></tr><tr><td><code dir="auto">columnLineage.maxFields</code></td><td><code dir="auto">1000</code></td><td>at most this many output columns in a <code dir="auto">columnLineage</code> facet</td></tr><tr><td><code dir="auto">columnLineage.nestedFields</code></td><td><code dir="auto">false</code></td><td><code dir="auto">true</code>: a column read out of a struct (<code dir="auto">payload.city</code>) has the struct’s field as its source, named by its path (<code dir="auto">field: "payload.city"</code>, an <code dir="auto">IDENTITY</code> copy). With <code dir="auto">false</code>, the source is the whole struct column (<code dir="auto">payload</code>, a <code dir="auto">TRANSFORMATION</code>), which is what <code dir="auto">openlineage-spark</code> publishes. OpenLineage defines no form for a nested field yet, so check that your lineage backend joins on the path before turning it on</td></tr><tr><td><code dir="auto">columnLineage.datasetLineageEnabled</code></td><td><code dir="auto">true</code></td><td><code dir="auto">false</code>: the columns that decide which rows the output has (a filter’s, a join’s, a grouping’s, a sort’s) are listed as <code dir="auto">INDIRECT</code> sources of every output column, instead of once for the whole output. The same setting, with the same meaning, as <code dir="auto">openlineage-spark</code>’s <code dir="auto">spark.openlineage.columnLineage.datasetLineageEnabled</code>. Set it for a lineage tool that reads only each column’s lineage: DataHub shows these columns only with it</td></tr><tr><td><code dir="auto">emission</code></td><td><code dir="auto">perCheck</code></td><td><code dir="auto">perCheck</code>: an event per write; <code dir="auto">endOfRun</code>: only <code dir="auto">START</code> and the terminal event (which always carries every dataset the run saw)</td></tr><tr><td><code dir="auto">failuresOnly</code></td><td><code dir="auto">false</code></td><td><code dir="auto">true</code>: publish a run only if a write in it was refused</td></tr><tr><td><code dir="auto">queue.capacity</code></td><td><code dir="auto">1000</code></td><td>events waiting to be sent; beyond it the newest are dropped, counted and logged</td></tr><tr><td><code dir="auto">retry.maxAttempts</code></td><td><code dir="auto">3</code></td><td>tries per event when the backend fails or cannot be reached (<code dir="auto">408</code>, <code dir="auto">429</code>, <code dir="auto">5xx</code>); another <code dir="auto">4xx</code> is not retried</td></tr><tr><td><code dir="auto">retry.initialBackoffMs</code>, <code dir="auto">retry.maxBackoffMs</code></td><td><code dir="auto">200</code>, <code dir="auto">5000</code></td><td>the wait between tries, doubling, capped</td></tr><tr><td><code dir="auto">circuit.failures</code>, <code dir="auto">circuit.cooldownMs</code></td><td><code dir="auto">5</code>, <code dir="auto">30000</code></td><td>after this many events in a row fail, events are skipped for the cooldown, then sending resumes</td></tr><tr><td><code dir="auto">deadLetter.path</code></td><td></td><td>a file each event that could not be delivered is appended to, to replay later</td></tr><tr><td><code dir="auto">maxEventBytes</code></td><td><code dir="auto">1048576</code></td><td>an event larger than this sheds its column lineage, then its schemas; one still too large is dropped</td></tr><tr><td><code dir="auto">shutdownTimeoutMs</code></td><td><code dir="auto">5000</code></td><td>how long the end of the job waits to send what is left</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">transport</code></td>
+<td><code dir="auto">http</code></td>
+<td><code dir="auto">http</code>, <code dir="auto">file</code> (one event per line, appended to <code dir="auto">path</code>), or <code dir="auto">console</code> (the log)</td>
+</tr>
+<tr>
+<td><code dir="auto">url</code></td>
+<td></td>
+<td>the backend’s base URL; <code dir="auto">openLineageUrl</code> overrides it</td>
+</tr>
+<tr>
+<td><code dir="auto">endpoint</code></td>
+<td><code dir="auto">api/v1/lineage</code></td>
+<td>the path events are POSTed to</td>
+</tr>
+<tr>
+<td><code dir="auto">apiKeyEnv</code></td>
+<td><code dir="auto">OPENLINEAGE_API_KEY</code></td>
+<td>the environment variable holding the API key: the variable’s name, never the key</td>
+</tr>
+<tr>
+<td><code dir="auto">header.&#x3C;name></code></td>
+<td></td>
+<td>an extra header on every request</td>
+</tr>
+<tr>
+<td><code dir="auto">allowPlainHttpCredentials</code></td>
+<td><code dir="auto">false</code></td>
+<td><code dir="auto">true</code> lets the API key, or a header named like a credential, go to a plain <code dir="auto">http://</code> URL on another machine, for a connection encrypted another way (a service mesh’s TLS, a tunnel). Without it, that stops the job: credentials only go over <code dir="auto">https://</code>, or to <code dir="auto">localhost</code></td>
+</tr>
+<tr>
+<td><code dir="auto">compression</code></td>
+<td><code dir="auto">none</code></td>
+<td><code dir="auto">gzip</code> compresses each request; worth it for wide jobs</td>
+</tr>
+<tr>
+<td><code dir="auto">timeoutMs</code></td>
+<td><code dir="auto">5000</code></td>
+<td>how long one request may take</td>
+</tr>
+<tr>
+<td><code dir="auto">path</code></td>
+<td></td>
+<td>the file the <code dir="auto">file</code> transport appends to</td>
+</tr>
+<tr>
+<td><code dir="auto">namespace</code></td>
+<td><code dir="auto">default</code></td>
+<td>the namespace the job is published under; <code dir="auto">openLineageNamespace</code> overrides it</td>
+</tr>
+<tr>
+<td><code dir="auto">jobName</code></td>
+<td></td>
+<td>the job’s name; default: <code dir="auto">jobId</code>, else the engine’s name for the application</td>
+</tr>
+<tr>
+<td><code dir="auto">parent.runId</code>, <code dir="auto">parent.job.namespace</code>, <code dir="auto">parent.job.name</code></td>
+<td></td>
+<td>the orchestrator run this run belongs to (all three, or none). Default: the <code dir="auto">OPENLINEAGE_PARENT_ID</code> environment variable, in the <code dir="auto">namespace/name/runId</code> form Airflow’s <code dir="auto">lineage_parent_id</code> macro renders, with <code dir="auto">OPENLINEAGE_ROOT_PARENT_ID</code> as the root run above it. On Spark, the <code dir="auto">spark.openlineage.parentJobNamespace</code>/<code dir="auto">parentJobName</code>/<code dir="auto">parentRunId</code> and <code dir="auto">rootParentJobNamespace</code>/<code dir="auto">rootParentJobName</code>/<code dir="auto">rootParentRunId</code> settings Airflow’s OpenLineage provider injects are read first, so a job Airflow launches is its task’s child with nothing to configure</td>
+</tr>
+<tr>
+<td><code dir="auto">facets.disabled</code></td>
+<td></td>
+<td>comma-separated facets to leave out, by the names in <a href="#what-each-facet-holds">the facet table</a></td>
+</tr>
+<tr>
+<td><code dir="auto">schema.maxFields</code></td>
+<td><code dir="auto">1000</code></td>
+<td>at most this many columns in a <code dir="auto">schema</code> facet</td>
+</tr>
+<tr>
+<td><code dir="auto">columnLineage.maxFields</code></td>
+<td><code dir="auto">1000</code></td>
+<td>at most this many output columns in a <code dir="auto">columnLineage</code> facet</td>
+</tr>
+<tr>
+<td><code dir="auto">columnLineage.nestedFields</code></td>
+<td><code dir="auto">false</code></td>
+<td><code dir="auto">true</code>: a column read out of a struct (<code dir="auto">payload.city</code>) has the struct’s field as its source, named by its path (<code dir="auto">field: "payload.city"</code>, an <code dir="auto">IDENTITY</code> copy). With <code dir="auto">false</code>, the source is the whole struct column (<code dir="auto">payload</code>, a <code dir="auto">TRANSFORMATION</code>), which is what <code dir="auto">openlineage-spark</code> publishes. OpenLineage defines no form for a nested field yet, so check that your lineage backend joins on the path before turning it on</td>
+</tr>
+<tr>
+<td><code dir="auto">columnLineage.datasetLineageEnabled</code></td>
+<td><code dir="auto">true</code></td>
+<td><code dir="auto">false</code>: the columns that decide which rows the output has (a filter’s, a join’s, a grouping’s, a sort’s) are listed as <code dir="auto">INDIRECT</code> sources of every output column, instead of once for the whole output. The same setting, with the same meaning, as <code dir="auto">openlineage-spark</code>’s <code dir="auto">spark.openlineage.columnLineage.datasetLineageEnabled</code>. Set it for a lineage tool that reads only each column’s lineage: DataHub shows these columns only with it</td>
+</tr>
+<tr>
+<td><code dir="auto">emission</code></td>
+<td><code dir="auto">perCheck</code></td>
+<td><code dir="auto">perCheck</code>: an event per write; <code dir="auto">endOfRun</code>: only <code dir="auto">START</code> and the terminal event (which always carries every dataset the run saw)</td>
+</tr>
+<tr>
+<td><code dir="auto">failuresOnly</code></td>
+<td><code dir="auto">false</code></td>
+<td><code dir="auto">true</code>: publish a run only if a write in it was refused</td>
+</tr>
+<tr>
+<td><code dir="auto">queue.capacity</code></td>
+<td><code dir="auto">1000</code></td>
+<td>events waiting to be sent; beyond it the newest are dropped, counted and logged</td>
+</tr>
+<tr>
+<td><code dir="auto">retry.maxAttempts</code></td>
+<td><code dir="auto">3</code></td>
+<td>tries per event when the backend fails or cannot be reached (<code dir="auto">408</code>, <code dir="auto">429</code>, <code dir="auto">5xx</code>); another <code dir="auto">4xx</code> is not retried</td>
+</tr>
+<tr>
+<td><code dir="auto">retry.initialBackoffMs</code>, <code dir="auto">retry.maxBackoffMs</code></td>
+<td><code dir="auto">200</code>, <code dir="auto">5000</code></td>
+<td>the wait between tries, doubling, capped</td>
+</tr>
+<tr>
+<td><code dir="auto">circuit.failures</code>, <code dir="auto">circuit.cooldownMs</code></td>
+<td><code dir="auto">5</code>, <code dir="auto">30000</code></td>
+<td>after this many events in a row fail, events are skipped for the cooldown, then sending resumes</td>
+</tr>
+<tr>
+<td><code dir="auto">deadLetter.path</code></td>
+<td></td>
+<td>a file each event that could not be delivered is appended to, to replay later</td>
+</tr>
+<tr>
+<td><code dir="auto">maxEventBytes</code></td>
+<td><code dir="auto">1048576</code></td>
+<td>an event larger than this sheds its column lineage, then its schemas; one still too large is dropped</td>
+</tr>
+<tr>
+<td><code dir="auto">shutdownTimeoutMs</code></td>
+<td><code dir="auto">5000</code></td>
+<td>how long the end of the job waits to send what is left</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-it-costs-a-job">What it costs a job</h2><a class="sl-anchor-link" href="#what-it-costs-a-job"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What it costs a job”</span></a></div>
 <p>Publishing happens on a thread of its own. The job’s thread only hands each event to it, so a slow or unreachable backend
 never slows the job down or fails it. The figures below are from the <code dir="auto">OpenLineagePerformanceSpec</code> and <code dir="auto">SparkOpenLineageSpec</code>

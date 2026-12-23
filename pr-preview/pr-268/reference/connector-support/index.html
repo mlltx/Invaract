@@ -64,92 +64,65 @@ format, and with which columns (see <a href="/Invaract/pr-preview/pr-268/concept
 A write it doesn’t recognize is rejected rather than silently passed — see
 <a href="/Invaract/pr-preview/pr-268/concepts/fail-closed/">Fail-Closed by Default</a>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="spark-connectors">Spark connectors</h2><a class="sl-anchor-link" href="#spark-connectors"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Spark connectors”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Connector</th><th>Reads</th><th>Writes</th><th>Row-level DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</th><th>Tested library versions</th><th>Notes</th></tr></thead><tbody><tr><td><strong>Delta Lake</strong></td><td>✅</td><td>✅</td><td>✅</td><td>3.3.3 only</td><td>Row-level DML translated via a dedicated extractor; schema-evolution and generated-column edge cases investigated and fixed. Earlier releases (including 3.3.0–3.3.2) target an older Spark version this repo has already moved past — 3.3.3 is the only compatible release, not just the newest.</td></tr><tr><td><strong>Iceberg</strong></td><td>✅</td><td>✅</td><td>✅ (copy-on-write fully; merge-on-read <code dir="auto">UPDATE</code> fails closed)</td><td>1.10.2 – 1.12.0</td><td>Catalog-based DSv2 connector. <code dir="auto">CALL</code> procedures (e.g. <code dir="auto">rollback_to_snapshot</code>) are classified individually — some verified against a contract, others safely allowed through, per procedure.</td></tr><tr><td><strong>Parquet</strong></td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>Not a separate library — Spark’s own bundled file format.</td></tr><tr><td><strong>CSV</strong></td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>Same shape as Parquet.</td></tr><tr><td><strong>Hive</strong></td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>Table reads plus multiple write shapes (including <code dir="auto">CREATE TABLE ... AS SELECT</code> and static-partition <code dir="auto">INSERT</code>). Ships with Spark itself, not independently versioned here.</td></tr><tr><td><strong>Avro</strong></td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>Reuses the same generic write recognition as Parquet/CSV — no Avro-specific code needed.</td></tr><tr><td><strong>ClickHouse</strong></td><td>✅</td><td>✅</td><td><code dir="auto">DELETE</code> only</td><td>—</td><td><code dir="auto">UPDATE</code>/<code dir="auto">MERGE</code> are not yet translated for this connector. Verified against a real standalone ClickHouse server.</td></tr><tr><td><strong>Kafka</strong></td><td>✅ batch and streaming: each topic of <code dir="auto">subscribe</code> or <code dir="auto">assign</code>, or a <code dir="auto">subscribePattern</code> pattern</td><td>✅ batch, and a stream (checked once per micro-batch)</td><td>—</td><td>Spark’s own connector, <code dir="auto">spark-sql-kafka-0-10</code> (for 3.5.9, whose connector is not published, 3.5.8’s)</td><td>A topic is located as <code dir="auto">&#x3C;bootstrap servers>/&#x3C;topic></code>, format <code dir="auto">kafka</code> (see <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#kafka-topics">Kafka topics</a>). A write with no <code dir="auto">topic</code> option, whose rows choose their topic, is refused. Tested against a real broker in the test process.</td></tr><tr><td><strong>JDBC</strong> (generic)</td><td>✅</td><td>✅</td><td>—</td><td>—</td><td>A table is located as <code dir="auto">jdbc:&#x3C;connection URL>/&#x3C;table></code>, read or written, by <code dir="auto">dbtable</code>, by a <code dir="auto">query</code> (each table it reads) or through a JDBC catalog, with the URL’s credentials left out (see <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#jdbc-tables">JDBC tables</a>). Tested against an embedded Derby database, and against real PostgreSQL, MySQL, SQL Server and Oracle servers.</td></tr></tbody></table>
+<table><thead><tr><th>Connector</th><th>Reads</th><th>Writes</th><th>Row-level DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</th><th>Tested library versions</th><th>Notes</th></tr></thead><tbody><tr><td><strong>Delta Lake</strong></td><td>✅</td><td>✅</td><td>✅</td><td>3.3.3 only</td><td>Row-level DML translated via a dedicated extractor; schema-evolution and generated-column edge cases investigated and fixed. Earlier releases (including 3.3.0–3.3.2) target an older Spark version this repo has already moved past — 3.3.3 is the only compatible release, not just the newest.</td>
+</tr><tr><td><strong>Iceberg</strong></td><td>✅</td><td>✅</td><td>✅ (copy-on-write fully; merge-on-read <code dir="auto">UPDATE</code> fails closed)</td><td>1.10.2 – 1.12.0</td><td>Catalog-based DSv2 connector. <code dir="auto">CALL</code> procedures (e.g. <code dir="auto">rollback_to_snapshot</code>) are classified individually — some verified against a contract, others safely allowed through, per procedure.</td>
+</tr><tr>
+<td><strong>Parquet</strong></td>
+<td>✅</td>
+<td>✅</td>
+<td>—</td>
+<td>—</td>
+<td>Not a separate library — Spark’s own bundled file format.</td>
+</tr>
+<tr>
+<td><strong>CSV</strong></td>
+<td>✅</td>
+<td>✅</td>
+<td>—</td>
+<td>—</td>
+<td>Same shape as Parquet.</td>
+</tr>
+<tr>
+<td><strong>Hive</strong></td>
+<td>✅</td>
+<td>✅</td>
+<td>—</td>
+<td>—</td>
+<td>Table reads plus multiple write shapes (including <code dir="auto">CREATE TABLE ... AS SELECT</code> and static-partition <code dir="auto">INSERT</code>). Ships with Spark itself, not independently versioned here.</td>
+</tr>
+<tr>
+<td><strong>Avro</strong></td>
+<td>✅</td>
+<td>✅</td>
+<td>—</td>
+<td>—</td>
+<td>Reuses the same generic write recognition as Parquet/CSV — no Avro-specific code needed.</td>
+</tr>
+<tr>
+<td><strong>ClickHouse</strong></td>
+<td>✅</td>
+<td>✅</td>
+<td><code dir="auto">DELETE</code> only</td>
+<td>—</td>
+<td><code dir="auto">UPDATE</code>/<code dir="auto">MERGE</code> are not yet translated for this connector. Verified against a real standalone ClickHouse server.</td>
+</tr>
+<tr>
+<td><strong>Kafka</strong></td>
+<td>✅ batch and streaming: each topic of <code dir="auto">subscribe</code> or <code dir="auto">assign</code>, or a <code dir="auto">subscribePattern</code> pattern</td>
+<td>✅ batch, and a stream (checked once per micro-batch)</td>
+<td>—</td>
+<td>Spark’s own connector, <code dir="auto">spark-sql-kafka-0-10</code> (for 3.5.9, whose connector is not published, 3.5.8’s)</td>
+<td>A topic is located as <code dir="auto">&#x3C;bootstrap servers>/&#x3C;topic></code>, format <code dir="auto">kafka</code> (see <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#kafka-topics">Kafka topics</a>). A write with no <code dir="auto">topic</code> option, whose rows choose their topic, is refused. Tested against a real broker in the test process.</td>
+</tr>
+<tr>
+<td><strong>JDBC</strong> (generic)</td>
+<td>✅</td>
+<td>✅</td>
+<td>—</td>
+<td>—</td>
+<td>A table is located as <code dir="auto">jdbc:&#x3C;connection URL>/&#x3C;table></code>, read or written, by <code dir="auto">dbtable</code>, by a <code dir="auto">query</code> (each table it reads) or through a JDBC catalog, with the URL’s credentials left out (see <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#jdbc-tables">JDBC tables</a>). Tested against an embedded Derby database, and against real PostgreSQL, MySQL, SQL Server and Oracle servers.</td>
+</tr>
+</tbody></table>
 <p>Parquet, CSV, and JDBC don’t support <code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code> via Spark SQL at all —
 Spark itself rejects those statements before any plan reaches Invaract, so there’s
 nothing to verify there.</p>
@@ -161,44 +134,44 @@ repository say which versions were left out, and why.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="recognized-spark-write-commands">Recognized Spark write commands</h2><a class="sl-anchor-link" href="#recognized-spark-write-commands"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Recognized Spark write commands”</span></a></div>
 <p>Any write that reaches one of these real Spark/Catalyst commands is recognized,
 regardless of which connector issued it:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Spark command</th><th>Typical trigger</th></tr></thead><tbody><tr><td><code dir="auto">InsertIntoHadoopFsRelationCommand</code></td><td><code dir="auto">df.write.parquet(...)</code>, <code dir="auto">.csv(...)</code>, <code dir="auto">.avro(...)</code> and similar file-format writes</td></tr><tr><td><code dir="auto">SaveIntoDataSourceCommand</code></td><td><code dir="auto">df.write.format("delta").save(...)</code>, <code dir="auto">df.write.jdbc(...)</code>, and any other <code dir="auto">CreatableRelationProvider</code>-based <code dir="auto">.save(...)</code></td></tr><tr><td><code dir="auto">InsertIntoDataSourceDirCommand</code></td><td><code dir="auto">INSERT [OVERWRITE] DIRECTORY '&#x3C;path>' USING &#x3C;format> SELECT ...</code></td></tr><tr><td><code dir="auto">CreateDataSourceTableAsSelectCommand</code></td><td><code dir="auto">df.write.saveAsTable(...)</code> / <code dir="auto">CREATE TABLE ... AS SELECT</code> against a new table</td></tr><tr><td><code dir="auto">WriteToStream</code></td><td><code dir="auto">df.writeStream...start()</code>: a Structured Streaming query, checked once when it starts</td></tr><tr><td><code dir="auto">WriteToMicroBatchDataSource</code> (Kafka)</td><td><code dir="auto">df.writeStream.format("kafka")...start()</code>: each micro-batch is checked as a write to its topic, which the stream’s own plan does not name</td></tr><tr><td><em>(the function’s own writes)</em></td><td><code dir="auto">df.writeStream.foreachBatch(f).start()</code>: the stream itself is not a write; each write <code dir="auto">f</code> makes to a batch is checked as the batch write it is, its input being the files the micro-batch read</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Spark command</th>
+<th>Typical trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">InsertIntoHadoopFsRelationCommand</code></td>
+<td><code dir="auto">df.write.parquet(...)</code>, <code dir="auto">.csv(...)</code>, <code dir="auto">.avro(...)</code> and similar file-format writes</td>
+</tr>
+<tr>
+<td><code dir="auto">SaveIntoDataSourceCommand</code></td>
+<td><code dir="auto">df.write.format("delta").save(...)</code>, <code dir="auto">df.write.jdbc(...)</code>, and any other <code dir="auto">CreatableRelationProvider</code>-based <code dir="auto">.save(...)</code></td>
+</tr>
+<tr>
+<td><code dir="auto">InsertIntoDataSourceDirCommand</code></td>
+<td><code dir="auto">INSERT [OVERWRITE] DIRECTORY '&#x3C;path>' USING &#x3C;format> SELECT ...</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CreateDataSourceTableAsSelectCommand</code></td>
+<td><code dir="auto">df.write.saveAsTable(...)</code> / <code dir="auto">CREATE TABLE ... AS SELECT</code> against a new table</td>
+</tr>
+<tr>
+<td><code dir="auto">WriteToStream</code></td>
+<td><code dir="auto">df.writeStream...start()</code>: a Structured Streaming query, checked once when it starts</td>
+</tr>
+<tr>
+<td><code dir="auto">WriteToMicroBatchDataSource</code> (Kafka)</td>
+<td><code dir="auto">df.writeStream.format("kafka")...start()</code>: each micro-batch is checked as a write to its topic, which the stream’s own plan does not name</td>
+</tr>
+<tr>
+<td><em>(the function’s own writes)</em></td>
+<td><code dir="auto">df.writeStream.foreachBatch(f).start()</code>: the stream itself is not a write; each write <code dir="auto">f</code> makes to a batch is checked as the batch write it is, its input being the files the micro-batch read</td>
+</tr>
+</tbody>
+</table>
 <p>Most new connectors need <strong>zero new recognition code</strong> — any connector built on
 <code dir="auto">CreatableRelationProvider</code>’s <code dir="auto">.save(...)</code> convention is already covered by
 <code dir="auto">SaveIntoDataSourceCommand</code> above. A connector only needs dedicated support when it
@@ -209,42 +182,42 @@ introduces a genuinely new write-command shape Spark has no existing generic nod
 about the table they name (by its location or its table name), on any connector. See
 <a href="/Invaract/pr-preview/pr-268/concepts/fail-closed/#statements-that-remove-data">Fail-Closed by Default</a> for the full
 rules.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Statement</th><th>On a declared output</th><th>On any other table</th></tr></thead><tbody><tr><td><code dir="auto">DROP TABLE</code>, <code dir="auto">TRUNCATE TABLE</code>, <code dir="auto">ALTER TABLE ... DROP PARTITION</code></td><td>Allowed when the output may be overwritten (no <code dir="auto">saveMode</code>, or <code dir="auto">overwrite</code>)</td><td><code dir="auto">UNVERIFIABLE_WRITE</code></td></tr><tr><td><code dir="auto">ADD COLUMNS</code>, <code dir="auto">RENAME COLUMN</code>, <code dir="auto">DROP COLUMN</code>, <code dir="auto">ALTER COLUMN</code>, <code dir="auto">REPLACE COLUMNS</code>, <code dir="auto">CHANGE COLUMN</code></td><td>The columns it leaves are checked as a write’s</td><td>Passes</td></tr><tr><td><code dir="auto">SET LOCATION</code>, <code dir="auto">ADD PARTITION ... LOCATION</code>, <code dir="auto">RENAME TO</code> (away from a declared name)</td><td><code dir="auto">UNVERIFIABLE_WRITE</code></td><td>Passes</td></tr><tr><td><code dir="auto">RENAME TO</code> a declared output’s name</td><td>The renamed table’s columns are checked as the output’s</td><td>—</td></tr><tr><td><code dir="auto">DROP VIEW</code>, <code dir="auto">CLEAR CACHE</code></td><td>Passes</td><td>Passes</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>On a declared output</th>
+<th>On any other table</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">DROP TABLE</code>, <code dir="auto">TRUNCATE TABLE</code>, <code dir="auto">ALTER TABLE ... DROP PARTITION</code></td>
+<td>Allowed when the output may be overwritten (no <code dir="auto">saveMode</code>, or <code dir="auto">overwrite</code>)</td>
+<td><code dir="auto">UNVERIFIABLE_WRITE</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ADD COLUMNS</code>, <code dir="auto">RENAME COLUMN</code>, <code dir="auto">DROP COLUMN</code>, <code dir="auto">ALTER COLUMN</code>, <code dir="auto">REPLACE COLUMNS</code>, <code dir="auto">CHANGE COLUMN</code></td>
+<td>The columns it leaves are checked as a write’s</td>
+<td>Passes</td>
+</tr>
+<tr>
+<td><code dir="auto">SET LOCATION</code>, <code dir="auto">ADD PARTITION ... LOCATION</code>, <code dir="auto">RENAME TO</code> (away from a declared name)</td>
+<td><code dir="auto">UNVERIFIABLE_WRITE</code></td>
+<td>Passes</td>
+</tr>
+<tr>
+<td><code dir="auto">RENAME TO</code> a declared output’s name</td>
+<td>The renamed table’s columns are checked as the output’s</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code dir="auto">DROP VIEW</code>, <code dir="auto">CLEAR CACHE</code></td>
+<td>Passes</td>
+<td>Passes</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-happens-for-a-write-shape-that-isnt-recognized">What happens for a write shape that isn’t recognized</h2><a class="sl-anchor-link" href="#what-happens-for-a-write-shape-that-isnt-recognized"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What happens for a write shape that isn’t recognized”</span></a></div>
 <p>If your contract is active and a write doesn’t match a recognized shape above, the write
 is <strong>rejected</strong> — <code dir="auto">UNVERIFIABLE_WRITE</code> — rather than silently allowed through. See
@@ -258,132 +231,132 @@ Support for the connector you need may be straightforward to add: check the proj
 <p>A Python job that reads and writes through the <code dir="auto">invaract</code> package names each dataset by its contract name, and the
 package does the reading and writing; see <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-python/#files-tables-and-object-storage">Use Invaract with Python</a>
 for how each is staged and published.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Format</th><th>Reads</th><th>Writes</th><th>Where</th><th>Format checked as</th></tr></thead><tbody><tr><td>Parquet</td><td>✅</td><td>✅</td><td>local and mounted file systems, HDFS, object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">abfss://</code>)</td><td><code dir="auto">parquet</code></td></tr><tr><td>CSV</td><td>✅</td><td>✅</td><td>the same</td><td><code dir="auto">csv</code></td></tr><tr><td>Delta Lake</td><td>✅</td><td>✅</td><td>a folder or an object storage URI (<code dir="auto">invaract[delta]</code>)</td><td><code dir="auto">delta</code></td></tr><tr><td>Iceberg</td><td>✅</td><td>✅</td><td><code dir="auto">&#x3C;catalog>.&#x3C;namespace>.&#x3C;table></code>, any pyiceberg catalog (<code dir="auto">invaract[iceberg]</code>)</td><td><code dir="auto">iceberg</code></td></tr><tr><td>PostgreSQL</td><td>✅</td><td>✅</td><td><code dir="auto">postgresql://host/&#x3C;database>/&#x3C;schema>.&#x3C;table></code> (<code dir="auto">invaract[postgres]</code>)</td><td><code dir="auto">jdbc</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Reads</th>
+<th>Writes</th>
+<th>Where</th>
+<th>Format checked as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Parquet</td>
+<td>✅</td>
+<td>✅</td>
+<td>local and mounted file systems, HDFS, object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">abfss://</code>)</td>
+<td><code dir="auto">parquet</code></td>
+</tr>
+<tr>
+<td>CSV</td>
+<td>✅</td>
+<td>✅</td>
+<td>the same</td>
+<td><code dir="auto">csv</code></td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>✅</td>
+<td>✅</td>
+<td>a folder or an object storage URI (<code dir="auto">invaract[delta]</code>)</td>
+<td><code dir="auto">delta</code></td>
+</tr>
+<tr>
+<td>Iceberg</td>
+<td>✅</td>
+<td>✅</td>
+<td><code dir="auto">&#x3C;catalog>.&#x3C;namespace>.&#x3C;table></code>, any pyiceberg catalog (<code dir="auto">invaract[iceberg]</code>)</td>
+<td><code dir="auto">iceberg</code></td>
+</tr>
+<tr>
+<td>PostgreSQL</td>
+<td>✅</td>
+<td>✅</td>
+<td><code dir="auto">postgresql://host/&#x3C;database>/&#x3C;schema>.&#x3C;table></code> (<code dir="auto">invaract[postgres]</code>)</td>
+<td><code dir="auto">jdbc</code></td>
+</tr>
+</tbody>
+</table>
 <p>Every location kind is tested end to end against a real service or its emulator: S3, Google Cloud Storage, Azure and a
 single-node HDFS cluster. The one combination not tested is a Delta table on Google Cloud Storage, which no emulator can
 serve.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="apache-beam-ios">Apache Beam IOs</h2><a class="sl-anchor-link" href="#apache-beam-ios"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Apache Beam IOs”</span></a></div>
 <p>The Beam adapter checks a pipeline before it runs, so it knows a read or a write by the IO
 transform the pipeline uses.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>IO</th><th>Java pipelines</th><th>Python pipelines</th><th>Format checked as</th></tr></thead><tbody><tr><td>Parquet</td><td>✅ <code dir="auto">ParquetIO</code></td><td>✅ <code dir="auto">ReadFromParquet</code>, <code dir="auto">WriteToParquet</code></td><td><code dir="auto">parquet</code></td></tr><tr><td>Avro</td><td>✅ <code dir="auto">AvroIO</code></td><td>✅ <code dir="auto">ReadFromAvro</code>, <code dir="auto">WriteToAvro</code></td><td><code dir="auto">avro</code></td></tr><tr><td>Text</td><td>✅ <code dir="auto">TextIO</code></td><td>✅ <code dir="auto">ReadFromText</code>, <code dir="auto">WriteToText</code></td><td><code dir="auto">text</code>, <code dir="auto">csv</code> or <code dir="auto">json</code> (a text write can’t tell them apart)</td></tr><tr><td>CSV</td><td>✅ <code dir="auto">CsvIO.writeRows</code>; a read is <code dir="auto">TextIO</code> then <code dir="auto">CsvIO.parseRows</code></td><td><code dir="auto">ReadFromCsv</code> is seen but has no location; <code dir="auto">WriteToCsv</code> is refused</td><td><code dir="auto">csv</code></td></tr><tr><td>TFRecord</td><td>✅ <code dir="auto">TFRecordIO</code></td><td>✅ <code dir="auto">ReadFromTFRecord</code>, <code dir="auto">WriteToTFRecord</code></td><td><code dir="auto">tfrecord</code></td></tr><tr><td>Files</td><td>✅ <code dir="auto">FileIO.match</code>, <code dir="auto">FileIO.write</code>, <code dir="auto">FileIO.writeDynamic</code></td><td>Reads without a location (<code dir="auto">MatchFiles</code>); <code dir="auto">fileio.WriteToFiles</code> is refused</td><td>the sink’s format</td></tr><tr><td>BigQuery</td><td>✅ tables (a query has no location)</td><td>✅ tables (a query has no location)</td><td><code dir="auto">bigquery</code>, with its save mode</td></tr><tr><td>Kafka</td><td>✅ <code dir="auto">KafkaIO</code></td><td>—</td><td><code dir="auto">kafka</code></td></tr><tr><td>JDBC</td><td>✅ <code dir="auto">JdbcIO</code></td><td>—</td><td><code dir="auto">jdbc</code></td></tr><tr><td>Pub/Sub</td><td>✅ topics and subscriptions</td><td>✅ topics and subscriptions</td><td>—</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>IO</th>
+<th>Java pipelines</th>
+<th>Python pipelines</th>
+<th>Format checked as</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Parquet</td>
+<td>✅ <code dir="auto">ParquetIO</code></td>
+<td>✅ <code dir="auto">ReadFromParquet</code>, <code dir="auto">WriteToParquet</code></td>
+<td><code dir="auto">parquet</code></td>
+</tr>
+<tr>
+<td>Avro</td>
+<td>✅ <code dir="auto">AvroIO</code></td>
+<td>✅ <code dir="auto">ReadFromAvro</code>, <code dir="auto">WriteToAvro</code></td>
+<td><code dir="auto">avro</code></td>
+</tr>
+<tr>
+<td>Text</td>
+<td>✅ <code dir="auto">TextIO</code></td>
+<td>✅ <code dir="auto">ReadFromText</code>, <code dir="auto">WriteToText</code></td>
+<td><code dir="auto">text</code>, <code dir="auto">csv</code> or <code dir="auto">json</code> (a text write can’t tell them apart)</td>
+</tr>
+<tr>
+<td>CSV</td>
+<td>✅ <code dir="auto">CsvIO.writeRows</code>; a read is <code dir="auto">TextIO</code> then <code dir="auto">CsvIO.parseRows</code></td>
+<td><code dir="auto">ReadFromCsv</code> is seen but has no location; <code dir="auto">WriteToCsv</code> is refused</td>
+<td><code dir="auto">csv</code></td>
+</tr>
+<tr>
+<td>TFRecord</td>
+<td>✅ <code dir="auto">TFRecordIO</code></td>
+<td>✅ <code dir="auto">ReadFromTFRecord</code>, <code dir="auto">WriteToTFRecord</code></td>
+<td><code dir="auto">tfrecord</code></td>
+</tr>
+<tr>
+<td>Files</td>
+<td>✅ <code dir="auto">FileIO.match</code>, <code dir="auto">FileIO.write</code>, <code dir="auto">FileIO.writeDynamic</code></td>
+<td>Reads without a location (<code dir="auto">MatchFiles</code>); <code dir="auto">fileio.WriteToFiles</code> is refused</td>
+<td>the sink’s format</td>
+</tr>
+<tr>
+<td>BigQuery</td>
+<td>✅ tables (a query has no location)</td>
+<td>✅ tables (a query has no location)</td>
+<td><code dir="auto">bigquery</code>, with its save mode</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>✅ <code dir="auto">KafkaIO</code></td>
+<td>—</td>
+<td><code dir="auto">kafka</code></td>
+</tr>
+<tr>
+<td>JDBC</td>
+<td>✅ <code dir="auto">JdbcIO</code></td>
+<td>—</td>
+<td><code dir="auto">jdbc</code></td>
+</tr>
+<tr>
+<td>Pub/Sub</td>
+<td>✅ topics and subscriptions</td>
+<td>✅ topics and subscriptions</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
 <p>How each IO’s location is written in a contract, and what Invaract can’t tell from it, is in
 the guide for each SDK: <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-apache-beam/#how-locations-are-written-in-a-contract">Java</a>
 and <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-beam-python/#where-locations-come-from">Python</a>. A step that

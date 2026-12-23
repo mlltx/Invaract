@@ -143,52 +143,52 @@ catalog a table is read through), it says so in “What changed” (<code dir="a
 the datasets.</li>
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="common-situations">Common situations</h2><a class="sl-anchor-link" href="#common-situations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Common situations”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>You changed</th><th>The report says</th></tr></thead><tbody><tr><td>A number, an operator or a function call in one column</td><td><code dir="auto">Column x: its values are computed differently</code>, with the expression before and after</td></tr><tr><td>A filter, a join’s type or condition, a <code dir="auto">limit</code></td><td><code dir="auto">Rows: the job keeps different rows</code></td></tr><tr><td>The body of a UDF, and nothing else</td><td><code dir="auto">Column x: a function it calls was edited</code>, and a <code dir="auto">Function</code> entry listing every column that calls it</td></tr><tr><td>Which columns a column is computed from</td><td><code dir="auto">Column x: it reads other columns</code></td></tr><tr><td>A column’s name only</td><td><code dir="auto">Column net_revenue: it was renamed from revenue</code></td></tr><tr><td>A setting such as ANSI mode or the session time zone</td><td><code dir="auto">Configuration: a setting the results depend on changed</code>, with <code dir="auto">was: evalMode=LEGACY</code> and <code dir="auto">now: evalMode=ANSI</code></td></tr><tr><td>The dataset read or written, the write’s format, save mode or catalog table</td><td><code dir="auto">Datasets: what it reads or writes changed (the code may be the same)</code></td></tr><tr><td>Only the order of conditions, or <code dir="auto">b &#x3C; a</code> for <code dir="auto">a > b</code></td><td><code dir="auto">REWRITTEN, SAME MEANING</code></td></tr><tr><td>Nothing (a re-run, another machine, the script at another path)</td><td><code dir="auto">UNCHANGED</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>You changed</th>
+<th>The report says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A number, an operator or a function call in one column</td>
+<td><code dir="auto">Column x: its values are computed differently</code>, with the expression before and after</td>
+</tr>
+<tr>
+<td>A filter, a join’s type or condition, a <code dir="auto">limit</code></td>
+<td><code dir="auto">Rows: the job keeps different rows</code></td>
+</tr>
+<tr>
+<td>The body of a UDF, and nothing else</td>
+<td><code dir="auto">Column x: a function it calls was edited</code>, and a <code dir="auto">Function</code> entry listing every column that calls it</td>
+</tr>
+<tr>
+<td>Which columns a column is computed from</td>
+<td><code dir="auto">Column x: it reads other columns</code></td>
+</tr>
+<tr>
+<td>A column’s name only</td>
+<td><code dir="auto">Column net_revenue: it was renamed from revenue</code></td>
+</tr>
+<tr>
+<td>A setting such as ANSI mode or the session time zone</td>
+<td><code dir="auto">Configuration: a setting the results depend on changed</code>, with <code dir="auto">was: evalMode=LEGACY</code> and <code dir="auto">now: evalMode=ANSI</code></td>
+</tr>
+<tr>
+<td>The dataset read or written, the write’s format, save mode or catalog table</td>
+<td><code dir="auto">Datasets: what it reads or writes changed (the code may be the same)</code></td>
+</tr>
+<tr>
+<td>Only the order of conditions, or <code dir="auto">b &#x3C; a</code> for <code dir="auto">a > b</code></td>
+<td><code dir="auto">REWRITTEN, SAME MEANING</code></td>
+</tr>
+<tr>
+<td>Nothing (a re-run, another machine, the script at another path)</td>
+<td><code dir="auto">UNCHANGED</code></td>
+</tr>
+</tbody>
+</table>
 <p>A pure rewrite looks like this. The only change was writing a filter’s two conditions the
 other way round, and Spark treats the two as the same expression:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">orders_daily: REWRITTEN, SAME MEANING</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">fingerprint version 6 on both sides</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">Every change is a rewrite Spark treats as the same expression (conditions reordered, comparisons flipped).</span></div></div><div class="ec-line"><div class="code">
@@ -203,32 +203,32 @@ conclude the result is different.</p></div></aside>
 <div class="sl-heading-wrapper level-h2"><h2 id="show-or-hide-values">Show or hide values</h2><a class="sl-anchor-link" href="#show-or-hide-values"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Show or hide values”</span></a></div>
 <p>The record only holds the values your setting allows, and the report can only show what the
 record holds:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Setting</th><th>What the report shows</th></tr></thead><tbody><tr><td><code dir="auto">spark.invaract.fingerprintManifest=true</code> (the same as <code dir="auto">numeric</code>)</td><td>numbers, booleans, nulls, dates and times; strings and binary values as <code dir="auto">&#x3C;string></code>, <code dir="auto">&#x3C;binary></code></td></tr><tr><td><code dir="auto">spark.invaract.fingerprintManifest=all</code></td><td>every value, strings included</td></tr><tr><td><code dir="auto">spark.invaract.fingerprintManifest=hidden</code></td><td>no values at all, only their types: <code dir="auto">&#x3C;integer></code>, <code dir="auto">&#x3C;double></code>, <code dir="auto">&#x3C;string></code></td></tr><tr><td><code dir="auto">spark.invaract.fingerprintManifest=false</code> (or not set)</td><td>no record; the report can say which columns changed, not how</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What the report shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark.invaract.fingerprintManifest=true</code> (the same as <code dir="auto">numeric</code>)</td>
+<td>numbers, booleans, nulls, dates and times; strings and binary values as <code dir="auto">&#x3C;string></code>, <code dir="auto">&#x3C;binary></code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.invaract.fingerprintManifest=all</code></td>
+<td>every value, strings included</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.invaract.fingerprintManifest=hidden</code></td>
+<td>no values at all, only their types: <code dir="auto">&#x3C;integer></code>, <code dir="auto">&#x3C;double></code>, <code dir="auto">&#x3C;string></code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.invaract.fingerprintManifest=false</code> (or not set)</td>
+<td>no record; the report can say which columns changed, not how</td>
+</tr>
+</tbody>
+</table>
 <p>A hidden value that changed is still found: the report says so without showing it. Here the
 filter’s status changed from <code dir="auto">'complete'</code> to <code dir="auto">'shipped'</code>, under the default setting:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">- Rows: the job keeps different rows (this affects every column)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">orders.status = &#x3C;string></span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">a value here changed; the manifest does not show it (literal policy: numeric; fingerprintManifest=all shows more, never a value next to a column the contract classifies)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">(in filter > condition)</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="  - Rows: the job keeps different rows (this affects every column)      orders.status = <string>        a value here changed; the manifest does not show it (literal policy: numeric; fingerprintManifest=all shows more, never a value next to a column the contract classifies)      (in filter > condition)"><div></div></button></div></figure></div>
@@ -324,110 +324,110 @@ column’s own fingerprint. Turn the record on when you want the full report.</p
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">- Rows: the job keeps different rows (this affects every column)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">customers.dob &#x3C; &#x3C;date></span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">a value here changed; the manifest does not show it (literal policy: hidden)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">(in filter > condition)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">customers.country = &#x3C;string></span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">        </span></span><span style="--0:#d6deeb;--1:#403f53">a value here changed; the manifest does not show it (literal policy: hidden)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">      </span></span><span style="--0:#d6deeb;--1:#403f53">(in filter > condition)</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="  - Rows: the job keeps different rows (this affects every column)      customers.dob < <date>        a value here changed; the manifest does not show it (literal policy: hidden)      (in filter > condition)      customers.country = <string>        a value here changed; the manifest does not show it (literal policy: hidden)      (in filter > condition)"><div></div></button></div></figure></div>
 <p><code dir="auto">--fail-on</code> names the least serious kind of change that should fail the step; anything more
 serious fails it too. From least to most serious:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">--fail-on</code></th><th>Fails when</th></tr></thead><tbody><tr><td><code dir="auto">any</code></td><td>anything differs, even a pure rewrite (<code dir="auto">REWRITTEN, SAME MEANING</code>)</td></tr><tr><td><code dir="auto">datasets</code></td><td>… or the datasets read or written changed</td></tr><tr><td><code dir="auto">configuration</code></td><td>… or a setting the results depend on changed</td></tr><tr><td><code dir="auto">dependencies</code></td><td>… or a column reads other columns than before</td></tr><tr><td><code dir="auto">function</code></td><td>… or a function the job calls was edited</td></tr><tr><td><code dir="auto">rows</code></td><td>… or the job keeps different rows</td></tr><tr><td><code dir="auto">value</code></td><td>a column’s values are computed differently</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">--fail-on</code></th>
+<th>Fails when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">any</code></td>
+<td>anything differs, even a pure rewrite (<code dir="auto">REWRITTEN, SAME MEANING</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">datasets</code></td>
+<td>… or the datasets read or written changed</td>
+</tr>
+<tr>
+<td><code dir="auto">configuration</code></td>
+<td>… or a setting the results depend on changed</td>
+</tr>
+<tr>
+<td><code dir="auto">dependencies</code></td>
+<td>… or a column reads other columns than before</td>
+</tr>
+<tr>
+<td><code dir="auto">function</code></td>
+<td>… or a function the job calls was edited</td>
+</tr>
+<tr>
+<td><code dir="auto">rows</code></td>
+<td>… or the job keeps different rows</td>
+</tr>
+<tr>
+<td><code dir="auto">value</code></td>
+<td>a column’s values are computed differently</td>
+</tr>
+</tbody>
+</table>
 <p>So <code dir="auto">--fail-on value</code> fails only when a column is computed differently, and <code dir="auto">--fail-on rows</code>
 also when the rows change. Two runs fingerprinted by different Invaract releases fail on
 every level when their changes can’t be told apart from the upgrade’s.</p>
 <p>The exit status tells your pipeline what happened:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Exit status</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">0</code></td><td>The comparison ran, and nothing as serious as <code dir="auto">--fail-on</code> changed (always <code dir="auto">0</code> without <code dir="auto">--fail-on</code>).</td></tr><tr><td><code dir="auto">1</code></td><td>A change at least as serious as <code dir="auto">--fail-on</code> was found. The report is printed as usual.</td></tr><tr><td><code dir="auto">2</code></td><td>The comparison couldn’t run: a file can’t be read, has no fingerprint, or the options are wrong.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Exit status</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">0</code></td>
+<td>The comparison ran, and nothing as serious as <code dir="auto">--fail-on</code> changed (always <code dir="auto">0</code> without <code dir="auto">--fail-on</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">1</code></td>
+<td>A change at least as serious as <code dir="auto">--fail-on</code> was found. The report is printed as usual.</td>
+</tr>
+<tr>
+<td><code dir="auto">2</code></td>
+<td>The comparison couldn’t run: a file can’t be read, has no fingerprint, or the options are wrong.</td>
+</tr>
+</tbody>
+</table>
 <p>Treat <code dir="auto">2</code> as a broken step, not as “changed”: it means there was nothing to compare. Its
 message names the file and says what to do; see
 <a href="/Invaract/pr-preview/pr-268/troubleshooting/common-problems/#devfingerprint-diff-stops-with-exit-status-2">Troubleshooting</a>.</p>
 <p>When the comparison runs but looks like a mistake, such as the two files given in the wrong
 order or runs of two different contracts, it prints a <code dir="auto">Note:</code> on stderr and carries on.</p>
 <p>The other options:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">--select TEXT</code></td><td>When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains <code dir="auto">TEXT</code>, instead of the file’s last event.</td></tr><tr><td><code dir="auto">--json</code></td><td>Print the report as JSON, for a dashboard or a review bot.</td></tr><tr><td><code dir="auto">--title NAME</code></td><td>Name the report yourself (by default it is named after the contract the second run was checked against).</td></tr><tr><td><code dir="auto">--literals POLICY</code></td><td>Show no more values than <code dir="auto">POLICY</code> would: <code dir="auto">hidden</code>, <code dir="auto">numeric</code> or <code dir="auto">all</code>. It never shows more than the runs’ records hold.</td></tr><tr><td><code dir="auto">--verify KEY</code></td><td>Compare only runs whose fingerprints are signed by the private key matching the public key in the file <code dir="auto">KEY</code>; see <a href="/Invaract/pr-preview/pr-268/concepts/fingerprint-security/#sign-your-fingerprints">Sign your fingerprints</a>.</td></tr><tr><td><code dir="auto">--help</code></td><td>Print the options and exit statuses.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">--select TEXT</code></td>
+<td>When a file holds the events of several jobs or writes, compare the last event one of whose fields (its contract, its job, where it wrote) contains <code dir="auto">TEXT</code>, instead of the file’s last event.</td>
+</tr>
+<tr>
+<td><code dir="auto">--json</code></td>
+<td>Print the report as JSON, for a dashboard or a review bot.</td>
+</tr>
+<tr>
+<td><code dir="auto">--title NAME</code></td>
+<td>Name the report yourself (by default it is named after the contract the second run was checked against).</td>
+</tr>
+<tr>
+<td><code dir="auto">--literals POLICY</code></td>
+<td>Show no more values than <code dir="auto">POLICY</code> would: <code dir="auto">hidden</code>, <code dir="auto">numeric</code> or <code dir="auto">all</code>. It never shows more than the runs’ records hold.</td>
+</tr>
+<tr>
+<td><code dir="auto">--verify KEY</code></td>
+<td>Compare only runs whose fingerprints are signed by the private key matching the public key in the file <code dir="auto">KEY</code>; see <a href="/Invaract/pr-preview/pr-268/concepts/fingerprint-security/#sign-your-fingerprints">Sign your fingerprints</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">--help</code></td>
+<td>Print the options and exit statuses.</td>
+</tr>
+</tbody>
+</table>
 <p>Each file can be an events file, one event, or a fingerprint saved on its own. A very wide
 job’s events can need more memory than Java takes by default; give it more with <code dir="auto">JAVA_OPTS</code>,
 such as <code dir="auto">JAVA_OPTS=-Xmx4g ./dev/fingerprint-diff before.jsonl after.jsonl</code>.</p>
@@ -435,76 +435,76 @@ such as <code dir="auto">JAVA_OPTS=-Xmx4g ./dev/fingerprint-diff before.jsonl af
 <p><code dir="auto">--json</code> prints the same report as one JSON object, for a dashboard or a review bot. This is
 the real report for the runs above (some fields left out):</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="json"><code><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"changed"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"severity"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">column values changed</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"versions"</span><span style="--0:#D6DEEB;--1:#403F53">: { </span><span style="--0:#7FDBCA;--1:#096E72">"before"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">6</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"after"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">6</span><span style="--0:#D6DEEB;--1:#403F53"> },</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"levels"</span><span style="--0:#D6DEEB;--1:#403F53">: { </span><span style="--0:#7FDBCA;--1:#096E72">"overall"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"logic"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"equivalent"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"code"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"configuration"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">false</span><span style="--0:#D6DEEB;--1:#403F53"> },</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"columns"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"column"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">revenue</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"change"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">its values are computed differently</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"renamedFrom"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">null</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"edits"</span><span style="--0:#D6DEEB;--1:#403F53">: [{ </span><span style="--0:#7FDBCA;--1:#096E72">"where"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">column revenue</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"before"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">orders.amount * 0.9</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#7FDBCA;--1:#096E72">"after"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">orders.amount * 0.95</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53"> }]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"unchangedColumns"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">created</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">order_id</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"rows"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"where"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">filter > condition</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"before"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">orders.status = &#x3C;string></span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"after"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">orders.status = &#x3C;string> AND orders.amount > CAST(0 AS double)</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"rewritten"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">false</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"functions"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">{</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"function"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">normalize_email (PythonUDF)</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"before"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"after"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#096E72">"usedBy"</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">email_norm</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">    </span></span><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"configuration"</span><span style="--0:#D6DEEB;--1:#403F53">: { </span><span style="--0:#7FDBCA;--1:#096E72">"removed"</span><span style="--0:#D6DEEB;--1:#403F53">: [], </span><span style="--0:#7FDBCA;--1:#096E72">"added"</span><span style="--0:#D6DEEB;--1:#403F53">: [] },</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"datasets"</span><span style="--0:#D6DEEB;--1:#403F53">: [],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"upgrade"</span><span style="--0:#D6DEEB;--1:#403F53">: [],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"unplaced"</span><span style="--0:#D6DEEB;--1:#403F53">: [],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"unidentified"</span><span style="--0:#D6DEEB;--1:#403F53">: [],</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"notes"</span><span style="--0:#D6DEEB;--1:#403F53">: []</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="{  &#x22;changed&#x22;: true,  &#x22;severity&#x22;: &#x22;column values changed&#x22;,  &#x22;versions&#x22;: { &#x22;before&#x22;: 6, &#x22;after&#x22;: 6 },  &#x22;levels&#x22;: { &#x22;overall&#x22;: true, &#x22;logic&#x22;: true, &#x22;equivalent&#x22;: true, &#x22;code&#x22;: true, &#x22;configuration&#x22;: false },  &#x22;columns&#x22;: [    {      &#x22;column&#x22;: &#x22;revenue&#x22;,      &#x22;change&#x22;: &#x22;its values are computed differently&#x22;,      &#x22;renamedFrom&#x22;: null,      &#x22;edits&#x22;: [{ &#x22;where&#x22;: &#x22;column revenue&#x22;, &#x22;before&#x22;: &#x22;orders.amount * 0.9&#x22;, &#x22;after&#x22;: &#x22;orders.amount * 0.95&#x22; }]    }  ],  &#x22;unchangedColumns&#x22;: [&#x22;created&#x22;, &#x22;order_id&#x22;],  &#x22;rows&#x22;: [    {      &#x22;where&#x22;: &#x22;filter > condition&#x22;,      &#x22;before&#x22;: &#x22;orders.status = <string>&#x22;,      &#x22;after&#x22;: &#x22;orders.status = <string> AND orders.amount > CAST(0 AS double)&#x22;    }  ],  &#x22;rewritten&#x22;: false,  &#x22;functions&#x22;: [    {      &#x22;function&#x22;: &#x22;normalize_email (PythonUDF)&#x22;,      &#x22;before&#x22;: &#x22;python:722661fc7cf1f8e09f90e7f0cd965d5a4da83ca63c14a124bb39a90a04c1bb94&#x22;,      &#x22;after&#x22;: &#x22;python:c96499c4d3fa380a31ad15eef7b16a2b7ae84f60a65eafd8ae4ebf9ef77e2014&#x22;,      &#x22;usedBy&#x22;: [&#x22;email_norm&#x22;]    }  ],  &#x22;configuration&#x22;: { &#x22;removed&#x22;: [], &#x22;added&#x22;: [] },  &#x22;datasets&#x22;: [],  &#x22;upgrade&#x22;: [],  &#x22;unplaced&#x22;: [],  &#x22;unidentified&#x22;: [],  &#x22;notes&#x22;: []}"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Field</th><th>What it holds</th></tr></thead><tbody><tr><td><code dir="auto">changed</code></td><td><code dir="auto">false</code> only when the two runs are the same.</td></tr><tr><td><code dir="auto">severity</code></td><td>The most serious kind of change, in words: <code dir="auto">column values changed</code>, <code dir="auto">rows changed</code>, <code dir="auto">function code edited</code>, <code dir="auto">column dependencies changed</code>, <code dir="auto">configuration changed</code>, <code dir="auto">datasets changed</code>, <code dir="auto">rewritten, equivalent</code>, <code dir="auto">unchanged</code>, or <code dir="auto">incomparable</code> (two Invaract releases, and changes the upgrade can’t explain). Act on this one field to sort or alert.</td></tr><tr><td><code dir="auto">versions</code></td><td>The fingerprint version of each run.</td></tr><tr><td><code dir="auto">levels</code></td><td>For each level of the fingerprint, whether it moved.</td></tr><tr><td><code dir="auto">columns</code></td><td>One entry per changed column: its name, the kind of change, the old name if it was renamed, and each edit’s place, before and after.</td></tr><tr><td><code dir="auto">unchangedColumns</code></td><td>The columns compared and found the same.</td></tr><tr><td><code dir="auto">rows</code></td><td>The changes to which rows the job keeps, each with its place, before and after.</td></tr><tr><td><code dir="auto">rewritten</code></td><td><code dir="auto">true</code> when every change is a rewrite with the same meaning.</td></tr><tr><td><code dir="auto">functions</code></td><td>Each function whose code changed: its identity before and after, and the columns that call it.</td></tr><tr><td><code dir="auto">configuration</code></td><td>The settings that went away and the settings that came in.</td></tr><tr><td><code dir="auto">datasets</code></td><td>The changes to what the job reads and writes.</td></tr><tr><td><code dir="auto">upgrade</code></td><td>The changes the Invaract upgrade explains, when the versions differ.</td></tr><tr><td><code dir="auto">unplaced</code></td><td>The levels that moved where the record can’t show the change.</td></tr><tr><td><code dir="auto">unidentified</code></td><td>The functions whose code couldn’t be identified, so an edit inside them can’t be seen.</td></tr><tr><td><code dir="auto">notes</code></td><td>Anything else the reader should know, such as a missing manifest.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">changed</code></td>
+<td><code dir="auto">false</code> only when the two runs are the same.</td>
+</tr>
+<tr>
+<td><code dir="auto">severity</code></td>
+<td>The most serious kind of change, in words: <code dir="auto">column values changed</code>, <code dir="auto">rows changed</code>, <code dir="auto">function code edited</code>, <code dir="auto">column dependencies changed</code>, <code dir="auto">configuration changed</code>, <code dir="auto">datasets changed</code>, <code dir="auto">rewritten, equivalent</code>, <code dir="auto">unchanged</code>, or <code dir="auto">incomparable</code> (two Invaract releases, and changes the upgrade can’t explain). Act on this one field to sort or alert.</td>
+</tr>
+<tr>
+<td><code dir="auto">versions</code></td>
+<td>The fingerprint version of each run.</td>
+</tr>
+<tr>
+<td><code dir="auto">levels</code></td>
+<td>For each level of the fingerprint, whether it moved.</td>
+</tr>
+<tr>
+<td><code dir="auto">columns</code></td>
+<td>One entry per changed column: its name, the kind of change, the old name if it was renamed, and each edit’s place, before and after.</td>
+</tr>
+<tr>
+<td><code dir="auto">unchangedColumns</code></td>
+<td>The columns compared and found the same.</td>
+</tr>
+<tr>
+<td><code dir="auto">rows</code></td>
+<td>The changes to which rows the job keeps, each with its place, before and after.</td>
+</tr>
+<tr>
+<td><code dir="auto">rewritten</code></td>
+<td><code dir="auto">true</code> when every change is a rewrite with the same meaning.</td>
+</tr>
+<tr>
+<td><code dir="auto">functions</code></td>
+<td>Each function whose code changed: its identity before and after, and the columns that call it.</td>
+</tr>
+<tr>
+<td><code dir="auto">configuration</code></td>
+<td>The settings that went away and the settings that came in.</td>
+</tr>
+<tr>
+<td><code dir="auto">datasets</code></td>
+<td>The changes to what the job reads and writes.</td>
+</tr>
+<tr>
+<td><code dir="auto">upgrade</code></td>
+<td>The changes the Invaract upgrade explains, when the versions differ.</td>
+</tr>
+<tr>
+<td><code dir="auto">unplaced</code></td>
+<td>The levels that moved where the record can’t show the change.</td>
+</tr>
+<tr>
+<td><code dir="auto">unidentified</code></td>
+<td>The functions whose code couldn’t be identified, so an edit inside them can’t be seen.</td>
+</tr>
+<tr>
+<td><code dir="auto">notes</code></td>
+<td>Anything else the reader should know, such as a missing manifest.</td>
+</tr>
+</tbody>
+</table>
 <p>A change’s <code dir="auto">before</code> and <code dir="auto">after</code> are the same text the plain report prints, so they are for
 people to read. To decide something in code, use <code dir="auto">severity</code>, <code dir="auto">levels</code> and the names in
 <code dir="auto">columns</code> and <code dir="auto">functions</code>, not those strings.</p>
@@ -537,36 +537,36 @@ the nodes whose names differ.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="where-the-manifest-is">Where the manifest is</h3><a class="sl-anchor-link" href="#where-the-manifest-is"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Where the manifest is”</span></a></div>
 <p>Each validation event holds it under <code dir="auto">fingerprints.manifest</code>, next to the fingerprint’s
 hashes. It has five fields:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Field</th><th>What it holds</th></tr></thead><tbody><tr><td><code dir="auto">version</code></td><td>The fingerprint version that built it (<code dir="auto">6</code>). Compare manifests of the same version only.</td></tr><tr><td><code dir="auto">literals</code></td><td>The literal policy: <code dir="auto">numeric</code>, <code dir="auto">all</code> or <code dir="auto">hidden</code>.</td></tr><tr><td><code dir="auto">sources</code></td><td>The datasets the job reads, by the position it reads them in: <code dir="auto">{"src0": "file:/…/orders.csv"}</code>.</td></tr><tr><td><code dir="auto">roots</code></td><td>Where each part of the fingerprint starts: <code dir="auto">logic</code>, <code dir="auto">overall</code>, <code dir="auto">code</code>, <code dir="auto">configuration</code>, <code dir="auto">equivalent</code>, one <code dir="auto">input/…</code> per read, and four per output column (<code dir="auto">output/&#x3C;column>/expression</code>, <code dir="auto">/lineage</code>, <code dir="auto">/combined</code>, <code dir="auto">/code</code>).</td></tr><tr><td><code dir="auto">nodes</code></td><td>Every node, once, keyed by its id.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">version</code></td>
+<td>The fingerprint version that built it (<code dir="auto">6</code>). Compare manifests of the same version only.</td>
+</tr>
+<tr>
+<td><code dir="auto">literals</code></td>
+<td>The literal policy: <code dir="auto">numeric</code>, <code dir="auto">all</code> or <code dir="auto">hidden</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">sources</code></td>
+<td>The datasets the job reads, by the position it reads them in: <code dir="auto">{"src0": "file:/…/orders.csv"}</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">roots</code></td>
+<td>Where each part of the fingerprint starts: <code dir="auto">logic</code>, <code dir="auto">overall</code>, <code dir="auto">code</code>, <code dir="auto">configuration</code>, <code dir="auto">equivalent</code>, one <code dir="auto">input/…</code> per read, and four per output column (<code dir="auto">output/&#x3C;column>/expression</code>, <code dir="auto">/lineage</code>, <code dir="auto">/combined</code>, <code dir="auto">/code</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">nodes</code></td>
+<td>Every node, once, keyed by its id.</td>
+</tr>
+</tbody>
+</table>
 <p>These are the real roots of the <code dir="auto">orders_daily</code> job’s first run (trimmed):</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="json"><code><div class="ec-line"><div class="code"><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">roots</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">: {</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"overall"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">506556f94866e088</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"logic"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">00a7733357751e0b</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"output/revenue/expression"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">7ebc1d1034a62f2c</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"output/revenue/combined"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">66795ea11f71d965</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"output/revenue/code"</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">66795ea11f71d965</span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#D6DEEB;--1:#403F53">,</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#096E72">"..."</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#C789D6;--1:#7C5686">...</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="&#x22;roots&#x22;: {  &#x22;overall&#x22;: &#x22;506556f94866e088&#x22;,  &#x22;logic&#x22;: &#x22;00a7733357751e0b&#x22;,  &#x22;output/revenue/expression&#x22;: &#x22;7ebc1d1034a62f2c&#x22;,  &#x22;output/revenue/combined&#x22;: &#x22;66795ea11f71d965&#x22;,  &#x22;output/revenue/code&#x22;: &#x22;66795ea11f71d965&#x22;,  &#x22;...&#x22;: &#x22;...&#x22;}"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="node-ids">Node ids</h3><a class="sl-anchor-link" href="#node-ids"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Node ids”</span></a></div>
@@ -580,103 +580,103 @@ however many places point to it.</li>
 the event’s <code dir="auto">fingerprints.overall.value</code> is <code dir="auto">506556f94866e088079135f5…</code>.</li>
 </ul>
 <div class="sl-heading-wrapper level-h3"><h3 id="the-three-shapes-of-node">The three shapes of node</h3><a class="sl-anchor-link" href="#the-three-shapes-of-node"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The three shapes of node”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Shape</th><th>Example</th><th>Meaning</th></tr></thead><tbody><tr><td>A tag with children</td><td><code dir="auto">{"t": "Arithmetic", "c": ["602a…", "3353…", "cc7b…"]}</code></td><td><code dir="auto">t</code> says what the node is; <code dir="auto">c</code> lists its children’s ids, in order.</td></tr><tr><td>A leaf</td><td><code dir="auto">{"v": "amount"}</code></td><td>A name, an operator, a type, a value. <code dir="auto">v</code> is its text.</td></tr><tr><td>A hidden value</td><td><code dir="auto">{"t": "String", "c": []}</code></td><td>A value the literal policy keeps out of the event: its kind, and nothing below it.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Shape</th>
+<th>Example</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A tag with children</td>
+<td><code dir="auto">{"t": "Arithmetic", "c": ["602a…", "3353…", "cc7b…"]}</code></td>
+<td><code dir="auto">t</code> says what the node is; <code dir="auto">c</code> lists its children’s ids, in order.</td>
+</tr>
+<tr>
+<td>A leaf</td>
+<td><code dir="auto">{"v": "amount"}</code></td>
+<td>A name, an operator, a type, a value. <code dir="auto">v</code> is its text.</td>
+</tr>
+<tr>
+<td>A hidden value</td>
+<td><code dir="auto">{"t": "String", "c": []}</code></td>
+<td>A value the literal policy keeps out of the event: its kind, and nothing below it.</td>
+</tr>
+</tbody>
+</table>
 <p>What each child of a tag means depends on the tag. The ones you will meet most:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Tag</th><th>Its children, in order</th></tr></thead><tbody><tr><td><code dir="auto">Arithmetic</code></td><td>the operator, then each operand</td></tr><tr><td><code dir="auto">Comparison</code></td><td>the operator, the left side, the right side</td></tr><tr><td><code dir="auto">BooleanExpr</code></td><td>the operator (<code dir="auto">AND</code>, <code dir="auto">OR</code>, <code dir="auto">NOT</code>), then each operand</td></tr><tr><td><code dir="auto">ColumnReference</code></td><td>the column (a <code dir="auto">ColumnRef</code>)</td></tr><tr><td><code dir="auto">ColumnRef</code></td><td>its name, then its dataset (an <code dir="auto">Option</code>: the position in <code dir="auto">sources</code>, or empty)</td></tr><tr><td><code dir="auto">Literal</code></td><td>the value, then its type</td></tr><tr><td><code dir="auto">Function</code></td><td>its name, then each argument</td></tr><tr><td><code dir="auto">UDF</code></td><td>its name, its arguments, its <code dir="auto">Code</code> (the identity of the function’s code)</td></tr><tr><td><code dir="auto">Cast</code></td><td>the value, then the type it is cast to</td></tr><tr><td><code dir="auto">Filter</code></td><td>its input, then its condition</td></tr><tr><td><code dir="auto">Join</code></td><td>the left input, the right input, the join type, the condition</td></tr><tr><td><code dir="auto">Project</code></td><td>its input, then each column (a <code dir="auto">NamedExpr</code>: a name and a value)</td></tr><tr><td><code dir="auto">Aggregate</code></td><td>its input, the grouping keys, then each column</td></tr><tr><td><code dir="auto">Write</code></td><td>the dataset, its input, the format, the save mode, the catalog</td></tr><tr><td><code dir="auto">Combined</code></td><td>a column’s expression, then its lineage</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Tag</th>
+<th>Its children, in order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Arithmetic</code></td>
+<td>the operator, then each operand</td>
+</tr>
+<tr>
+<td><code dir="auto">Comparison</code></td>
+<td>the operator, the left side, the right side</td>
+</tr>
+<tr>
+<td><code dir="auto">BooleanExpr</code></td>
+<td>the operator (<code dir="auto">AND</code>, <code dir="auto">OR</code>, <code dir="auto">NOT</code>), then each operand</td>
+</tr>
+<tr>
+<td><code dir="auto">ColumnReference</code></td>
+<td>the column (a <code dir="auto">ColumnRef</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">ColumnRef</code></td>
+<td>its name, then its dataset (an <code dir="auto">Option</code>: the position in <code dir="auto">sources</code>, or empty)</td>
+</tr>
+<tr>
+<td><code dir="auto">Literal</code></td>
+<td>the value, then its type</td>
+</tr>
+<tr>
+<td><code dir="auto">Function</code></td>
+<td>its name, then each argument</td>
+</tr>
+<tr>
+<td><code dir="auto">UDF</code></td>
+<td>its name, its arguments, its <code dir="auto">Code</code> (the identity of the function’s code)</td>
+</tr>
+<tr>
+<td><code dir="auto">Cast</code></td>
+<td>the value, then the type it is cast to</td>
+</tr>
+<tr>
+<td><code dir="auto">Filter</code></td>
+<td>its input, then its condition</td>
+</tr>
+<tr>
+<td><code dir="auto">Join</code></td>
+<td>the left input, the right input, the join type, the condition</td>
+</tr>
+<tr>
+<td><code dir="auto">Project</code></td>
+<td>its input, then each column (a <code dir="auto">NamedExpr</code>: a name and a value)</td>
+</tr>
+<tr>
+<td><code dir="auto">Aggregate</code></td>
+<td>its input, the grouping keys, then each column</td>
+</tr>
+<tr>
+<td><code dir="auto">Write</code></td>
+<td>the dataset, its input, the format, the save mode, the catalog</td>
+</tr>
+<tr>
+<td><code dir="auto">Combined</code></td>
+<td>a column’s expression, then its lineage</td>
+</tr>
+</tbody>
+</table>
 <p>The complete list ships with Invaract as <code dir="auto">TagSchema</code> in the <code dir="auto">fingerprint</code> module, which is
 also how the report names places (<code dir="auto">filter > condition</code>).</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="worked-example-read-a-column">Worked example: read a column</h3><a class="sl-anchor-link" href="#worked-example-read-a-column"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Worked example: read a column”</span></a></div>

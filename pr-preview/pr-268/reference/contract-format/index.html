@@ -70,181 +70,181 @@ published as a JSON Schema, for editor validation:
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">rules</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">compatibility</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">mode</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">backward</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">extensions</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">owner</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">data-platform-team</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="id: customer_ordersversion: &#x22;1.0.0&#x22;status: activeinputs:  - name: orders    location: raw/orders    format: table    schema:      fields:        - name: order_id          type: string          required: true          nullable: falseoutputs:  - name: customer_orders    location: gold/customer_orders    format: table    saveMode: overwrite    schema:      fields:        - name: customer_id          type: string          required: true          nullable: falserules:  - type: compatibility    mode: backwardextensions:  owner: data-platform-team"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h2"><h2 id="top-level-fields">Top-level fields</h2><a class="sl-anchor-link" href="#top-level-fields"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Top-level fields”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">id</code></td><td>yes</td><td>Stable contract identifier.</td></tr><tr><td><code dir="auto">version</code></td><td>yes</td><td><code dir="auto">MAJOR.MINOR[.PATCH]</code>, e.g. <code dir="auto">"1.0.0"</code> or <code dir="auto">"1.0"</code>.</td></tr><tr><td><code dir="auto">status</code></td><td>no</td><td>Defaults to <code dir="auto">active</code>. Free-form (e.g. <code dir="auto">active</code>, <code dir="auto">deprecated</code>, <code dir="auto">draft</code>).</td></tr><tr><td><code dir="auto">inputs</code></td><td>no</td><td>List of datasets the transformation reads.</td></tr><tr><td><code dir="auto">outputs</code></td><td>yes</td><td>List of datasets the transformation produces. At least one required.</td></tr><tr><td><code dir="auto">rules</code></td><td>no</td><td>List of <code dir="auto">{type, ...properties}</code>. Most types are recorded, not yet interpreted — three are interpreted and enforced today, see <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">Enforce Row-Level DML Rules</a>.</td></tr><tr><td><code dir="auto">customRuleTypes</code></td><td>no</td><td>Map of <code dir="auto">type:</code> name → fully-qualified <code dir="auto">CustomRuleVerifier</code> class name, for a rule type outside the three built-in ones. See <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/#write-your-own-rule-type">Write your own rule type</a>.</td></tr><tr><td><code dir="auto">extensions</code></td><td>no</td><td>Free-form map, merged with any unrecognized top-level keys.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">id</code></td>
+<td>yes</td>
+<td>Stable contract identifier.</td>
+</tr>
+<tr>
+<td><code dir="auto">version</code></td>
+<td>yes</td>
+<td><code dir="auto">MAJOR.MINOR[.PATCH]</code>, e.g. <code dir="auto">"1.0.0"</code> or <code dir="auto">"1.0"</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">status</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">active</code>. Free-form (e.g. <code dir="auto">active</code>, <code dir="auto">deprecated</code>, <code dir="auto">draft</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">inputs</code></td>
+<td>no</td>
+<td>List of datasets the transformation reads.</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs</code></td>
+<td>yes</td>
+<td>List of datasets the transformation produces. At least one required.</td>
+</tr>
+<tr>
+<td><code dir="auto">rules</code></td>
+<td>no</td>
+<td>List of <code dir="auto">{type, ...properties}</code>. Most types are recorded, not yet interpreted — three are interpreted and enforced today, see <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">Enforce Row-Level DML Rules</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">customRuleTypes</code></td>
+<td>no</td>
+<td>Map of <code dir="auto">type:</code> name → fully-qualified <code dir="auto">CustomRuleVerifier</code> class name, for a rule type outside the three built-in ones. See <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/#write-your-own-rule-type">Write your own rule type</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">extensions</code></td>
+<td>no</td>
+<td>Free-form map, merged with any unrecognized top-level keys.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="dataset-fields-inputs--outputs">Dataset fields (<code dir="auto">inputs[]</code> / <code dir="auto">outputs[]</code>)</h2><a class="sl-anchor-link" href="#dataset-fields-inputs--outputs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Dataset fields (inputs[] / outputs[])”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">name</code></td><td>yes</td><td>Logical name, referenced in lookups and violation messages.</td></tr><tr><td><code dir="auto">location</code></td><td>yes</td><td>Physical location (table name, path, topic) — see <a href="#location-matching">location matching</a> below.</td></tr><tr><td><code dir="auto">format</code></td><td>no</td><td>Storage/serialization format, compared case-insensitively: an output’s against the format the write uses (<code dir="auto">OUTPUT_FORMAT_MISMATCH</code>), an input’s against the format the job reads it in (<code dir="auto">INPUT_FORMAT_MISMATCH</code>), each when the engine reports it (<a href="/Invaract/pr-preview/pr-268/reference/what-each-engine-checks/">What Each Engine Checks</a>). The canonical names are <code dir="auto">parquet</code>, <code dir="auto">orc</code>, <code dir="auto">avro</code>, <code dir="auto">csv</code>, <code dir="auto">json</code>, <code dir="auto">text</code>, <code dir="auto">excel</code>, <code dir="auto">feather</code>, <code dir="auto">table</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, <code dir="auto">hudi</code>, <code dir="auto">hive</code>, <code dir="auto">jdbc</code>, <code dir="auto">bigquery</code> and <code dir="auto">kafka</code>. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td></tr><tr><td><code dir="auto">saveMode</code></td><td>no</td><td>Expected write behavior toward existing data (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>, compared case-insensitively). Outputs only; checked against the plan’s actual write mode when both are known. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td></tr><tr><td><code dir="auto">catalog</code></td><td>no</td><td>Expected data-catalog registration — see <a href="#catalog-registration">Catalog registration</a> below. Meaningful for both inputs and outputs.</td></tr><tr><td><code dir="auto">description</code></td><td>no</td><td>Free-form human-readable explanation of what this dataset is/contains. Purely documentary — never checked against a real write. An <a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/">organizational policy</a> can require every dataset to declare one.</td></tr><tr><td><code dir="auto">type</code></td><td>no</td><td>Declared semantic role — <code dir="auto">DATA_ASSET</code>, <code dir="auto">SOURCE</code>, or <code dir="auto">CONTROL</code>, matched case-insensitively. A closed set: any other value is rejected when the contract is parsed. See <a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/">Declare Input and Output Types</a>.</td></tr><tr><td><code dir="auto">partitionOverwriteMode</code></td><td>no</td><td>Outputs only, with partition keys: what an <code dir="auto">overwrite</code> replaces, <code dir="auto">static</code> (every partition; the default) or <code dir="auto">dynamic</code> (only the partitions the write puts data in). See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td></tr><tr><td><code dir="auto">csv</code></td><td>no</td><td>How a CSV dataset’s text is laid out: <code dir="auto">delimiter</code> (or <code dir="auto">sep</code>), <code dir="auto">header</code>, <code dir="auto">encoding</code>, <code dir="auto">quote</code>, <code dir="auto">escape</code>, <code dir="auto">nullValue</code>, <code dir="auto">dateFormat</code>, <code dir="auto">timestampFormat</code>, under Spark’s own names. Each one declared is what every read and write of the dataset must use; an option not listed is a parse error. See <a href="/Invaract/pr-preview/pr-268/guides/csv-options/">Read and Write CSV as Declared</a>.</td></tr><tr><td><code dir="auto">derivedFrom</code></td><td>no</td><td>Outputs only: the <code dir="auto">name</code>s of the contract’s <code dir="auto">inputs</code> this output is built from. Absent means “all of them” (the default, and the only behavior before this key existed); a list scopes every input check for a write to <em>this</em> output to just those inputs. <code dir="auto">[]</code> means derived from no declared input. A name that isn’t a declared input is a validation error. See <a href="/Invaract/pr-preview/pr-268/guides/mapping-outputs-to-inputs/">Map Outputs to Their Inputs</a>.</td></tr><tr><td><code dir="auto">schema.fields</code></td><td>no</td><td>List of fields. Leave <code dir="auto">schema</code> out (or list no fields) for a dataset whose content no contract governs, such as a dead-letter folder of text lines: its columns are not checked, and validation warns so a schema left out by mistake is never silent.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>yes</td>
+<td>Logical name, referenced in lookups and violation messages.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code></td>
+<td>yes</td>
+<td>Physical location (table name, path, topic) — see <a href="#location-matching">location matching</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">format</code></td>
+<td>no</td>
+<td>Storage/serialization format, compared case-insensitively: an output’s against the format the write uses (<code dir="auto">OUTPUT_FORMAT_MISMATCH</code>), an input’s against the format the job reads it in (<code dir="auto">INPUT_FORMAT_MISMATCH</code>), each when the engine reports it (<a href="/Invaract/pr-preview/pr-268/reference/what-each-engine-checks/">What Each Engine Checks</a>). The canonical names are <code dir="auto">parquet</code>, <code dir="auto">orc</code>, <code dir="auto">avro</code>, <code dir="auto">csv</code>, <code dir="auto">json</code>, <code dir="auto">text</code>, <code dir="auto">excel</code>, <code dir="auto">feather</code>, <code dir="auto">table</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, <code dir="auto">hudi</code>, <code dir="auto">hive</code>, <code dir="auto">jdbc</code>, <code dir="auto">bigquery</code> and <code dir="auto">kafka</code>. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td>
+</tr>
+<tr>
+<td><code dir="auto">saveMode</code></td>
+<td>no</td>
+<td>Expected write behavior toward existing data (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>, compared case-insensitively). Outputs only; checked against the plan’s actual write mode when both are known. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td>
+</tr>
+<tr>
+<td><code dir="auto">catalog</code></td>
+<td>no</td>
+<td>Expected data-catalog registration — see <a href="#catalog-registration">Catalog registration</a> below. Meaningful for both inputs and outputs.</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code></td>
+<td>no</td>
+<td>Free-form human-readable explanation of what this dataset is/contains. Purely documentary — never checked against a real write. An <a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/">organizational policy</a> can require every dataset to declare one.</td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td>no</td>
+<td>Declared semantic role — <code dir="auto">DATA_ASSET</code>, <code dir="auto">SOURCE</code>, or <code dir="auto">CONTROL</code>, matched case-insensitively. A closed set: any other value is rejected when the contract is parsed. See <a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/">Declare Input and Output Types</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitionOverwriteMode</code></td>
+<td>no</td>
+<td>Outputs only, with partition keys: what an <code dir="auto">overwrite</code> replaces, <code dir="auto">static</code> (every partition; the default) or <code dir="auto">dynamic</code> (only the partitions the write puts data in). See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code></td>
+<td>no</td>
+<td>How a CSV dataset’s text is laid out: <code dir="auto">delimiter</code> (or <code dir="auto">sep</code>), <code dir="auto">header</code>, <code dir="auto">encoding</code>, <code dir="auto">quote</code>, <code dir="auto">escape</code>, <code dir="auto">nullValue</code>, <code dir="auto">dateFormat</code>, <code dir="auto">timestampFormat</code>, under Spark’s own names. Each one declared is what every read and write of the dataset must use; an option not listed is a parse error. See <a href="/Invaract/pr-preview/pr-268/guides/csv-options/">Read and Write CSV as Declared</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">derivedFrom</code></td>
+<td>no</td>
+<td>Outputs only: the <code dir="auto">name</code>s of the contract’s <code dir="auto">inputs</code> this output is built from. Absent means “all of them” (the default, and the only behavior before this key existed); a list scopes every input check for a write to <em>this</em> output to just those inputs. <code dir="auto">[]</code> means derived from no declared input. A name that isn’t a declared input is a validation error. See <a href="/Invaract/pr-preview/pr-268/guides/mapping-outputs-to-inputs/">Map Outputs to Their Inputs</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">schema.fields</code></td>
+<td>no</td>
+<td>List of fields. Leave <code dir="auto">schema</code> out (or list no fields) for a dataset whose content no contract governs, such as a dead-letter folder of text lines: its columns are not checked, and validation warns so a schema left out by mistake is never silent.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="field-fields">Field fields</h2><a class="sl-anchor-link" href="#field-fields"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Field fields”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">name</code></td><td>yes</td><td>Field name.</td></tr><tr><td><code dir="auto">type</code></td><td>yes</td><td>Logical type — see <a href="#known-types">known types</a> below. An unrecognized type produces a validation warning, not a parse failure.</td></tr><tr><td><code dir="auto">required</code></td><td>no</td><td>Defaults to <code dir="auto">false</code>. Whether the field must be present.</td></tr><tr><td><code dir="auto">nullable</code></td><td>no</td><td>Defaults to <code dir="auto">!required</code>. Whether the value may be null when present.</td></tr><tr><td><code dir="auto">properties</code></td><td>no</td><td>Nested field list, for <code dir="auto">struct</code>/record types. Each nested field is checked against the actual struct with the same rules as a top-level field, and reported by its dotted path (<code dir="auto">address.zip</code>).</td></tr><tr><td><code dir="auto">sensitivityTags</code></td><td>no</td><td>List of governance labels (e.g. <code dir="auto">[pii, financial]</code>) — see <a href="#sensitivity-tags">Sensitivity tags</a> below. Defaults to none.</td></tr><tr><td><code dir="auto">partitioned</code></td><td>no</td><td><code dir="auto">true</code> makes the field a partition key: the dataset is laid out in one folder (or table partition) per value of it. The Open Data Contract Standard’s own key; only a top-level scalar field can be one. See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td></tr><tr><td><code dir="auto">partitionKeyPosition</code></td><td>no</td><td>Where a partition key comes among the keys, <code dir="auto">1</code> first (ODCS’s key; <code dir="auto">-1</code> means not a key). Keys without one follow, in declaration order.</td></tr><tr><td><code dir="auto">constraints</code></td><td>no</td><td>List of <code dir="auto">{type, ...}</code> static data-quality constraints (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>/<code dir="auto">length</code>) — see <a href="#static-data-quality-constraints">Static data-quality constraints</a> below. Defaults to none.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>yes</td>
+<td>Field name.</td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td>yes</td>
+<td>Logical type — see <a href="#known-types">known types</a> below. An unrecognized type produces a validation warning, not a parse failure.</td>
+</tr>
+<tr>
+<td><code dir="auto">required</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">false</code>. Whether the field must be present.</td>
+</tr>
+<tr>
+<td><code dir="auto">nullable</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">!required</code>. Whether the value may be null when present.</td>
+</tr>
+<tr>
+<td><code dir="auto">properties</code></td>
+<td>no</td>
+<td>Nested field list, for <code dir="auto">struct</code>/record types. Each nested field is checked against the actual struct with the same rules as a top-level field, and reported by its dotted path (<code dir="auto">address.zip</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">sensitivityTags</code></td>
+<td>no</td>
+<td>List of governance labels (e.g. <code dir="auto">[pii, financial]</code>) — see <a href="#sensitivity-tags">Sensitivity tags</a> below. Defaults to none.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitioned</code></td>
+<td>no</td>
+<td><code dir="auto">true</code> makes the field a partition key: the dataset is laid out in one folder (or table partition) per value of it. The Open Data Contract Standard’s own key; only a top-level scalar field can be one. See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitionKeyPosition</code></td>
+<td>no</td>
+<td>Where a partition key comes among the keys, <code dir="auto">1</code> first (ODCS’s key; <code dir="auto">-1</code> means not a key). Keys without one follow, in declaration order.</td>
+</tr>
+<tr>
+<td><code dir="auto">constraints</code></td>
+<td>no</td>
+<td>List of <code dir="auto">{type, ...}</code> static data-quality constraints (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>/<code dir="auto">length</code>) — see <a href="#static-data-quality-constraints">Static data-quality constraints</a> below. Defaults to none.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="known-types">Known types</h3><a class="sl-anchor-link" href="#known-types"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Known types”</span></a></div>
 <p><code dir="auto">string</code>, <code dir="auto">integer</code>, <code dir="auto">long</code>, <code dir="auto">short</code>, <code dir="auto">byte</code>, <code dir="auto">double</code>, <code dir="auto">float</code>, <code dir="auto">decimal</code>, <code dir="auto">boolean</code>,
 <code dir="auto">date</code>, <code dir="auto">timestamp</code>, <code dir="auto">timestamp_ntz</code>, <code dir="auto">binary</code>, <code dir="auto">time</code>, <code dir="auto">json</code>, <code dir="auto">geography</code>, <code dir="auto">interval</code>,
@@ -289,84 +289,84 @@ names must match exactly. This applies to nested struct fields and to
 <div class="sl-heading-wrapper level-h2"><h2 id="validator-checks">Validator checks</h2><a class="sl-anchor-link" href="#validator-checks"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Validator checks”</span></a></div>
 <p>Parsing succeeding means a document was structurally interpretable; it doesn’t mean it’s
 well-formed. <code dir="auto">ContractValidator</code> collects every issue in one pass:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Check</th><th>Severity</th></tr></thead><tbody><tr><td>Empty/missing <code dir="auto">id</code></td><td>Error</td></tr><tr><td><code dir="auto">id</code> doesn’t match <code dir="auto">^[a-zA-Z][a-zA-Z0-9_.-]*$</code></td><td>Warning</td></tr><tr><td>No <code dir="auto">outputs</code> declared</td><td>Error</td></tr><tr><td>Empty/missing dataset <code dir="auto">name</code> or <code dir="auto">location</code></td><td>Error</td></tr><tr><td>Duplicate dataset name within <code dir="auto">inputs</code> or <code dir="auto">outputs</code></td><td>Error</td></tr><tr><td>Two <code dir="auto">outputs</code> entries declaring the same <code dir="auto">location</code></td><td>Warning</td></tr><tr><td>Dataset with no <code dir="auto">schema</code>, or a schema with zero fields (its columns are not checked)</td><td>Warning</td></tr><tr><td>Duplicate field name within a schema (including nested <code dir="auto">properties</code>)</td><td>Error</td></tr><tr><td>Empty field <code dir="auto">name</code> or <code dir="auto">type</code></td><td>Error</td></tr><tr><td>Field <code dir="auto">type</code> not in the known-types set (and not a struct)</td><td>Warning</td></tr><tr><td>Output <code dir="auto">saveMode</code>, dataset <code dir="auto">format</code> or <code dir="auto">catalog.technology</code> outside the canonical names</td><td>Warning</td></tr><tr><td>A partition key that is nested, or not a scalar type; a position below 1 or used twice; every field a key; a <code dir="auto">partitionOverwriteMode</code> other than <code dir="auto">static</code>/<code dir="auto">dynamic</code></td><td>Error</td></tr><tr><td>A <code dir="auto">partitionKeyPosition</code> without <code dir="auto">partitioned: true</code>; a <code dir="auto">partitionOverwriteMode</code> with no partition keys</td><td>Warning</td></tr><tr><td>A <code dir="auto">csv</code> quote or escape that is not one character, an empty delimiter, an encoding the JVM doesn’t know, a <code dir="auto">dateFormat</code> or <code dir="auto">timestampFormat</code> that isn’t a <code dir="auto">DateTimeFormatter</code> pattern</td><td>Error</td></tr><tr><td><code dir="auto">csv</code> options on a dataset whose format isn’t <code dir="auto">csv</code>; a delimiter of more than one character (Spark reads it, the Python package doesn’t)</td><td>Warning</td></tr><tr><td>Rule with empty <code dir="auto">type</code></td><td>Error</td></tr><tr><td>Interpretable rule type (the three <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">DML rule types</a> or the four <a href="/Invaract/pr-preview/pr-268/guides/enforcing-transformation-rules/">transformation shape rule types</a>) with malformed/missing properties</td><td>Error</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Empty/missing <code dir="auto">id</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td><code dir="auto">id</code> doesn’t match <code dir="auto">^[a-zA-Z][a-zA-Z0-9_.-]*$</code></td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>No <code dir="auto">outputs</code> declared</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Empty/missing dataset <code dir="auto">name</code> or <code dir="auto">location</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Duplicate dataset name within <code dir="auto">inputs</code> or <code dir="auto">outputs</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Two <code dir="auto">outputs</code> entries declaring the same <code dir="auto">location</code></td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Dataset with no <code dir="auto">schema</code>, or a schema with zero fields (its columns are not checked)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Duplicate field name within a schema (including nested <code dir="auto">properties</code>)</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Empty field <code dir="auto">name</code> or <code dir="auto">type</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Field <code dir="auto">type</code> not in the known-types set (and not a struct)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Output <code dir="auto">saveMode</code>, dataset <code dir="auto">format</code> or <code dir="auto">catalog.technology</code> outside the canonical names</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>A partition key that is nested, or not a scalar type; a position below 1 or used twice; every field a key; a <code dir="auto">partitionOverwriteMode</code> other than <code dir="auto">static</code>/<code dir="auto">dynamic</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>A <code dir="auto">partitionKeyPosition</code> without <code dir="auto">partitioned: true</code>; a <code dir="auto">partitionOverwriteMode</code> with no partition keys</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>A <code dir="auto">csv</code> quote or escape that is not one character, an empty delimiter, an encoding the JVM doesn’t know, a <code dir="auto">dateFormat</code> or <code dir="auto">timestampFormat</code> that isn’t a <code dir="auto">DateTimeFormatter</code> pattern</td>
+<td>Error</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code> options on a dataset whose format isn’t <code dir="auto">csv</code>; a delimiter of more than one character (Spark reads it, the Python package doesn’t)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Rule with empty <code dir="auto">type</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Interpretable rule type (the three <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">DML rule types</a> or the four <a href="/Invaract/pr-preview/pr-268/guides/enforcing-transformation-rules/">transformation shape rule types</a>) with malformed/missing properties</td>
+<td>Error</td>
+</tr>
+</tbody>
+</table>
 <p>Validation recurses into nested struct fields, so a warning on a deeply nested field
 reports its full dotted path (e.g. <code dir="auto">outputs[0].schema.address.zip</code>).</p>
 <p>A warning about a field type, a format or a save mode that is one or two letters away from a
@@ -396,42 +396,42 @@ rule type yet (see <a href="#what-isnt-part-of-the-contract-format">What isn’t
 below).</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="static-data-quality-constraints">Static data-quality constraints</h2><a class="sl-anchor-link" href="#static-data-quality-constraints"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Static data-quality constraints”</span></a></div>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">payments</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">gold/payments</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">schema</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">fields</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">currency</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">string</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">equals</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">value</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">GBP</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">status</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">string</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">oneOf</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">values</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">ACTIVE</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">INACTIVE</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">amount</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">double</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">range</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">gte</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">0</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">identifier</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">string</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">length</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">exact</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">10</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">end_date</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">long</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">fieldRange</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">gte</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">start_date</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="outputs:  - name: payments    location: gold/payments    schema:      fields:        - name: currency          type: string          constraints:            - type: equals              value: GBP        - name: status          type: string          constraints:            - type: oneOf              values: [ACTIVE, INACTIVE]        - name: amount          type: double          constraints:            - type: range              gte: 0        - name: identifier          type: string          constraints:            - type: length              exact: 10        - name: end_date          type: long          constraints:            - type: fieldRange              gte: start_date"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">type</code></th><th>Properties</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">equals</code></td><td><code dir="auto">value</code></td><td>The field must always equal this exact value.</td></tr><tr><td><code dir="auto">oneOf</code></td><td><code dir="auto">values</code> (non-empty list)</td><td>The field’s value must always be one of these.</td></tr><tr><td><code dir="auto">range</code></td><td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (numeric; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td><td>The field’s numeric value must always fall within these bounds.</td></tr><tr><td><code dir="auto">length</code></td><td><code dir="auto">exact</code>, or either/both of <code dir="auto">min</code>/<code dir="auto">max</code> (non-negative integers; at least one required; <code dir="auto">exact</code> combined with <code dir="auto">min</code>/<code dir="auto">max</code> is malformed, as is <code dir="auto">min</code> > <code dir="auto">max</code>)</td><td>The field’s string length must always match <code dir="auto">exact</code>, or fall within <code dir="auto">min</code>/<code dir="auto">max</code> (inclusive).</td></tr><tr><td><code dir="auto">fieldRange</code></td><td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (each naming another field in the <em>same</em> schema; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td><td>The field’s numeric value must always satisfy these bounds <em>relative to another field’s own value</em> on the same row (e.g. <code dir="auto">end_date >= start_date</code>). Only proven for top-level, numeric-typed output fields on both sides — see the guide below.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">type</code></th>
+<th>Properties</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">equals</code></td>
+<td><code dir="auto">value</code></td>
+<td>The field must always equal this exact value.</td>
+</tr>
+<tr>
+<td><code dir="auto">oneOf</code></td>
+<td><code dir="auto">values</code> (non-empty list)</td>
+<td>The field’s value must always be one of these.</td>
+</tr>
+<tr>
+<td><code dir="auto">range</code></td>
+<td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (numeric; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td>
+<td>The field’s numeric value must always fall within these bounds.</td>
+</tr>
+<tr>
+<td><code dir="auto">length</code></td>
+<td><code dir="auto">exact</code>, or either/both of <code dir="auto">min</code>/<code dir="auto">max</code> (non-negative integers; at least one required; <code dir="auto">exact</code> combined with <code dir="auto">min</code>/<code dir="auto">max</code> is malformed, as is <code dir="auto">min</code> > <code dir="auto">max</code>)</td>
+<td>The field’s string length must always match <code dir="auto">exact</code>, or fall within <code dir="auto">min</code>/<code dir="auto">max</code> (inclusive).</td>
+</tr>
+<tr>
+<td><code dir="auto">fieldRange</code></td>
+<td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (each naming another field in the <em>same</em> schema; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td>
+<td>The field’s numeric value must always satisfy these bounds <em>relative to another field’s own value</em> on the same row (e.g. <code dir="auto">end_date >= start_date</code>). Only proven for top-level, numeric-typed output fields on both sides — see the guide below.</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">NOT NULL</code> needs no entry here — <code dir="auto">nullable: false</code> (above) already states it, and is
 proven by the same mechanism as any other constraint here. See
 <a href="/Invaract/pr-preview/pr-268/guides/verifying-static-data-quality/">Verify Static Data Quality</a> for how these are
@@ -439,47 +439,47 @@ proven by the same mechanism as any other constraint here. See
 own.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="catalog-registration">Catalog registration</h2><a class="sl-anchor-link" href="#catalog-registration"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Catalog registration”</span></a></div>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">sales</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">/warehouse/sales</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">format</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">parquet</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">catalog</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">required</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">technology</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">hive</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">catalogName</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">spark_catalog</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">thrift://metastore1.example.com:9083</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">namespace</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">default</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">table</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">sales</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="outputs:  - name: sales    location: /warehouse/sales    format: parquet    catalog:      required: true      technology: hive      catalogName: spark_catalog      location: thrift://metastore1.example.com:9083      namespace: [default]      table: sales"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">required</code></td><td>yes (within a present <code dir="auto">catalog:</code> block)</td><td>Whether this dataset must be registered in a catalog at all. <code dir="auto">false</code> records an expected shape without gating anything — <code dir="auto">ContractValidator</code> warns on this combination.</td></tr><tr><td><code dir="auto">technology</code></td><td>no</td><td>The catalog implementation. The canonical names are <code dir="auto">hive</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, <code dir="auto">hudi</code>, <code dir="auto">jdbc</code>, <code dir="auto">glue</code>, <code dir="auto">bigquery</code> and <code dir="auto">in-memory</code>; any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td></tr><tr><td><code dir="auto">catalogName</code></td><td>no</td><td>The Spark-level catalog plugin/session-catalog name, e.g. <code dir="auto">spark_catalog</code> — a local alias.</td></tr><tr><td><code dir="auto">location</code></td><td>no</td><td>The catalog <em>service’s</em> own address (e.g. a Hive metastore’s <code dir="auto">thrift://host:port</code> URI, or <code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;catalog id></code> when the AWS Glue Data Catalog is the metastore and its catalog id and region are configured) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs’ own network endpoints. See <a href="/Invaract/pr-preview/pr-268/guides/requiring-catalog-registration/#what-location-can-and-cant-check">Require Catalog Registration</a> for the full explanation.</td></tr><tr><td><code dir="auto">namespace</code></td><td>no</td><td>The database/schema path within the catalog, as an ordered list, e.g. <code dir="auto">[default]</code>.</td></tr><tr><td><code dir="auto">table</code></td><td>no</td><td>The table name within that namespace.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">required</code></td>
+<td>yes (within a present <code dir="auto">catalog:</code> block)</td>
+<td>Whether this dataset must be registered in a catalog at all. <code dir="auto">false</code> records an expected shape without gating anything — <code dir="auto">ContractValidator</code> warns on this combination.</td>
+</tr>
+<tr>
+<td><code dir="auto">technology</code></td>
+<td>no</td>
+<td>The catalog implementation. The canonical names are <code dir="auto">hive</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>, <code dir="auto">hudi</code>, <code dir="auto">jdbc</code>, <code dir="auto">glue</code>, <code dir="auto">bigquery</code> and <code dir="auto">in-memory</code>; any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it.</td>
+</tr>
+<tr>
+<td><code dir="auto">catalogName</code></td>
+<td>no</td>
+<td>The Spark-level catalog plugin/session-catalog name, e.g. <code dir="auto">spark_catalog</code> — a local alias.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code></td>
+<td>no</td>
+<td>The catalog <em>service’s</em> own address (e.g. a Hive metastore’s <code dir="auto">thrift://host:port</code> URI, or <code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;catalog id></code> when the AWS Glue Data Catalog is the metastore and its catalog id and region are configured) — real and checked for Hive; always unset (and never compared) for Delta/Iceberg/JDBC today, since no reflective accessor exists for those catalogs’ own network endpoints. See <a href="/Invaract/pr-preview/pr-268/guides/requiring-catalog-registration/#what-location-can-and-cant-check">Require Catalog Registration</a> for the full explanation.</td>
+</tr>
+<tr>
+<td><code dir="auto">namespace</code></td>
+<td>no</td>
+<td>The database/schema path within the catalog, as an ordered list, e.g. <code dir="auto">[default]</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">table</code></td>
+<td>no</td>
+<td>The table name within that namespace.</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">catalog:</code> is opt-in per dataset and orthogonal to <code dir="auto">format</code>/<code dir="auto">saveMode</code> — a dataset that
 omits it behaves exactly as it did before this field existed. Every sub-field beyond
 <code dir="auto">required</code> is compared only when declared, and only when the actual side has a real value
@@ -504,72 +504,72 @@ ends in it: a contract needn’t know where a deployment keeps its data, but <co
 two teams’ <code dir="auto">.../orders</code> apart. An organization that wants every location pinned can require
 it with the <a href="/Invaract/pr-preview/pr-268/reference/org-policy-format/#require_absolute_location"><code dir="auto">require_absolute_location</code></a>
 policy.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Contract says</th><th>The job reads or writes</th><th>Matches?</th></tr></thead><tbody><tr><td><code dir="auto">demo/input/sample.csv</code></td><td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td><td>✅</td></tr><tr><td><code dir="auto">sample.csv</code></td><td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td><td>✅ (any file with that name)</td></tr><tr><td><code dir="auto">put/sample.csv</code></td><td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td><td>❌ a match starts at a <code dir="auto">/</code></td></tr><tr><td><code dir="auto">orders</code></td><td><code dir="auto">/data/orders/</code></td><td>✅</td></tr><tr><td><code dir="auto">s3://bucket/orders</code></td><td><code dir="auto">s3a://bucket/orders</code></td><td>✅</td></tr><tr><td><code dir="auto">bucket/orders</code></td><td><code dir="auto">s3a://bucket/orders</code></td><td>✅</td></tr><tr><td><code dir="auto">/data/orders</code></td><td><code dir="auto">/archive/data/orders</code></td><td>❌ it starts from the root</td></tr><tr><td><code dir="auto">/data/orders</code></td><td><code dir="auto">hdfs://nn:8020/data/orders</code></td><td>❌ write <code dir="auto">data/orders</code>, or the whole URL</td></tr><tr><td><code dir="auto">Orders</code></td><td><code dir="auto">/data/orders</code></td><td>❌ case matters</td></tr><tr><td><code dir="auto">orders</code> (an output)</td><td><code dir="auto">/data/orders/date=2024-01-01</code></td><td>❌ a write into a partition’s folder is somewhere else</td></tr><tr><td><code dir="auto">orders</code> (an input)</td><td><code dir="auto">/data/orders/date=2024-01-01</code></td><td>✅ a read inside a declared input (below)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Contract says</th>
+<th>The job reads or writes</th>
+<th>Matches?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">demo/input/sample.csv</code></td>
+<td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code dir="auto">sample.csv</code></td>
+<td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td>
+<td>✅ (any file with that name)</td>
+</tr>
+<tr>
+<td><code dir="auto">put/sample.csv</code></td>
+<td><code dir="auto">file:/home/u/repo/demo/input/sample.csv</code></td>
+<td>❌ a match starts at a <code dir="auto">/</code></td>
+</tr>
+<tr>
+<td><code dir="auto">orders</code></td>
+<td><code dir="auto">/data/orders/</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code dir="auto">s3://bucket/orders</code></td>
+<td><code dir="auto">s3a://bucket/orders</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code dir="auto">bucket/orders</code></td>
+<td><code dir="auto">s3a://bucket/orders</code></td>
+<td>✅</td>
+</tr>
+<tr>
+<td><code dir="auto">/data/orders</code></td>
+<td><code dir="auto">/archive/data/orders</code></td>
+<td>❌ it starts from the root</td>
+</tr>
+<tr>
+<td><code dir="auto">/data/orders</code></td>
+<td><code dir="auto">hdfs://nn:8020/data/orders</code></td>
+<td>❌ write <code dir="auto">data/orders</code>, or the whole URL</td>
+</tr>
+<tr>
+<td><code dir="auto">Orders</code></td>
+<td><code dir="auto">/data/orders</code></td>
+<td>❌ case matters</td>
+</tr>
+<tr>
+<td><code dir="auto">orders</code> (an output)</td>
+<td><code dir="auto">/data/orders/date=2024-01-01</code></td>
+<td>❌ a write into a partition’s folder is somewhere else</td>
+</tr>
+<tr>
+<td><code dir="auto">orders</code> (an input)</td>
+<td><code dir="auto">/data/orders/date=2024-01-01</code></td>
+<td>✅ a read inside a declared input (below)</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="reading-part-of-an-input">Reading part of an input</h3><a class="sl-anchor-link" href="#reading-part-of-an-input"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Reading part of an input”</span></a></div>
 <p>An input matches a read of any part of it: a partition’s folder
 (<code dir="auto">/data/orders/date=2024-01-01</code>), one file, or a glob of files (<code dir="auto">/data/orders/*.parquet</code>) inside
@@ -666,7 +666,7 @@ plan, independent of whether it’s DML at all):</p>
 <p>A third, independent mechanism — not a <code dir="auto">rules</code> entry at all, but a <code dir="auto">constraints</code> list on a
 <em>field</em> (see <a href="#static-data-quality-constraints">Static data-quality constraints</a> above) —
 is checked by <code dir="auto">StaticDataQualityVerifier</code> against per-column value-domain facts it can
-<em>prove</em> from the transformation’s own semantics, opt-in via <code dir="auto">staticDataQuality</code>. See
+<em>prove</em> from the transformation’s own semantics; by default a constraint it cannot prove refuses the write (<code dir="auto">requireProvenConstraints</code>). See
 <a href="/Invaract/pr-preview/pr-268/guides/verifying-static-data-quality/">Verify Static Data Quality</a>. The same constraints
 can instead be checked on the rows a job actually writes, opt-in via <code dir="auto">runtimeDataQuality</code>,
 on an engine that sees them (Python jobs): see
@@ -700,4 +700,4 @@ check an output against (e.g. “this column must derive only from these sources
 </ul>
 <p>See <a href="/Invaract/pr-preview/pr-268/concepts/data-contracts/">Data Contracts</a> for how this format relates to
 ODCS, and <a href="/Invaract/pr-preview/pr-268/introduction/what-is-this/">What is Invaract?</a> for what’s verified
-against it today.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/reference/contract-format.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-11-30T16:58:42.000Z">Nov 30, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/pr-preview/pr-268/reference/what-each-engine-checks/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>What Each Engine Checks</span></span></a><a href="/Invaract/pr-preview/pr-268/reference/configuration/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Configuration Settings</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+against it today.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/reference/contract-format.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-22T22:00:08.000Z">Dec 22, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/pr-preview/pr-268/reference/what-each-engine-checks/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>What Each Engine Checks</span></span></a><a href="/Invaract/pr-preview/pr-268/reference/configuration/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Configuration Settings</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

@@ -68,24 +68,24 @@ One run at a time per process; runs do not nest.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="invaractjobcontractnone--namenone"><code dir="auto">@invaract.job(contract=None, *, name=None)</code></h3><a class="sl-anchor-link" href="#invaractjobcontractnone--namenone"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “@invaract.job(contract=None, *, name=None)”</span></a></div>
 <p>Decorates a job’s entry point: each call of the function is one run. Use it as <code dir="auto">@invaract.job("contract.yaml")</code>,
 <code dir="auto">@invaract.job()</code> (the contract then comes from <code dir="auto">INVARACT_CONTRACT</code>), or bare <code dir="auto">@invaract.job</code>.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Argument</th><th></th></tr></thead><tbody><tr><td><code dir="auto">contract</code></td><td>The default contract: a file path, or <code dir="auto">registry://&#x3C;id>@&#x3C;version></code>. <code dir="auto">INVARACT_CONTRACT</code> overrides it.</td></tr><tr><td><code dir="auto">name</code></td><td>The job’s name in the events the run publishes. Default: the function’s module and name, such as <code dir="auto">orders_job.main</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">contract</code></td>
+<td>The default contract: a file path, or <code dir="auto">registry://&#x3C;id>@&#x3C;version></code>. <code dir="auto">INVARACT_CONTRACT</code> overrides it.</td>
+</tr>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>The job’s name in the events the run publishes. Default: the function’s module and name, such as <code dir="auto">orders_job.main</code>.</td>
+</tr>
+</tbody>
+</table>
 <p>When the function returns, the run publishes what the job wrote. When it raises, nothing is published and the
 exception propagates. The outputs are published in the order the job first wrote them; if one fails to publish, those
 already put in place by a rename are put back, and the failure is raised (see
@@ -100,40 +100,40 @@ already put in place by a rename are put back, and the failure is raised (see
 <p>Reads the input the contract declares as <code dir="auto">name</code>, from the contract’s location, and checks it against the contract
 before returning it. Only the columns the contract lists are read, when it lists any. A CSV, JSON or Excel input, or a
 database table’s text columns, are read as the contract’s types.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Argument</th><th></th></tr></thead><tbody><tr><td><code dir="auto">name</code></td><td>The input’s name in the contract.</td></tr><tr><td><code dir="auto">as_</code></td><td>What to return: <code dir="auto">"pandas"</code> (a DataFrame), <code dir="auto">"polars"</code> (a DataFrame), <code dir="auto">"polars-lazy"</code> (a LazyFrame) or <code dir="auto">"arrow"</code> (a <code dir="auto">pyarrow.Table</code>).</td></tr><tr><td><code dir="auto">dtype_backend</code></td><td>For <code dir="auto">as_="pandas"</code> only, as pandas’ own readers take it: <code dir="auto">"numpy_nullable"</code> (<code dir="auto">Int64</code>, <code dir="auto">boolean</code>, <code dir="auto">string</code> columns: an integer column with a missing value stays an integer) or <code dir="auto">"pyarrow"</code> (<code dir="auto">ArrowDtype</code> columns). Default: pandas’ default dtypes.</td></tr><tr><td><code dir="auto">chunksize</code></td><td>A number of rows, 1 or more: return an iterator of frames of that many rows each, the last one shorter, as pandas’ <code dir="auto">read_csv(chunksize=)</code> does, for an input larger than memory. The input is read twice, once to count its empty values (checked before any of it is returned) and once for the chunks, and is never held whole.</td></tr><tr><td><code dir="auto">csv</code></td><td>How a CSV input is laid out, by the contract’s option names: <code dir="auto">{"delimiter": ";", "header": False, "encoding": "ISO-8859-1"}</code>. For a job with no contract yet; otherwise the contract’s <code dir="auto">csv:</code> options are used, and options that disagree with them are refused. See <a href="/Invaract/pr-preview/pr-268/guides/csv-options/">CSV Options</a>.</td></tr><tr><td><code dir="auto">location</code>, <code dir="auto">format</code></td><td>Where, and in which format, the job reads. For a job being migrated with <code dir="auto">INVARACT_DRY_RUN=true</code>, which has no contract to say so. With a contract in force, a value that disagrees with it is refused (a <code dir="auto">format</code> before anything is read).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>The input’s name in the contract.</td>
+</tr>
+<tr>
+<td><code dir="auto">as_</code></td>
+<td>What to return: <code dir="auto">"pandas"</code> (a DataFrame), <code dir="auto">"polars"</code> (a DataFrame), <code dir="auto">"polars-lazy"</code> (a LazyFrame) or <code dir="auto">"arrow"</code> (a <code dir="auto">pyarrow.Table</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">dtype_backend</code></td>
+<td>For <code dir="auto">as_="pandas"</code> only, as pandas’ own readers take it: <code dir="auto">"numpy_nullable"</code> (<code dir="auto">Int64</code>, <code dir="auto">boolean</code>, <code dir="auto">string</code> columns: an integer column with a missing value stays an integer) or <code dir="auto">"pyarrow"</code> (<code dir="auto">ArrowDtype</code> columns). Default: pandas’ default dtypes.</td>
+</tr>
+<tr>
+<td><code dir="auto">chunksize</code></td>
+<td>A number of rows, 1 or more: return an iterator of frames of that many rows each, the last one shorter, as pandas’ <code dir="auto">read_csv(chunksize=)</code> does, for an input larger than memory. The input is read twice, once to count its empty values (checked before any of it is returned) and once for the chunks, and is never held whole.</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code></td>
+<td>How a CSV input is laid out, by the contract’s option names: <code dir="auto">{"delimiter": ";", "header": False, "encoding": "ISO-8859-1"}</code>. For a job with no contract yet; otherwise the contract’s <code dir="auto">csv:</code> options are used, and options that disagree with them are refused. See <a href="/Invaract/pr-preview/pr-268/guides/csv-options/">CSV Options</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code>, <code dir="auto">format</code></td>
+<td>Where, and in which format, the job reads. For a job being migrated with <code dir="auto">INVARACT_DRY_RUN=true</code>, which has no contract to say so. With a contract in force, a value that disagrees with it is refused (a <code dir="auto">format</code> before anything is read).</td>
+</tr>
+</tbody>
+</table>
 <p>Returns the frame, or with <code dir="auto">chunksize</code>, an iterator of frames.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="invaractreadsnames-as_pandas-dtype_backendnone"><code dir="auto">@invaract.reads(*names, as_="pandas", dtype_backend=None)</code></h3><a class="sl-anchor-link" href="#invaractreadsnames-as_pandas-dtype_backendnone"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “@invaract.reads(*names, as_="pandas", dtype_backend=None)”</span></a></div>
 <p>Decorates a function so each input in <code dir="auto">names</code> is read with <code dir="auto">invaract.read</code> and passed in as the keyword argument of
@@ -144,40 +144,40 @@ the same name, unless the caller passes it (as a test can):</p>
 <p>Checks <code dir="auto">frame</code> against the output the contract declares as <code dir="auto">name</code>, stages it where no reader sees it, checks it again
 once staged, and publishes it when the run ends, with the contract’s format, save mode and partitioning. A required
 column that holds an empty value is refused.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Argument</th><th></th></tr></thead><tbody><tr><td><code dir="auto">frame</code></td><td>Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run batch by batch into staging), a <code dir="auto">pyarrow.Table</code> or <code dir="auto">RecordBatchReader</code>. A pandas frame’s row index is not written; see <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-python/#pandas-frames">pandas frames</a> for how its columns are written as the contract declares them.</td></tr><tr><td><code dir="auto">name</code></td><td>The output’s name in the contract.</td></tr><tr><td><code dir="auto">partition_by</code></td><td>The columns to partition by, in order. Default: the output’s declared partition keys. Partitioning otherwise than the contract declares is refused. See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td></tr><tr><td><code dir="auto">partition_overwrite</code></td><td>What an overwrite of a partitioned output replaces: <code dir="auto">"static"</code> (every partition) or <code dir="auto">"dynamic"</code> (only those written). Default: the output’s declared <code dir="auto">partitionOverwriteMode</code>, else <code dir="auto">"static"</code>.</td></tr><tr><td><code dir="auto">csv</code></td><td>How a CSV output is laid out, as for <code dir="auto">read</code>.</td></tr><tr><td><code dir="auto">location</code>, <code dir="auto">format</code>, <code dir="auto">save_mode</code></td><td>Where, in which format and with which save mode (<code dir="auto">"overwrite"</code>, <code dir="auto">"append"</code>, <code dir="auto">"error"</code> or <code dir="auto">"ignore"</code>) the job writes. For a job being migrated with <code dir="auto">INVARACT_DRY_RUN=true</code>; with a contract in force, a value that disagrees with it is refused. With none, from anywhere, a write is Parquet, overwriting.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Argument</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">frame</code></td>
+<td>Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run batch by batch into staging), a <code dir="auto">pyarrow.Table</code> or <code dir="auto">RecordBatchReader</code>. A pandas frame’s row index is not written; see <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-python/#pandas-frames">pandas frames</a> for how its columns are written as the contract declares them.</td>
+</tr>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>The output’s name in the contract.</td>
+</tr>
+<tr>
+<td><code dir="auto">partition_by</code></td>
+<td>The columns to partition by, in order. Default: the output’s declared partition keys. Partitioning otherwise than the contract declares is refused. See <a href="/Invaract/pr-preview/pr-268/guides/partitioning-outputs/">Partition Outputs</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">partition_overwrite</code></td>
+<td>What an overwrite of a partitioned output replaces: <code dir="auto">"static"</code> (every partition) or <code dir="auto">"dynamic"</code> (only those written). Default: the output’s declared <code dir="auto">partitionOverwriteMode</code>, else <code dir="auto">"static"</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code></td>
+<td>How a CSV output is laid out, as for <code dir="auto">read</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code>, <code dir="auto">format</code>, <code dir="auto">save_mode</code></td>
+<td>Where, in which format and with which save mode (<code dir="auto">"overwrite"</code>, <code dir="auto">"append"</code>, <code dir="auto">"error"</code> or <code dir="auto">"ignore"</code>) the job writes. For a job being migrated with <code dir="auto">INVARACT_DRY_RUN=true</code>; with a contract in force, a value that disagrees with it is refused. With none, from anywhere, a write is Parquet, overwriting.</td>
+</tr>
+</tbody>
+</table>
 <p>Writing the same output twice in one run publishes both writes together (a plain-file output as two files); both must be
 laid out the same way.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="invaractwritesname"><code dir="auto">@invaract.writes(name)</code></h3><a class="sl-anchor-link" href="#invaractwritesname"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “@invaract.writes(name)”</span></a></div>
@@ -191,100 +191,100 @@ tests. It returns <code dir="auto">None</code> when the write would pass, and ra
 <code dir="auto">INVARACT_CONTRACT</code> does not (inside a run, the run’s own contract is the default). A check publishes no events.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="errors-and-exit-statuses">Errors and exit statuses</h2><a class="sl-anchor-link" href="#errors-and-exit-statuses"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Errors and exit statuses”</span></a></div>
 <p>Every refusal and every failure to check raises one of two exceptions. Either way, nothing the run wrote is published.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Exception</th><th>Raised when</th><th>Exit status, if uncaught</th></tr></thead><tbody><tr><td><code dir="auto">invaract.ContractViolation</code> (a <code dir="auto">PermissionError</code>)</td><td>The contract refused a read, a write or the run.</td><td>1</td></tr><tr><td><code dir="auto">invaract.CheckNotRun</code> (a <code dir="auto">RuntimeError</code>)</td><td>The check could not be made: no checker for the platform, a checker that stopped, a contract that cannot be read, an unknown setting, a format or location the package cannot read or write, an extra that is not installed.</td><td>2</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Exception</th>
+<th>Raised when</th>
+<th>Exit status, if uncaught</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">invaract.ContractViolation</code> (a <code dir="auto">PermissionError</code>)</td>
+<td>The contract refused a read, a write or the run.</td>
+<td>1</td>
+</tr>
+<tr>
+<td><code dir="auto">invaract.CheckNotRun</code> (a <code dir="auto">RuntimeError</code>)</td>
+<td>The check could not be made: no checker for the platform, a checker that stopped, a contract that cannot be read, an unknown setting, a format or location the package cannot read or write, an extra that is not installed.</td>
+<td>2</td>
+</tr>
+</tbody>
+</table>
 <p>The two exit statuses let a scheduler tell a run its contract refused from one that could not be checked; any other
 uncaught exception ends the job with Python’s usual status 1.</p>
 <p><code dir="auto">ContractViolation</code> has two attributes:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Attribute</th><th></th></tr></thead><tbody><tr><td><code dir="auto">violations</code></td><td>The kind of each violation, in order, such as <code dir="auto">["OUTPUT_FIELD_TYPE_MISMATCH"]</code>. Every kind is in <a href="/Invaract/pr-preview/pr-268/reference/violation-types/">Violation Types</a>.</td></tr><tr><td><code dir="auto">explanation</code></td><td>Invaract’s explanation, also the exception’s message: what the contract expects, what the job did, why that violates the contract, and how to correct it. For a pandas frame, notes on how pandas held a column it could not write as declared follow.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Attribute</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">violations</code></td>
+<td>The kind of each violation, in order, such as <code dir="auto">["OUTPUT_FIELD_TYPE_MISMATCH"]</code>. Every kind is in <a href="/Invaract/pr-preview/pr-268/reference/violation-types/">Violation Types</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">explanation</code></td>
+<td>Invaract’s explanation, also the exception’s message: what the contract expects, what the job did, why that violates the contract, and how to correct it. For a pandas frame, notes on how pandas held a column it could not write as declared follow.</td>
+</tr>
+</tbody>
+</table>
 <p>A wrong argument (an unknown <code dir="auto">as_</code>, a <code dir="auto">chunksize</code> of 0, <code dir="auto">csv=</code> for a dataset that is not CSV) raises <code dir="auto">ValueError</code>
 before anything is checked. <code dir="auto">read</code> or <code dir="auto">write</code> with no run in progress raises <code dir="auto">RuntimeError</code>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="formats-and-locations">Formats and locations</h2><a class="sl-anchor-link" href="#formats-and-locations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Formats and locations”</span></a></div>
 <p>A dataset’s format and location come from the contract (or, in a dry run, from the job’s <code dir="auto">format=</code> and <code dir="auto">location=</code>).
 Without a format, the location’s extension names one (<code dir="auto">.csv</code>; <code dir="auto">.json</code>, <code dir="auto">.jsonl</code> and <code dir="auto">.ndjson</code>; <code dir="auto">.orc</code>; <code dir="auto">.avro</code>;
 <code dir="auto">.feather</code> and <code dir="auto">.arrow</code>; <code dir="auto">.xlsx</code>), a <code dir="auto">postgresql://</code> or <code dir="auto">sqlite:///</code> location is <code dir="auto">jdbc</code>, and anything else is Parquet.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Format</th><th>Location</th><th>Extra to install</th></tr></thead><tbody><tr><td><code dir="auto">parquet</code>, <code dir="auto">csv</code>, <code dir="auto">json</code> (JSON lines), <code dir="auto">orc</code>, <code dir="auto">feather</code></td><td>A file or a folder of files: a local or mounted path, <code dir="auto">hdfs://...</code>, or object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">az://</code>, <code dir="auto">abfss://</code>)</td><td>none</td></tr><tr><td><code dir="auto">avro</code></td><td>as above</td><td><code dir="auto">avro</code></td></tr><tr><td><code dir="auto">excel</code></td><td>as above</td><td><code dir="auto">excel</code></td></tr><tr><td><code dir="auto">delta</code></td><td>The table’s path or URI</td><td><code dir="auto">delta</code></td></tr><tr><td><code dir="auto">iceberg</code></td><td><code dir="auto">&#x3C;catalog>.&#x3C;namespace>.&#x3C;table></code>, the catalog configured as pyiceberg configures any</td><td><code dir="auto">iceberg</code></td></tr><tr><td><code dir="auto">jdbc</code></td><td><code dir="auto">postgresql://[&#x3C;user>@]&#x3C;host>[:&#x3C;port>]/&#x3C;database>/[&#x3C;schema>.]&#x3C;table></code> (the schema is <code dir="auto">public</code> when not given; the password comes from <code dir="auto">PGPASSWORD</code> or <code dir="auto">~/.pgpass</code>, never the location)</td><td><code dir="auto">postgres</code></td></tr><tr><td><code dir="auto">jdbc</code></td><td><code dir="auto">sqlite:///&#x3C;path to the database file>/&#x3C;table></code> (<code dir="auto">sqlite:////</code> for an absolute path)</td><td><code dir="auto">sqlite</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Location</th>
+<th>Extra to install</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">parquet</code>, <code dir="auto">csv</code>, <code dir="auto">json</code> (JSON lines), <code dir="auto">orc</code>, <code dir="auto">feather</code></td>
+<td>A file or a folder of files: a local or mounted path, <code dir="auto">hdfs://...</code>, or object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">az://</code>, <code dir="auto">abfss://</code>)</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code dir="auto">avro</code></td>
+<td>as above</td>
+<td><code dir="auto">avro</code></td>
+</tr>
+<tr>
+<td><code dir="auto">excel</code></td>
+<td>as above</td>
+<td><code dir="auto">excel</code></td>
+</tr>
+<tr>
+<td><code dir="auto">delta</code></td>
+<td>The table’s path or URI</td>
+<td><code dir="auto">delta</code></td>
+</tr>
+<tr>
+<td><code dir="auto">iceberg</code></td>
+<td><code dir="auto">&#x3C;catalog>.&#x3C;namespace>.&#x3C;table></code>, the catalog configured as pyiceberg configures any</td>
+<td><code dir="auto">iceberg</code></td>
+</tr>
+<tr>
+<td><code dir="auto">jdbc</code></td>
+<td><code dir="auto">postgresql://[&#x3C;user>@]&#x3C;host>[:&#x3C;port>]/&#x3C;database>/[&#x3C;schema>.]&#x3C;table></code> (the schema is <code dir="auto">public</code> when not given; the password comes from <code dir="auto">PGPASSWORD</code> or <code dir="auto">~/.pgpass</code>, never the location)</td>
+<td><code dir="auto">postgres</code></td>
+</tr>
+<tr>
+<td><code dir="auto">jdbc</code></td>
+<td><code dir="auto">sqlite:///&#x3C;path to the database file>/&#x3C;table></code> (<code dir="auto">sqlite:////</code> for an absolute path)</td>
+<td><code dir="auto">sqlite</code></td>
+</tr>
+</tbody>
+</table>
 <p>Install an extra with the package: <code dir="auto">pip install "invaract[pandas,delta]"</code>. The <code dir="auto">pandas</code> and <code dir="auto">polars</code> extras install
 those libraries. How each kind of output is staged and published is in
 <a href="/Invaract/pr-preview/pr-268/guides/using-invaract-with-python/#files-tables-and-object-storage">Files, tables and object storage</a>.</p>

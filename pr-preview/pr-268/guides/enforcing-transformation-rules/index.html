@@ -103,32 +103,32 @@ filter on this column somewhere” doesn’t presume what the filter should actu
 <div class="sl-heading-wrapper level-h2"><h2 id="on-apache-beam">On Apache Beam</h2><a class="sl-anchor-link" href="#on-apache-beam"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “On Apache Beam”</span></a></div>
 <p>The Beam adapter checks these rules where a pipeline uses Beam’s <strong>schema transforms</strong>, which
 name the columns they use:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Rule</th><th>Satisfied by</th></tr></thead><tbody><tr><td><code dir="auto">required_filter_columns</code></td><td><code dir="auto">Filter.create().whereFieldName("amount", ...)</code> (or <code dir="auto">whereFieldNames</code>, <code dir="auto">whereFieldId</code>)</td></tr><tr><td><code dir="auto">required_group_by</code></td><td><code dir="auto">Group.byFieldNames("customer_id")</code>, with or without <code dir="auto">.aggregateField(...)</code>; <code dir="auto">Group.globally()</code> groups by nothing</td></tr><tr><td><code dir="auto">required_join_columns</code></td><td><code dir="auto">Join.innerJoin(customers).using("id")</code> or <code dir="auto">.on(Join.FieldsEqual.left("customer_id").right("id"))</code> (inner, outer and broadcast joins), and <code dir="auto">CoGroup.join(By.fieldNames("id"))</code></td></tr><tr><td><code dir="auto">forbid_cross_join</code></td><td>violated by a <code dir="auto">CoGroup</code> joined on no fields (<code dir="auto">By.fieldNames()</code>), which matches every row of one side with every row of the other</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Satisfied by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">required_filter_columns</code></td>
+<td><code dir="auto">Filter.create().whereFieldName("amount", ...)</code> (or <code dir="auto">whereFieldNames</code>, <code dir="auto">whereFieldId</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">required_group_by</code></td>
+<td><code dir="auto">Group.byFieldNames("customer_id")</code>, with or without <code dir="auto">.aggregateField(...)</code>; <code dir="auto">Group.globally()</code> groups by nothing</td>
+</tr>
+<tr>
+<td><code dir="auto">required_join_columns</code></td>
+<td><code dir="auto">Join.innerJoin(customers).using("id")</code> or <code dir="auto">.on(Join.FieldsEqual.left("customer_id").right("id"))</code> (inner, outer and broadcast joins), and <code dir="auto">CoGroup.join(By.fieldNames("id"))</code></td>
+</tr>
+<tr>
+<td><code dir="auto">forbid_cross_join</code></td>
+<td>violated by a <code dir="auto">CoGroup</code> joined on no fields (<code dir="auto">By.fieldNames()</code>), which matches every row of one side with every row of the other</td>
+</tr>
+</tbody>
+</table>
 <p>A <strong>Beam SQL</strong> query (<code dir="auto">SqlTransform</code>) is checked the same way for its <code dir="auto">GROUP BY</code> and <code dir="auto">JOIN ... ON</code>,
 because Beam builds those from the same <code dir="auto">Group</code> and <code dir="auto">Join</code> transforms. Its <code dir="auto">WHERE</code> is compiled
 into code, so it does not satisfy <code dir="auto">required_filter_columns</code>. Beam SQL rejects a <code dir="auto">CROSS JOIN</code>

@@ -72,67 +72,67 @@ functions, operators) and the constant values in it, such as <code dir="auto">am
 </ul>
 <p>It never contains the data itself: no rows and no column values from your tables.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="the-risks-and-what-protects-you">The risks, and what protects you</h2><a class="sl-anchor-link" href="#the-risks-and-what-protects-you"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The risks, and what protects you”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Risk</th><th>What protects you</th><th>On by default?</th></tr></thead><tbody><tr><td>A constant in the code that is personal or sensitive, such as an email address in a filter, shows up in an event</td><td>The <a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#show-or-hide-values">literal policy</a>: strings are hidden unless you choose <code dir="auto">all</code></td><td>Yes</td></tr><tr><td>A constant next to data your contract marks as sensitive, such as a date-of-birth cut-off, shows up in an event</td><td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#values-next-to-classified-data-are-always-hidden">Classified values are always hidden</a>, whatever the literal policy</td><td>Yes, once fields have <code dir="auto">sensitivityTags</code></td></tr><tr><td>A job’s code shows more than the platform allows</td><td>The stricter literal policy wins, so a pinned <code dir="auto">hidden</code> can’t be overruled</td><td>Yes</td></tr><tr><td>A password or token inside a location (<code dir="auto">postgresql://etl:secret@db</code>, a signed URL) is published</td><td>Credentials are removed from every event, rejection message and drafted contract</td><td>Yes</td></tr><tr><td>Someone guesses a hidden value and checks the guess against its hash</td><td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#key-your-fingerprints">Keyed fingerprints</a> (<code dir="auto">fingerprintKeyEnv</code>)</td><td>No: set a key</td></tr><tr><td>A report kept in a CI log shows values</td><td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#use-it-in-ci"><code dir="auto">--literals hidden</code></a></td><td>No: add the option</td></tr><tr><td>Someone with access to your event store edits a published fingerprint, or copies an old one over a new one, to hide a change</td><td><a href="#sign-your-fingerprints">Signed fingerprints</a> (<code dir="auto">fingerprintSigningKeyEnv</code>), checked with <code dir="auto">--verify</code></td><td>No: set a signing key</td></tr><tr><td>A token for your event endpoint travels unencrypted</td><td>Sinks refuse to send credentials over plain <code dir="auto">http://</code> to another machine</td><td>Yes</td></tr><tr><td>Other users on the machine read event files</td><td>Event files are created readable by their owner only</td><td>Yes</td></tr><tr><td>Two different parts of a plan share a manifest id, so the manifest shows one in place of the other</td><td>The manifest is withheld for that run, and the fingerprint is published without it</td><td>Yes</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>What protects you</th>
+<th>On by default?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A constant in the code that is personal or sensitive, such as an email address in a filter, shows up in an event</td>
+<td>The <a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#show-or-hide-values">literal policy</a>: strings are hidden unless you choose <code dir="auto">all</code></td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>A constant next to data your contract marks as sensitive, such as a date-of-birth cut-off, shows up in an event</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#values-next-to-classified-data-are-always-hidden">Classified values are always hidden</a>, whatever the literal policy</td>
+<td>Yes, once fields have <code dir="auto">sensitivityTags</code></td>
+</tr>
+<tr>
+<td>A job’s code shows more than the platform allows</td>
+<td>The stricter literal policy wins, so a pinned <code dir="auto">hidden</code> can’t be overruled</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>A password or token inside a location (<code dir="auto">postgresql://etl:secret@db</code>, a signed URL) is published</td>
+<td>Credentials are removed from every event, rejection message and drafted contract</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Someone guesses a hidden value and checks the guess against its hash</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#key-your-fingerprints">Keyed fingerprints</a> (<code dir="auto">fingerprintKeyEnv</code>)</td>
+<td>No: set a key</td>
+</tr>
+<tr>
+<td>A report kept in a CI log shows values</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/#use-it-in-ci"><code dir="auto">--literals hidden</code></a></td>
+<td>No: add the option</td>
+</tr>
+<tr>
+<td>Someone with access to your event store edits a published fingerprint, or copies an old one over a new one, to hide a change</td>
+<td><a href="#sign-your-fingerprints">Signed fingerprints</a> (<code dir="auto">fingerprintSigningKeyEnv</code>), checked with <code dir="auto">--verify</code></td>
+<td>No: set a signing key</td>
+</tr>
+<tr>
+<td>A token for your event endpoint travels unencrypted</td>
+<td>Sinks refuse to send credentials over plain <code dir="auto">http://</code> to another machine</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Other users on the machine read event files</td>
+<td>Event files are created readable by their owner only</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Two different parts of a plan share a manifest id, so the manifest shows one in place of the other</td>
+<td>The manifest is withheld for that run, and the fingerprint is published without it</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="sign-your-fingerprints">Sign your fingerprints</h2><a class="sl-anchor-link" href="#sign-your-fingerprints"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Sign your fingerprints”</span></a></div>
 <p>Signing lets you show that a fingerprint is the one a run published. A signed fingerprint
 can’t be edited, and it can’t be moved into another run’s event, without the signature

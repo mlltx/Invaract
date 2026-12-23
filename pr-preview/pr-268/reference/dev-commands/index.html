@@ -58,120 +58,120 @@
 		if (theme) document.querySelectorAll('starlight-theme-select select').forEach((s) => { s.value = theme; });
 	})();</script></div></div></div></sl-sidebar-pane></nav><div class="main-frame" data-astro-cid-yntsjkba><script type="module">var e=document.getElementById(`starlight__sidebar`),t=e?.querySelector(`sl-sidebar-state-persist`),n=`sl-sidebar-state`,r=()=>{let r=[],i=t?.dataset.hash||``;try{let e=sessionStorage.getItem(n),t=JSON.parse(e||`{}`);Array.isArray(t.open)&&t.hash===i&&(r=t.open)}catch{}return{hash:i,open:r,scroll:e?.scrollTop||0}},i=e=>{try{sessionStorage.setItem(n,JSON.stringify(e))}catch{}},a=()=>i(r()),o=(e,t)=>{let n=r();n.open[t]=e,i(n)};t?.addEventListener(`click`,e=>{if(!(e.target instanceof Element))return;let t=e.target.closest(`summary`)?.closest(`details`);if(!t)return;let n=t.querySelector(`sl-sidebar-restore`),r=parseInt(n?.dataset.index||``);isNaN(r)||o(!t.open,r)}),addEventListener(`visibilitychange`,()=>{document.visibilityState===`hidden`&&a()});</script><div class="lg:sl-flex" data-astro-cid-lrzkfocr><aside class="right-sidebar-container print:hidden" data-astro-cid-lrzkfocr><div class="right-sidebar" data-astro-cid-lrzkfocr><div class="lg:sl-hidden" data-astro-cid-qok35upx><mobile-starlight-toc data-min-h="2" data-max-h="3" data-astro-cid-66cqc7ze="true"><nav aria-labelledby="starlight__on-this-page--mobile" data-astro-cid-66cqc7ze><details id="starlight__mobile-toc" data-astro-cid-66cqc7ze><summary id="starlight__on-this-page--mobile" class="sl-flex" data-astro-cid-66cqc7ze><span class="toggle sl-flex" data-astro-cid-66cqc7ze>On this page<svg class="caret" data-astro-cid-66cqc7ze="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1rem;" data-astro-cid-hkc32dio><path d="m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z"/></svg></span><span class="display-current" data-astro-cid-66cqc7ze></span></summary><div class="dropdown" data-astro-cid-66cqc7ze><ul class="isMobile" style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#per-module-commands" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Per-module commands</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contract-command-line-tools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contract command-line tools</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#direct-spark-submit-invocation" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Direct spark-submit invocation</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#exit-codes" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Exit codes</span></a></li></ul></div></details></nav></mobile-starlight-toc><script type="module" src="/Invaract/pr-preview/pr-268/_astro/MobileTableOfContents.astro_astro_type_script_index_0_lang.C3fM4Kra.js"></script></div><div class="right-sidebar-panel sl-hidden lg:sl-block" data-astro-cid-qok35upx><div class="sl-container" data-astro-cid-qok35upx><starlight-toc data-min-h="2" data-max-h="3"><nav aria-labelledby="starlight__on-this-page"><h2 id="starlight__on-this-page">On this page</h2><ul style="--depth: 0;" data-astro-cid-jugkfwgx><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#_top" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Overview</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#per-module-commands" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Per-module commands</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#contract-command-line-tools" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Contract command-line tools</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#direct-spark-submit-invocation" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Direct spark-submit invocation</span></a></li><li style="--depth: 0;" data-astro-cid-jugkfwgx><a href="#exit-codes" style="--depth: 0;" data-astro-cid-jugkfwgx><span style="--depth: 0;" data-astro-cid-jugkfwgx>Exit codes</span></a></li></ul></nav></starlight-toc><script type="module" src="/Invaract/pr-preview/pr-268/_astro/TableOfContents.astro_astro_type_script_index_0_lang.BpJaGz7G.js"></script></div></div></div></aside><div class="main-pane" data-astro-cid-lrzkfocr><main data-pagefind-body lang="en" dir="ltr" data-astro-cid-g5ptsecz><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><h1 id="_top" data-astro-cid-bebwqqxs>Dev Commands</h1></div></div><div class="content-panel" data-astro-cid-a7po4psb><div class="sl-container" data-astro-cid-a7po4psb><div class="sl-markdown-content"><p>These scripts, under <code dir="auto">dev/</code>, are how you build, exercise, and demonstrate Invaract from
 a cloned repository (see <a href="/Invaract/pr-preview/pr-268/getting-started/installation/">Installation</a>).</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Command</th><th>Purpose</th></tr></thead><tbody><tr><td><code dir="auto">./dev/test</code></td><td>Build every module, run the demo job on a real Spark session, generate and validate a report. The primary “does everything still work” command.</td></tr><tr><td><code dir="auto">./dev/build</code></td><td>Build every module’s jar, in dependency order, without running the demo job.</td></tr><tr><td><code dir="auto">./dev/dry-run</code></td><td>Run the demo job with no contract at all, and print one inferred from its actual inputs/outputs. See <a href="/Invaract/pr-preview/pr-268/guides/dry-run-mode/">Infer a Starting Contract with Dry-Run Mode</a>.</td></tr><tr><td><code dir="auto">./dev/location-provider-demo</code></td><td>Run the demo job against a contract whose input location is a <code dir="auto">ref://</code> reference, resolved at startup from a location map. See <a href="/Invaract/pr-preview/pr-268/guides/resolving-dataset-locations/">Resolve Dataset Locations at Runtime</a>.</td></tr><tr><td><code dir="auto">./dev/catalog-registration-demo</code></td><td>A narrated walkthrough of catalog registration: three real Spark sessions against an embedded Hive metastore, one per scenario, printing every event published. See <a href="/Invaract/pr-preview/pr-268/guides/requiring-catalog-registration/">Require Catalog Registration</a>.</td></tr><tr><td><code dir="auto">./dev/registry-demo</code></td><td>Start a real invaract-registry server, register a contract into it, and run the demo job against a <code dir="auto">registry://&#x3C;id>@&#x3C;version></code> reference resolved from that server. See <a href="/Invaract/pr-preview/pr-268/guides/using-a-contract-registry/">Use a Contract Registry</a>.</td></tr><tr><td><code dir="auto">./dev/regression</code></td><td>Contract regression pack — proves a satisfied contract executes and a violated one is aborted before any output is written. See <a href="/Invaract/pr-preview/pr-268/guides/running-the-regression-pack/">Prove Enforcement with the Regression Pack</a>.</td></tr><tr><td><code dir="auto">./dev/regression-docker</code></td><td>Same regression pack, in a self-contained Docker image — no local JDK/sbt/Spark needed.</td></tr><tr><td><code dir="auto">./dev/report [FILE]</code></td><td>Print a demo run’s report as a short summary: the verdict, any violations with their fixes, and the rows and columns read and written. <code dir="auto">./dev/test</code> ends with it. <code dir="auto">FILE</code> is another report, such as a regression case (default <code dir="auto">demo/output/report.json</code>). <code dir="auto">--plan</code> adds the translated plan and where each column comes from. Exits <code dir="auto">0</code> when the report could be read, whatever its verdict, and <code dir="auto">2</code> when it could not. Needs Python 3. See <a href="/Invaract/pr-preview/pr-268/guides/viewing-results/">View Verification Results</a>.</td></tr><tr><td><code dir="auto">./dev/fingerprint-diff BEFORE AFTER</code></td><td>Compare two runs of a job from the events they published, and print what changed: columns, rows, functions, settings, datasets. Options: <code dir="auto">--fail-on LEVEL</code> (exit <code dir="auto">1</code> on a change that serious), <code dir="auto">--select TEXT</code>, <code dir="auto">--json</code>, <code dir="auto">--title NAME</code>, <code dir="auto">--literals POLICY</code> (show no more values than <code dir="auto">hidden</code>, <code dir="auto">numeric</code> or <code dir="auto">all</code> would; use <code dir="auto">hidden</code> in a CI log), <code dir="auto">--help</code>. <code dir="auto">--verify KEY</code> (compare only runs whose fingerprints are signed by the private key matching the public key in <code dir="auto">KEY</code>). Exits <code dir="auto">2</code> without comparing when the two runs’ hashes were made with different keys, or when <code dir="auto">--verify</code> finds a run unsigned or changed. Exits <code dir="auto">0</code> otherwise, and <code dir="auto">2</code> when it can’t compare: a file can’t be read or carries no fingerprint, or an option is wrong. Needs only Java; <code dir="auto">JAVA_OPTS</code> reaches it (<code dir="auto">JAVA_OPTS=-Xmx4g</code> for a very wide job’s events). See <a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/">Find Out What Changed Between Two Runs</a>.</td></tr><tr><td><code dir="auto">./dev/foss-scan MODULE</code></td><td>Check every open-source component an sbt module (any directory with a <code dir="auto">build.sbt</code> that <code dir="auto">modules.json</code> lists, such as <code dir="auto">spark-adapter</code> or <code dir="auto">contract</code>) uses, including copies bundled inside other jars and the build’s own sbt plugins, for known vulnerabilities (the <a href="https://osv.dev">OSV</a> database), and compare the result with the module’s <code dir="auto">foss-baseline.txt</code>. Writes <code dir="auto">MODULE/target/foss/report.md</code>: findings by severity, each with where the component ends up (in the published jar, in the engine it runs on, tests only, build tools), how it gets in, the release that fixes it and how to apply that fix. Options: <code dir="auto">--update-baseline</code> (rewrite the baseline, keeping each entry’s disposition), <code dir="auto">--shipped-jar JAR</code> (also check that every class in the module’s assembled jar was scanned). Exits <code dir="auto">0</code> when nothing is missing from the baseline and nothing in it is stale, <code dir="auto">1</code> otherwise, <code dir="auto">2</code> when it can’t run. Needs sbt, Java, Python 3 and Go.</td></tr><tr><td><code dir="auto">./dev/sast-scan</code></td><td>Check this repository’s own code for security flaws (path traversal, unsafe deserialization, weak cryptography, injection, disabled TLS verification): Semgrep on the source, SpotBugs with Find Security Bugs on the compiled classes and zizmor on the GitHub workflows (CodeQL’s results for Python and TypeScript are added in CI), held to <code dir="auto">.github/sast/baseline.txt</code>. Writes <code dir="auto">target/sast/report.md</code>: findings by severity, each with the code, what it means and how to fix it. Options: <code dir="auto">--update-baseline</code> (rewrite the baseline, keeping each entry’s disposition), <code dir="auto">--latest</code> (scan with the newest tools instead of the pinned ones), <code dir="auto">--no-build</code>, <code dir="auto">--module NAME</code>, <code dir="auto">--test-rules</code> (test the repository’s own Semgrep rules). Exits <code dir="auto">0</code> when no new finding is High or above and every coverage check holds, <code dir="auto">1</code> otherwise, <code dir="auto">2</code> when it can’t run. Needs sbt, the JDK, Git and Python 3.</td></tr><tr><td><code dir="auto">./dev/pin-actions</code></td><td>Pin every <code dir="auto">uses: owner/repo@tag</code> in <code dir="auto">.github/workflows</code> and <code dir="auto">.github/actions</code> to the commit the tag points at (<code dir="auto">@&#x3C;commit> # tag</code>), resolved with <code dir="auto">git ls-remote</code>. The SAST scan fails a pull request that adds an action by tag; this is the fix. Options: <code dir="auto">--dry-run</code> (print what would change), <code dir="auto">--check</code> (also exit <code dir="auto">1</code> if anything would). Needs Python 3 and Git.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">./dev/test</code></td>
+<td>Build every module, run the demo job on a real Spark session, generate and validate a report. The primary “does everything still work” command.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/build</code></td>
+<td>Build every module’s jar, in dependency order, without running the demo job.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/dry-run</code></td>
+<td>Run the demo job with no contract at all, and print one inferred from its actual inputs/outputs. See <a href="/Invaract/pr-preview/pr-268/guides/dry-run-mode/">Infer a Starting Contract with Dry-Run Mode</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/location-provider-demo</code></td>
+<td>Run the demo job against a contract whose input location is a <code dir="auto">ref://</code> reference, resolved at startup from a location map. See <a href="/Invaract/pr-preview/pr-268/guides/resolving-dataset-locations/">Resolve Dataset Locations at Runtime</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/catalog-registration-demo</code></td>
+<td>A narrated walkthrough of catalog registration: three real Spark sessions against an embedded Hive metastore, one per scenario, printing every event published. See <a href="/Invaract/pr-preview/pr-268/guides/requiring-catalog-registration/">Require Catalog Registration</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/registry-demo</code></td>
+<td>Start a real invaract-registry server, register a contract into it, and run the demo job against a <code dir="auto">registry://&#x3C;id>@&#x3C;version></code> reference resolved from that server. See <a href="/Invaract/pr-preview/pr-268/guides/using-a-contract-registry/">Use a Contract Registry</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/regression</code></td>
+<td>Contract regression pack — proves a satisfied contract executes and a violated one is aborted before any output is written. See <a href="/Invaract/pr-preview/pr-268/guides/running-the-regression-pack/">Prove Enforcement with the Regression Pack</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/regression-docker</code></td>
+<td>Same regression pack, in a self-contained Docker image — no local JDK/sbt/Spark needed.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/report [FILE]</code></td>
+<td>Print a demo run’s report as a short summary: the verdict, any violations with their fixes, and the rows and columns read and written. <code dir="auto">./dev/test</code> ends with it. <code dir="auto">FILE</code> is another report, such as a regression case (default <code dir="auto">demo/output/report.json</code>). <code dir="auto">--plan</code> adds the translated plan and where each column comes from. Exits <code dir="auto">0</code> when the report could be read, whatever its verdict, and <code dir="auto">2</code> when it could not. Needs Python 3. See <a href="/Invaract/pr-preview/pr-268/guides/viewing-results/">View Verification Results</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/fingerprint-diff BEFORE AFTER</code></td>
+<td>Compare two runs of a job from the events they published, and print what changed: columns, rows, functions, settings, datasets. Options: <code dir="auto">--fail-on LEVEL</code> (exit <code dir="auto">1</code> on a change that serious), <code dir="auto">--select TEXT</code>, <code dir="auto">--json</code>, <code dir="auto">--title NAME</code>, <code dir="auto">--literals POLICY</code> (show no more values than <code dir="auto">hidden</code>, <code dir="auto">numeric</code> or <code dir="auto">all</code> would; use <code dir="auto">hidden</code> in a CI log), <code dir="auto">--help</code>. <code dir="auto">--verify KEY</code> (compare only runs whose fingerprints are signed by the private key matching the public key in <code dir="auto">KEY</code>). Exits <code dir="auto">2</code> without comparing when the two runs’ hashes were made with different keys, or when <code dir="auto">--verify</code> finds a run unsigned or changed. Exits <code dir="auto">0</code> otherwise, and <code dir="auto">2</code> when it can’t compare: a file can’t be read or carries no fingerprint, or an option is wrong. Needs only Java; <code dir="auto">JAVA_OPTS</code> reaches it (<code dir="auto">JAVA_OPTS=-Xmx4g</code> for a very wide job’s events). See <a href="/Invaract/pr-preview/pr-268/guides/finding-what-changed/">Find Out What Changed Between Two Runs</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/foss-scan MODULE</code></td>
+<td>Check every open-source component an sbt module (any directory with a <code dir="auto">build.sbt</code> that <code dir="auto">modules.json</code> lists, such as <code dir="auto">spark-adapter</code> or <code dir="auto">contract</code>) uses, including copies bundled inside other jars and the build’s own sbt plugins, for known vulnerabilities (the <a href="https://osv.dev">OSV</a> database), and compare the result with the module’s <code dir="auto">foss-baseline.txt</code>. Writes <code dir="auto">MODULE/target/foss/report.md</code>: findings by severity, each with where the component ends up (in the published jar, in the engine it runs on, tests only, build tools), how it gets in, the release that fixes it and how to apply that fix. Options: <code dir="auto">--update-baseline</code> (rewrite the baseline, keeping each entry’s disposition), <code dir="auto">--shipped-jar JAR</code> (also check that every class in the module’s assembled jar was scanned). Exits <code dir="auto">0</code> when nothing is missing from the baseline and nothing in it is stale, <code dir="auto">1</code> otherwise, <code dir="auto">2</code> when it can’t run. Needs sbt, Java, Python 3 and Go.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/sast-scan</code></td>
+<td>Check this repository’s own code for security flaws (path traversal, unsafe deserialization, weak cryptography, injection, disabled TLS verification): Semgrep on the source, SpotBugs with Find Security Bugs on the compiled classes and zizmor on the GitHub workflows (CodeQL’s results for Python and TypeScript are added in CI), held to <code dir="auto">.github/sast/baseline.txt</code>. Writes <code dir="auto">target/sast/report.md</code>: findings by severity, each with the code, what it means and how to fix it. Options: <code dir="auto">--update-baseline</code> (rewrite the baseline, keeping each entry’s disposition), <code dir="auto">--latest</code> (scan with the newest tools instead of the pinned ones), <code dir="auto">--no-build</code>, <code dir="auto">--module NAME</code>, <code dir="auto">--test-rules</code> (test the repository’s own Semgrep rules). Exits <code dir="auto">0</code> when no new finding is High or above and every coverage check holds, <code dir="auto">1</code> otherwise, <code dir="auto">2</code> when it can’t run. Needs sbt, the JDK, Git and Python 3.</td>
+</tr>
+<tr>
+<td><code dir="auto">./dev/pin-actions</code></td>
+<td>Pin every <code dir="auto">uses: owner/repo@tag</code> in <code dir="auto">.github/workflows</code> and <code dir="auto">.github/actions</code> to the commit the tag points at (<code dir="auto">@&#x3C;commit> # tag</code>), resolved with <code dir="auto">git ls-remote</code>. The SAST scan fails a pull request that adds an action by tag; this is the fix. Options: <code dir="auto">--dry-run</code> (print what would change), <code dir="auto">--check</code> (also exit <code dir="auto">1</code> if anything would). Needs Python 3 and Git.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="per-module-commands">Per-module commands</h2><a class="sl-anchor-link" href="#per-module-commands"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Per-module commands”</span></a></div>
 <p>Each module is its own sbt build; there is no build at the repository root. Run these from
 inside a module’s directory (<code dir="auto">contract</code>, <code dir="auto">ir</code>, <code dir="auto">fingerprint</code>, <code dir="auto">verification-core</code>,
 <code dir="auto">spark-adapter</code>, <code dir="auto">beam-adapter</code>, <code dir="auto">plugin</code>, …):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Command</th><th>Purpose</th></tr></thead><tbody><tr><td><code dir="auto">sbt test</code></td><td>Run that module’s test suite in isolation.</td></tr><tr><td><code dir="auto">sbt assembly</code></td><td>Build the module’s jar. In <code dir="auto">beam-adapter</code>, this builds the checker jar Beam Python pipelines need, <code dir="auto">target/scala-2.12/invaract-beam-checker-0.1.0.jar</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">sbt test</code></td>
+<td>Run that module’s test suite in isolation.</td>
+</tr>
+<tr>
+<td><code dir="auto">sbt assembly</code></td>
+<td>Build the module’s jar. In <code dir="auto">beam-adapter</code>, this builds the checker jar Beam Python pipelines need, <code dir="auto">target/scala-2.12/invaract-beam-checker-0.1.0.jar</code>.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="contract-command-line-tools">Contract command-line tools</h2><a class="sl-anchor-link" href="#contract-command-line-tools"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Contract command-line tools”</span></a></div>
 <p>These check contracts without running any job, which makes them useful in a contracts
 repository’s own CI. Run them from the repository root; file paths are relative to
 <code dir="auto">contract/</code>, or absolute.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Command</th><th>Purpose</th><th>Guide</th></tr></thead><tbody><tr><td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.MergeDraftsCli --id &#x3C;id> --version &#x3C;version> &#x3C;drafts-dir>"</code></td><td>Merge the dry-run drafts of a job with several writes into one contract.</td><td><a href="/Invaract/pr-preview/pr-268/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes">Dry-run mode</a></td></tr><tr><td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli &#x3C;org-policy.yaml> &#x3C;contracts-dir>"</code></td><td>Check every contract in a directory against an organizational policy.</td><td><a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/">Enforce an organizational policy</a></td></tr><tr><td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.CrossContractLintCli &#x3C;contracts-dir>"</code></td><td>Check that contracts which feed each other agree on the dataset types between them.</td><td><a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/">Declare input and output types</a></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Purpose</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.MergeDraftsCli --id &#x3C;id> --version &#x3C;version> &#x3C;drafts-dir>"</code></td>
+<td>Merge the dry-run drafts of a job with several writes into one contract.</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes">Dry-run mode</a></td>
+</tr>
+<tr>
+<td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli &#x3C;org-policy.yaml> &#x3C;contracts-dir>"</code></td>
+<td>Check every contract in a directory against an organizational policy.</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/">Enforce an organizational policy</a></td>
+</tr>
+<tr>
+<td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.CrossContractLintCli &#x3C;contracts-dir>"</code></td>
+<td>Check that contracts which feed each other agree on the dataset types between them.</td>
+<td><a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/">Declare input and output types</a></td>
+</tr>
+</tbody>
+</table>
 <p>For example, from a real run against the demo’s own contracts:</p>
 <div class="expressive-code"><link rel="stylesheet" href="/Invaract/pr-preview/pr-268/_astro/ec.w36nc.css"><script type="module" src="/Invaract/pr-preview/pr-268/_astro/ec.0vx5m.js"></script><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">$ cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.CrossContractLintCli ../demo/contracts/"</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">[ OK ] 10 contract(s) checked, no cross-contract issues found</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="$ cd contract &#x26;&#x26; sbt &#x22;runMain com.invaract.contract.cli.CrossContractLintCli ../demo/contracts/&#x22;[ OK ] 10 contract(s) checked, no cross-contract issues found"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h2"><h2 id="direct-spark-submit-invocation">Direct <code dir="auto">spark-submit</code> invocation</h2><a class="sl-anchor-link" href="#direct-spark-submit-invocation"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Direct spark-submit invocation”</span></a></div>

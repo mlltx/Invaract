@@ -71,168 +71,168 @@ introduction.</p>
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">typeGuarantees</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">enabled</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">data_asset_schema_consistency</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">data_asset_downstream_consumption</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">mode</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">enforce</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">controlTables</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">control/watermark_state</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">owner</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">streaming-team</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">requiredFields</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">watermark_ts</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">run_id</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="# yaml-language-server: $schema=https://mlltx.github.io/Invaract/schemas/contract/invaract-org-policy.schema.jsonversion: &#x22;1.0&#x22;policies:  - id: catalog-required    type: require_catalog    technology: hive    scope: outputs    description: &#x22;All outputs must be registered in a discoverable catalog.&#x22;  - id: pii-flag-required    type: require_field    name: pii_reviewed    fieldType: boolean    scope: outputs  - id: snake-case-fields    type: field_naming_convention    pattern: &#x22;^[a-z][a-z0-9_]*$&#x22;    mode: warn  - id: owner-required    type: require_extension    key: owner    description: &#x22;Every contract must declare an owning team.&#x22;  - id: dataset-described    type: require_dataset_description  - id: sunset-date-if-deprecated    type: require_extension_if    ifKey: status    ifValue: deprecated    thenKey: sunsetDate    description: &#x22;A deprecated contract must declare its sunset date.&#x22;inject:  rules:    - type: forbid_unconditional_delete  minVerificationOptions:    rejectUndeclaredFields: trueexemptions:  - contractId: legacy_customer_orders    policyIds: [catalog-required]    reason: &#x22;predates policy; migration tracked in JIRA-1234&#x22;    reviewBy: &#x22;2026-12-01&#x22;customPolicyTypes:  require_approved_location_prefix: com.acme.governance.RequireApprovedLocationPrefixtypeGuarantees:  enabled: [data_asset_schema_consistency, data_asset_downstream_consumption]  mode: enforcecontrolTables:  - location: control/watermark_state    owner: streaming-team    requiredFields: [watermark_ts, run_id]"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h2"><h2 id="top-level-fields">Top-level fields</h2><a class="sl-anchor-link" href="#top-level-fields"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Top-level fields”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">version</code></td><td>yes</td><td>Free-form revision identifier for this document — your own tracking, not compared against a contract’s <code dir="auto">ContractVersion</code>.</td></tr><tr><td><code dir="auto">policies</code></td><td>no</td><td>The policy rules themselves — see below.</td></tr><tr><td><code dir="auto">inject</code></td><td>no</td><td>Rules/options this policy contributes to every governed contract — see <a href="#injectrulesinjectminverificationoptions">Rule/option injection</a>.</td></tr><tr><td><code dir="auto">exemptions</code></td><td>no</td><td>Platform-controlled exceptions — see <a href="#exemptions">Exemptions</a>.</td></tr><tr><td><code dir="auto">customPolicyTypes</code></td><td>no</td><td>Maps a <code dir="auto">type:</code> name outside the built-in set to a <code dir="auto">CustomPolicyEvaluator</code> class — see <a href="#custom-policy-types">Custom policy types</a>.</td></tr><tr><td><code dir="auto">typeGuarantees</code></td><td>no</td><td>Configures cross-contract type guarantee checks (<code dir="auto">data_asset_schema_consistency</code>/<code dir="auto">data_asset_downstream_consumption</code>, and any registered custom check) — see <a href="#type-guarantees">Type guarantees</a>. Unlike every other field here, only <code dir="auto">CrossContractLintCli --org-policy</code> consults this one; <code dir="auto">OrgPolicyEvaluator</code>/<code dir="auto">ContractEnforcementRule</code> never do, since it governs a check across many contracts, not one contract at a time.</td></tr><tr><td><code dir="auto">controlTables</code></td><td>no</td><td>The org-owned catalogue of known <code dir="auto">CONTROL</code>-declared datasets, checked by <code dir="auto">require_control_registration</code> and <code dir="auto">require_registered_control_type</code> — see <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">version</code></td>
+<td>yes</td>
+<td>Free-form revision identifier for this document — your own tracking, not compared against a contract’s <code dir="auto">ContractVersion</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">policies</code></td>
+<td>no</td>
+<td>The policy rules themselves — see below.</td>
+</tr>
+<tr>
+<td><code dir="auto">inject</code></td>
+<td>no</td>
+<td>Rules/options this policy contributes to every governed contract — see <a href="#injectrulesinjectminverificationoptions">Rule/option injection</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">exemptions</code></td>
+<td>no</td>
+<td>Platform-controlled exceptions — see <a href="#exemptions">Exemptions</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">customPolicyTypes</code></td>
+<td>no</td>
+<td>Maps a <code dir="auto">type:</code> name outside the built-in set to a <code dir="auto">CustomPolicyEvaluator</code> class — see <a href="#custom-policy-types">Custom policy types</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">typeGuarantees</code></td>
+<td>no</td>
+<td>Configures cross-contract type guarantee checks (<code dir="auto">data_asset_schema_consistency</code>/<code dir="auto">data_asset_downstream_consumption</code>, and any registered custom check) — see <a href="#type-guarantees">Type guarantees</a>. Unlike every other field here, only <code dir="auto">CrossContractLintCli --org-policy</code> consults this one; <code dir="auto">OrgPolicyEvaluator</code>/<code dir="auto">ContractEnforcementRule</code> never do, since it governs a check across many contracts, not one contract at a time.</td>
+</tr>
+<tr>
+<td><code dir="auto">controlTables</code></td>
+<td>no</td>
+<td>The org-owned catalogue of known <code dir="auto">CONTROL</code>-declared datasets, checked by <code dir="auto">require_control_registration</code> and <code dir="auto">require_registered_control_type</code> — see <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a>.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="policy-rule-fields-policies">Policy rule fields (<code dir="auto">policies[]</code>)</h2><a class="sl-anchor-link" href="#policy-rule-fields-policies"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Policy rule fields (policies[])”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">id</code></td><td>yes</td><td>Stable identifier, referenced by <code dir="auto">exemptions</code> and shown in violation messages. Must be unique within the document.</td></tr><tr><td><code dir="auto">type</code></td><td>yes</td><td>Policy kind — see <a href="#policy-types">Policy types</a> below.</td></tr><tr><td><code dir="auto">description</code></td><td>no</td><td>Human-readable explanation, appended to violation messages for self-service remediation.</td></tr><tr><td><code dir="auto">scope</code></td><td>no</td><td><code dir="auto">inputs</code>, <code dir="auto">outputs</code>, or <code dir="auto">all</code> (default). Which of a contract’s datasets this rule applies to.</td></tr><tr><td><code dir="auto">when</code></td><td>no</td><td><code dir="auto">{ sensitivityTag: &#x3C;tag> }</code> — narrows <code dir="auto">scope</code> further to only datasets with at least one field (recursively) carrying that <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#sensitivity-tags">sensitivity tag</a>.</td></tr><tr><td><code dir="auto">mode</code></td><td>no</td><td><code dir="auto">enforce</code> (default) blocks a write before any plan is analyzed. <code dir="auto">warn</code> only publishes a notification event and never blocks — the safe-rollout mechanism for a newly-introduced rule.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">id</code></td>
+<td>yes</td>
+<td>Stable identifier, referenced by <code dir="auto">exemptions</code> and shown in violation messages. Must be unique within the document.</td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td>yes</td>
+<td>Policy kind — see <a href="#policy-types">Policy types</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code></td>
+<td>no</td>
+<td>Human-readable explanation, appended to violation messages for self-service remediation.</td>
+</tr>
+<tr>
+<td><code dir="auto">scope</code></td>
+<td>no</td>
+<td><code dir="auto">inputs</code>, <code dir="auto">outputs</code>, or <code dir="auto">all</code> (default). Which of a contract’s datasets this rule applies to.</td>
+</tr>
+<tr>
+<td><code dir="auto">when</code></td>
+<td>no</td>
+<td><code dir="auto">{ sensitivityTag: &#x3C;tag> }</code> — narrows <code dir="auto">scope</code> further to only datasets with at least one field (recursively) carrying that <a href="/Invaract/pr-preview/pr-268/reference/contract-format/#sensitivity-tags">sensitivity tag</a>.</td>
+</tr>
+<tr>
+<td><code dir="auto">mode</code></td>
+<td>no</td>
+<td><code dir="auto">enforce</code> (default) blocks a write before any plan is analyzed. <code dir="auto">warn</code> only publishes a notification event and never blocks — the safe-rollout mechanism for a newly-introduced rule.</td>
+</tr>
+</tbody>
+</table>
 <p>Every other key on a policy rule is type-specific and captured verbatim, the same way a
 contract’s own <code dir="auto">rules:</code> entries work.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="policy-types">Policy types</h2><a class="sl-anchor-link" href="#policy-types"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Policy types”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Type</th><th>Properties</th><th>Checks</th></tr></thead><tbody><tr><td><code dir="auto">require_catalog</code></td><td><code dir="auto">technology</code> (optional)</td><td>The dataset declares <code dir="auto">catalog.required: true</code>, optionally matching a specific <code dir="auto">technology</code>.</td></tr><tr><td><code dir="auto">require_field</code></td><td><code dir="auto">name</code> (required), <code dir="auto">fieldType</code> (optional)</td><td>The dataset’s schema declares a top-level field named <code dir="auto">name</code> — not recursive into nested structs — optionally of <code dir="auto">fieldType</code> (checked case-insensitively).</td></tr><tr><td><code dir="auto">field_naming_convention</code></td><td><code dir="auto">pattern</code> (required)</td><td>Every field name in the dataset’s schema — recursing into nested struct <code dir="auto">properties</code> — fully matches the regular expression <code dir="auto">pattern</code>. A partial match doesn’t satisfy it.</td></tr><tr><td><code dir="auto">require_extension</code></td><td><code dir="auto">key</code> (required), <code dir="auto">value</code> (optional)</td><td>The <strong>contract itself</strong> declares <code dir="auto">key</code> in its top-level <code dir="auto">extensions</code> map (e.g. <code dir="auto">extensions: { owner: data-platform-team }</code>), optionally pinning <code dir="auto">key</code> to an exact <code dir="auto">value</code> (case-sensitive). A key present but mapped to YAML <code dir="auto">null</code> counts as absent.</td></tr><tr><td><code dir="auto">require_format</code></td><td><code dir="auto">formats</code> (required)</td><td>The dataset declares <code dir="auto">format</code> as one of <code dir="auto">formats</code> — a single string (<code dir="auto">formats: delta</code>) or a list (<code dir="auto">formats: [delta, iceberg]</code>) — matched case-insensitively. A dataset with no <code dir="auto">format</code> at all does not satisfy this.</td></tr><tr><td><code dir="auto">require_dataset_description</code></td><td><em>(none)</em></td><td>The dataset declares a non-blank <code dir="auto">description</code>.</td></tr><tr><td><code dir="auto">require_dataset_type</code></td><td><code dir="auto">types</code> (optional)</td><td>The dataset declares a <code dir="auto">type</code> (<a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/"><code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>/<code dir="auto">CONTROL</code></a>) at all; if <code dir="auto">types</code> is also set (a single string or a list), the declared type must additionally be one of them.</td></tr><tr><td><code dir="auto">forbid_control_sensitivity_tags</code></td><td><code dir="auto">tags</code> (optional, defaults to <code dir="auto">[pii, financial]</code>)</td><td>A dataset already declared <code dir="auto">type: CONTROL</code> must not carry any schema field (recursing into nested structs) tagged with one of <code dir="auto">tags</code>. A dataset with no declared type, or declared <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>, is never in scope — see <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a> below.</td></tr><tr><td><code dir="auto">require_control_registration</code></td><td><code dir="auto">requireRegistration</code> (optional, defaults to <code dir="auto">true</code>)</td><td>A dataset already declared <code dir="auto">type: CONTROL</code> must match a <code dir="auto">location</code> entry in the top-level <code dir="auto">controlTables</code> catalogue, and once matched, its schema must carry every field that entry’s <code dir="auto">requiredFields</code> names. <code dir="auto">requireRegistration: false</code> skips the “must be registered at all” half but still enforces conformance against any entry that does match. See <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a> below.</td></tr><tr><td><code dir="auto">require_registered_control_type</code></td><td><em>(none)</em></td><td>The other direction of <code dir="auto">require_control_registration</code>: a dataset whose <code dir="auto">location</code> matches an active <code dir="auto">controlTables</code> entry must be declared <code dir="auto">type: CONTROL</code>. Declared <code dir="auto">DATA_ASSET</code> or <code dir="auto">SOURCE</code>, or with no <code dir="auto">type</code>, it is a violation. A dataset at a location the catalogue doesn’t hold is never in scope. See <a href="#the-catalogue-decides-in-both-directions">The catalogue decides in both directions</a> below.</td></tr><tr><td><code dir="auto">require_absolute_location</code></td><td><code dir="auto">catalogs</code> (optional)</td><td>The dataset’s <code dir="auto">location</code> names one place on its own: a URL (<code dir="auto">s3://bucket/orders</code>) or a path from the root (<code dir="auto">/data/orders</code>), not a relative location (<code dir="auto">orders</code>, <code dir="auto">sales/orders</code>) that matches any location ending in it. With <code dir="auto">catalogs</code> (a single name or a list, e.g. <code dir="auto">spark_catalog</code>), a table named in full from one of them (<code dir="auto">spark_catalog/gold/orders</code>) is allowed too. See <a href="#allow-only-absolute-locations">Allow only absolute locations</a> below.</td></tr><tr><td><code dir="auto">require_extension_if</code></td><td><code dir="auto">ifKey</code> (required), <code dir="auto">ifValue</code> (optional), <code dir="auto">thenKey</code> (required), <code dir="auto">thenValue</code> (optional)</td><td>A conditional <code dir="auto">require_extension</code>: only once the <strong>contract itself</strong> already satisfies <code dir="auto">ifKey</code> (optionally <code dir="auto">=ifValue</code>) must it also satisfy <code dir="auto">thenKey</code> (optionally <code dir="auto">=thenValue</code>). A contract not satisfying the <code dir="auto">if</code> condition at all produces no violation.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Properties</th>
+<th>Checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">require_catalog</code></td>
+<td><code dir="auto">technology</code> (optional)</td>
+<td>The dataset declares <code dir="auto">catalog.required: true</code>, optionally matching a specific <code dir="auto">technology</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_field</code></td>
+<td><code dir="auto">name</code> (required), <code dir="auto">fieldType</code> (optional)</td>
+<td>The dataset’s schema declares a top-level field named <code dir="auto">name</code> — not recursive into nested structs — optionally of <code dir="auto">fieldType</code> (checked case-insensitively).</td>
+</tr>
+<tr>
+<td><code dir="auto">field_naming_convention</code></td>
+<td><code dir="auto">pattern</code> (required)</td>
+<td>Every field name in the dataset’s schema — recursing into nested struct <code dir="auto">properties</code> — fully matches the regular expression <code dir="auto">pattern</code>. A partial match doesn’t satisfy it.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_extension</code></td>
+<td><code dir="auto">key</code> (required), <code dir="auto">value</code> (optional)</td>
+<td>The <strong>contract itself</strong> declares <code dir="auto">key</code> in its top-level <code dir="auto">extensions</code> map (e.g. <code dir="auto">extensions: { owner: data-platform-team }</code>), optionally pinning <code dir="auto">key</code> to an exact <code dir="auto">value</code> (case-sensitive). A key present but mapped to YAML <code dir="auto">null</code> counts as absent.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_format</code></td>
+<td><code dir="auto">formats</code> (required)</td>
+<td>The dataset declares <code dir="auto">format</code> as one of <code dir="auto">formats</code> — a single string (<code dir="auto">formats: delta</code>) or a list (<code dir="auto">formats: [delta, iceberg]</code>) — matched case-insensitively. A dataset with no <code dir="auto">format</code> at all does not satisfy this.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_dataset_description</code></td>
+<td><em>(none)</em></td>
+<td>The dataset declares a non-blank <code dir="auto">description</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_dataset_type</code></td>
+<td><code dir="auto">types</code> (optional)</td>
+<td>The dataset declares a <code dir="auto">type</code> (<a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/"><code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>/<code dir="auto">CONTROL</code></a>) at all; if <code dir="auto">types</code> is also set (a single string or a list), the declared type must additionally be one of them.</td>
+</tr>
+<tr>
+<td><code dir="auto">forbid_control_sensitivity_tags</code></td>
+<td><code dir="auto">tags</code> (optional, defaults to <code dir="auto">[pii, financial]</code>)</td>
+<td>A dataset already declared <code dir="auto">type: CONTROL</code> must not carry any schema field (recursing into nested structs) tagged with one of <code dir="auto">tags</code>. A dataset with no declared type, or declared <code dir="auto">DATA_ASSET</code>/<code dir="auto">SOURCE</code>, is never in scope — see <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_control_registration</code></td>
+<td><code dir="auto">requireRegistration</code> (optional, defaults to <code dir="auto">true</code>)</td>
+<td>A dataset already declared <code dir="auto">type: CONTROL</code> must match a <code dir="auto">location</code> entry in the top-level <code dir="auto">controlTables</code> catalogue, and once matched, its schema must carry every field that entry’s <code dir="auto">requiredFields</code> names. <code dir="auto">requireRegistration: false</code> skips the “must be registered at all” half but still enforces conformance against any entry that does match. See <a href="#keep-a-control-table-honest">Keep a CONTROL table honest</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_registered_control_type</code></td>
+<td><em>(none)</em></td>
+<td>The other direction of <code dir="auto">require_control_registration</code>: a dataset whose <code dir="auto">location</code> matches an active <code dir="auto">controlTables</code> entry must be declared <code dir="auto">type: CONTROL</code>. Declared <code dir="auto">DATA_ASSET</code> or <code dir="auto">SOURCE</code>, or with no <code dir="auto">type</code>, it is a violation. A dataset at a location the catalogue doesn’t hold is never in scope. See <a href="#the-catalogue-decides-in-both-directions">The catalogue decides in both directions</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_absolute_location</code></td>
+<td><code dir="auto">catalogs</code> (optional)</td>
+<td>The dataset’s <code dir="auto">location</code> names one place on its own: a URL (<code dir="auto">s3://bucket/orders</code>) or a path from the root (<code dir="auto">/data/orders</code>), not a relative location (<code dir="auto">orders</code>, <code dir="auto">sales/orders</code>) that matches any location ending in it. With <code dir="auto">catalogs</code> (a single name or a list, e.g. <code dir="auto">spark_catalog</code>), a table named in full from one of them (<code dir="auto">spark_catalog/gold/orders</code>) is allowed too. See <a href="#allow-only-absolute-locations">Allow only absolute locations</a> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">require_extension_if</code></td>
+<td><code dir="auto">ifKey</code> (required), <code dir="auto">ifValue</code> (optional), <code dir="auto">thenKey</code> (required), <code dir="auto">thenValue</code> (optional)</td>
+<td>A conditional <code dir="auto">require_extension</code>: only once the <strong>contract itself</strong> already satisfies <code dir="auto">ifKey</code> (optionally <code dir="auto">=ifValue</code>) must it also satisfy <code dir="auto">thenKey</code> (optionally <code dir="auto">=thenValue</code>). A contract not satisfying the <code dir="auto">if</code> condition at all produces no violation.</td>
+</tr>
+</tbody>
+</table>
 <p>A policy <code dir="auto">type</code> matching neither this set nor a <a href="#custom-policy-types"><code dir="auto">customPolicyTypes</code></a>
 entry is recorded but never checked — the same permissive behavior an unrecognized contract
 <code dir="auto">rules[].type</code> already has, though <code dir="auto">OrgPolicyValidator</code> now reports it as a Warning (not an
@@ -350,20 +350,20 @@ for a policy type outside the built-in set above, with no Invaract source change
 See <a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/#write-your-own-policy-type">Write your own policy type</a>
 for a full worked example.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">customPolicyTypes</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">require_approved_location_prefix</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">com.acme.governance.RequireApprovedLocationPrefix</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="customPolicyTypes:  require_approved_location_prefix: com.acme.governance.RequireApprovedLocationPrefix"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">customPolicyTypes.&#x3C;type></code></td><td>Fully-qualified class name of a <code dir="auto">CustomPolicyEvaluator</code> (public no-arg constructor required), resolved reflectively and cached — one instance per class name, reused across every rule/contract that names it.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">customPolicyTypes.&#x3C;type></code></td>
+<td>Fully-qualified class name of a <code dir="auto">CustomPolicyEvaluator</code> (public no-arg constructor required), resolved reflectively and cached — one instance per class name, reused across every rule/contract that names it.</td>
+</tr>
+</tbody>
+</table>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">trait</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">CustomPolicyEvaluator</span><span style="--0:#D6DEEB;--1:#403F53"> {</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#C792EA;--1:#8844AE">def</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">evaluate</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">contract</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">Contract</span><span style="--1:#403F53"><span style="--0:#D6DEEB">, </span><span style="--0:#D7DBE0">rule</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">PolicyRule</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#7FDBCA;--1:#096E72">:</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">PolicyViolation</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="trait CustomPolicyEvaluator {  def evaluate(contract: Contract, rule: PolicyRule): List[PolicyViolation]}"><div></div></button></div></figure></div>
 <p><code dir="auto">OrgPolicyEvaluator</code> only consults <code dir="auto">customPolicyTypes</code> for a <code dir="auto">type:</code> outside the ten
 built-in ones — a <code dir="auto">customPolicyTypes</code> key matching a built-in <code dir="auto">type</code> is dead (the built-in
@@ -373,28 +373,28 @@ like a built-in one.</p>
 <code dir="auto">spark.invaract.orgPolicy=&#x3C;path></code> already names — the evaluator class itself is supplied
 via <code dir="auto">--jars</code>, the same as any other Invaract extension jar. No new <code dir="auto">spark-submit</code> flag, no
 job source change.</p></div></aside>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">OrgPolicyValidator</code> outcome</th><th>When</th></tr></thead><tbody><tr><td>Error</td><td><code dir="auto">customPolicyTypes.&#x3C;type></code> has an empty class name, or names a class that doesn’t resolve (missing, no public no-arg constructor, doesn’t implement <code dir="auto">CustomPolicyEvaluator</code>).</td></tr><tr><td>Warning</td><td><code dir="auto">customPolicyTypes.&#x3C;type></code> collides with a built-in <code dir="auto">type</code> (dead — the built-in always wins).</td></tr><tr><td>Warning</td><td>A policy rule’s <code dir="auto">type</code> matches neither a built-in type nor a <code dir="auto">customPolicyTypes</code> entry (it will never be evaluated).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">OrgPolicyValidator</code> outcome</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Error</td>
+<td><code dir="auto">customPolicyTypes.&#x3C;type></code> has an empty class name, or names a class that doesn’t resolve (missing, no public no-arg constructor, doesn’t implement <code dir="auto">CustomPolicyEvaluator</code>).</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td><code dir="auto">customPolicyTypes.&#x3C;type></code> collides with a built-in <code dir="auto">type</code> (dead — the built-in always wins).</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td>A policy rule’s <code dir="auto">type</code> matches neither a built-in type nor a <code dir="auto">customPolicyTypes</code> entry (it will never be evaluated).</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="type-guarantees">Type guarantees</h2><a class="sl-anchor-link" href="#type-guarantees"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Type guarantees”</span></a></div>
 <p><code dir="auto">typeGuarantees</code> configures <code dir="auto">com.invaract.contract.TypeGuaranteeValidator</code>’s
 cross-contract “stronger semantic and guarantee validation” checks — see <a href="/Invaract/pr-preview/pr-268/guides/declaring-input-and-output-types/#type-guarantee-checks-configured-by-organizational-policy">Declare Input
@@ -402,190 +402,190 @@ and Output Types</a>
 for a guided introduction. Only <code dir="auto">CrossContractLintCli --org-policy</code> reads this block;
 <code dir="auto">OrgPolicyEvaluator</code> does not.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">typeGuarantees</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">enabled</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">data_asset_schema_consistency</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">my_custom_check</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">mode</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">warn</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">customTypeGuaranteeTypes</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">my_custom_check</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">com.acme.governance.MyTypeGuaranteeCheck</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="typeGuarantees:  enabled: [data_asset_schema_consistency, my_custom_check]  mode: warn  customTypeGuaranteeTypes:    my_custom_check: com.acme.governance.MyTypeGuaranteeCheck"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">typeGuarantees.enabled</code></td><td>Which checks to run, by name. Two are built in: <code dir="auto">data_asset_schema_consistency</code>, <code dir="auto">data_asset_downstream_consumption</code> (see the guide linked above for what each one checks). Empty or omitted means no type guarantee check runs at all.</td></tr><tr><td><code dir="auto">typeGuarantees.mode</code></td><td><code dir="auto">enforce</code> (default) — a real <code dir="auto">Contradicts</code> result from any enabled check fails the lint run. <code dir="auto">warn</code> — every enabled check still runs and is reported, but nothing blocks.</td></tr><tr><td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code></td><td>Fully-qualified class name of a <code dir="auto">com.invaract.contract.TypeGuaranteeCheck</code> implementation (public no-arg constructor required) — the escape hatch for a check outside the two built in, resolved reflectively by <code dir="auto">TypeGuaranteeCheckFactory</code>, exactly the same shape <code dir="auto">customPolicyTypes</code> already uses for <code dir="auto">CustomPolicyEvaluator</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">typeGuarantees.enabled</code></td>
+<td>Which checks to run, by name. Two are built in: <code dir="auto">data_asset_schema_consistency</code>, <code dir="auto">data_asset_downstream_consumption</code> (see the guide linked above for what each one checks). Empty or omitted means no type guarantee check runs at all.</td>
+</tr>
+<tr>
+<td><code dir="auto">typeGuarantees.mode</code></td>
+<td><code dir="auto">enforce</code> (default) — a real <code dir="auto">Contradicts</code> result from any enabled check fails the lint run. <code dir="auto">warn</code> — every enabled check still runs and is reported, but nothing blocks.</td>
+</tr>
+<tr>
+<td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code></td>
+<td>Fully-qualified class name of a <code dir="auto">com.invaract.contract.TypeGuaranteeCheck</code> implementation (public no-arg constructor required) — the escape hatch for a check outside the two built in, resolved reflectively by <code dir="auto">TypeGuaranteeCheckFactory</code>, exactly the same shape <code dir="auto">customPolicyTypes</code> already uses for <code dir="auto">CustomPolicyEvaluator</code>.</td>
+</tr>
+</tbody>
+</table>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">trait</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">TypeGuaranteeCheck</span><span style="--0:#D6DEEB;--1:#403F53"> {</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#C792EA;--1:#8844AE">def</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">check</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">contracts</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">Contract</span><span style="--0:#D6DEEB;--1:#403F53">])</span><span style="--0:#7FDBCA;--1:#096E72">:</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">TypeGuaranteeResult</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">}</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="trait TypeGuaranteeCheck {  def check(contracts: List[Contract]): List[TypeGuaranteeResult]}"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">OrgPolicyValidator</code> outcome</th><th>When</th></tr></thead><tbody><tr><td>Error</td><td><code dir="auto">typeGuarantees.enabled</code> has an empty entry.</td></tr><tr><td>Error</td><td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code> has an empty class name, or names a class that doesn’t resolve (missing, no public no-arg constructor, doesn’t implement <code dir="auto">TypeGuaranteeCheck</code>).</td></tr><tr><td>Warning</td><td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code> collides with a built-in check name (dead — the built-in always wins).</td></tr><tr><td>Warning</td><td>A <code dir="auto">typeGuarantees.enabled</code> entry matches neither a built-in check nor a <code dir="auto">customTypeGuaranteeTypes</code> entry (it will never be evaluated).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">OrgPolicyValidator</code> outcome</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Error</td>
+<td><code dir="auto">typeGuarantees.enabled</code> has an empty entry.</td>
+</tr>
+<tr>
+<td>Error</td>
+<td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code> has an empty class name, or names a class that doesn’t resolve (missing, no public no-arg constructor, doesn’t implement <code dir="auto">TypeGuaranteeCheck</code>).</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td><code dir="auto">typeGuarantees.customTypeGuaranteeTypes.&#x3C;name></code> collides with a built-in check name (dead — the built-in always wins).</td>
+</tr>
+<tr>
+<td>Warning</td>
+<td>A <code dir="auto">typeGuarantees.enabled</code> entry matches neither a built-in check nor a <code dir="auto">customTypeGuaranteeTypes</code> entry (it will never be evaluated).</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="injectrulesinjectminverificationoptions"><code dir="auto">inject.rules</code>/<code dir="auto">inject.minVerificationOptions</code></h2><a class="sl-anchor-link" href="#injectrulesinjectminverificationoptions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “inject.rules/inject.minVerificationOptions”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">inject.rules</code></td><td>A list of ordinary <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">DML rule</a> entries (<code dir="auto">{type, ...properties}</code>, the same shape a contract’s own <code dir="auto">rules:</code> uses) merged into every governed contract’s <code dir="auto">rules</code> before verification runs. A rule the contract already declares isn’t duplicated.</td></tr><tr><td><code dir="auto">inject.minVerificationOptions</code></td><td>A map of <code dir="auto">VerificationOptions</code> flag name (<code dir="auto">rejectUndeclaredInputs</code>, <code dir="auto">rejectUndeclaredFields</code>, <code dir="auto">computeFingerprint</code>) to <code dir="auto">true</code> — ORed onto a job’s own options. A flag a job left <code dir="auto">false</code> can be forced <code dir="auto">true</code> by policy; the reverse never happens. An unrecognized key (e.g. a typo) is rejected — <code dir="auto">ContractEnforcementRule</code> fails loudly rather than silently ignoring it.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">inject.rules</code></td>
+<td>A list of ordinary <a href="/Invaract/pr-preview/pr-268/guides/enforcing-dml-rules/">DML rule</a> entries (<code dir="auto">{type, ...properties}</code>, the same shape a contract’s own <code dir="auto">rules:</code> uses) merged into every governed contract’s <code dir="auto">rules</code> before verification runs. A rule the contract already declares isn’t duplicated.</td>
+</tr>
+<tr>
+<td><code dir="auto">inject.minVerificationOptions</code></td>
+<td>A map of <code dir="auto">VerificationOptions</code> flag name (<code dir="auto">rejectUndeclaredInputs</code>, <code dir="auto">rejectUndeclaredFields</code>, <code dir="auto">requireProvenConstraints</code>, <code dir="auto">computeFingerprint</code>) to <code dir="auto">true</code> — ORed onto a job’s own options. A flag a job left <code dir="auto">false</code> can be forced <code dir="auto">true</code> by policy; the reverse never happens. An unrecognized key (e.g. a typo) is rejected — <code dir="auto">ContractEnforcementRule</code> fails loudly rather than silently ignoring it.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="exemptions">Exemptions</h2><a class="sl-anchor-link" href="#exemptions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Exemptions”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">contractId</code></td><td>yes</td><td>The <code dir="auto">Contract.id</code> this exemption covers.</td></tr><tr><td><code dir="auto">policyIds</code></td><td>yes</td><td>Which policy rule <code dir="auto">id</code>s (at least one) this exemption suppresses, for this <code dir="auto">contractId</code> only.</td></tr><tr><td><code dir="auto">reason</code></td><td>yes</td><td>Why the exemption exists — required, for auditability.</td></tr><tr><td><code dir="auto">reviewBy</code></td><td>no</td><td>An ISO-8601 date (<code dir="auto">YYYY-MM-DD</code>). Once passed, the exemption stops applying and the violation it was suppressing re-surfaces. Omitted means it never expires.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">contractId</code></td>
+<td>yes</td>
+<td>The <code dir="auto">Contract.id</code> this exemption covers.</td>
+</tr>
+<tr>
+<td><code dir="auto">policyIds</code></td>
+<td>yes</td>
+<td>Which policy rule <code dir="auto">id</code>s (at least one) this exemption suppresses, for this <code dir="auto">contractId</code> only.</td>
+</tr>
+<tr>
+<td><code dir="auto">reason</code></td>
+<td>yes</td>
+<td>Why the exemption exists — required, for auditability.</td>
+</tr>
+<tr>
+<td><code dir="auto">reviewBy</code></td>
+<td>no</td>
+<td>An ISO-8601 date (<code dir="auto">YYYY-MM-DD</code>). Once passed, the exemption stops applying and the violation it was suppressing re-surfaces. Omitted means it never expires.</td>
+</tr>
+</tbody>
+</table>
 <aside aria-label="Exemptions live in the policy file, not the contract" class="starlight-aside starlight-aside--tip"><p class="starlight-aside__title" aria-hidden="true"><svg class="starlight-aside__icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path fill-rule="evenodd" d="M1.44 8.855v-.001l3.527-3.516c.34-.344.802-.541 1.285-.548h6.649l.947-.947c3.07-3.07 6.207-3.072 7.62-2.868a1.821 1.821 0 0 1 1.557 1.557c.204 1.413.203 4.55-2.868 7.62l-.946.946v6.649a1.845 1.845 0 0 1-.549 1.286l-3.516 3.528a1.844 1.844 0 0 1-3.11-.944l-.858-4.275-4.52-4.52-2.31-.463-1.964-.394A1.847 1.847 0 0 1 .98 10.693a1.843 1.843 0 0 1 .46-1.838Zm5.379 2.017-3.873-.776L6.32 6.733h4.638l-4.14 4.14Zm8.403-5.655c2.459-2.46 4.856-2.463 5.89-2.33.134 1.035.13 3.432-2.329 5.891l-6.71 6.71-3.561-3.56 6.71-6.711Zm-1.318 15.837-.776-3.873 4.14-4.14v4.639l-3.364 3.374Z" clip-rule="evenodd"/><path d="M9.318 18.345a.972.972 0 0 0-1.86-.561c-.482 1.435-1.687 2.204-2.934 2.619a8.22 8.22 0 0 1-1.23.302c.062-.365.157-.79.303-1.229.415-1.247 1.184-2.452 2.62-2.935a.971.971 0 1 0-.62-1.842c-.12.04-.236.084-.35.13-2.02.828-3.012 2.588-3.493 4.033a10.383 10.383 0 0 0-.51 2.845l-.001.016v.063c0 .536.434.972.97.972H2.24a7.21 7.21 0 0 0 .878-.065c.527-.063 1.248-.19 2.02-.447 1.445-.48 3.205-1.472 4.033-3.494a5.828 5.828 0 0 0 .147-.407Z"/></svg>Exemptions live in the policy file, not the contract</p><div class="starlight-aside__content"><p>A contract’s own author can’t grant themselves an exemption — that would defeat the
 purpose of an organization-wide rule. Only whoever owns the policy document can.</p></div></aside>
 <div class="sl-heading-wrapper level-h2"><h2 id="enforce-mode-vs-warn-mode">Enforce mode vs. warn mode</h2><a class="sl-anchor-link" href="#enforce-mode-vs-warn-mode"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Enforce mode vs. warn mode”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">mode</code></th><th>Blocks a write?</th><th>Published event</th></tr></thead><tbody><tr><td><code dir="auto">enforce</code> (default)</td><td>Yes — throws before any plan is analyzed</td><td>A <code dir="auto">FAILED</code>-status <code dir="auto">ContractValidationEvent</code>, if a sink is configured</td></tr><tr><td><code dir="auto">warn</code></td><td>Never</td><td>A <code dir="auto">PASSED</code>-status <code dir="auto">ContractValidationEvent</code> still carrying the violation, if a sink is configured</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">mode</code></th>
+<th>Blocks a write?</th>
+<th>Published event</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">enforce</code> (default)</td>
+<td>Yes — throws before any plan is analyzed</td>
+<td>A <code dir="auto">FAILED</code>-status <code dir="auto">ContractValidationEvent</code>, if a sink is configured</td>
+</tr>
+<tr>
+<td><code dir="auto">warn</code></td>
+<td>Never</td>
+<td>A <code dir="auto">PASSED</code>-status <code dir="auto">ContractValidationEvent</code> still carrying the violation, if a sink is configured</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="attaching-a-policy">Attaching a policy</h2><a class="sl-anchor-link" href="#attaching-a-policy"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Attaching a policy”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Mechanism</th><th>How</th></tr></thead><tbody><tr><td><code dir="auto">spark-submit --conf</code></td><td><code dir="auto">--conf spark.invaract.orgPolicy=/path/to/org-policy.yaml</code> — attachable to any job that already installs <code dir="auto">ContractEnforcementRule.forContract</code>, with no change to that job’s source.</td></tr><tr><td>Standalone lint</td><td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/"</code> — no Spark involved, for a contracts repository’s own CI/pre-commit gate.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Mechanism</th>
+<th>How</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark-submit --conf</code></td>
+<td><code dir="auto">--conf spark.invaract.orgPolicy=/path/to/org-policy.yaml</code> — attachable to any job that already installs <code dir="auto">ContractEnforcementRule.forContract</code>, with no change to that job’s source.</td>
+</tr>
+<tr>
+<td>Standalone lint</td>
+<td><code dir="auto">cd contract &#x26;&#x26; sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/"</code> — no Spark involved, for a contracts repository’s own CI/pre-commit gate.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="standalone-lint-exit-codes-and-flags">Standalone lint: exit codes and flags</h3><a class="sl-anchor-link" href="#standalone-lint-exit-codes-and-flags"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Standalone lint: exit codes and flags”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Exit code</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">0</code></td><td>Every discovered contract satisfies every <code dir="auto">enforce</code>-mode rule, in every layer. A <code dir="auto">warn</code> violation still prints but never fails the run.</td></tr><tr><td><code dir="auto">1</code></td><td>The base policy or any overlay is invalid, a contract fails to parse, or no contract files were found.</td></tr><tr><td><code dir="auto">2</code></td><td>Usage error — too few arguments, a malformed <code dir="auto">--warn-expiring-within-days</code> value, or <code dir="auto">--overlays</code> with no value.</td></tr></tbody></table>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">--warn-expiring-within-days N</code></td><td>Reports any exemption (in any layer) whose <code dir="auto">reviewBy</code> falls within the next <code dir="auto">N</code> days — before it lapses, not after. Defaults to <code dir="auto">30</code>; never affects the exit code, since the exemption is still fully in force.</td></tr><tr><td><code dir="auto">--overlays overlay1.yaml,overlay2.yaml</code></td><td>Lints against the full <a href="#policy-layering">layered stack</a> a governed job would actually run under, not just the base — see below.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Exit code</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">0</code></td>
+<td>Every discovered contract satisfies every <code dir="auto">enforce</code>-mode rule, in every layer. A <code dir="auto">warn</code> violation still prints but never fails the run.</td>
+</tr>
+<tr>
+<td><code dir="auto">1</code></td>
+<td>The base policy or any overlay is invalid, a contract fails to parse, or no contract files were found.</td>
+</tr>
+<tr>
+<td><code dir="auto">2</code></td>
+<td>Usage error — too few arguments, a malformed <code dir="auto">--warn-expiring-within-days</code> value, or <code dir="auto">--overlays</code> with no value.</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">--warn-expiring-within-days N</code></td>
+<td>Reports any exemption (in any layer) whose <code dir="auto">reviewBy</code> falls within the next <code dir="auto">N</code> days — before it lapses, not after. Defaults to <code dir="auto">30</code>; never affects the exit code, since the exemption is still fully in force.</td>
+</tr>
+<tr>
+<td><code dir="auto">--overlays overlay1.yaml,overlay2.yaml</code></td>
+<td>Lints against the full <a href="#policy-layering">layered stack</a> a governed job would actually run under, not just the base — see below.</td>
+</tr>
+</tbody>
+</table>
 <p>See <a href="/Invaract/pr-preview/pr-268/guides/enforcing-organizational-policy/">Enforce an Organizational Policy</a> for both,
 worked through in full, and <a href="/Invaract/pr-preview/pr-268/reference/violation-types/">Violation Types</a> for
 <code dir="auto">ORG_POLICY_VIOLATION</code>.</p>
@@ -595,24 +595,24 @@ without the business unit’s document duplicating or replacing anything the org
 already declares. An overlay is not a different document shape — it’s an ordinary
 <code dir="auto">OrgPolicy</code> YAML document, in every respect identical to the base, layered on top of it.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">spark-submit \</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">--conf spark.invaract.orgPolicy=/policies/org-wide.yaml \</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">--conf spark.invaract.orgPolicyOverlays=/policies/bu-finance.yaml,/policies/team-payments.yaml \</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">...</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="spark-submit \  --conf spark.invaract.orgPolicy=/policies/org-wide.yaml \  --conf spark.invaract.orgPolicyOverlays=/policies/bu-finance.yaml,/policies/team-payments.yaml \  ..."><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">spark.invaract.orgPolicy</code></td><td>The org-wide base layer — unchanged from the single-document case above.</td></tr><tr><td><code dir="auto">spark.invaract.orgPolicyOverlays</code></td><td>Optional, comma-separated, ordered list of additional <code dir="auto">OrgPolicy</code> documents layered on top of the base. Requires <code dir="auto">spark.invaract.orgPolicy</code> to also be set — an overlay with no base is rejected rather than silently treated as one.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark.invaract.orgPolicy</code></td>
+<td>The org-wide base layer — unchanged from the single-document case above.</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.invaract.orgPolicyOverlays</code></td>
+<td>Optional, comma-separated, ordered list of additional <code dir="auto">OrgPolicy</code> documents layered on top of the base. Requires <code dir="auto">spark.invaract.orgPolicy</code> to also be set — an overlay with no base is rejected rather than silently treated as one.</td>
+</tr>
+</tbody>
+</table>
 <p>Each layer is evaluated independently and the violations are unioned, so a stack of
 layers is always <em>at least as strict</em> as any one layer alone:</p>
 <ul>
@@ -642,4 +642,4 @@ rather than relying on <code dir="auto">id</code> alone to distinguish them.</p>
 <p>The same base-first, comma-separated convention as the conf key — useful for a business
 unit’s own CI to lint its contracts against org-wide + its own overlay, with the same
 argument shape <code dir="auto">spark-submit</code> would take. Every policy document (base and overlays
-alike) is excluded from the contract sweep, the same as the single-document case.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/reference/org-policy-format.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-11-11T20:33:24.000Z">Nov 11, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/pr-preview/pr-268/reference/violation-types/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Violation Types</span></span></a><a href="/Invaract/pr-preview/pr-268/reference/dev-commands/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Dev Commands</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+alike) is excluded from the contract sweep, the same as the single-document case.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/reference/org-policy-format.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-22T22:00:08.000Z">Dec 22, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/pr-preview/pr-268/reference/violation-types/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Violation Types</span></span></a><a href="/Invaract/pr-preview/pr-268/reference/dev-commands/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Dev Commands</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

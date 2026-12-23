@@ -73,58 +73,58 @@ input can appear under several outputs, and an output can list as many inputs as
 <div class="sl-heading-wrapper level-h2"><h2 id="what-it-changes">What it changes</h2><a class="sl-anchor-link" href="#what-it-changes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What it changes”</span></a></div>
 <p>Each write a contract governs is checked on its own. When that write lands on an output that
 declares <code dir="auto">derivedFrom</code>, Invaract checks it against <strong>only that output’s inputs</strong>:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Situation</th><th>Result</th></tr></thead><tbody><tr><td>The write reads every input its output lists</td><td>Passes the input checks.</td></tr><tr><td>The write skips an input its output lists</td><td><code dir="auto">MISSING_INPUT</code> for exactly that input.</td></tr><tr><td>The write never reads an input that only a <em>different</em> output lists</td><td>Nothing — it is not expected here.</td></tr><tr><td>The write reads a declared input its output does <strong>not</strong> list, and <a href="/Invaract/pr-preview/pr-268/guides/installing-the-enforcement-rule/"><code dir="auto">rejectUndeclaredInputs</code></a> is on</td><td><code dir="auto">UNDECLARED_INPUT</code>, naming the input and the output.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Situation</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The write reads every input its output lists</td>
+<td>Passes the input checks.</td>
+</tr>
+<tr>
+<td>The write skips an input its output lists</td>
+<td><code dir="auto">MISSING_INPUT</code> for exactly that input.</td>
+</tr>
+<tr>
+<td>The write never reads an input that only a <em>different</em> output lists</td>
+<td>Nothing — it is not expected here.</td>
+</tr>
+<tr>
+<td>The write reads a declared input its output does <strong>not</strong> list, and <a href="/Invaract/pr-preview/pr-268/guides/installing-the-enforcement-rule/"><code dir="auto">rejectUndeclaredInputs</code></a> is on</td>
+<td><code dir="auto">UNDECLARED_INPUT</code>, naming the input and the output.</td>
+</tr>
+</tbody>
+</table>
 <p>For example, if <code dir="auto">audit_log</code> were written by a job that also read <code dir="auto">bronze/orders</code>, and
 <code dir="auto">rejectUndeclaredInputs</code> is enabled, the write is rejected with:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">plan reads 'bronze/orders' (input 'orders'), which this contract declares but not as a source of output 'audit_log' (its derivedFrom lists 'events')</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="plan reads &#x27;bronze/orders&#x27; (input &#x27;orders&#x27;), which this contract declares but not as a source of output &#x27;audit_log&#x27; (its derivedFrom lists &#x27;events&#x27;)"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h2"><h2 id="leaving-it-out-and-">Leaving it out, and <code dir="auto">[]</code></h2><a class="sl-anchor-link" href="#leaving-it-out-and-"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Leaving it out, and []”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>You write</th><th>It means</th></tr></thead><tbody><tr><td>no <code dir="auto">derivedFrom</code></td><td>The output is built from <strong>all</strong> declared inputs.</td></tr><tr><td><code dir="auto">derivedFrom: [a, b]</code></td><td>Built from <code dir="auto">a</code> and <code dir="auto">b</code>; other declared inputs are not expected of this write.</td></tr><tr><td><code dir="auto">derivedFrom: []</code></td><td>Built from <strong>no</strong> declared input (for example, generated rows). Any declared input the write reads is an <code dir="auto">UNDECLARED_INPUT</code> under <code dir="auto">rejectUndeclaredInputs</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>You write</th>
+<th>It means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>no <code dir="auto">derivedFrom</code></td>
+<td>The output is built from <strong>all</strong> declared inputs.</td>
+</tr>
+<tr>
+<td><code dir="auto">derivedFrom: [a, b]</code></td>
+<td>Built from <code dir="auto">a</code> and <code dir="auto">b</code>; other declared inputs are not expected of this write.</td>
+</tr>
+<tr>
+<td><code dir="auto">derivedFrom: []</code></td>
+<td>Built from <strong>no</strong> declared input (for example, generated rows). Any declared input the write reads is an <code dir="auto">UNDECLARED_INPUT</code> under <code dir="auto">rejectUndeclaredInputs</code>.</td>
+</tr>
+</tbody>
+</table>
 <p>A single-output contract does not need <code dir="auto">derivedFrom</code>; it only becomes useful once a contract
 governs more than one write. When a multi-output contract without <code dir="auto">derivedFrom</code> reports a
 <code dir="auto">MISSING_INPUT</code>, the violation’s remediation points you here.</p>

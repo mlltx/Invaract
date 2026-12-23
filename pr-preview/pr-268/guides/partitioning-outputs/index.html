@@ -83,27 +83,27 @@ position come after those with one, in the order they are declared.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="choose-what-an-overwrite-replaces">Choose what an overwrite replaces</h2><a class="sl-anchor-link" href="#choose-what-an-overwrite-replaces"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Choose what an overwrite replaces”</span></a></div>
 <p><code dir="auto">partitionOverwriteMode</code> says what a write with save mode <code dir="auto">overwrite</code> replaces. It takes
 Spark’s two names:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Mode</th><th>An overwrite replaces</th><th>Use it when</th></tr></thead><tbody><tr><td><code dir="auto">static</code> (the default)</td><td>every partition the output holds</td><td>each run writes the whole dataset</td></tr><tr><td><code dir="auto">dynamic</code></td><td>only the partitions the write puts data in; the rest stay as they are</td><td>each run writes one day, or one region, and re-running it must not touch the others</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>An overwrite replaces</th>
+<th>Use it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">static</code> (the default)</td>
+<td>every partition the output holds</td>
+<td>each run writes the whole dataset</td>
+</tr>
+<tr>
+<td><code dir="auto">dynamic</code></td>
+<td>only the partitions the write puts data in; the rest stay as they are</td>
+<td>each run writes one day, or one region, and re-running it must not touch the others</td>
+</tr>
+</tbody>
+</table>
 <p>An <code dir="auto">append</code> adds the run’s files to their partitions whatever the mode.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="write-it-from-a-python-job">Write it from a Python job</h2><a class="sl-anchor-link" href="#write-it-from-a-python-job"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Write it from a Python job”</span></a></div>
 <p>The package writes the layout the contract declares. A job doesn’t need to say it, but it can,
@@ -150,42 +150,42 @@ An <code dir="auto">INSERT OVERWRITE ... PARTITION (day = '2026-11-04', region =
 <code dir="auto">static</code> overwrite of that one partition. An insert into a Hive table that Spark converts to its own
 Parquet or ORC writer is always <code dir="auto">dynamic</code>, as Hive tables are, whatever the setting.</p>
 <p>Spark says how a write is partitioned for these writes:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Write</th><th>Partition keys</th><th>Overwrite</th></tr></thead><tbody><tr><td><code dir="auto">.partitionBy(...).parquet(path)</code> (or <code dir="auto">.csv</code>, <code dir="auto">.json</code>, <code dir="auto">.orc</code>, <code dir="auto">.format(...).save(path)</code> through Spark’s file source), and an insert into an existing data source table</td><td>the write’s</td><td>as above</td></tr><tr><td><code dir="auto">.partitionBy(...).saveAsTable(...)</code> creating a new data source table</td><td>the table’s</td><td>the table is written whole</td></tr><tr><td>A Delta <code dir="auto">.format("delta").save(path)</code></td><td>the write’s <code dir="auto">.partitionBy(...)</code>, else the table’s own (none for a new table, or for an overwrite with <code dir="auto">overwriteSchema</code>, which Delta leaves unpartitioned)</td><td>the option, else the setting</td></tr><tr><td><code dir="auto">.writeTo(table)</code> and SQL into a Delta or Iceberg table partitioned by plain columns</td><td>the table’s</td><td><code dir="auto">overwritePartitions()</code> (or <code dir="auto">INSERT OVERWRITE</code> with the dynamic setting) is <code dir="auto">dynamic</code>; any other overwrite is <code dir="auto">static</code></td></tr><tr><td><code dir="auto">.writeStream</code> into files, a Delta table or a table partitioned by plain columns</td><td>the stream’s <code dir="auto">.partitionBy(...)</code>, else the Delta table’s own</td><td>a stream appends, so none</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Write</th>
+<th>Partition keys</th>
+<th>Overwrite</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.partitionBy(...).parquet(path)</code> (or <code dir="auto">.csv</code>, <code dir="auto">.json</code>, <code dir="auto">.orc</code>, <code dir="auto">.format(...).save(path)</code> through Spark’s file source), and an insert into an existing data source table</td>
+<td>the write’s</td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code dir="auto">.partitionBy(...).saveAsTable(...)</code> creating a new data source table</td>
+<td>the table’s</td>
+<td>the table is written whole</td>
+</tr>
+<tr>
+<td>A Delta <code dir="auto">.format("delta").save(path)</code></td>
+<td>the write’s <code dir="auto">.partitionBy(...)</code>, else the table’s own (none for a new table, or for an overwrite with <code dir="auto">overwriteSchema</code>, which Delta leaves unpartitioned)</td>
+<td>the option, else the setting</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(table)</code> and SQL into a Delta or Iceberg table partitioned by plain columns</td>
+<td>the table’s</td>
+<td><code dir="auto">overwritePartitions()</code> (or <code dir="auto">INSERT OVERWRITE</code> with the dynamic setting) is <code dir="auto">dynamic</code>; any other overwrite is <code dir="auto">static</code></td>
+</tr>
+<tr>
+<td><code dir="auto">.writeStream</code> into files, a Delta table or a table partitioned by plain columns</td>
+<td>the stream’s <code dir="auto">.partitionBy(...)</code>, else the Delta table’s own</td>
+<td>a stream appends, so none</td>
+</tr>
+</tbody>
+</table>
 <p>Any other write to an output that declares partition keys is refused with <code dir="auto">UNVERIFIABLE_WRITE</code> rather
 than let through unchecked: a Kafka stream, an insert into a Hive table Spark doesn’t convert (a
 <code dir="auto">TEXTFILE</code> table, say), another source’s <code dir="auto">.save(...)</code> with no <code dir="auto">.partitionBy(...)</code> (a JDBC write, for
@@ -203,28 +203,28 @@ the Beam adapter ships one it can read, <code dir="auto">HivePartitions</code>, 
 its value escaped as Spark escapes it, and a missing one <code dir="auto">__HIVE_DEFAULT_PARTITION__</code>. Unlike Spark’s,
 the files keep the key columns too. The elements are Beam rows or Avro records.</p>
 <p>What else Beam says about a write’s layout:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Write</th><th>Partition keys</th></tr></thead><tbody><tr><td><code dir="auto">FileIO.writeDynamic()</code> by <code dir="auto">HivePartitions</code></td><td>its keys</td></tr><tr><td>A write to one folder: <code dir="auto">FileIO.write()</code>, <code dir="auto">TextIO</code>, <code dir="auto">AvroIO</code>, <code dir="auto">TFRecordIO</code>, <code dir="auto">CsvIO</code></td><td>none</td></tr><tr><td><code dir="auto">BigQueryIO.write()</code> with <code dir="auto">.withTimePartitioning(...)</code> on a column</td><td>that column</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Write</th>
+<th>Partition keys</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">FileIO.writeDynamic()</code> by <code dir="auto">HivePartitions</code></td>
+<td>its keys</td>
+</tr>
+<tr>
+<td>A write to one folder: <code dir="auto">FileIO.write()</code>, <code dir="auto">TextIO</code>, <code dir="auto">AvroIO</code>, <code dir="auto">TFRecordIO</code>, <code dir="auto">CsvIO</code></td>
+<td>none</td>
+</tr>
+<tr>
+<td><code dir="auto">BigQueryIO.write()</code> with <code dir="auto">.withTimePartitioning(...)</code> on a column</td>
+<td>that column</td>
+</tr>
+</tbody>
+</table>
 <p>Any other dynamic destination, and a BigQuery write that states no partitioning (its table may have one
 already) or one by ingestion time, is refused with <code dir="auto">UNVERIFIABLE_WRITE</code> when the output declares
 partition keys. A Beam file write states no save mode, so nothing says what an overwrite of it replaces:

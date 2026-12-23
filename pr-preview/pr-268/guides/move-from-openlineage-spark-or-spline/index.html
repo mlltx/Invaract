@@ -64,60 +64,60 @@
 OpenLineage too, names datasets the same way openlineage-spark does, and in dry-run mode it only observes, the same as
 those tools. You can run it next to the tool you have now, compare the two, and switch when you are ready.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-stays-the-same-and-what-changes">What stays the same, and what changes</h2><a class="sl-anchor-link" href="#what-stays-the-same-and-what-changes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What stays the same, and what changes”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th></th><th>openlineage-spark</th><th>Spline</th><th>Invaract</th></tr></thead><tbody><tr><td>What it publishes</td><td>OpenLineage run events</td><td>Spline execution plans (or OpenLineage, through its OpenLineage dispatcher)</td><td>OpenLineage run events</td></tr><tr><td>A run is</td><td>one Spark SQL query</td><td>one write</td><td>one Spark application</td></tr><tr><td>Dataset names</td><td>the <a href="https://openlineage.io/docs/spec/naming">OpenLineage naming conventions</a></td><td>URIs</td><td>the same conventions, measured to match openlineage-spark</td></tr><tr><td>Column lineage</td><td>from the optimized plan</td><td>from the analyzed plan</td><td>from the analyzed plan, with OpenLineage’s <code dir="auto">DIRECT</code>/<code dir="auto">INDIRECT</code> types and masking</td></tr><tr><td>Orchestrator parent</td><td><code dir="auto">spark.openlineage.parent*</code> settings</td><td>none</td><td>the same <code dir="auto">spark.openlineage.parent*</code> settings, read as they are</td></tr><tr><td>Contracts</td><td>none</td><td>none</td><td>each write checked against its contract, the verdict on the dataset (<code dir="auto">invaract_contract</code>)</td></tr><tr><td>Driver memory</td><td>close to a driver with no lineage tool</td><td>several times a driver with no lineage tool’s heap, even for a tiny job, unless <code dir="auto">spark.spline.scanClasspath=false</code></td><td>close to a driver with no lineage tool: <a href="/Invaract/pr-preview/pr-268/reference/driver-memory/">measured</a></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>openlineage-spark</th>
+<th>Spline</th>
+<th>Invaract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What it publishes</td>
+<td>OpenLineage run events</td>
+<td>Spline execution plans (or OpenLineage, through its OpenLineage dispatcher)</td>
+<td>OpenLineage run events</td>
+</tr>
+<tr>
+<td>A run is</td>
+<td>one Spark SQL query</td>
+<td>one write</td>
+<td>one Spark application</td>
+</tr>
+<tr>
+<td>Dataset names</td>
+<td>the <a href="https://openlineage.io/docs/spec/naming">OpenLineage naming conventions</a></td>
+<td>URIs</td>
+<td>the same conventions, measured to match openlineage-spark</td>
+</tr>
+<tr>
+<td>Column lineage</td>
+<td>from the optimized plan</td>
+<td>from the analyzed plan</td>
+<td>from the analyzed plan, with OpenLineage’s <code dir="auto">DIRECT</code>/<code dir="auto">INDIRECT</code> types and masking</td>
+</tr>
+<tr>
+<td>Orchestrator parent</td>
+<td><code dir="auto">spark.openlineage.parent*</code> settings</td>
+<td>none</td>
+<td>the same <code dir="auto">spark.openlineage.parent*</code> settings, read as they are</td>
+</tr>
+<tr>
+<td>Contracts</td>
+<td>none</td>
+<td>none</td>
+<td>each write checked against its contract, the verdict on the dataset (<code dir="auto">invaract_contract</code>)</td>
+</tr>
+<tr>
+<td>Driver memory</td>
+<td>close to a driver with no lineage tool</td>
+<td>several times a driver with no lineage tool’s heap, even for a tiny job, unless <code dir="auto">spark.spline.scanClasspath=false</code></td>
+<td>close to a driver with no lineage tool: <a href="/Invaract/pr-preview/pr-268/reference/driver-memory/">measured</a></td>
+</tr>
+</tbody>
+</table>
 <p>Because the datasets are named the same way, a lineage backend such as Marquez or DataHub joins Invaract’s runs to the
 nodes openlineage-spark already created, including a table a write creates (<code dir="auto">CREATE TABLE AS SELECT</code>,
 <code dir="auto">writeTo(...).create()</code>), when Spark’s configuration says where it will be stored, and a table a <code dir="auto">MERGE</code>, <code dir="auto">UPDATE</code> or
@@ -163,60 +163,60 @@ graph, drop <code dir="auto">spark.invaract.openLineageNamespace</code> so Invar
 <p>Invaract’s OpenLineage settings live in a <code dir="auto">.properties</code> file named by <code dir="auto">spark.invaract.openLineageConfig</code>
 (<a href="/Invaract/pr-preview/pr-268/guides/openlineage/#the-configuration-file">the configuration file</a>), with the URL and namespace also available as
 settings of their own:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>openlineage-spark</th><th>Invaract</th></tr></thead><tbody><tr><td><code dir="auto">spark.openlineage.transport.type=http</code> and <code dir="auto">spark.openlineage.transport.url</code></td><td><code dir="auto">spark.invaract.openLineageUrl</code>, or <code dir="auto">url</code> in the file</td></tr><tr><td><code dir="auto">spark.openlineage.transport.endpoint</code></td><td><code dir="auto">endpoint</code></td></tr><tr><td><code dir="auto">spark.openlineage.transport.auth.apiKey</code></td><td><code dir="auto">apiKeyEnv</code>: the name of an environment variable holding the key, so the key never sits in the job’s settings</td></tr><tr><td><code dir="auto">spark.openlineage.transport.compression=gzip</code></td><td><code dir="auto">compression=gzip</code></td></tr><tr><td><code dir="auto">spark.openlineage.transport.type=file</code> and <code dir="auto">.location</code></td><td><code dir="auto">transport=file</code> and <code dir="auto">path</code></td></tr><tr><td><code dir="auto">spark.openlineage.transport.type=console</code></td><td><code dir="auto">transport=console</code></td></tr><tr><td><code dir="auto">spark.openlineage.namespace</code></td><td><code dir="auto">spark.invaract.openLineageNamespace</code>, or <code dir="auto">namespace</code></td></tr><tr><td><code dir="auto">spark.openlineage.appName</code></td><td><code dir="auto">jobName</code></td></tr><tr><td><code dir="auto">spark.openlineage.parentJobNamespace</code>, <code dir="auto">parentJobName</code>, <code dir="auto">parentRunId</code> and the <code dir="auto">rootParent*</code> settings</td><td>read as they are: nothing to change</td></tr><tr><td><code dir="auto">spark.openlineage.facets.disabled</code></td><td><code dir="auto">facets.disabled</code>, with Invaract’s facet names</td></tr><tr><td><code dir="auto">spark.openlineage.columnLineage.datasetLineageEnabled</code></td><td><code dir="auto">columnLineage.datasetLineageEnabled</code>, the same values with the same meaning</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>openlineage-spark</th>
+<th>Invaract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.type=http</code> and <code dir="auto">spark.openlineage.transport.url</code></td>
+<td><code dir="auto">spark.invaract.openLineageUrl</code>, or <code dir="auto">url</code> in the file</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.endpoint</code></td>
+<td><code dir="auto">endpoint</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.auth.apiKey</code></td>
+<td><code dir="auto">apiKeyEnv</code>: the name of an environment variable holding the key, so the key never sits in the job’s settings</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.compression=gzip</code></td>
+<td><code dir="auto">compression=gzip</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.type=file</code> and <code dir="auto">.location</code></td>
+<td><code dir="auto">transport=file</code> and <code dir="auto">path</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.transport.type=console</code></td>
+<td><code dir="auto">transport=console</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.namespace</code></td>
+<td><code dir="auto">spark.invaract.openLineageNamespace</code>, or <code dir="auto">namespace</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.appName</code></td>
+<td><code dir="auto">jobName</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.parentJobNamespace</code>, <code dir="auto">parentJobName</code>, <code dir="auto">parentRunId</code> and the <code dir="auto">rootParent*</code> settings</td>
+<td>read as they are: nothing to change</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.facets.disabled</code></td>
+<td><code dir="auto">facets.disabled</code>, with Invaract’s facet names</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.openlineage.columnLineage.datasetLineageEnabled</code></td>
+<td><code dir="auto">columnLineage.datasetLineageEnabled</code>, the same values with the same meaning</td>
+</tr>
+</tbody>
+</table>
 <p>Invaract has no Kafka or Kinesis transport of its own. To send to Kafka, use the
 <a href="/Invaract/pr-preview/pr-268/guides/notification-sinks/">Kafka notification sink</a> for Invaract’s events, or an OpenLineage HTTP endpoint that
 forwards to Kafka.</p>

@@ -95,989 +95,989 @@ so lineage verified here cannot change without the change being reviewed. After 
 <code dir="auto">Corpus.scala</code> and run <code dir="auto">CROSSCHECK_UPDATE=true sbt test</code> to rewrite the baseline and this page.</p>
 <p>In the code, <code dir="auto">s</code> is the job’s <code dir="auto">SparkSession</code> and <code dir="auto">f</code> the shared inputs: <code dir="auto">f.orders(s)</code> and <code dir="auto">f.customers(s)</code> read
 Parquet, <code dir="auto">f.events(s)</code> JSON. A job that is a DataFrame expression is written as Parquet to <code dir="auto">out</code>.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Input</th><th>Format</th><th>Columns</th></tr></thead><tbody><tr><td><code dir="auto">orders</code></td><td>Parquet</td><td><code dir="auto">id</code>, <code dir="auto">customer_id</code>, <code dir="auto">amount</code>, <code dir="auto">status</code></td></tr><tr><td><code dir="auto">customers</code></td><td>Parquet</td><td><code dir="auto">customer_id</code>, <code dir="auto">name</code>, <code dir="auto">country</code>, <code dir="auto">email</code></td></tr><tr><td><code dir="auto">events</code></td><td>JSON</td><td><code dir="auto">id</code>, <code dir="auto">payload</code> (a struct of <code dir="auto">a</code> and <code dir="auto">b</code>), <code dir="auto">tags</code> (an array)</td></tr><tr><td><code dir="auto">sales.csv</code></td><td>CSV</td><td><code dir="auto">region</code>, <code dir="auto">amount</code></td></tr><tr><td><code dir="auto">ACCOUNTS</code></td><td>H2, over JDBC</td><td><code dir="auto">ID</code>, <code dir="auto">BALANCE</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Format</th>
+<th>Columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">orders</code></td>
+<td>Parquet</td>
+<td><code dir="auto">id</code>, <code dir="auto">customer_id</code>, <code dir="auto">amount</code>, <code dir="auto">status</code></td>
+</tr>
+<tr>
+<td><code dir="auto">customers</code></td>
+<td>Parquet</td>
+<td><code dir="auto">customer_id</code>, <code dir="auto">name</code>, <code dir="auto">country</code>, <code dir="auto">email</code></td>
+</tr>
+<tr>
+<td><code dir="auto">events</code></td>
+<td>JSON</td>
+<td><code dir="auto">id</code>, <code dir="auto">payload</code> (a struct of <code dir="auto">a</code> and <code dir="auto">b</code>), <code dir="auto">tags</code> (an array)</td>
+</tr>
+<tr>
+<td><code dir="auto">sales.csv</code></td>
+<td>CSV</td>
+<td><code dir="auto">region</code>, <code dir="auto">amount</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ACCOUNTS</code></td>
+<td>H2, over JDBC</td>
+<td><code dir="auto">ID</code>, <code dir="auto">BALANCE</code></td>
+</tr>
+</tbody>
+</table>
 <p>In the lineage, <code dir="auto">&#x3C;in></code> is the inputs’ directory and <code dir="auto">&#x3C;out></code> the job’s own. <code dir="auto">field &#x3C;- dataset.column</code> is direct
 lineage, <code dir="auto">field &#x3C;~ dataset.column</code> indirect (<code dir="auto">*</code>: on every row of the output), each with its OpenLineage type.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="summary">Summary</h2><a class="sl-anchor-link" href="#summary"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Summary”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Spark construct</th><th>Job</th><th>openlineage-spark</th><th>Spline</th><th>DataHub</th></tr></thead><tbody><tr><td>Projection</td><td>a subset of the input’s columns (<code dir="auto">select</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Projection</td><td>a column renamed (<code dir="auto">rename</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Projection</td><td>a column computed from two others (<code dir="auto">arithmetic</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Projection</td><td>withColumn replacing an existing column (<code dir="auto">with-column-replace</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Projection</td><td>coalesce, concat and a cast over several columns (<code dir="auto">functions</code>)</td><td><a href="#functions">differs</a>: a convention</td><td>✓ agrees</td><td><a href="#functions">differs</a>: a convention</td></tr><tr><td>Projection</td><td>a constant column and the current time beside an input column (<code dir="auto">literal</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Conditional</td><td>CASE WHEN: the value from one column, chosen by another (<code dir="auto">case-when</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Projection</td><td>a hash of a column (sha2), which OpenLineage marks as masking (<code dir="auto">masking</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Filter</td><td>rows kept by a condition on a column not written (<code dir="auto">filter</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Sort</td><td>top rows by a column (<code dir="auto">sort-limit</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Deduplication</td><td>distinct rows (<code dir="auto">distinct</code>)</td><td>✓ agrees</td><td><a href="#distinct">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Deduplication</td><td>dropDuplicates on a subset of columns (<code dir="auto">drop-duplicates</code>)</td><td>✓ agrees</td><td><a href="#drop-duplicates">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Join</td><td>an inner join, columns from both sides (<code dir="auto">inner-join</code>)</td><td><a href="#inner-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a left join on two conditions (<code dir="auto">left-join</code>)</td><td><a href="#left-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a table joined with itself under two aliases (<code dir="auto">self-join</code>)</td><td><a href="#self-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>sum, count and max by a key (<code dir="auto">group-by</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>count(*) over the whole input (<code dir="auto">global-aggregate</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>a join, a filter and an aggregate of an expression (<code dir="auto">join-aggregate</code>)</td><td><a href="#join-aggregate">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Window</td><td>row_number over a partition, ordered (<code dir="auto">window</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Window</td><td>a running sum over a window (<code dir="auto">window-aggregate</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>a pivot of one column’s values into columns (<code dir="auto">pivot</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>rollup over two keys (<code dir="auto">rollup</code>)</td><td><a href="#rollup">differs</a>: the other tool’s limit</td><td><a href="#rollup">differs</a>: the other tool’s limit</td><td><a href="#rollup">differs</a>: the other tool’s limit</td></tr><tr><td>Set operation</td><td>a union of two inputs’ columns (<code dir="auto">union</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>a field of a struct column (<code dir="auto">nested-field</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>a struct built from two columns (<code dir="auto">struct-build</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>explode of an array column (<code dir="auto">explode</code>)</td><td><a href="#explode">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>SQL over a temporary view (<code dir="auto">sql-view</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a CTE referenced twice (<code dir="auto">sql-cte</code>)</td><td><a href="#sql-cte">differs</a>: the other tool’s limit</td><td><a href="#sql-cte">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a filter by IN (subquery) over another input (<code dir="auto">in-subquery</code>)</td><td><a href="#in-subquery">differs</a>: the other tool’s limit</td><td><a href="#in-subquery">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a filter by EXISTS (correlated subquery) (<code dir="auto">exists-subquery</code>)</td><td><a href="#exists-subquery">differs</a>: the other tool’s limit</td><td><a href="#exists-subquery">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a scalar subquery in the select list (<code dir="auto">scalar-subquery</code>)</td><td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td><td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td><td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td></tr><tr><td>UDF</td><td>a Scala UDF over two columns (<code dir="auto">scala-udf</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Dataset API</td><td>a typed map over a Dataset of case classes (<code dir="auto">typed-map</code>)</td><td><a href="#typed-map">differs</a>: the other tool’s limit</td><td><a href="#typed-map">differs</a>: the other tool’s limit</td><td><a href="#typed-map">differs</a>: the other tool’s limit</td></tr><tr><td>Dataset API</td><td>a DataFrame built from an RDD of another input’s rows (<code dir="auto">rdd</code>)</td><td><a href="#rdd">differs</a>: the other tool’s limit</td><td><a href="#rdd">differs</a>: the other tool’s limit</td><td><a href="#rdd">differs</a>: the other tool’s limit</td></tr><tr><td>Caching</td><td>a cached DataFrame, then a projection of it (<code dir="auto">cache</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Caching</td><td>a projection of a locally checkpointed DataFrame (<code dir="auto">local-checkpoint</code>)</td><td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td><td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td><td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td></tr><tr><td>Physical</td><td>repartition and coalesce between read and write (<code dir="auto">repartition</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Formats</td><td>a CSV input with a header (<code dir="auto">csv-input</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td><a href="#csv-input">differs</a>: the other tool’s limit</td></tr><tr><td>Formats</td><td>Parquet and JSON inputs joined (USING: the key is the left side’s) (<code dir="auto">multiple-inputs</code>)</td><td><a href="#multiple-inputs">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a right join USING a key: the key is the right side’s (<code dir="auto">using-right-join</code>)</td><td><a href="#using-right-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Deduplication</td><td>SELECT DISTINCT (<code dir="auto">sql-distinct</code>)</td><td>✓ agrees</td><td><a href="#sql-distinct">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Writes</td><td>a write partitioned by a column (<code dir="auto">partitioned</code>)</td><td><a href="#partitioned">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td><a href="#partitioned">differs</a>: the other tool’s limit</td></tr><tr><td>Writes</td><td>an append to an existing directory (<code dir="auto">append</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>saveAsTable: a new catalog table from a query (<code dir="auto">save-as-table</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>insertInto an existing table, by position (<code dir="auto">insert-into</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>SQL INSERT INTO … SELECT with a join (<code dir="auto">sql-insert-select</code>)</td><td><a href="#sql-insert-select">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>SQL CREATE TABLE AS SELECT (<code dir="auto">ctas</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Delta Lake</td><td>a Delta table written from a query (<code dir="auto">delta-write</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Delta Lake</td><td>MERGE INTO a Delta table from another input (<code dir="auto">delta-merge</code>)</td><td><a href="#delta-merge">differs</a>: a convention</td><td><a href="#delta-merge">differs</a>: the other tool’s limit</td><td><a href="#delta-merge">differs</a>: a convention</td></tr><tr><td>Delta Lake</td><td>MERGE with conditional, DELETE, partial INSERT and NOT MATCHED BY SOURCE clauses (<code dir="auto">delta-merge-clauses</code>)</td><td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td><td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td><td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td></tr><tr><td>Delta Lake</td><td>a MERGE with schema evolution adding a column the table lacks (UPDATE SET *, INSERT *) (<code dir="auto">delta-merge-schema-evolution</code>)</td><td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td><td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td><td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td></tr><tr><td>Delta Lake</td><td>an INSERT into a Delta table with a generated column (GENERATED ALWAYS AS amount * 2) (<code dir="auto">delta-generated-column</code>)</td><td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td><td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td><td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td></tr><tr><td>Kafka</td><td>a batch read of a Kafka topic, a field parsed out of each message’s value (<code dir="auto">kafka-read</code>)</td><td><a href="#kafka-read">differs</a>: the other tool’s limit</td><td><a href="#kafka-read">differs</a>: the other tool’s limit</td><td><a href="#kafka-read">differs</a>: the other tool’s limit</td></tr><tr><td>Kafka</td><td>a batch read subscribed to two topics (<code dir="auto">kafka-read-two-topics</code>)</td><td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td><td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td><td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td></tr><tr><td>Kafka</td><td>a batch write of each order, as JSON, to a Kafka topic (<code dir="auto">kafka-write</code>)</td><td><a href="#kafka-write">differs</a>: the other tool’s limit</td><td><a href="#kafka-write">differs</a>: the other tool’s limit</td><td><a href="#kafka-write">differs</a>: the other tool’s limit</td></tr><tr><td>Kafka</td><td>a stream from one Kafka topic to another, run once (availableNow) (<code dir="auto">kafka-stream</code>)</td><td><a href="#kafka-stream">differs</a>: the other tool’s limit</td><td><a href="#kafka-stream">differs</a>: the other tool’s limit</td><td><a href="#kafka-stream">differs</a>: the other tool’s limit</td></tr><tr><td>Apache Iceberg</td><td>an Iceberg table created from a query (writeTo) (<code dir="auto">iceberg-write</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Apache Iceberg</td><td>an append to an existing Iceberg table (<code dir="auto">iceberg-append</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Structured Streaming</td><td>a file stream into a file sink, run once (availableNow) (<code dir="auto">streaming</code>)</td><td><a href="#streaming">differs</a>: the other tool’s limit</td><td><a href="#streaming">differs</a>: the other tool’s limit</td><td><a href="#streaming">differs</a>: the other tool’s limit</td></tr><tr><td>Hive tables</td><td>INSERT INTO a Hive SerDe (text) table from a query (<code dir="auto">hive-insert</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Hive tables</td><td>CREATE TABLE … STORED AS TEXTFILE AS SELECT: a Hive SerDe table its own write creates (<code dir="auto">hive-ctas</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>JDBC</td><td>a table read over JDBC (<code dir="auto">jdbc-input</code>)</td><td>✓ agrees</td><td><a href="#jdbc-input">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Names</td><td>two columns swapping names (<code dir="auto">swap-names</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Names</td><td>withColumnRenamed three times, through a temporary name, to swap two columns (<code dir="auto">rename-chain</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Names</td><td>columns referred to in another case than the input’s (<code dir="auto">case-insensitive</code>)</td><td>✓ agrees</td><td><a href="#case-insensitive">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Names</td><td>two output columns differing only in case (spark.sql.caseSensitive=true) (<code dir="auto">case-sensitive</code>)</td><td><a href="#case-sensitive">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td><a href="#case-sensitive">differs</a>: the other tool’s limit</td></tr><tr><td>Names</td><td>a column whose name contains a dot (<code dir="auto">dotted-name</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>every field of a struct, as columns (payload.*) (<code dir="auto">struct-star</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>a struct field replaced in place (withField) (<code dir="auto">with-field</code>)</td><td><a href="#with-field">differs</a>: a convention</td><td><a href="#with-field">differs</a>: the other tool’s limit</td><td><a href="#with-field">differs</a>: a convention</td></tr><tr><td>Nested data</td><td>higher-order functions over an array (transform, filter) (<code dir="auto">higher-order</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>array elements by index (tags(0), element_at) (<code dir="auto">array-access</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a join with a broadcast hint (broadcast()) (<code dir="auto">broadcast-hint</code>)</td><td><a href="#broadcast-hint">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>SQL hints: BROADCAST on a join, REBALANCE on the result (<code dir="auto">sql-hints</code>)</td><td><a href="#sql-hints">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a left semi join: rows of one input that have a match in another (<code dir="auto">semi-join</code>)</td><td><a href="#semi-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a left anti join: rows of one input with no match in another (<code dir="auto">anti-join</code>)</td><td><a href="#anti-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a full outer join USING a key: the key is either side’s (<code dir="auto">full-outer-using</code>)</td><td><a href="#full-outer-using">differs</a>: a convention</td><td>✓ agrees</td><td><a href="#full-outer-using">differs</a>: a convention</td></tr><tr><td>Join</td><td>a join on an inequality (<code dir="auto">non-equi-join</code>)</td><td><a href="#non-equi-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a cross join (<code dir="auto">cross-join</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>one DataFrame joined with a filter of itself (Spark renames one side’s columns) (<code dir="auto">self-join-same-frame</code>)</td><td><a href="#self-join-same-frame">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a LATERAL subquery correlated with the outer row (<code dir="auto">lateral-join</code>)</td><td><a href="#lateral-join">differs</a>: the other tool’s limit</td><td><a href="#lateral-join">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Join</td><td>a typed joinWith, then fields of the two structs it makes (<code dir="auto">join-with</code>)</td><td><a href="#join-with">differs</a>: the other tool’s limit</td><td><a href="#join-with">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>HAVING on aggregates that are not written (<code dir="auto">having</code>)</td><td><a href="#having">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>an aggregate with a FILTER clause (<code dir="auto">aggregate-filter</code>)</td><td><a href="#aggregate-filter">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td><a href="#aggregate-filter">differs</a>: the other tool’s limit</td></tr><tr><td>Aggregation</td><td>count distinct and collect_list (<code dir="auto">distinct-collect</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>grouping by a computed key (<code dir="auto">group-by-expression</code>)</td><td><a href="#group-by-expression">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>cube with grouping_id() (<code dir="auto">cube-grouping-id</code>)</td><td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td><td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td><td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td></tr><tr><td>Window</td><td>lag over a partition (<code dir="auto">lag</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Window</td><td>a moving average over a row frame, no partition (<code dir="auto">window-frame</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Aggregation</td><td>unpivot: two columns into rows of name and value (<code dir="auto">unpivot</code>)</td><td><a href="#unpivot">differs</a>: the other tool’s limit</td><td><a href="#unpivot">differs</a>: the other tool’s limit</td><td><a href="#unpivot">differs</a>: the other tool’s limit</td></tr><tr><td>Aggregation</td><td>SQL stack(): two columns into rows (<code dir="auto">sql-stack</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>posexplode_outer of an array (<code dir="auto">posexplode-outer</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Nested data</td><td>SQL LATERAL VIEW explode (<code dir="auto">lateral-view</code>)</td><td><a href="#lateral-view">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Dataset API</td><td>a typed filter (a Scala function), then a column (<code dir="auto">typed-filter</code>)</td><td><a href="#typed-filter">differs</a>: the other tool’s limit</td><td><a href="#typed-filter">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Dataset API</td><td>groupByKey and mapGroups (<code dir="auto">group-by-key</code>)</td><td><a href="#group-by-key">differs</a>: the other tool’s limit</td><td><a href="#group-by-key">differs</a>: the other tool’s limit</td><td><a href="#group-by-key">differs</a>: the other tool’s limit</td></tr><tr><td>Dataset API</td><td>a typed flatMap (<code dir="auto">flat-map</code>)</td><td><a href="#flat-map">differs</a>: the other tool’s limit</td><td><a href="#flat-map">differs</a>: the other tool’s limit</td><td><a href="#flat-map">differs</a>: the other tool’s limit</td></tr><tr><td>Set operation</td><td>a union matching columns by position, not name (<code dir="auto">union-positional</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Set operation</td><td>unionByName with the columns in another order (<code dir="auto">union-by-name</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Set operation</td><td>unionByName allowing missing columns (<code dir="auto">union-missing</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Set operation</td><td>intersect of two inputs’ keys (<code dir="auto">intersect</code>)</td><td>✓ agrees</td><td><a href="#intersect">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Set operation</td><td>exceptAll of two inputs’ keys (<code dir="auto">except-all</code>)</td><td><a href="#except-all">differs</a>: the other tool’s limit</td><td><a href="#except-all">differs</a>: the other tool’s limit</td><td><a href="#except-all">differs</a>: the other tool’s limit</td></tr><tr><td>SQL</td><td>a temporary view over a temporary view (<code dir="auto">nested-views</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>a catalog table (over existing files) read by name (<code dir="auto">catalog-table-read</code>)</td><td><a href="#catalog-table-read">differs</a>: a convention</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a permanent SQL view over a catalog table (<code dir="auto">permanent-view</code>)</td><td><a href="#permanent-view">differs</a>: a convention</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>SQL</td><td>a correlated scalar subquery in the select list (<code dir="auto">correlated-scalar</code>)</td><td><a href="#correlated-scalar">differs</a>: a convention</td><td><a href="#correlated-scalar">differs</a>: the other tool’s limit</td><td><a href="#correlated-scalar">differs</a>: the other tool’s limit</td></tr><tr><td>Caching</td><td>CACHE TABLE … AS SELECT, then a query of it (<code dir="auto">cache-table</code>)</td><td><a href="#cache-table">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td><a href="#cache-table">differs</a>: the other tool’s limit</td></tr><tr><td>Inputs</td><td>a partitioned input: a column that comes from the directory names (<code dir="auto">partition-column-input</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Inputs</td><td>the file each row came from (input_file_name, _metadata) (<code dir="auto">file-metadata</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Inputs</td><td>one read of two directories (<code dir="auto">multiple-paths</code>)</td><td>✓ agrees</td><td><a href="#multiple-paths">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Inputs</td><td>a read through a glob pattern (<code dir="auto">glob-path</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td><a href="#glob-path">differs</a>: the other tool’s limit</td></tr><tr><td>Inputs</td><td>a join with data defined in the job (a local relation) (<code dir="auto">local-data</code>)</td><td><a href="#local-data">differs</a>: the other tool’s limit</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Delta Lake</td><td>a Delta table read as of an earlier version (<code dir="auto">delta-time-travel</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Inputs</td><td>a read of one file, not a directory (<code dir="auto">single-file</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td><a href="#single-file">differs</a>: the other tool’s limit</td></tr><tr><td>Caching</td><td>a projection of a (reliably) checkpointed DataFrame (<code dir="auto">checkpoint</code>)</td><td><a href="#checkpoint">differs</a>: the other tool’s limit</td><td><a href="#checkpoint">differs</a>: the other tool’s limit</td><td><a href="#checkpoint">differs</a>: the other tool’s limit</td></tr><tr><td>Physical</td><td>observe(): metrics collected as the rows pass (<code dir="auto">observe</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Physical</td><td>a random sample (<code dir="auto">sample</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Sort</td><td>rows after the first, by order (offset) (<code dir="auto">offset</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>INSERT INTO a table with a column list in another order (<code dir="auto">insert-column-list</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>INSERT OVERWRITE of one static partition (<code dir="auto">insert-static-partition</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Writes</td><td>SQL INSERT OVERWRITE DIRECTORY (<code dir="auto">insert-directory</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Catalog tables</td><td>saveAsTable bucketed and sorted (<code dir="auto">bucketed-table</code>)</td><td><a href="#bucketed-table">differs</a>: a convention</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Formats</td><td>a JSON output (<code dir="auto">json-output</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>JDBC</td><td>a table written over JDBC (<code dir="auto">jdbc-output</code>)</td><td>✓ agrees</td><td><a href="#jdbc-output">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Delta Lake</td><td>UPDATE of a Delta table (<code dir="auto">delta-update</code>)</td><td><a href="#delta-update">differs</a>: the other tool’s limit</td><td><a href="#delta-update">differs</a>: the other tool’s limit</td><td><a href="#delta-update">differs</a>: the other tool’s limit</td></tr><tr><td>Delta Lake</td><td>DELETE from a Delta table (<code dir="auto">delta-delete</code>)</td><td><a href="#delta-delete">differs</a>: the other tool’s limit</td><td><a href="#delta-delete">differs</a>: the other tool’s limit</td><td><a href="#delta-delete">differs</a>: the other tool’s limit</td></tr><tr><td>Delta Lake</td><td>a Delta overwrite of the rows a predicate selects (replaceWhere) (<code dir="auto">delta-replace-where</code>)</td><td><a href="#delta-replace-where">differs</a>: a convention</td><td><a href="#delta-replace-where">differs</a>: a convention</td><td><a href="#delta-replace-where">differs</a>: a convention</td></tr><tr><td>Apache Iceberg</td><td>MERGE INTO an Iceberg table (<code dir="auto">iceberg-merge</code>)</td><td><a href="#iceberg-merge">differs</a>: the other tool’s limit</td><td><a href="#iceberg-merge">differs</a>: the other tool’s limit</td><td>✓ agrees</td></tr><tr><td>Apache Iceberg</td><td>UPDATE of an Iceberg table (<code dir="auto">iceberg-update</code>)</td><td><a href="#iceberg-update">differs</a>: a convention</td><td><a href="#iceberg-update">differs</a>: the other tool’s limit</td><td><a href="#iceberg-update">differs</a>: a convention</td></tr><tr><td>Apache Iceberg</td><td>DELETE from an Iceberg table (<code dir="auto">iceberg-delete</code>)</td><td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td><td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td><td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td></tr><tr><td>Apache Iceberg</td><td>overwritePartitions of an Iceberg table (<code dir="auto">iceberg-overwrite-partitions</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Apache Iceberg</td><td>CREATE OR REPLACE TABLE … AS SELECT (<code dir="auto">iceberg-rtas</code>)</td><td>✓ agrees</td><td>✓ agrees</td><td>✓ agrees</td></tr><tr><td>Structured Streaming</td><td>a stream whose micro-batches are written by foreachBatch (<code dir="auto">foreach-batch</code>)</td><td><a href="#foreach-batch">differs</a>: the other tool’s limit</td><td><a href="#foreach-batch">differs</a>: the other tool’s limit</td><td><a href="#foreach-batch">differs</a>: the other tool’s limit</td></tr><tr><td>Structured Streaming</td><td>a windowed aggregation over an event-time watermark, into a file sink (<code dir="auto">stream-watermark</code>)</td><td><a href="#stream-watermark">differs</a>: the other tool’s limit</td><td><a href="#stream-watermark">differs</a>: the other tool’s limit</td><td><a href="#stream-watermark">differs</a>: the other tool’s limit</td></tr><tr><td>Structured Streaming</td><td>dropDuplicatesWithinWatermark on a stream, into a file sink (<code dir="auto">stream-dedup-watermark</code>)</td><td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td><td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td><td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Spark construct</th>
+<th>Job</th>
+<th>openlineage-spark</th>
+<th>Spline</th>
+<th>DataHub</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Projection</td>
+<td>a subset of the input’s columns (<code dir="auto">select</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>a column renamed (<code dir="auto">rename</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>a column computed from two others (<code dir="auto">arithmetic</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>withColumn replacing an existing column (<code dir="auto">with-column-replace</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>coalesce, concat and a cast over several columns (<code dir="auto">functions</code>)</td>
+<td><a href="#functions">differs</a>: a convention</td>
+<td>✓ agrees</td>
+<td><a href="#functions">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>a constant column and the current time beside an input column (<code dir="auto">literal</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Conditional</td>
+<td>CASE WHEN: the value from one column, chosen by another (<code dir="auto">case-when</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Projection</td>
+<td>a hash of a column (sha2), which OpenLineage marks as masking (<code dir="auto">masking</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Filter</td>
+<td>rows kept by a condition on a column not written (<code dir="auto">filter</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Sort</td>
+<td>top rows by a column (<code dir="auto">sort-limit</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Deduplication</td>
+<td>distinct rows (<code dir="auto">distinct</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#distinct">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Deduplication</td>
+<td>dropDuplicates on a subset of columns (<code dir="auto">drop-duplicates</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#drop-duplicates">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>an inner join, columns from both sides (<code dir="auto">inner-join</code>)</td>
+<td><a href="#inner-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a left join on two conditions (<code dir="auto">left-join</code>)</td>
+<td><a href="#left-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a table joined with itself under two aliases (<code dir="auto">self-join</code>)</td>
+<td><a href="#self-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>sum, count and max by a key (<code dir="auto">group-by</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>count(*) over the whole input (<code dir="auto">global-aggregate</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>a join, a filter and an aggregate of an expression (<code dir="auto">join-aggregate</code>)</td>
+<td><a href="#join-aggregate">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>row_number over a partition, ordered (<code dir="auto">window</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>a running sum over a window (<code dir="auto">window-aggregate</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>a pivot of one column’s values into columns (<code dir="auto">pivot</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>rollup over two keys (<code dir="auto">rollup</code>)</td>
+<td><a href="#rollup">differs</a>: the other tool’s limit</td>
+<td><a href="#rollup">differs</a>: the other tool’s limit</td>
+<td><a href="#rollup">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>a union of two inputs’ columns (<code dir="auto">union</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>a field of a struct column (<code dir="auto">nested-field</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>a struct built from two columns (<code dir="auto">struct-build</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>explode of an array column (<code dir="auto">explode</code>)</td>
+<td><a href="#explode">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>SQL over a temporary view (<code dir="auto">sql-view</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a CTE referenced twice (<code dir="auto">sql-cte</code>)</td>
+<td><a href="#sql-cte">differs</a>: the other tool’s limit</td>
+<td><a href="#sql-cte">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a filter by IN (subquery) over another input (<code dir="auto">in-subquery</code>)</td>
+<td><a href="#in-subquery">differs</a>: the other tool’s limit</td>
+<td><a href="#in-subquery">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a filter by EXISTS (correlated subquery) (<code dir="auto">exists-subquery</code>)</td>
+<td><a href="#exists-subquery">differs</a>: the other tool’s limit</td>
+<td><a href="#exists-subquery">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a scalar subquery in the select list (<code dir="auto">scalar-subquery</code>)</td>
+<td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td>
+<td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td>
+<td><a href="#scalar-subquery">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>UDF</td>
+<td>a Scala UDF over two columns (<code dir="auto">scala-udf</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Dataset API</td>
+<td>a typed map over a Dataset of case classes (<code dir="auto">typed-map</code>)</td>
+<td><a href="#typed-map">differs</a>: the other tool’s limit</td>
+<td><a href="#typed-map">differs</a>: the other tool’s limit</td>
+<td><a href="#typed-map">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Dataset API</td>
+<td>a DataFrame built from an RDD of another input’s rows (<code dir="auto">rdd</code>)</td>
+<td><a href="#rdd">differs</a>: the other tool’s limit</td>
+<td><a href="#rdd">differs</a>: the other tool’s limit</td>
+<td><a href="#rdd">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Caching</td>
+<td>a cached DataFrame, then a projection of it (<code dir="auto">cache</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Caching</td>
+<td>a projection of a locally checkpointed DataFrame (<code dir="auto">local-checkpoint</code>)</td>
+<td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td>
+<td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td>
+<td><a href="#local-checkpoint">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Physical</td>
+<td>repartition and coalesce between read and write (<code dir="auto">repartition</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Formats</td>
+<td>a CSV input with a header (<code dir="auto">csv-input</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td><a href="#csv-input">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Formats</td>
+<td>Parquet and JSON inputs joined (USING: the key is the left side’s) (<code dir="auto">multiple-inputs</code>)</td>
+<td><a href="#multiple-inputs">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a right join USING a key: the key is the right side’s (<code dir="auto">using-right-join</code>)</td>
+<td><a href="#using-right-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Deduplication</td>
+<td>SELECT DISTINCT (<code dir="auto">sql-distinct</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#sql-distinct">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Writes</td>
+<td>a write partitioned by a column (<code dir="auto">partitioned</code>)</td>
+<td><a href="#partitioned">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td><a href="#partitioned">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Writes</td>
+<td>an append to an existing directory (<code dir="auto">append</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>saveAsTable: a new catalog table from a query (<code dir="auto">save-as-table</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>insertInto an existing table, by position (<code dir="auto">insert-into</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>SQL INSERT INTO … SELECT with a join (<code dir="auto">sql-insert-select</code>)</td>
+<td><a href="#sql-insert-select">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>SQL CREATE TABLE AS SELECT (<code dir="auto">ctas</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>a Delta table written from a query (<code dir="auto">delta-write</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>MERGE INTO a Delta table from another input (<code dir="auto">delta-merge</code>)</td>
+<td><a href="#delta-merge">differs</a>: a convention</td>
+<td><a href="#delta-merge">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-merge">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>MERGE with conditional, DELETE, partial INSERT and NOT MATCHED BY SOURCE clauses (<code dir="auto">delta-merge-clauses</code>)</td>
+<td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-merge-clauses">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>a MERGE with schema evolution adding a column the table lacks (UPDATE SET *, INSERT *) (<code dir="auto">delta-merge-schema-evolution</code>)</td>
+<td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-merge-schema-evolution">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>an INSERT into a Delta table with a generated column (GENERATED ALWAYS AS amount * 2) (<code dir="auto">delta-generated-column</code>)</td>
+<td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-generated-column">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>a batch read of a Kafka topic, a field parsed out of each message’s value (<code dir="auto">kafka-read</code>)</td>
+<td><a href="#kafka-read">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-read">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-read">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>a batch read subscribed to two topics (<code dir="auto">kafka-read-two-topics</code>)</td>
+<td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-read-two-topics">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>a batch write of each order, as JSON, to a Kafka topic (<code dir="auto">kafka-write</code>)</td>
+<td><a href="#kafka-write">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-write">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-write">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>a stream from one Kafka topic to another, run once (availableNow) (<code dir="auto">kafka-stream</code>)</td>
+<td><a href="#kafka-stream">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-stream">differs</a>: the other tool’s limit</td>
+<td><a href="#kafka-stream">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>an Iceberg table created from a query (writeTo) (<code dir="auto">iceberg-write</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>an append to an existing Iceberg table (<code dir="auto">iceberg-append</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Structured Streaming</td>
+<td>a file stream into a file sink, run once (availableNow) (<code dir="auto">streaming</code>)</td>
+<td><a href="#streaming">differs</a>: the other tool’s limit</td>
+<td><a href="#streaming">differs</a>: the other tool’s limit</td>
+<td><a href="#streaming">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Hive tables</td>
+<td>INSERT INTO a Hive SerDe (text) table from a query (<code dir="auto">hive-insert</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Hive tables</td>
+<td>CREATE TABLE … STORED AS TEXTFILE AS SELECT: a Hive SerDe table its own write creates (<code dir="auto">hive-ctas</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>JDBC</td>
+<td>a table read over JDBC (<code dir="auto">jdbc-input</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#jdbc-input">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Names</td>
+<td>two columns swapping names (<code dir="auto">swap-names</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Names</td>
+<td>withColumnRenamed three times, through a temporary name, to swap two columns (<code dir="auto">rename-chain</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Names</td>
+<td>columns referred to in another case than the input’s (<code dir="auto">case-insensitive</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#case-insensitive">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Names</td>
+<td>two output columns differing only in case (spark.sql.caseSensitive=true) (<code dir="auto">case-sensitive</code>)</td>
+<td><a href="#case-sensitive">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td><a href="#case-sensitive">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Names</td>
+<td>a column whose name contains a dot (<code dir="auto">dotted-name</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>every field of a struct, as columns (payload.*) (<code dir="auto">struct-star</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>a struct field replaced in place (withField) (<code dir="auto">with-field</code>)</td>
+<td><a href="#with-field">differs</a>: a convention</td>
+<td><a href="#with-field">differs</a>: the other tool’s limit</td>
+<td><a href="#with-field">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>higher-order functions over an array (transform, filter) (<code dir="auto">higher-order</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>array elements by index (tags(0), element_at) (<code dir="auto">array-access</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a join with a broadcast hint (broadcast()) (<code dir="auto">broadcast-hint</code>)</td>
+<td><a href="#broadcast-hint">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>SQL hints: BROADCAST on a join, REBALANCE on the result (<code dir="auto">sql-hints</code>)</td>
+<td><a href="#sql-hints">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a left semi join: rows of one input that have a match in another (<code dir="auto">semi-join</code>)</td>
+<td><a href="#semi-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a left anti join: rows of one input with no match in another (<code dir="auto">anti-join</code>)</td>
+<td><a href="#anti-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a full outer join USING a key: the key is either side’s (<code dir="auto">full-outer-using</code>)</td>
+<td><a href="#full-outer-using">differs</a>: a convention</td>
+<td>✓ agrees</td>
+<td><a href="#full-outer-using">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a join on an inequality (<code dir="auto">non-equi-join</code>)</td>
+<td><a href="#non-equi-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a cross join (<code dir="auto">cross-join</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>one DataFrame joined with a filter of itself (Spark renames one side’s columns) (<code dir="auto">self-join-same-frame</code>)</td>
+<td><a href="#self-join-same-frame">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a LATERAL subquery correlated with the outer row (<code dir="auto">lateral-join</code>)</td>
+<td><a href="#lateral-join">differs</a>: the other tool’s limit</td>
+<td><a href="#lateral-join">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Join</td>
+<td>a typed joinWith, then fields of the two structs it makes (<code dir="auto">join-with</code>)</td>
+<td><a href="#join-with">differs</a>: the other tool’s limit</td>
+<td><a href="#join-with">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>HAVING on aggregates that are not written (<code dir="auto">having</code>)</td>
+<td><a href="#having">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>an aggregate with a FILTER clause (<code dir="auto">aggregate-filter</code>)</td>
+<td><a href="#aggregate-filter">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td><a href="#aggregate-filter">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>count distinct and collect_list (<code dir="auto">distinct-collect</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>grouping by a computed key (<code dir="auto">group-by-expression</code>)</td>
+<td><a href="#group-by-expression">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>cube with grouping_id() (<code dir="auto">cube-grouping-id</code>)</td>
+<td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td>
+<td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td>
+<td><a href="#cube-grouping-id">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>lag over a partition (<code dir="auto">lag</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Window</td>
+<td>a moving average over a row frame, no partition (<code dir="auto">window-frame</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>unpivot: two columns into rows of name and value (<code dir="auto">unpivot</code>)</td>
+<td><a href="#unpivot">differs</a>: the other tool’s limit</td>
+<td><a href="#unpivot">differs</a>: the other tool’s limit</td>
+<td><a href="#unpivot">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Aggregation</td>
+<td>SQL stack(): two columns into rows (<code dir="auto">sql-stack</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>posexplode_outer of an array (<code dir="auto">posexplode-outer</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Nested data</td>
+<td>SQL LATERAL VIEW explode (<code dir="auto">lateral-view</code>)</td>
+<td><a href="#lateral-view">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Dataset API</td>
+<td>a typed filter (a Scala function), then a column (<code dir="auto">typed-filter</code>)</td>
+<td><a href="#typed-filter">differs</a>: the other tool’s limit</td>
+<td><a href="#typed-filter">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Dataset API</td>
+<td>groupByKey and mapGroups (<code dir="auto">group-by-key</code>)</td>
+<td><a href="#group-by-key">differs</a>: the other tool’s limit</td>
+<td><a href="#group-by-key">differs</a>: the other tool’s limit</td>
+<td><a href="#group-by-key">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Dataset API</td>
+<td>a typed flatMap (<code dir="auto">flat-map</code>)</td>
+<td><a href="#flat-map">differs</a>: the other tool’s limit</td>
+<td><a href="#flat-map">differs</a>: the other tool’s limit</td>
+<td><a href="#flat-map">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>a union matching columns by position, not name (<code dir="auto">union-positional</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>unionByName with the columns in another order (<code dir="auto">union-by-name</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>unionByName allowing missing columns (<code dir="auto">union-missing</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>intersect of two inputs’ keys (<code dir="auto">intersect</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#intersect">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Set operation</td>
+<td>exceptAll of two inputs’ keys (<code dir="auto">except-all</code>)</td>
+<td><a href="#except-all">differs</a>: the other tool’s limit</td>
+<td><a href="#except-all">differs</a>: the other tool’s limit</td>
+<td><a href="#except-all">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a temporary view over a temporary view (<code dir="auto">nested-views</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>a catalog table (over existing files) read by name (<code dir="auto">catalog-table-read</code>)</td>
+<td><a href="#catalog-table-read">differs</a>: a convention</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a permanent SQL view over a catalog table (<code dir="auto">permanent-view</code>)</td>
+<td><a href="#permanent-view">differs</a>: a convention</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>SQL</td>
+<td>a correlated scalar subquery in the select list (<code dir="auto">correlated-scalar</code>)</td>
+<td><a href="#correlated-scalar">differs</a>: a convention</td>
+<td><a href="#correlated-scalar">differs</a>: the other tool’s limit</td>
+<td><a href="#correlated-scalar">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Caching</td>
+<td>CACHE TABLE … AS SELECT, then a query of it (<code dir="auto">cache-table</code>)</td>
+<td><a href="#cache-table">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td><a href="#cache-table">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>a partitioned input: a column that comes from the directory names (<code dir="auto">partition-column-input</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>the file each row came from (input_file_name, _metadata) (<code dir="auto">file-metadata</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>one read of two directories (<code dir="auto">multiple-paths</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#multiple-paths">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>a read through a glob pattern (<code dir="auto">glob-path</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td><a href="#glob-path">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>a join with data defined in the job (a local relation) (<code dir="auto">local-data</code>)</td>
+<td><a href="#local-data">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>a Delta table read as of an earlier version (<code dir="auto">delta-time-travel</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Inputs</td>
+<td>a read of one file, not a directory (<code dir="auto">single-file</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td><a href="#single-file">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Caching</td>
+<td>a projection of a (reliably) checkpointed DataFrame (<code dir="auto">checkpoint</code>)</td>
+<td><a href="#checkpoint">differs</a>: the other tool’s limit</td>
+<td><a href="#checkpoint">differs</a>: the other tool’s limit</td>
+<td><a href="#checkpoint">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Physical</td>
+<td>observe(): metrics collected as the rows pass (<code dir="auto">observe</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Physical</td>
+<td>a random sample (<code dir="auto">sample</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Sort</td>
+<td>rows after the first, by order (offset) (<code dir="auto">offset</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>INSERT INTO a table with a column list in another order (<code dir="auto">insert-column-list</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>INSERT OVERWRITE of one static partition (<code dir="auto">insert-static-partition</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Writes</td>
+<td>SQL INSERT OVERWRITE DIRECTORY (<code dir="auto">insert-directory</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Catalog tables</td>
+<td>saveAsTable bucketed and sorted (<code dir="auto">bucketed-table</code>)</td>
+<td><a href="#bucketed-table">differs</a>: a convention</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Formats</td>
+<td>a JSON output (<code dir="auto">json-output</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>JDBC</td>
+<td>a table written over JDBC (<code dir="auto">jdbc-output</code>)</td>
+<td>✓ agrees</td>
+<td><a href="#jdbc-output">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>UPDATE of a Delta table (<code dir="auto">delta-update</code>)</td>
+<td><a href="#delta-update">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-update">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-update">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>DELETE from a Delta table (<code dir="auto">delta-delete</code>)</td>
+<td><a href="#delta-delete">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-delete">differs</a>: the other tool’s limit</td>
+<td><a href="#delta-delete">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Delta Lake</td>
+<td>a Delta overwrite of the rows a predicate selects (replaceWhere) (<code dir="auto">delta-replace-where</code>)</td>
+<td><a href="#delta-replace-where">differs</a>: a convention</td>
+<td><a href="#delta-replace-where">differs</a>: a convention</td>
+<td><a href="#delta-replace-where">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>MERGE INTO an Iceberg table (<code dir="auto">iceberg-merge</code>)</td>
+<td><a href="#iceberg-merge">differs</a>: the other tool’s limit</td>
+<td><a href="#iceberg-merge">differs</a>: the other tool’s limit</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>UPDATE of an Iceberg table (<code dir="auto">iceberg-update</code>)</td>
+<td><a href="#iceberg-update">differs</a>: a convention</td>
+<td><a href="#iceberg-update">differs</a>: the other tool’s limit</td>
+<td><a href="#iceberg-update">differs</a>: a convention</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>DELETE from an Iceberg table (<code dir="auto">iceberg-delete</code>)</td>
+<td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td>
+<td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td>
+<td><a href="#iceberg-delete">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>overwritePartitions of an Iceberg table (<code dir="auto">iceberg-overwrite-partitions</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Apache Iceberg</td>
+<td>CREATE OR REPLACE TABLE … AS SELECT (<code dir="auto">iceberg-rtas</code>)</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+<td>✓ agrees</td>
+</tr>
+<tr>
+<td>Structured Streaming</td>
+<td>a stream whose micro-batches are written by foreachBatch (<code dir="auto">foreach-batch</code>)</td>
+<td><a href="#foreach-batch">differs</a>: the other tool’s limit</td>
+<td><a href="#foreach-batch">differs</a>: the other tool’s limit</td>
+<td><a href="#foreach-batch">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Structured Streaming</td>
+<td>a windowed aggregation over an event-time watermark, into a file sink (<code dir="auto">stream-watermark</code>)</td>
+<td><a href="#stream-watermark">differs</a>: the other tool’s limit</td>
+<td><a href="#stream-watermark">differs</a>: the other tool’s limit</td>
+<td><a href="#stream-watermark">differs</a>: the other tool’s limit</td>
+</tr>
+<tr>
+<td>Structured Streaming</td>
+<td>dropDuplicatesWithinWatermark on a stream, into a file sink (<code dir="auto">stream-dedup-watermark</code>)</td>
+<td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td>
+<td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td>
+<td><a href="#stream-dedup-watermark">differs</a>: the other tool’s limit</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-invaract-captures-that-the-others-miss">What Invaract captures that the others miss</h2><a class="sl-anchor-link" href="#what-invaract-captures-that-the-others-miss"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What Invaract captures that the others miss”</span></a></div>
 <p>Jobs where Invaract reports lineage another tool does not, because that tool does not follow that part of the plan.
 Each shows the job’s code, what Invaract publishes for it, and the lineage each other tool leaves out.</p>
