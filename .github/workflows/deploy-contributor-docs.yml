@@ -27,6 +27,7 @@ permissions:
 concurrency:
   group: "gh-pages-write"
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:

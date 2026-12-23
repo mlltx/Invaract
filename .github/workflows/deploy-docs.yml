@@ -28,10 +28,14 @@ permissions:
 # with one shared group, "cancel" would mean an unrelated in-flight deploy
 # (a different PR's preview, or the other site's production deploy) gets
 # silently dropped rather than queued; every deploy here should still
-# complete, just possibly after waiting its turn.
+# complete, just possibly after waiting its turn. `queue: max` is what lets
+# them wait: by default a group keeps one waiting run and a newer one cancels
+# it, which left the live site days behind main (9 of 12 production deploys
+# were cancelled). Held by test_docs_queue.py.
 concurrency:
   group: "gh-pages-write"
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:
