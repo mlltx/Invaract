@@ -31,6 +31,7 @@ ADAPTER = os.path.join(ROOT, "pythonio-adapter")
 PACKAGE = os.path.join(ADAPTER, "python")
 NATIVE_NAME = "invaract-pythonio-checker"
 JAR_NAME = "invaract-pythonio-checker.jar"
+BUILD_TOOLS = os.path.join(ROOT, ".github", "python-build", "requirements.txt")
 
 _ELF_MACHINES = {62: "x86_64", 183: "aarch64"}
 _MACHO_CPUS = {0x01000007: "x86_64", 0x0100000C: "arm64"}
@@ -134,7 +135,12 @@ def build(out, carry, name, mode):
         shutil.copyfile(carry, target)
         os.chmod(target, mode)
         dist = os.path.join(work, "dist")
-        subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", dist, source], check=True)
+        # the build tools at their pinned versions, checked against their hashes; without isolation pip fetches no others
+        tools = os.path.join(work, "tools")
+        venv.create(tools, with_pip=True)
+        python = os.path.join(tools, "Scripts" if os.name == "nt" else "bin", "python")
+        subprocess.run([python, "-m", "pip", "install", "--quiet", "--require-hashes", "--only-binary", ":all:", "-r", BUILD_TOOLS], check=True)
+        subprocess.run([python, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "--wheel-dir", dist, source], check=True)
         [built] = os.listdir(dist)
         return shutil.move(os.path.join(dist, built), os.path.join(out, built))
 

@@ -9,27 +9,31 @@
 #
 # Or in one command: ./dev/regression-docker
 
-FROM eclipse-temurin:21-jdk-jammy
+FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a6010736146194f0bfb7f68d91d5bbf1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# `fetch` downloads a file and keeps it only if it has the checksum downloads.txt lists for it
+COPY --chmod=755 .github/scripts/fetch /usr/local/bin/fetch
+COPY .github/downloads.txt /usr/local/share/downloads.txt
+ENV INVARACT_DOWNLOADS=/usr/local/share/downloads.txt
+
 # sbt's official "universal" distribution — a self-contained launcher that
 # only needs a JVM, avoiding any ambiguity about where an installer like
 # Coursier places the binary.
 ENV SBT_VERSION=1.9.8
-RUN curl -fsSL "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" \
-      | tar xz -C /usr/local/share
-
+RUN fetch "https://github.com/sbt/sbt/releases/download/v${SBT_VERSION}/sbt-${SBT_VERSION}.tgz" /tmp/sbt.tgz \
+    && tar -xzf /tmp/sbt.tgz -C /usr/local/share \
+    && rm /tmp/sbt.tgz
 
 # Apache Spark 3.5.9, for spark-submit — same distribution as
 # .devcontainer/post-create.sh and .github/workflows/test.yml.
 ENV SPARK_VERSION=3.5.9
 ENV SPARK_HOME=/opt/spark
-RUN curl -fsSL "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop3.tgz" \
-      -o /tmp/spark.tgz \
+RUN fetch "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop3.tgz" /tmp/spark.tgz \
     && mkdir -p "$SPARK_HOME" \
     && tar -xzf /tmp/spark.tgz -C "$SPARK_HOME" --strip-components=1 \
     && rm /tmp/spark.tgz

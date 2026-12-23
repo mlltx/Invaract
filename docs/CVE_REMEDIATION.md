@@ -2891,6 +2891,29 @@ It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pin
 `go install`, which checks it against Go's checksum database. The vulnerability database is downloaded on each run
 from `osv-vulnerabilities.storage.googleapis.com`, and the scan itself makes no other network calls.
 
+### The packages sbt knows nothing about
+
+`./dev/foss-scan packages` does the same for the npm packages the two documentation sites are built with, and for the Python
+packages this repository publishes, builds with and tests against (`MANIFESTS` in `.github/scripts/package_scan.py`; a
+package list not named there fails `test_package_scan.py`). Its baseline is `.github/foss/packages-baseline.txt`, its CI job
+is "FOSS scan (npm and Python packages)", and it needs Go and Python but no sbt.
+
+- **npm**: every package in `package-lock.json`, each of which must come from the npm registry with a checksum.
+- **Python**: what a new install picks today, with every extra and all it brings in. The published packages state
+  ranges, so there is no lockfile to read, and a new release upstream can change the result with no change here.
+
+It reads OSV, not `npm audit`, and the two can differ: when it was added (22 December 2026), `npm audit` reported nothing
+for either site once `parse5` and `css-what` were upgraded, while OSV had seven more advisories against `domutils` 3.2.2 and
+`postcss-selector-parser` 7.1.6. All were fixed:
+
+| Package | Was | Now | How |
+|---|---|---|---|
+| `parse5` | 7.3.0 | 8.1.1 | `npm update`, with `hast-util-raw` 9.2.2 |
+| `css-select`, with `css-what` and `domutils` | 6.0.0, 7.0.0, 3.2.2 | 7.0.0, 8.1.0, 4.1.2 | `overrides`: `svgo` 4.1.0 still asks for the older ones |
+| `postcss-selector-parser` | 7.1.6 | 7.2.1 | the existing `overrides` entry raised |
+
+Drop the `css-select` and `css-what` overrides once `svgo` asks for those versions itself.
+
 ### Every module
 
 `foss-scan.yml` starts with a `plan` job (`foss_scan.py --plan`) that lists the modules to scan, and scans each in a

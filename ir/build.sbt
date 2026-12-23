@@ -191,3 +191,7 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.ir.UDF.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.UDF$")
 )
+
+// One suite at a time: LocaleIndependenceTest changes the JVM's default locale, and a suite running beside it would
+// upper-case and lower-case in Turkish.
+Test / parallelExecution := false

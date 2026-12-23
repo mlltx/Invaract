@@ -15,6 +15,9 @@ name: FOSS scan
 # module it is built from, the dependencies are the base branch's, and a finding missing from the baseline is an
 # advisory published since: reported, not failed (foss_scan.py --pr-base). The daily schedule runs on main and fails on
 # those, so they surface without anyone pushing. check_modules.py fails when a module in modules.json has no baseline.
+#
+# The `packages` job does the same for what is not an sbt module: the documentation sites' npm packages and the Python
+# packages (./dev/foss-scan packages).
 on:
   workflow_call:
   schedule:
@@ -32,6 +35,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       modules: ${{ steps.plan.outputs.modules }}
+      packages: ${{ steps.plan.outputs.packages }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -53,6 +57,73 @@ jobs:
           modules="$(python3 .github/scripts/foss_scan.py --plan ${base:+--pr-base "$base"})"
           echo "Scanning: $modules"
           echo "modules=$modules" >> "$GITHUB_OUTPUT"
+          packages="$(python3 .github/scripts/package_scan.py --plan ${base:+--pr-base "$base"})"
+          echo "Scanning the npm and Python packages: $packages"
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+  # What sbt knows nothing about: the documentation sites' npm packages and the Python packages (package_scan.py's
+  # MANIFESTS), held to .github/foss/packages-baseline.txt. It builds nothing, so it needs neither a JDK nor npm.
+  packages:
+    name: FOSS scan (npm and Python packages)
+    needs: plan
+    if: needs.plan.outputs.packages == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write # the comment on the pull request
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the pull request's base commit
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache: false
+
+      - name: Cache OSV-Scanner
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/invaract/osv-scanner
+          key: osv-scanner-${{ runner.os }}-${{ hashFiles('dev/foss-scan') }}
+
+      - name: Scan the packages
+        shell: bash
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=(--run-url "$RUN_URL")
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            args+=(--pr-base "$PR_BASE")
+          fi
+          ./dev/foss-scan packages "${args[@]}"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: foss-report-packages
+          path: |
+            target/foss-packages/report.md
+            target/foss-packages/report.json
+            target/foss-packages/*.cdx.json
+          if-no-files-found: ignore
+
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/foss_comment packages target/foss-packages/comment.md
 
   foss-scan:
     name: FOSS scan (${{ matrix.module }})
@@ -177,20 +248,4 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           MODULE: ${{ matrix.module }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          marker="<!-- invaract-foss-scan:$MODULE -->"
-          body="$MODULE/target/foss/comment.md"
-          if [ ! -f "$body" ]; then
-            body="$RUNNER_TEMP/foss-comment.md"
-            printf '%s\n## ❌ FOSS scan: %s\n\nThe scan could not run. **[The run](%s)** says why.\n' \
-              "$marker" "$MODULE" "$RUN_URL" > "$body"
-          fi
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-                  --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
-            echo "Updated the pull request's FOSS scan comment."
-          else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
-            echo "Commented on the pull request."
-          fi
+        run: .github/scripts/foss_comment "$MODULE" "$MODULE/target/foss/comment.md"

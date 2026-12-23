@@ -88,7 +88,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/spark
-          key: spark-${{ runner.os }}-3.5.9-hadoop3
+          key: spark-${{ runner.os }}-3.5.9-hadoop3-checked
 
       - name: Download Spark 3.5.9
         if: steps.cache-spark.outputs.cache-hit != 'true'
@@ -113,7 +113,7 @@ jobs:
           SPARK_DIR="${RUNNER_TEMP_POSIX}/spark"
 
           echo "Installing Apache Spark 3.5.9..."
-          curl -fsSL "$SPARK_URL" -o "${RUNNER_TEMP_POSIX}/spark.tgz"
+          .github/scripts/fetch "$SPARK_URL" "${RUNNER_TEMP_POSIX}/spark.tgz"
           mkdir -p "$SPARK_DIR"
           tar -xzf "${RUNNER_TEMP_POSIX}/spark.tgz" -C "$SPARK_DIR" --strip-components=1
           rm -f "${RUNNER_TEMP_POSIX}/spark.tgz"
@@ -139,8 +139,7 @@ jobs:
         # local-disk write at all (it shells out to it for chmod-equivalent
         # permission calls) — Apache doesn't ship one. Pinned to a specific
         # commit of a long-maintained community mirror (cdarlint/winutils),
-        # with checksums verified against what was downloaded and inspected
-        # when this was added.
+        # and checked against .github/downloads.txt like every download.
         #
         # Uses the 3.3.6 build, not 3.3.4-matching 3.3.5: 3.3.5's
         # winutils.exe links MSVCR100.dll (the VC++ 2010 runtime), which
@@ -157,11 +156,8 @@ jobs:
           HADOOP_BIN="${RUNNER_TEMP_POSIX}/hadoop/bin"
           mkdir -p "$HADOOP_BIN"
 
-          curl -fsSL "$WINUTILS_BASE/winutils.exe" -o "$HADOOP_BIN/winutils.exe"
-          curl -fsSL "$WINUTILS_BASE/hadoop.dll" -o "$HADOOP_BIN/hadoop.dll"
-
-          echo "496a591eb1e67df2a620f710d529ba6ddfe1c19149e6647cc4e320bb0efd8553  $HADOOP_BIN/winutils.exe" | sha256sum -c -
-          echo "d7ab36a68518748cef142be2da5069b4c763c2cd764c1d2e6ac48c7200405be3  $HADOOP_BIN/hadoop.dll" | sha256sum -c -
+          .github/scripts/fetch "$WINUTILS_BASE/winutils.exe" "$HADOOP_BIN/winutils.exe"
+          .github/scripts/fetch "$WINUTILS_BASE/hadoop.dll" "$HADOOP_BIN/hadoop.dll"
 
           # HADOOP_HOME is read by Hadoop's own Java code (Shell.java)
           # directly, not just shell tooling, so — unlike PATH entries — it
@@ -825,15 +821,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/hadoop-${{ env.HADOOP_VERSION }}
-          key: hadoop-${{ env.HADOOP_VERSION }}-lean
+          key: hadoop-${{ env.HADOOP_VERSION }}-lean-checked
 
       - name: Start a single-node HDFS
         shell: bash
         run: |
           HADOOP_HOME="$RUNNER_TEMP/hadoop-$HADOOP_VERSION"
           if [ ! -x "$HADOOP_HOME/bin/hdfs" ]; then
-            curl -sSfL "https://archive.apache.org/dist/hadoop/common/hadoop-$HADOOP_VERSION/hadoop-$HADOOP_VERSION-lean.tar.gz" \
-              | tar xz -C "$RUNNER_TEMP"
+            .github/scripts/fetch "https://archive.apache.org/dist/hadoop/common/hadoop-$HADOOP_VERSION/hadoop-$HADOOP_VERSION-lean.tar.gz" \
+              "$RUNNER_TEMP/hadoop.tgz"
+            tar -xzf "$RUNNER_TEMP/hadoop.tgz" -C "$RUNNER_TEMP"
+            rm -f "$RUNNER_TEMP/hadoop.tgz"
           fi
           cat > "$HADOOP_HOME/etc/hadoop/core-site.xml" <<XML
           <configuration>
@@ -1191,7 +1189,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ${{ runner.temp }}/spark
-          key: spark-${{ runner.os }}-3.5.9-hadoop3
+          key: spark-${{ runner.os }}-3.5.9-hadoop3-checked
 
       - name: Download Spark 3.5.9
         if: steps.scope.outputs.mutate != '' && steps.cache-spark.outputs.cache-hit != 'true'
@@ -1201,7 +1199,7 @@ jobs:
           SPARK_PACKAGE="spark-${SPARK_VERSION}-bin-hadoop3"
           SPARK_URL="https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/${SPARK_PACKAGE}.tgz"
           SPARK_DIR="${RUNNER_TEMP}/spark"
-          curl -fsSL "$SPARK_URL" -o "${RUNNER_TEMP}/spark.tgz"
+          .github/scripts/fetch "$SPARK_URL" "${RUNNER_TEMP}/spark.tgz"
           mkdir -p "$SPARK_DIR"
           tar -xzf "${RUNNER_TEMP}/spark.tgz" -C "$SPARK_DIR" --strip-components=1
           rm -f "${RUNNER_TEMP}/spark.tgz"
@@ -1878,6 +1876,11 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_runner_loss
 
+      # every download goes through .github/scripts/fetch, which checks it against .github/downloads.txt
+      - name: Unit-test fetch
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_fetch
+
       - name: Check the conditions of jobs that depend on another's result
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_workflow_conditions
@@ -1908,9 +1911,9 @@ jobs:
         run: cd .github/scripts && python3 -m unittest -v test_dev_report
 
       # foss_scan.py is the FOSS scan (foss-scan.yml): what it collects, how it judges findings, its report and its gate
-      - name: Unit-test foss_scan.py
+      - name: Unit-test foss_scan.py and package_scan.py
         shell: bash
-        run: cd .github/scripts && python3 -m unittest -v test_foss_scan
+        run: cd .github/scripts && python3 -m unittest -v test_foss_scan test_package_scan
 
       # sast_scan.py and sast_tools.py are the SAST scan (sast-scan.yml): how the tools' output is read, the baseline, the canaries
       # and coverage checks, the report and the gate

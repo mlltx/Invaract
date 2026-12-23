@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# fetch URL FILE: downloads URL to FILE, and keeps it only if it has the checksum .github/downloads.txt lists for that URL.
+#
+# A URL that is not listed is refused before anything is downloaded. The file is written beside FILE and moved into place
+# once it is checked, so nothing unchecked is ever at FILE. Exits 0 when FILE is there and checked, 1 otherwise.
+#
+#   INVARACT_DOWNLOADS   the list, when it is not .github/downloads.txt next to this script's directory (docker/Dockerfile)
+set -euo pipefail
+
+[ $# -eq 2 ] || { echo "usage: fetch URL FILE" >&2; exit 1; }
+url="$1"
+file="$2"
+list="${INVARACT_DOWNLOADS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/downloads.txt}"
+
+[ -r "$list" ] || { echo "fetch: cannot read the list of checksums, $list" >&2; exit 1; }
+expected="$(awk -v url="$url" '!/^#/ && $2 == url { print $1 }' "$list" | tr -d '\r')"
+case "${#expected}" in
+  64) bits=256 ;;
+  128) bits=512 ;;
+  0) echo "fetch: $url has no checksum in $list. Add the one its publisher lists." >&2; exit 1 ;;
+  *) echo "fetch: $url needs one SHA-256 or SHA-512 checksum in $list, not '$expected'" >&2; exit 1 ;;
+esac
+
+part="$file.unchecked"
+trap 'rm -f "$part"' EXIT
+curl -fsSL --retry 3 "$url" -o "$part"
+# read from standard input, so that no file name (a Windows path) is printed or escaped; macOS has shasum only
+if command -v "sha${bits}sum" >/dev/null 2>&1; then
+  actual="$("sha${bits}sum" < "$part")"
+else
+  actual="$(shasum -a "$bits" < "$part")"
+fi
+actual="${actual%% *}"
+if [ "$actual" != "$expected" ]; then
+  echo "fetch: $url is not the file that was expected, and was not kept." >&2
+  echo "  expected $expected" >&2
+  echo "  received $actual" >&2
+  exit 1
+fi
+mv -f "$part" "$file"

@@ -297,3 +297,7 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.contract.OrgPolicy.this"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.contract.OrgPolicy$")
 )
+
+// One suite at a time: LocaleIndependenceTest changes the JVM's default locale, and a suite running beside it would
+// upper-case and lower-case in Turkish.
+Test / parallelExecution := false

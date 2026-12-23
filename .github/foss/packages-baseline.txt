@@ -1,0 +1,11 @@
+# FOSS scan baseline for the npm and Python packages (./dev/foss-scan packages; docs/CVE_REMEDIATION.md, section 9).
+#
+# Every known finding, one per line: <advisory> <package>@<version> from:<the directory of its package list> | <disposition>
+#   disposition: `untriaged`, or `accepted: <why the risk is acceptable, and what would end it>`,
+#                or `fixing: <the change under way>`
+#
+# The scan fails on a finding missing here (new) and on an entry it no longer finds (stale: remove it).
+# `./dev/foss-scan packages --update-baseline` rewrites this file from a scan, keeping every disposition.
+
+GHSA-rr9w-vmjp-9cg9 pillow@13.0.0 from:beam-adapter/python | accepted: no fixed release exists; apache-beam brings it in, and invaract-beam opens no image and never calls the affected ImageMath division. Ends when Pillow releases a fix, which a new install then picks up by itself
+PYSEC-2024-161 pyarrow@14.0.2 from:lineage-crosscheck/python | accepted: the advisory is about the Arrow R package, not PyArrow used from Python, and only the cross-check tests install it, on files they write themselves. PySpark 3.5 does not work with PyArrow 15 or later; ends with the move to a Spark that does
