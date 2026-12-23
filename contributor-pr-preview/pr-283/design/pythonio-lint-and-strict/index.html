@@ -70,67 +70,67 @@ disagree.</p>
 <p>Nearly every change is one line in the catalogue and one line in each of two test corpora. If you find yourself writing
 logic, check the tables below first.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="where-things-are">Where things are</h2><a class="sl-anchor-link" href="#where-things-are"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Where things are”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>You want to…</th><th>Change</th><th>Test it in</th></tr></thead><tbody><tr><td>Report a library’s reader, writer or <code dir="auto">connect</code></td><td><code dir="auto">MODULE_RULES</code> in the catalogue: add the name to the rule’s pattern</td><td><code dir="auto">lint/tests/test_evasions.py</code>, <code dir="auto">python/tests/strict_matrix.py</code></td></tr><tr><td>Report a function that opens a file by name and mode</td><td><code dir="auto">OPENERS</code> (where its mode is, and the letters that write); <code dir="auto">DATA_OPENERS</code> too if opening it to read is a read of data</td><td>the same two</td></tr><tr><td>Report a method of a frame that writes</td><td><code dir="auto">FRAME_WRITES</code></td><td>the same two</td></tr><tr><td>Watch a library that writes from compiled code</td><td>the above, then add its top-level name to <code dir="auto">COMPILED</code></td><td><code dir="auto">python/tests/strict_matrix.py</code></td></tr><tr><td>Watch a database driver</td><td><code dir="auto">DRIVERS</code></td><td><code dir="auto">strict_matrix.py</code> (needs the driver installed)</td></tr><tr><td>Name the parameter a reader or writer takes its path in</td><td><code dir="auto">SOURCES</code> or <code dir="auto">DESTINATIONS</code></td><td><code dir="auto">test_strict_unit.py</code> fails and names it when a library adds one</td></tr><tr><td>Stop a false alarm</td><td>the catalogue’s “not data at rest” entries (<code dir="auto">IN_MEMORY</code>, <code dir="auto">CONSOLE</code>, <code dir="auto">TEMPORARY</code>), or the scan’s reading of that call</td><td><code dir="auto">lint/tests/test_legitimate.py</code>, <code dir="auto">LEGITIMATE</code> in <code dir="auto">strict_matrix.py</code></td></tr><tr><td>Watch something Python reports by an audit event</td><td><code dir="auto">EVENTS</code> in <code dir="auto">python/invaract/_strict/events.py</code></td><td><code dir="auto">test_strict_unit.py</code></td></tr><tr><td>Watch a function no catalogue rule describes</td><td><code dir="auto">OTHERS</code> in <code dir="auto">python/invaract/_strict/wrapping.py</code></td><td><code dir="auto">strict_matrix.py</code></td></tr><tr><td>Give a function’s call a reading of its own in the scan</td><td><code dir="auto">_SPECIAL</code> in <code dir="auto">lint/invaract_lint/checker.py</code></td><td><code dir="auto">test_evasions.py</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>You want to…</th>
+<th>Change</th>
+<th>Test it in</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Report a library’s reader, writer or <code dir="auto">connect</code></td>
+<td><code dir="auto">MODULE_RULES</code> in the catalogue: add the name to the rule’s pattern</td>
+<td><code dir="auto">lint/tests/test_evasions.py</code>, <code dir="auto">python/tests/strict_matrix.py</code></td>
+</tr>
+<tr>
+<td>Report a function that opens a file by name and mode</td>
+<td><code dir="auto">OPENERS</code> (where its mode is, and the letters that write); <code dir="auto">DATA_OPENERS</code> too if opening it to read is a read of data</td>
+<td>the same two</td>
+</tr>
+<tr>
+<td>Report a method of a frame that writes</td>
+<td><code dir="auto">FRAME_WRITES</code></td>
+<td>the same two</td>
+</tr>
+<tr>
+<td>Watch a library that writes from compiled code</td>
+<td>the above, then add its top-level name to <code dir="auto">COMPILED</code></td>
+<td><code dir="auto">python/tests/strict_matrix.py</code></td>
+</tr>
+<tr>
+<td>Watch a database driver</td>
+<td><code dir="auto">DRIVERS</code></td>
+<td><code dir="auto">strict_matrix.py</code> (needs the driver installed)</td>
+</tr>
+<tr>
+<td>Name the parameter a reader or writer takes its path in</td>
+<td><code dir="auto">SOURCES</code> or <code dir="auto">DESTINATIONS</code></td>
+<td><code dir="auto">test_strict_unit.py</code> fails and names it when a library adds one</td>
+</tr>
+<tr>
+<td>Stop a false alarm</td>
+<td>the catalogue’s “not data at rest” entries (<code dir="auto">IN_MEMORY</code>, <code dir="auto">CONSOLE</code>, <code dir="auto">TEMPORARY</code>), or the scan’s reading of that call</td>
+<td><code dir="auto">lint/tests/test_legitimate.py</code>, <code dir="auto">LEGITIMATE</code> in <code dir="auto">strict_matrix.py</code></td>
+</tr>
+<tr>
+<td>Watch something Python reports by an audit event</td>
+<td><code dir="auto">EVENTS</code> in <code dir="auto">python/invaract/_strict/events.py</code></td>
+<td><code dir="auto">test_strict_unit.py</code></td>
+</tr>
+<tr>
+<td>Watch a function no catalogue rule describes</td>
+<td><code dir="auto">OTHERS</code> in <code dir="auto">python/invaract/_strict/wrapping.py</code></td>
+<td><code dir="auto">strict_matrix.py</code></td>
+</tr>
+<tr>
+<td>Give a function’s call a reading of its own in the scan</td>
+<td><code dir="auto">_SPECIAL</code> in <code dir="auto">lint/invaract_lint/checker.py</code></td>
+<td><code dir="auto">test_evasions.py</code></td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="adding-a-library-the-steps">Adding a library: the steps</h2><a class="sl-anchor-link" href="#adding-a-library-the-steps"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Adding a library: the steps”</span></a></div>
 <p>Say the library is <code dir="auto">fastframes</code>, with <code dir="auto">fastframes.read_table(path)</code> and <code dir="auto">fastframes.write_table(frame, path)</code>, written in
 Rust.</p>
@@ -192,40 +192,40 @@ says enforcing does not stop the write (it is seen only after it happened); <cod
 the write happened when reported, and that it did not when enforced.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="how-strict-mode-is-laid-out">How strict mode is laid out</h2><a class="sl-anchor-link" href="#how-strict-mode-is-laid-out"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How strict mode is laid out”</span></a></div>
 <p><code dir="auto">pythonio-adapter/python/invaract/_strict/</code>, each module small enough to read in one sitting:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Module</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">events.py</code></td><td>Python’s audit events, each read as what the job did. <code dir="auto">EVENTS</code> is the table.</td></tr><tr><td><code dir="auto">judges.py</code></td><td>What a call of a wrapped function is about to do, from its arguments: one judge per shape of call (a writer, a reader, an opener, SQL, a <code dir="auto">connect</code>).</td></tr><tr><td><code dir="auto">wrapping.py</code></td><td>Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later.</td></tr><tr><td><code dir="auto">placing.py</code></td><td>Whose doing something is (the package’s, the job’s, a library’s) and where in the job’s code.</td></tr><tr><td><code dir="auto">watcher.py</code></td><td>One watch: leaves out what is no finding, keeps one finding per call site, refuses when enforced.</td></tr><tr><td><code dir="auto">_state.py</code></td><td>What the parts share: who is watching now.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">events.py</code></td>
+<td>Python’s audit events, each read as what the job did. <code dir="auto">EVENTS</code> is the table.</td>
+</tr>
+<tr>
+<td><code dir="auto">judges.py</code></td>
+<td>What a call of a wrapped function is about to do, from its arguments: one judge per shape of call (a writer, a reader, an opener, SQL, a <code dir="auto">connect</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">wrapping.py</code></td>
+<td>Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later.</td>
+</tr>
+<tr>
+<td><code dir="auto">placing.py</code></td>
+<td>Whose doing something is (the package’s, the job’s, a library’s) and where in the job’s code.</td>
+</tr>
+<tr>
+<td><code dir="auto">watcher.py</code></td>
+<td>One watch: leaves out what is no finding, keeps one finding per call site, refuses when enforced.</td>
+</tr>
+<tr>
+<td><code dir="auto">_state.py</code></td>
+<td>What the parts share: who is watching now.</td>
+</tr>
+</tbody>
+</table>
 <p>A wrapper never leads to the function it wraps (it has no <code dir="auto">__wrapped__</code>), so code that unwraps functions as a matter of
 course does not step around the watch. <code dir="auto">wrapping.original_of</code> is how the package’s own tests get to it.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-cannot-be-closed-from-inside-python">What cannot be closed from inside Python</h2><a class="sl-anchor-link" href="#what-cannot-be-closed-from-inside-python"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What cannot be closed from inside Python”</span></a></div>

@@ -100,90 +100,90 @@ and the add-an-adapter skill, and it is how the next adapter gets cheaper.</li>
 <p>Answer these in writing before any code, with evidence for each: a link to the engine’s own source or a command
 you ran, never memory. Mark anything you could not check <strong>unverified</strong> and list it at the end; the first thing
 the adapter’s tests should do is settle those.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>#</th><th>Question</th><th>Why it matters</th><th>Feeds</th></tr></thead><tbody><tr><td>1</td><td><strong>Where can this engine be gated?</strong> Inside the engine, blocking (a hook that can abort a write: Spark’s check rule); before submission (a graph or statement is available and a wrapper can refuse to submit it); or only observed afterwards?</td><td>It is the adapter’s <code dir="auto">enforcement.point</code>, and it bounds every claim below</td><td>capability declaration</td></tr><tr><td>2</td><td><strong>What is knowable at that point?</strong> The reads and writes; the output schema and nullability; the plan (filters, joins, groupings, function calls); parameters (disposition, format). Check the <em>write</em> on its own terms: an engine whose read states its location does not necessarily publish a write’s (Beam’s <code dir="auto">FileIO.write</code> publishes neither its destination nor its sink; the Beam adapter reads them from non-public members, and refuses the write if it cannot)</td><td>Anything not knowable cannot be checked: declare it unsupported, do not approximate</td><td>which capabilities can ever be <code dir="auto">supported</code></td></tr><tr><td>3</td><td><strong>How could a platform attach this to a job it does not own?</strong> The engine’s own configuration surface (flags, options, environment, runner selection)</td><td>The External Attachability Requirement in <code dir="auto">CLAUDE.md</code>; <code dir="auto">config.zeroCodeInstall</code> is <code dir="auto">unsupported</code> if there is no answer</td><td><code dir="auto">ConfigSource</code> spelling</td></tr><tr><td>4</td><td><strong>How are datasets named?</strong> Paths, qualified names (<code dir="auto">project.dataset.table</code>), URIs</td><td>Locations are canonical <code dir="auto">/</code>-separated strings; an engine whose names are not paths converts with <code dir="auto">LocationMatching.fromParts</code></td><td>location checks</td></tr><tr><td>5</td><td><strong>What are its formats and catalog technologies?</strong></td><td>Use the canonical names (<code dir="auto">Formats</code>, <code dir="auto">CatalogTechnologies</code>) where they exist; never respell one</td><td>format and catalog checks</td></tr><tr><td>6</td><td><strong>What are its write dispositions, and their defaults?</strong> Defaults that differ by operation are the usual trap</td><td>Map onto <code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code> or <code dir="auto">None</code>; an approximate mapping is stated in the capability note</td><td>save-mode check</td></tr><tr><td>7</td><td><strong>How do its types map to <code dir="auto">LogicalType</code>?</strong> Every type, including the ones with no neutral equivalent (<code dir="auto">OtherType</code>) and the precision rules</td><td>A wrong mapping is a silent false pass or a false rejection</td><td>schema checks</td></tr><tr><td>8</td><td><strong>What does nullability mean?</strong> Per field, per format, per table kind</td><td>The kit’s nullability scenarios assume a column the job can leave null is nullable</td><td>schema checks</td></tr><tr><td>9</td><td><strong>What are the names of its functions?</strong> Especially the non-deterministic ones (<code dir="auto">uuid</code>, <code dir="auto">rand</code>, the clock)</td><td>Aliases onto the canonical function catalog, so non-determinism is classified identically on every engine</td><td>fingerprint</td></tr><tr><td>10</td><td><strong>What changes data without being a plain write?</strong> Truncate, row-level DML, snapshot rollback, scripts</td><td>The fail-closed representative (<code dir="auto">failClosed.unverifiableWrites</code>) and the DML job shape</td><td>fail-closed, DML</td></tr><tr><td>11</td><td><strong>Does it stream? Does it have a checkpoint or cache?</strong></td><td><code dir="auto">read.streaming</code>, <code dir="auto">write.streaming</code>, <code dir="auto">lineage.boundaryResolution</code></td><td>those capabilities</td></tr><tr><td>12</td><td><strong>What runs in CI with no secrets?</strong> A real in-process runner, an emulator, recorded fixtures, or only a credentialed job</td><td>The conformance kit judges the real engine; if CI cannot run it, say which of fixtures or a periodic credentialed job backs each “verified”</td><td>CI evidence</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Question</th>
+<th>Why it matters</th>
+<th>Feeds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><strong>Where can this engine be gated?</strong> Inside the engine, blocking (a hook that can abort a write: Spark’s check rule); before submission (a graph or statement is available and a wrapper can refuse to submit it); or only observed afterwards?</td>
+<td>It is the adapter’s <code dir="auto">enforcement.point</code>, and it bounds every claim below</td>
+<td>capability declaration</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>What is knowable at that point?</strong> The reads and writes; the output schema and nullability; the plan (filters, joins, groupings, function calls); parameters (disposition, format). Check the <em>write</em> on its own terms: an engine whose read states its location does not necessarily publish a write’s (Beam’s <code dir="auto">FileIO.write</code> publishes neither its destination nor its sink; the Beam adapter reads them from non-public members, and refuses the write if it cannot)</td>
+<td>Anything not knowable cannot be checked: declare it unsupported, do not approximate</td>
+<td>which capabilities can ever be <code dir="auto">supported</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>How could a platform attach this to a job it does not own?</strong> The engine’s own configuration surface (flags, options, environment, runner selection)</td>
+<td>The External Attachability Requirement in <code dir="auto">CLAUDE.md</code>; <code dir="auto">config.zeroCodeInstall</code> is <code dir="auto">unsupported</code> if there is no answer</td>
+<td><code dir="auto">ConfigSource</code> spelling</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>How are datasets named?</strong> Paths, qualified names (<code dir="auto">project.dataset.table</code>), URIs</td>
+<td>Locations are canonical <code dir="auto">/</code>-separated strings; an engine whose names are not paths converts with <code dir="auto">LocationMatching.fromParts</code></td>
+<td>location checks</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>What are its formats and catalog technologies?</strong></td>
+<td>Use the canonical names (<code dir="auto">Formats</code>, <code dir="auto">CatalogTechnologies</code>) where they exist; never respell one</td>
+<td>format and catalog checks</td>
+</tr>
+<tr>
+<td>6</td>
+<td><strong>What are its write dispositions, and their defaults?</strong> Defaults that differ by operation are the usual trap</td>
+<td>Map onto <code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code> or <code dir="auto">None</code>; an approximate mapping is stated in the capability note</td>
+<td>save-mode check</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>How do its types map to <code dir="auto">LogicalType</code>?</strong> Every type, including the ones with no neutral equivalent (<code dir="auto">OtherType</code>) and the precision rules</td>
+<td>A wrong mapping is a silent false pass or a false rejection</td>
+<td>schema checks</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>What does nullability mean?</strong> Per field, per format, per table kind</td>
+<td>The kit’s nullability scenarios assume a column the job can leave null is nullable</td>
+<td>schema checks</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>What are the names of its functions?</strong> Especially the non-deterministic ones (<code dir="auto">uuid</code>, <code dir="auto">rand</code>, the clock)</td>
+<td>Aliases onto the canonical function catalog, so non-determinism is classified identically on every engine</td>
+<td>fingerprint</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong>What changes data without being a plain write?</strong> Truncate, row-level DML, snapshot rollback, scripts</td>
+<td>The fail-closed representative (<code dir="auto">failClosed.unverifiableWrites</code>) and the DML job shape</td>
+<td>fail-closed, DML</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong>Does it stream? Does it have a checkpoint or cache?</strong></td>
+<td><code dir="auto">read.streaming</code>, <code dir="auto">write.streaming</code>, <code dir="auto">lineage.boundaryResolution</code></td>
+<td>those capabilities</td>
+</tr>
+<tr>
+<td>12</td>
+<td><strong>What runs in CI with no secrets?</strong> A real in-process runner, an emulator, recorded fixtures, or only a credentialed job</td>
+<td>The conformance kit judges the real engine; if CI cannot run it, say which of fixtures or a periodic credentialed job backs each “verified”</td>
+<td>CI evidence</td>
+</tr>
+</tbody>
+</table>
 <p>The output is a short design document (<code dir="auto">docs/&#x3C;ENGINE>_ADAPTER.md</code>), the engine’s counterpart of
 <code dir="auto">docs/SPARK_ADAPTER.md</code>. Step 2 generates it with these twelve questions as a table to fill in, and registers it in
 <code dir="auto">contributor-docs/scripts/sync-docs.mjs</code>. It also holds a draft capability table: for each capability, a proposed
@@ -266,32 +266,32 @@ and for attaching <code dir="auto">contract</code>, <code dir="auto">dryRun</cod
 <code dir="auto">ConfigSource</code> that spells them in the engine’s own configuration surface and never invents a second name for a
 neutral setting. Spark’s is <code dir="auto">spark.invaract.&#x3C;name></code>; an adapter for an engine with a different surface follows the same
 convention, once, in one place:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Engine</th><th>Configuration surface the settings go through</th><th>Spelling of <code dir="auto">locationMap</code></th></tr></thead><tbody><tr><td>Spark</td><td><code dir="auto">spark-submit --conf</code> (the session’s conf)</td><td><code dir="auto">spark.invaract.locationMap</code></td></tr><tr><td>Beam</td><td>pipeline options registered through a <code dir="auto">PipelineOptionsRegistrar</code> and reached through the wrapper runner named by <code dir="auto">--runner</code> (shown to work on an unmodified job; <code dir="auto">docs/BEAM_ADAPTER_SURVEY.md</code>, section 5)</td><td><code dir="auto">--invaractLocationMap</code> (predicted; recorded by the Beam adapter)</td></tr><tr><td>BigQuery</td><td>none established: the research found only observation, no zero-code attach</td><td>decided by the BigQuery adapter, or <code dir="auto">config.zeroCodeInstall</code> stays unsupported</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Engine</th>
+<th>Configuration surface the settings go through</th>
+<th>Spelling of <code dir="auto">locationMap</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Spark</td>
+<td><code dir="auto">spark-submit --conf</code> (the session’s conf)</td>
+<td><code dir="auto">spark.invaract.locationMap</code></td>
+</tr>
+<tr>
+<td>Beam</td>
+<td>pipeline options registered through a <code dir="auto">PipelineOptionsRegistrar</code> and reached through the wrapper runner named by <code dir="auto">--runner</code> (shown to work on an unmodified job; <code dir="auto">docs/BEAM_ADAPTER_SURVEY.md</code>, section 5)</td>
+<td><code dir="auto">--invaractLocationMap</code> (predicted; recorded by the Beam adapter)</td>
+</tr>
+<tr>
+<td>BigQuery</td>
+<td>none established: the research found only observation, no zero-code attach</td>
+<td>decided by the BigQuery adapter, or <code dir="auto">config.zeroCodeInstall</code> stays unsupported</td>
+</tr>
+</tbody>
+</table>
 <p>Only the Spark row is a decided spelling. The adapter that adds a row chooses the spelling from the engine’s own
 conventions, confirms it against the engine, and records it here and in its write-up. A setting that exists only as a
 method call a job’s author must add fails the External Attachability Requirement: say so in the declaration
@@ -412,37 +412,37 @@ not run the Spark demo; its own conformance run is its real-engine proof.)</li>
 <div class="sl-heading-wrapper level-h2"><h2 id="decisions-deferred-on-purpose">Decisions deferred on purpose</h2><a class="sl-anchor-link" href="#decisions-deferred-on-purpose"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Decisions deferred on purpose”</span></a></div>
 <p>These were weighed before the first new adapter and left alone because changing them later costs the same as changing
 them now, or because there is nothing yet to change them for. Each says when to revisit.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Deferred</th><th>Why it is safe to wait</th><th>Revisit when</th></tr></thead><tbody><tr><td>Versioning the capability vocabulary (a <code dir="auto">since</code> on each capability; an undeclared newer one reads as unsupported)</td><td>Every adapter lives in this repository and the drift test forces a position on a new capability</td><td>An adapter is released or maintained outside this repository</td></tr><tr><td>Widening the visibility of the adapter SPI</td><td>Keeping it narrow is reversible, widening is not</td><td>An adapter outside the repository needs a type that is hidden</td></tr><tr><td>A catalogue-version stamp in the kit</td><td>The kit and its adapters are built from the same commit</td><td>Adapters pin a released kit</td></tr><tr><td>Removing the stale MiMa fallback baselines</td><td>They compare against a version that exists, so they are harmless</td><td>The next release of each published module</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Deferred</th>
+<th>Why it is safe to wait</th>
+<th>Revisit when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Versioning the capability vocabulary (a <code dir="auto">since</code> on each capability; an undeclared newer one reads as unsupported)</td>
+<td>Every adapter lives in this repository and the drift test forces a position on a new capability</td>
+<td>An adapter is released or maintained outside this repository</td>
+</tr>
+<tr>
+<td>Widening the visibility of the adapter SPI</td>
+<td>Keeping it narrow is reversible, widening is not</td>
+<td>An adapter outside the repository needs a type that is hidden</td>
+</tr>
+<tr>
+<td>A catalogue-version stamp in the kit</td>
+<td>The kit and its adapters are built from the same commit</td>
+<td>Adapters pin a released kit</td>
+</tr>
+<tr>
+<td>Removing the stale MiMa fallback baselines</td>
+<td>They compare against a version that exists, so they are harmless</td>
+<td>The next release of each published module</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-this-guide-does-not-cover-yet">What this guide does not cover yet</h2><a class="sl-anchor-link" href="#what-this-guide-does-not-cover-yet"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What this guide does not cover yet”</span></a></div>
 <p>It was written from one real adapter (Spark) and the reference adapter, and the Beam adapter (<code dir="auto">docs/BEAM_ADAPTER.md</code>, with its
 friction log) is the first built from it. What that build found has been folded in above (the note on question 2, the mutation job

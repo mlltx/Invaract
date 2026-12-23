@@ -68,82 +68,82 @@ exists, and neither adapter starts without a go-ahead.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="how-this-was-checked-and-what-could-not-be">How this was checked, and what could not be</h2><a class="sl-anchor-link" href="#how-this-was-checked-and-what-could-not-be"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How this was checked, and what could not be”</span></a></div>
 <p>Read directly from source, on the day of writing (<code dir="auto">master</code> of each repository, so a later reader should
 re-check anything that matters, especially anything marked <em>Beam</em> or <em>BigQuery API</em> below):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Source</th><th>What it settles</th></tr></thead><tbody><tr><td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/core/.../schemas/Schema.java</code></td><td>the Beam schema type system (<code dir="auto">Schema.TypeName</code>)</td></tr><tr><td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/io/google-cloud-platform/.../bigquery/BigQueryUtils.java</code></td><td>Beam’s own mapping to and from BigQuery types</td></tr><tr><td><code dir="auto">apache/beam</code> <code dir="auto">.../bigquery/BigQueryIO.java</code></td><td><code dir="auto">WriteDisposition</code>, what a <code dir="auto">BigQueryIO</code> transform exposes about itself</td></tr><tr><td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/core/.../Pipeline.java</code>, <code dir="auto">PipelineRunner.java</code>, <code dir="auto">values/PCollection.java</code></td><td>how a pipeline is traversed, how a runner is chosen, schemas, boundedness</td></tr><tr><td><code dir="auto">apache/beam</code> <code dir="auto">.../BigQueryIOWriteTest.java</code></td><td>how Beam itself tests BigQuery writes without a service</td></tr><tr><td><code dir="auto">googleapis/googleapis</code> <code dir="auto">google/cloud/bigquery/v2/{standard_sql,job_config,job_stats,table_schema}.proto</code></td><td>BigQuery’s type kinds, dispositions, dry run, what a dry run reports</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>What it settles</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/core/.../schemas/Schema.java</code></td>
+<td>the Beam schema type system (<code dir="auto">Schema.TypeName</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/io/google-cloud-platform/.../bigquery/BigQueryUtils.java</code></td>
+<td>Beam’s own mapping to and from BigQuery types</td>
+</tr>
+<tr>
+<td><code dir="auto">apache/beam</code> <code dir="auto">.../bigquery/BigQueryIO.java</code></td>
+<td><code dir="auto">WriteDisposition</code>, what a <code dir="auto">BigQueryIO</code> transform exposes about itself</td>
+</tr>
+<tr>
+<td><code dir="auto">apache/beam</code> <code dir="auto">sdks/java/core/.../Pipeline.java</code>, <code dir="auto">PipelineRunner.java</code>, <code dir="auto">values/PCollection.java</code></td>
+<td>how a pipeline is traversed, how a runner is chosen, schemas, boundedness</td>
+</tr>
+<tr>
+<td><code dir="auto">apache/beam</code> <code dir="auto">.../BigQueryIOWriteTest.java</code></td>
+<td>how Beam itself tests BigQuery writes without a service</td>
+</tr>
+<tr>
+<td><code dir="auto">googleapis/googleapis</code> <code dir="auto">google/cloud/bigquery/v2/{standard_sql,job_config,job_stats,table_schema}.proto</code></td>
+<td>BigQuery’s type kinds, dispositions, dry run, what a dry run reports</td>
+</tr>
+</tbody>
+</table>
 <p><strong>Not checked.</strong> The environment’s egress policy blocks <code dir="auto">beam.apache.org</code> and the Google Cloud documentation
 hosts, so nothing below rests on those pages. Where a statement comes from general knowledge and not from the
 sources above it is marked <strong>unverified</strong>; those are the ones to confirm first when an adapter is started, ideally
 against a real project.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="findings-that-correct-the-existing-tables">Findings that correct the existing tables</h2><a class="sl-anchor-link" href="#findings-that-correct-the-existing-tables"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Findings that correct the existing tables”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="write-modes">Write modes</h3><a class="sl-anchor-link" href="#write-modes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Write modes”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>BigQuery (query job)</th><th>Beam <code dir="auto">BigQueryIO.Write</code></th><th>Canonical</th><th>Notes</th></tr></thead><tbody><tr><td><code dir="auto">WRITE_TRUNCATE</code></td><td><code dir="auto">WRITE_TRUNCATE</code></td><td><code dir="auto">overwrite</code></td><td>BigQuery: the table’s schema becomes the query result’s, constraints are removed. Beam: <strong>only supported with the <code dir="auto">FILE_LOADS</code> write method</strong></td></tr><tr><td><code dir="auto">WRITE_TRUNCATE_DATA</code></td><td>(none)</td><td><code dir="auto">overwrite</code></td><td><strong>Missing from the old table.</strong> Replaces the data but keeps the existing table’s schema and constraints, so the schema to verify is the <em>table’s</em>, not the query’s</td></tr><tr><td><code dir="auto">WRITE_APPEND</code></td><td><code dir="auto">WRITE_APPEND</code></td><td><code dir="auto">append</code></td><td></td></tr><tr><td><code dir="auto">WRITE_EMPTY</code></td><td><code dir="auto">WRITE_EMPTY</code></td><td><code dir="auto">error</code> (approximate)</td><td>Fails only if the table <em>contains data</em>; an existing empty table succeeds, which <code dir="auto">ErrorIfExists</code> would not. Beam’s check “may occur long before data is written, and does not guarantee exclusive access”</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>BigQuery (query job)</th>
+<th>Beam <code dir="auto">BigQueryIO.Write</code></th>
+<th>Canonical</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">WRITE_TRUNCATE</code></td>
+<td><code dir="auto">WRITE_TRUNCATE</code></td>
+<td><code dir="auto">overwrite</code></td>
+<td>BigQuery: the table’s schema becomes the query result’s, constraints are removed. Beam: <strong>only supported with the <code dir="auto">FILE_LOADS</code> write method</strong></td>
+</tr>
+<tr>
+<td><code dir="auto">WRITE_TRUNCATE_DATA</code></td>
+<td>(none)</td>
+<td><code dir="auto">overwrite</code></td>
+<td><strong>Missing from the old table.</strong> Replaces the data but keeps the existing table’s schema and constraints, so the schema to verify is the <em>table’s</em>, not the query’s</td>
+</tr>
+<tr>
+<td><code dir="auto">WRITE_APPEND</code></td>
+<td><code dir="auto">WRITE_APPEND</code></td>
+<td><code dir="auto">append</code></td>
+<td></td>
+</tr>
+<tr>
+<td><code dir="auto">WRITE_EMPTY</code></td>
+<td><code dir="auto">WRITE_EMPTY</code></td>
+<td><code dir="auto">error</code> (approximate)</td>
+<td>Fails only if the table <em>contains data</em>; an existing empty table succeeds, which <code dir="auto">ErrorIfExists</code> would not. Beam’s check “may occur long before data is written, and does not guarantee exclusive access”</td>
+</tr>
+</tbody>
+</table>
 <p>The <strong>default differs by job kind</strong> in the BigQuery API: a query job defaults to <code dir="auto">WRITE_EMPTY</code>, a load job to
 <code dir="auto">WRITE_APPEND</code> (<code dir="auto">job_config.proto</code>). An adapter that reads an unset disposition must apply the default of the
 job kind it is looking at, not one global default, or it will report <code dir="auto">error</code> for loads and <code dir="auto">append</code> for queries.
@@ -151,114 +151,114 @@ Beam’s <code dir="auto">BigQueryIO.Write</code> defaults to <code dir="auto">W
 <p>The canonical vocabulary is unchanged (<code dir="auto">append</code>, <code dir="auto">overwrite</code>, <code dir="auto">ignore</code>, <code dir="auto">error</code>); the approximation on
 <code dir="auto">WRITE_EMPTY</code> is the thing to document in each adapter’s capability note, not a reason for a fifth name.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="types">Types</h3><a class="sl-anchor-link" href="#types"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Types”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Neutral type</th><th>BigQuery</th><th>Beam schema</th><th>Correction or confirmation</th></tr></thead><tbody><tr><td><code dir="auto">string</code>, <code dir="auto">boolean</code>, <code dir="auto">long</code>, <code dir="auto">double</code></td><td><code dir="auto">STRING</code>, <code dir="auto">BOOL</code>, <code dir="auto">INT64</code>, <code dir="auto">FLOAT64</code></td><td><code dir="auto">STRING</code>, <code dir="auto">BOOLEAN</code>, <code dir="auto">INT64</code>, <code dir="auto">DOUBLE</code></td><td>Confirmed. A BigQuery column schema also spells these <code dir="auto">INTEGER</code>, <code dir="auto">FLOAT</code>, <code dir="auto">BOOLEAN</code> (legacy names), and a nested one <code dir="auto">RECORD</code>: normalise on read</td></tr><tr><td><code dir="auto">byte</code>, <code dir="auto">short</code>, <code dir="auto">integer</code>, <code dir="auto">float</code></td><td>none (<code dir="auto">INT64</code> only, <code dir="auto">FLOAT64</code> only)</td><td><code dir="auto">BYTE</code>, <code dir="auto">INT16</code>, <code dir="auto">INT32</code>, <code dir="auto">FLOAT</code></td><td><strong>New.</strong> Beam has the narrow types; BigQuery has none. A Beam <code dir="auto">INT32</code> output is <code dir="auto">integer</code>, which a contract declaring <code dir="auto">long</code> will correctly not match</td></tr><tr><td><code dir="auto">decimal(p,s)</code></td><td><code dir="auto">NUMERIC</code> default <code dir="auto">(38,9)</code>; declared <code dir="auto">NUMERIC(p,s)</code> needs <code dir="auto">1 ≤ p-s ≤ 29</code>, <code dir="auto">0 ≤ s ≤ 9</code>. <code dir="auto">BIGNUMERIC(p,s)</code> needs <code dir="auto">1 ≤ p-s ≤ 38</code>, <code dir="auto">0 ≤ s ≤ 38</code></td><td><code dir="auto">DECIMAL</code>, <strong>no precision or scale in the type</strong></td><td><strong>Refined.</strong> A parameterised <code dir="auto">NUMERIC(p,s)</code> is <code dir="auto">decimal(p,s)</code>; a <code dir="auto">BIGNUMERIC(p,s)</code> is <code dir="auto">decimal(p,s)</code> only when <code dir="auto">p ≤ 38</code>, otherwise (and unparameterised, which is <code dir="auto">(76.76, 38)</code>) <code dir="auto">OtherType("BIGNUMERIC", ...)</code>. Beam can only say <code dir="auto">OtherType("DECIMAL", ...)</code>: its own BigQuery reader maps both <code dir="auto">NUMERIC</code> and <code dir="auto">BIGNUMERIC</code> to the same <code dir="auto">DECIMAL</code></td></tr><tr><td><code dir="auto">date</code></td><td><code dir="auto">DATE</code></td><td>logical type <code dir="auto">SqlTypes.DATE</code></td><td>Confirmed</td></tr><tr><td><code dir="auto">time</code></td><td><code dir="auto">TIME</code></td><td>logical type <code dir="auto">SqlTypes.TIME</code></td><td>Confirmed</td></tr><tr><td><code dir="auto">timestamp_ntz</code></td><td><code dir="auto">DATETIME</code></td><td>logical type <code dir="auto">SqlTypes.DATETIME</code></td><td><strong>Resolved</strong> (was “decide per type”): the local date-time logical type</td></tr><tr><td><code dir="auto">timestamp</code></td><td><code dir="auto">TIMESTAMP</code></td><td><code dir="auto">DATETIME</code> (the primitive; a Joda instant) and <code dir="auto">SqlTypes.TIMESTAMP</code></td><td><strong>Resolved</strong>: Beam’s primitive <code dir="auto">DATETIME</code> is an instant, so it is <code dir="auto">timestamp</code>, not <code dir="auto">timestamp_ntz</code>. Beam itself maps it to BigQuery <code dir="auto">TIMESTAMP</code></td></tr><tr><td><code dir="auto">timestamp</code> (picoseconds)</td><td><code dir="auto">TIMESTAMP</code> with <code dir="auto">timestamp_precision = 12</code> (6 is the default)</td><td><code dir="auto">Timestamp.MILLIS</code>/<code dir="auto">MICROS</code>/<code dir="auto">NANOS</code> logical types, or <code dir="auto">STRING</code> for picos, by a reader option</td><td><strong>New.</strong> A 12-digit BigQuery timestamp is not the neutral microsecond <code dir="auto">timestamp</code>: report <code dir="auto">OtherType</code></td></tr><tr><td><code dir="auto">json</code></td><td><code dir="auto">JSON</code></td><td>none: Beam’s own reader maps <code dir="auto">JSON</code> and <code dir="auto">GEOGRAPHY</code> to <code dir="auto">STRING</code></td><td><strong>Confirmed and sharpened.</strong> On Beam a JSON or geography column from BigQuery is a <code dir="auto">string</code>, so a contract declaring <code dir="auto">json</code> against a Beam pipeline fails as a type mismatch. That is correct and should be said in the Beam adapter’s notes</td></tr><tr><td><code dir="auto">geography</code></td><td><code dir="auto">GEOGRAPHY</code></td><td>none (as above)</td><td>as above</td></tr><tr><td><code dir="auto">interval</code></td><td><code dir="auto">INTERVAL</code></td><td>none</td><td>Confirmed by absence in <code dir="auto">Schema.TypeName</code> and <code dir="auto">BigQueryUtils</code></td></tr><tr><td><code dir="auto">binary</code></td><td><code dir="auto">BYTES</code></td><td><code dir="auto">BYTES</code></td><td>Confirmed</td></tr><tr><td><code dir="auto">array</code></td><td><code dir="auto">ARRAY</code></td><td><code dir="auto">ARRAY</code>, <code dir="auto">ITERABLE</code></td><td>Confirmed; Beam’s <code dir="auto">ITERABLE</code> is an array that need not fit in memory. A BigQuery array of arrays is not allowed (<strong>unverified</strong>), so a nested-array contract on BigQuery is a mismatch by construction</td></tr><tr><td><code dir="auto">struct</code></td><td><code dir="auto">STRUCT</code> (<code dir="auto">RECORD</code> in a table schema)</td><td><code dir="auto">ROW</code></td><td>Confirmed</td></tr><tr><td><code dir="auto">map</code></td><td>none</td><td><code dir="auto">MAP</code></td><td>Confirmed: <code dir="auto">standard_sql.proto</code> has no map kind. Beam’s BigQuery reader can <em>infer</em> a map from a repeated record whose two fields are named <code dir="auto">key</code> and <code dir="auto">value</code> (<code dir="auto">inferMaps</code> option); an adapter must not do this silently</td></tr><tr><td>no neutral type</td><td><code dir="auto">RANGE</code></td><td><code dir="auto">ITERABLE</code> aside, custom logical types</td><td>Beam’s own BigQuery reader throws on <code dir="auto">RANGE</code> (“unsupported”), so a <code dir="auto">RANGE</code> column is <code dir="auto">OtherType</code> on BigQuery and an error on Beam</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Neutral type</th>
+<th>BigQuery</th>
+<th>Beam schema</th>
+<th>Correction or confirmation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">string</code>, <code dir="auto">boolean</code>, <code dir="auto">long</code>, <code dir="auto">double</code></td>
+<td><code dir="auto">STRING</code>, <code dir="auto">BOOL</code>, <code dir="auto">INT64</code>, <code dir="auto">FLOAT64</code></td>
+<td><code dir="auto">STRING</code>, <code dir="auto">BOOLEAN</code>, <code dir="auto">INT64</code>, <code dir="auto">DOUBLE</code></td>
+<td>Confirmed. A BigQuery column schema also spells these <code dir="auto">INTEGER</code>, <code dir="auto">FLOAT</code>, <code dir="auto">BOOLEAN</code> (legacy names), and a nested one <code dir="auto">RECORD</code>: normalise on read</td>
+</tr>
+<tr>
+<td><code dir="auto">byte</code>, <code dir="auto">short</code>, <code dir="auto">integer</code>, <code dir="auto">float</code></td>
+<td>none (<code dir="auto">INT64</code> only, <code dir="auto">FLOAT64</code> only)</td>
+<td><code dir="auto">BYTE</code>, <code dir="auto">INT16</code>, <code dir="auto">INT32</code>, <code dir="auto">FLOAT</code></td>
+<td><strong>New.</strong> Beam has the narrow types; BigQuery has none. A Beam <code dir="auto">INT32</code> output is <code dir="auto">integer</code>, which a contract declaring <code dir="auto">long</code> will correctly not match</td>
+</tr>
+<tr>
+<td><code dir="auto">decimal(p,s)</code></td>
+<td><code dir="auto">NUMERIC</code> default <code dir="auto">(38,9)</code>; declared <code dir="auto">NUMERIC(p,s)</code> needs <code dir="auto">1 ≤ p-s ≤ 29</code>, <code dir="auto">0 ≤ s ≤ 9</code>. <code dir="auto">BIGNUMERIC(p,s)</code> needs <code dir="auto">1 ≤ p-s ≤ 38</code>, <code dir="auto">0 ≤ s ≤ 38</code></td>
+<td><code dir="auto">DECIMAL</code>, <strong>no precision or scale in the type</strong></td>
+<td><strong>Refined.</strong> A parameterised <code dir="auto">NUMERIC(p,s)</code> is <code dir="auto">decimal(p,s)</code>; a <code dir="auto">BIGNUMERIC(p,s)</code> is <code dir="auto">decimal(p,s)</code> only when <code dir="auto">p ≤ 38</code>, otherwise (and unparameterised, which is <code dir="auto">(76.76, 38)</code>) <code dir="auto">OtherType("BIGNUMERIC", ...)</code>. Beam can only say <code dir="auto">OtherType("DECIMAL", ...)</code>: its own BigQuery reader maps both <code dir="auto">NUMERIC</code> and <code dir="auto">BIGNUMERIC</code> to the same <code dir="auto">DECIMAL</code></td>
+</tr>
+<tr>
+<td><code dir="auto">date</code></td>
+<td><code dir="auto">DATE</code></td>
+<td>logical type <code dir="auto">SqlTypes.DATE</code></td>
+<td>Confirmed</td>
+</tr>
+<tr>
+<td><code dir="auto">time</code></td>
+<td><code dir="auto">TIME</code></td>
+<td>logical type <code dir="auto">SqlTypes.TIME</code></td>
+<td>Confirmed</td>
+</tr>
+<tr>
+<td><code dir="auto">timestamp_ntz</code></td>
+<td><code dir="auto">DATETIME</code></td>
+<td>logical type <code dir="auto">SqlTypes.DATETIME</code></td>
+<td><strong>Resolved</strong> (was “decide per type”): the local date-time logical type</td>
+</tr>
+<tr>
+<td><code dir="auto">timestamp</code></td>
+<td><code dir="auto">TIMESTAMP</code></td>
+<td><code dir="auto">DATETIME</code> (the primitive; a Joda instant) and <code dir="auto">SqlTypes.TIMESTAMP</code></td>
+<td><strong>Resolved</strong>: Beam’s primitive <code dir="auto">DATETIME</code> is an instant, so it is <code dir="auto">timestamp</code>, not <code dir="auto">timestamp_ntz</code>. Beam itself maps it to BigQuery <code dir="auto">TIMESTAMP</code></td>
+</tr>
+<tr>
+<td><code dir="auto">timestamp</code> (picoseconds)</td>
+<td><code dir="auto">TIMESTAMP</code> with <code dir="auto">timestamp_precision = 12</code> (6 is the default)</td>
+<td><code dir="auto">Timestamp.MILLIS</code>/<code dir="auto">MICROS</code>/<code dir="auto">NANOS</code> logical types, or <code dir="auto">STRING</code> for picos, by a reader option</td>
+<td><strong>New.</strong> A 12-digit BigQuery timestamp is not the neutral microsecond <code dir="auto">timestamp</code>: report <code dir="auto">OtherType</code></td>
+</tr>
+<tr>
+<td><code dir="auto">json</code></td>
+<td><code dir="auto">JSON</code></td>
+<td>none: Beam’s own reader maps <code dir="auto">JSON</code> and <code dir="auto">GEOGRAPHY</code> to <code dir="auto">STRING</code></td>
+<td><strong>Confirmed and sharpened.</strong> On Beam a JSON or geography column from BigQuery is a <code dir="auto">string</code>, so a contract declaring <code dir="auto">json</code> against a Beam pipeline fails as a type mismatch. That is correct and should be said in the Beam adapter’s notes</td>
+</tr>
+<tr>
+<td><code dir="auto">geography</code></td>
+<td><code dir="auto">GEOGRAPHY</code></td>
+<td>none (as above)</td>
+<td>as above</td>
+</tr>
+<tr>
+<td><code dir="auto">interval</code></td>
+<td><code dir="auto">INTERVAL</code></td>
+<td>none</td>
+<td>Confirmed by absence in <code dir="auto">Schema.TypeName</code> and <code dir="auto">BigQueryUtils</code></td>
+</tr>
+<tr>
+<td><code dir="auto">binary</code></td>
+<td><code dir="auto">BYTES</code></td>
+<td><code dir="auto">BYTES</code></td>
+<td>Confirmed</td>
+</tr>
+<tr>
+<td><code dir="auto">array</code></td>
+<td><code dir="auto">ARRAY</code></td>
+<td><code dir="auto">ARRAY</code>, <code dir="auto">ITERABLE</code></td>
+<td>Confirmed; Beam’s <code dir="auto">ITERABLE</code> is an array that need not fit in memory. A BigQuery array of arrays is not allowed (<strong>unverified</strong>), so a nested-array contract on BigQuery is a mismatch by construction</td>
+</tr>
+<tr>
+<td><code dir="auto">struct</code></td>
+<td><code dir="auto">STRUCT</code> (<code dir="auto">RECORD</code> in a table schema)</td>
+<td><code dir="auto">ROW</code></td>
+<td>Confirmed</td>
+</tr>
+<tr>
+<td><code dir="auto">map</code></td>
+<td>none</td>
+<td><code dir="auto">MAP</code></td>
+<td>Confirmed: <code dir="auto">standard_sql.proto</code> has no map kind. Beam’s BigQuery reader can <em>infer</em> a map from a repeated record whose two fields are named <code dir="auto">key</code> and <code dir="auto">value</code> (<code dir="auto">inferMaps</code> option); an adapter must not do this silently</td>
+</tr>
+<tr>
+<td>no neutral type</td>
+<td><code dir="auto">RANGE</code></td>
+<td><code dir="auto">ITERABLE</code> aside, custom logical types</td>
+<td>Beam’s own BigQuery reader throws on <code dir="auto">RANGE</code> (“unsupported”), so a <code dir="auto">RANGE</code> column is <code dir="auto">OtherType</code> on BigQuery and an error on Beam</td>
+</tr>
+</tbody>
+</table>
 <p>Beam’s nullability is a property of the field, not the type (<code dir="auto">Field.withNullable</code>), and carries straight to
 <code dir="auto">LogicalField.nullable</code>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="where-each-engine-can-be-gated">Where each engine can be gated</h2><a class="sl-anchor-link" href="#where-each-engine-can-be-gated"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Where each engine can be gated”</span></a></div>
@@ -344,67 +344,67 @@ with the fixture layer as its required CI evidence. That is a feature of the kit
 cannot do and is held to it), not a shortfall.</li>
 <li><strong>Draft declarations</strong> (to be confirmed by the adapter’s own work, not taken as given):</li>
 </ol>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Capability</th><th>Beam</th><th>BigQuery</th></tr></thead><tbody><tr><td><code dir="auto">read.batch</code> / <code dir="auto">write.batch</code></td><td>supported (<code dir="auto">BigQueryIO</code>, file IO)</td><td>supported (query, load)</td></tr><tr><td><code dir="auto">read.streaming</code> / <code dir="auto">write.streaming</code></td><td>supported (<code dir="auto">isBounded</code>)</td><td>not-applicable (a job is bounded)</td></tr><tr><td><code dir="auto">write.rowLevelDml</code></td><td>not-applicable</td><td>partial (<code dir="auto">statementType</code> <code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>/<code dir="auto">MERGE</code>; the rule inputs need the statement)</td></tr><tr><td><code dir="auto">check.location</code>, <code dir="auto">check.schema</code>, <code dir="auto">check.format</code>, <code dir="auto">check.saveMode</code>, <code dir="auto">check.catalogRegistration</code>, <code dir="auto">check.inputExistence</code></td><td>supported</td><td>supported</td></tr><tr><td><code dir="auto">check.nestedTypes</code></td><td>supported (<code dir="auto">ROW</code>/<code dir="auto">ARRAY</code>/<code dir="auto">MAP</code>)</td><td>supported (<code dir="auto">STRUCT</code>/<code dir="auto">ARRAY</code>)</td></tr><tr><td><code dir="auto">rules.planShape</code>, <code dir="auto">rules.dml</code></td><td>partial (transform graph, not SQL)</td><td>unsupported</td></tr><tr><td><code dir="auto">analysis.fingerprint</code>, <code dir="auto">analysis.functionCatalog</code>, lineage, sensitivity, static data quality, role consistency</td><td>partial: opaque <code dir="auto">DoFn</code>s, SQL transforms</td><td>unsupported (no plan)</td></tr><tr><td><code dir="auto">config.zeroCodeInstall</code></td><td>partial (<code dir="auto">--runner</code>; a job that sets its runner in code bypasses it)</td><td>unsupported</td></tr><tr><td><code dir="auto">failClosed.unverifiableWrites</code></td><td>supported (a sink that is not a recognised write)</td><td>supported (an unrecognised <code dir="auto">statementType</code>)</td></tr><tr><td>enforcement point</td><td><code dir="auto">pre-submit-gate</code></td><td><code dir="auto">pre-submit-gate</code>, caller-cooperative</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Capability</th>
+<th>Beam</th>
+<th>BigQuery</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">read.batch</code> / <code dir="auto">write.batch</code></td>
+<td>supported (<code dir="auto">BigQueryIO</code>, file IO)</td>
+<td>supported (query, load)</td>
+</tr>
+<tr>
+<td><code dir="auto">read.streaming</code> / <code dir="auto">write.streaming</code></td>
+<td>supported (<code dir="auto">isBounded</code>)</td>
+<td>not-applicable (a job is bounded)</td>
+</tr>
+<tr>
+<td><code dir="auto">write.rowLevelDml</code></td>
+<td>not-applicable</td>
+<td>partial (<code dir="auto">statementType</code> <code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>/<code dir="auto">MERGE</code>; the rule inputs need the statement)</td>
+</tr>
+<tr>
+<td><code dir="auto">check.location</code>, <code dir="auto">check.schema</code>, <code dir="auto">check.format</code>, <code dir="auto">check.saveMode</code>, <code dir="auto">check.catalogRegistration</code>, <code dir="auto">check.inputExistence</code></td>
+<td>supported</td>
+<td>supported</td>
+</tr>
+<tr>
+<td><code dir="auto">check.nestedTypes</code></td>
+<td>supported (<code dir="auto">ROW</code>/<code dir="auto">ARRAY</code>/<code dir="auto">MAP</code>)</td>
+<td>supported (<code dir="auto">STRUCT</code>/<code dir="auto">ARRAY</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">rules.planShape</code>, <code dir="auto">rules.dml</code></td>
+<td>partial (transform graph, not SQL)</td>
+<td>unsupported</td>
+</tr>
+<tr>
+<td><code dir="auto">analysis.fingerprint</code>, <code dir="auto">analysis.functionCatalog</code>, lineage, sensitivity, static data quality, role consistency</td>
+<td>partial: opaque <code dir="auto">DoFn</code>s, SQL transforms</td>
+<td>unsupported (no plan)</td>
+</tr>
+<tr>
+<td><code dir="auto">config.zeroCodeInstall</code></td>
+<td>partial (<code dir="auto">--runner</code>; a job that sets its runner in code bypasses it)</td>
+<td>unsupported</td>
+</tr>
+<tr>
+<td><code dir="auto">failClosed.unverifiableWrites</code></td>
+<td>supported (a sink that is not a recognised write)</td>
+<td>supported (an unrecognised <code dir="auto">statementType</code>)</td>
+</tr>
+<tr>
+<td>enforcement point</td>
+<td><code dir="auto">pre-submit-gate</code></td>
+<td><code dir="auto">pre-submit-gate</code>, caller-cooperative</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="still-to-confirm-against-the-engines">Still to confirm against the engines</h2><a class="sl-anchor-link" href="#still-to-confirm-against-the-engines"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Still to confirm against the engines”</span></a></div>
 <p>Everything marked <strong>unverified</strong> above, plus: Beam’s <code dir="auto">PipelineOptionsRegistrar</code> route for a wrapper runner’s
 delegate option; whether Beam’s BigQuery fakes ship in a consumable artifact; the exact <code dir="auto">DisplayData</code> keys on the

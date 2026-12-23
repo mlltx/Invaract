@@ -88,42 +88,42 @@ useful a diagnostic as a passing one’s; see
 §14 for exactly where in <code dir="auto">ContractEnforcementRule</code> this is computed.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="two-halves-of-this-repository">Two halves of this repository</h2><a class="sl-anchor-link" href="#two-halves-of-this-repository"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Two halves of this repository”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="the-verification-engine-the-product">The verification engine (the product)</h3><a class="sl-anchor-link" href="#the-verification-engine-the-product"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The verification engine (the product)”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Module</th><th>Package</th><th>Purpose</th></tr></thead><tbody><tr><td><code dir="auto">contract/</code></td><td><code dir="auto">com.invaract.contract</code></td><td>Parses and validates ODCS-shaped YAML contracts; classifies compatibility between two contract versions. No Spark dependency — a contract is a plain data structure.</td></tr><tr><td><code dir="auto">ir/</code></td><td><code dir="auto">com.invaract.ir</code></td><td>An engine-independent <code dir="auto">Plan</code>/<code dir="auto">Expr</code> algebra (<code dir="auto">Read</code>, <code dir="auto">Write</code>, <code dir="auto">Project</code>, <code dir="auto">Join</code>, <code dir="auto">Aggregate</code>, …), plus <code dir="auto">Lineage.trace</code> (structural column-level provenance) and <code dir="auto">PlanPrinter</code> (human-readable rendering). No Spark dependency, no dependency on <code dir="auto">contract</code> — this is meant to be the thing any engine’s plan gets translated <em>into</em>.</td></tr><tr><td><code dir="auto">spark-adapter/</code></td><td><code dir="auto">com.invaract.sparkadapter</code></td><td>Translates a real Spark Catalyst <code dir="auto">LogicalPlan</code> into the IR (<code dir="auto">SparkPlanAdapter</code>), verifies it against a contract (<code dir="auto">StructuralVerifier</code>), and enforces that verification inside Spark’s own execution lifecycle (<code dir="auto">ContractEnforcementRule</code>, a <code dir="auto">SparkSessionExtensions</code> check rule) or observes it after the fact (<code dir="auto">SparkAdapterListener</code>, a <code dir="auto">QueryExecutionListener</code>). Depends on <code dir="auto">ir</code> and <code dir="auto">contract</code>, and on Spark (<code dir="auto">provided</code>).</td></tr><tr><td><code dir="auto">verification-core/</code></td><td><code dir="auto">com.invaract.sparkadapter</code> (unchanged — see docs/MULTI_ENGINE_ADAPTERS.md for why)</td><td>The engine-neutral verification code extracted from <code dir="auto">spark-adapter</code>: structural checkers (schema, input, output, catalog), rule/data-quality/role verifiers, the result model (<code dir="auto">Violation</code>, <code dir="auto">VerificationResult</code>), notification sinks and events, location resolution. No Spark dependency — a second engine’s adapter depends on this module, not on <code dir="auto">spark-adapter</code>. An adapter supplies a translated <code dir="auto">ir.Plan</code>, <code dir="auto">LogicalSchema</code>s, the lineage-boundary node types it uses, a DML classification, and a <code dir="auto">ConfigSource</code>, then calls <code dir="auto">VerificationSetup</code> once and <code dir="auto">VerificationPipeline</code> (<code dir="auto">verifyWrite</code> / <code dir="auto">verifyStateChange</code> / <code dir="auto">rejectUnverifiableWrite</code>) per operation — the orchestration that used to live inline in <code dir="auto">ContractEnforcementRule</code>. See docs/MULTI_ENGINE_ADAPTERS.md.</td></tr><tr><td><code dir="auto">fingerprint/</code></td><td><code dir="auto">com.invaract.fingerprint</code></td><td>Canonicalizes an <code dir="auto">ir.Plan</code>/<code dir="auto">ir.Expr</code>/<code dir="auto">ir.Lineage</code> value into a deterministic, versioned SHA-256 hash (<code dir="auto">Canonicalizer</code>, <code dir="auto">FingerprintHasher</code>, <code dir="auto">TransformationFingerprinter</code>) — see <a href="/Invaract/contributor-pr-preview/pr-283/design/semantic-lineage-fingerprinting/">docs/SEMANTIC_LINEAGE_FINGERPRINTING.md</a>. Detects a business-logic change (<code dir="auto">amount * 1.20</code> → <code dir="auto">amount * 1.25</code>) that leaves the output schema identical, something schema verification alone cannot. Depends only on <code dir="auto">ir</code>, no Spark dependency — surfaced through <code dir="auto">spark-adapter</code> opt-in (<code dir="auto">VerificationOptions.computeFingerprint</code>), not a required part of verification itself.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Package</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">contract/</code></td>
+<td><code dir="auto">com.invaract.contract</code></td>
+<td>Parses and validates ODCS-shaped YAML contracts; classifies compatibility between two contract versions. No Spark dependency — a contract is a plain data structure.</td>
+</tr>
+<tr>
+<td><code dir="auto">ir/</code></td>
+<td><code dir="auto">com.invaract.ir</code></td>
+<td>An engine-independent <code dir="auto">Plan</code>/<code dir="auto">Expr</code> algebra (<code dir="auto">Read</code>, <code dir="auto">Write</code>, <code dir="auto">Project</code>, <code dir="auto">Join</code>, <code dir="auto">Aggregate</code>, …), plus <code dir="auto">Lineage.trace</code> (structural column-level provenance) and <code dir="auto">PlanPrinter</code> (human-readable rendering). No Spark dependency, no dependency on <code dir="auto">contract</code> — this is meant to be the thing any engine’s plan gets translated <em>into</em>.</td>
+</tr>
+<tr>
+<td><code dir="auto">spark-adapter/</code></td>
+<td><code dir="auto">com.invaract.sparkadapter</code></td>
+<td>Translates a real Spark Catalyst <code dir="auto">LogicalPlan</code> into the IR (<code dir="auto">SparkPlanAdapter</code>), verifies it against a contract (<code dir="auto">StructuralVerifier</code>), and enforces that verification inside Spark’s own execution lifecycle (<code dir="auto">ContractEnforcementRule</code>, a <code dir="auto">SparkSessionExtensions</code> check rule) or observes it after the fact (<code dir="auto">SparkAdapterListener</code>, a <code dir="auto">QueryExecutionListener</code>). Depends on <code dir="auto">ir</code> and <code dir="auto">contract</code>, and on Spark (<code dir="auto">provided</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">verification-core/</code></td>
+<td><code dir="auto">com.invaract.sparkadapter</code> (unchanged — see docs/MULTI_ENGINE_ADAPTERS.md for why)</td>
+<td>The engine-neutral verification code extracted from <code dir="auto">spark-adapter</code>: structural checkers (schema, input, output, catalog), rule/data-quality/role verifiers, the result model (<code dir="auto">Violation</code>, <code dir="auto">VerificationResult</code>), notification sinks and events, location resolution. No Spark dependency — a second engine’s adapter depends on this module, not on <code dir="auto">spark-adapter</code>. An adapter supplies a translated <code dir="auto">ir.Plan</code>, <code dir="auto">LogicalSchema</code>s, the lineage-boundary node types it uses, a DML classification, and a <code dir="auto">ConfigSource</code>, then calls <code dir="auto">VerificationSetup</code> once and <code dir="auto">VerificationPipeline</code> (<code dir="auto">verifyWrite</code> / <code dir="auto">verifyStateChange</code> / <code dir="auto">rejectUnverifiableWrite</code>) per operation — the orchestration that used to live inline in <code dir="auto">ContractEnforcementRule</code>. See docs/MULTI_ENGINE_ADAPTERS.md.</td>
+</tr>
+<tr>
+<td><code dir="auto">fingerprint/</code></td>
+<td><code dir="auto">com.invaract.fingerprint</code></td>
+<td>Canonicalizes an <code dir="auto">ir.Plan</code>/<code dir="auto">ir.Expr</code>/<code dir="auto">ir.Lineage</code> value into a deterministic, versioned SHA-256 hash (<code dir="auto">Canonicalizer</code>, <code dir="auto">FingerprintHasher</code>, <code dir="auto">TransformationFingerprinter</code>) — see <a href="/Invaract/contributor-pr-preview/pr-283/design/semantic-lineage-fingerprinting/">docs/SEMANTIC_LINEAGE_FINGERPRINTING.md</a>. Detects a business-logic change (<code dir="auto">amount * 1.20</code> → <code dir="auto">amount * 1.25</code>) that leaves the output schema identical, something schema verification alone cannot. Depends only on <code dir="auto">ir</code>, no Spark dependency — surfaced through <code dir="auto">spark-adapter</code> opt-in (<code dir="auto">VerificationOptions.computeFingerprint</code>), not a required part of verification itself.</td>
+</tr>
+</tbody>
+</table>
 <p>This is where a feature request almost always belongs, and where the
 regression-testing guardrails (property-based fuzzing, mutation testing —
 see CLAUDE.md’s “Mutation Testing Requirement” — and the ones still
@@ -133,32 +133,32 @@ API-compatibility checking (MiMa) covers all four too, though only
 <code dir="auto">contract</code>/<code dir="auto">ir</code>/<code dir="auto">spark-adapter</code> are (so far) published to Maven Central —
 see “Module Dependencies” below.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="the-example-integration--test-harness">The example integration &#x26; test harness</h3><a class="sl-anchor-link" href="#the-example-integration--test-harness"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The example integration &#x26; test harness”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Module</th><th>Package</th><th>Purpose</th></tr></thead><tbody><tr><td><code dir="auto">plugin/</code></td><td><code dir="auto">com.invaract.plugin</code></td><td><code dir="auto">InvaractPlugin</code>: a small, illustrative Spark transformation (validate a schema, add a computed column) standing in for “some real job’s transformation logic.” Not part of the engine — it’s what the engine is demonstrated against.</td></tr><tr><td><code dir="auto">runner/</code></td><td><code dir="auto">com.invaract.runner</code></td><td><code dir="auto">DemoJobHarness</code>: an example Spark job, run as a test harness. It builds a real <code dir="auto">SparkSession</code> with the verification engine installed exactly the way a real user’s job would, drives <code dir="auto">InvaractPlugin</code>’s transformation through it, and captures the outcome as <code dir="auto">demo/output/report.json</code>. Despite the historical directory name <code dir="auto">runner/</code>, this is not “the thing that runs the engine” — it’s one example caller of it.</td></tr><tr><td><code dir="auto">demo/</code></td><td>—</td><td>Deterministic fixtures (<code dir="auto">demo/input/sample.csv</code>), example contracts (<code dir="auto">demo/contracts/*.yaml</code>, including a deliberately-broken one used to prove rejection works), and generated, gitignored output (<code dir="auto">demo/output/</code>).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Package</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">plugin/</code></td>
+<td><code dir="auto">com.invaract.plugin</code></td>
+<td><code dir="auto">InvaractPlugin</code>: a small, illustrative Spark transformation (validate a schema, add a computed column) standing in for “some real job’s transformation logic.” Not part of the engine — it’s what the engine is demonstrated against.</td>
+</tr>
+<tr>
+<td><code dir="auto">runner/</code></td>
+<td><code dir="auto">com.invaract.runner</code></td>
+<td><code dir="auto">DemoJobHarness</code>: an example Spark job, run as a test harness. It builds a real <code dir="auto">SparkSession</code> with the verification engine installed exactly the way a real user’s job would, drives <code dir="auto">InvaractPlugin</code>’s transformation through it, and captures the outcome as <code dir="auto">demo/output/report.json</code>. Despite the historical directory name <code dir="auto">runner/</code>, this is not “the thing that runs the engine” — it’s one example caller of it.</td>
+</tr>
+<tr>
+<td><code dir="auto">demo/</code></td>
+<td>—</td>
+<td>Deterministic fixtures (<code dir="auto">demo/input/sample.csv</code>), example contracts (<code dir="auto">demo/contracts/*.yaml</code>, including a deliberately-broken one used to prove rejection works), and generated, gitignored output (<code dir="auto">demo/output/</code>).</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">./dev/test</code> running this harness end-to-end via real <code dir="auto">spark-submit</code> (not
 mocked Spark) is the project’s actual source of truth that the engine
 works — see CLAUDE.md’s “Critical Requirement.” A change to <code dir="auto">spark-adapter</code>
@@ -523,57 +523,57 @@ Gating Requirement.”</li>
 <p>No guardrails remain outstanding from this file’s own prior list — the last
 one, coverage gating, is covered above.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="performance-characteristics">Performance Characteristics</h2><a class="sl-anchor-link" href="#performance-characteristics"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Performance Characteristics”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Step</th><th>Timing</th><th>Notes</th></tr></thead><tbody><tr><td><code dir="auto">contract</code>/<code dir="auto">ir</code>/<code dir="auto">plugin</code> build</td><td>~15-30s</td><td>Concurrent, incremental after first build</td></tr><tr><td><code dir="auto">spark-adapter</code> build</td><td>~10-20s</td><td>Depends on contract+ir jars existing</td></tr><tr><td><code dir="auto">runner</code> build</td><td>~10-15s</td><td>Depends on all four other modules</td></tr><tr><td>Demo job execution</td><td>~5-10s</td><td>Local master, 10-row demo data</td></tr><tr><td>Report generation</td><td>&#x3C;100ms</td><td>JSON serialization</td></tr><tr><td><strong>Total <code dir="auto">./dev/test</code></strong></td><td><strong>~30-60s</strong></td><td>After first (cold-cache) build</td></tr><tr><td>Mutation testing <code dir="auto">ir</code> (CI)</td><td>~1-2 min</td><td>Separate parallel CI job, not part of <code dir="auto">./dev/test</code>; no Spark dependency</td></tr><tr><td>Mutation testing <code dir="auto">spark-adapter</code> (CI)</td><td>~30-40 min</td><td>Separate parallel CI job, not part of <code dir="auto">./dev/test</code> — the actual bottleneck, not the ~1-5 min this table previously (and wrongly) estimated. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md’s mutation-testing-speed investigation for what was and wasn’t a real lever here</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Timing</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">contract</code>/<code dir="auto">ir</code>/<code dir="auto">plugin</code> build</td>
+<td>~15-30s</td>
+<td>Concurrent, incremental after first build</td>
+</tr>
+<tr>
+<td><code dir="auto">spark-adapter</code> build</td>
+<td>~10-20s</td>
+<td>Depends on contract+ir jars existing</td>
+</tr>
+<tr>
+<td><code dir="auto">runner</code> build</td>
+<td>~10-15s</td>
+<td>Depends on all four other modules</td>
+</tr>
+<tr>
+<td>Demo job execution</td>
+<td>~5-10s</td>
+<td>Local master, 10-row demo data</td>
+</tr>
+<tr>
+<td>Report generation</td>
+<td>&#x3C;100ms</td>
+<td>JSON serialization</td>
+</tr>
+<tr>
+<td><strong>Total <code dir="auto">./dev/test</code></strong></td>
+<td><strong>~30-60s</strong></td>
+<td>After first (cold-cache) build</td>
+</tr>
+<tr>
+<td>Mutation testing <code dir="auto">ir</code> (CI)</td>
+<td>~1-2 min</td>
+<td>Separate parallel CI job, not part of <code dir="auto">./dev/test</code>; no Spark dependency</td>
+</tr>
+<tr>
+<td>Mutation testing <code dir="auto">spark-adapter</code> (CI)</td>
+<td>~30-40 min</td>
+<td>Separate parallel CI job, not part of <code dir="auto">./dev/test</code> — the actual bottleneck, not the ~1-5 min this table previously (and wrongly) estimated. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md’s mutation-testing-speed investigation for what was and wasn’t a real lever here</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="future-architecture-directions">Future Architecture Directions</h2><a class="sl-anchor-link" href="#future-architecture-directions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Future Architecture Directions”</span></a></div>
 <p>See <a href="/Invaract/contributor-pr-preview/pr-283/project/roadmap/">ROADMAP.md</a> for the authoritative, maintained plan —
 Phase 1 (this document’s “verification engine” above) is done; the

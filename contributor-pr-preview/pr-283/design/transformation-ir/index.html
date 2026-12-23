@@ -157,80 +157,80 @@ hand-constructed IR and any front end that doesn’t have one.</p>
 engine, because it reflects relational algebra itself, not Spark
 specifically):</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="expressions-exprscala--compute-a-value">Expressions (<code dir="auto">Expr.scala</code>) — compute a value</h3><a class="sl-anchor-link" href="#expressions-exprscala--compute-a-value"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Expressions (Expr.scala) — compute a value”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Node</th><th>Represents</th></tr></thead><tbody><tr><td><code dir="auto">ColumnReference(ref: ColumnRef)</code></td><td>Reads one column.</td></tr><tr><td><code dir="auto">Literal(value, literalType)</code></td><td>A constant. <code dir="auto">literalType</code> uses the same logical-type vocabulary as a contract field’s <code dir="auto">type</code>. <code dir="auto">value == null</code> (type still populated) is a typed SQL <code dir="auto">NULL</code> — fully understood, not <code dir="auto">UnknownExpression</code>.</td></tr><tr><td><code dir="auto">Alias(name, expr)</code></td><td>A rename occurring <em>mid</em>-expression (e.g. a struct field’s name) — not the plan-boundary <code dir="auto">NamedExpr</code> below.</td></tr><tr><td><code dir="auto">Cast(expr, targetType)</code></td><td>An explicit type conversion. <code dir="auto">targetType</code> uses the same logical-type vocabulary as <code dir="auto">Literal.literalType</code>.</td></tr><tr><td><code dir="auto">Arithmetic(operator, operands)</code></td><td>A numeric operator: <code dir="auto">+</code>, <code dir="auto">-</code>, <code dir="auto">*</code>, <code dir="auto">/</code>, <code dir="auto">%</code>, or unary <code dir="auto">NEGATE</code>. <code dir="auto">operands</code> has one entry for a unary operator, two for binary.</td></tr><tr><td><code dir="auto">Comparison(operator, left, right)</code></td><td>A binary comparison: <code dir="auto">=</code>, <code dir="auto">&#x3C;=></code>, <code dir="auto">&#x3C;</code>, <code dir="auto">&#x3C;=</code>, <code dir="auto">></code>, <code dir="auto">>=</code>.</td></tr><tr><td><code dir="auto">BooleanExpr(operator, operands)</code></td><td>A boolean combinator: <code dir="auto">AND</code>/<code dir="auto">OR</code> (two operands) or <code dir="auto">NOT</code> (one).</td></tr><tr><td><code dir="auto">Conditional(branches, elseValue)</code></td><td><code dir="auto">CASE WHEN ... THEN ... [ELSE ...] END</code>, or a two-way <code dir="auto">IF</code> (a single-branch <code dir="auto">Conditional</code> with an <code dir="auto">elseValue</code>).</td></tr><tr><td><code dir="auto">Function(name, args)</code></td><td>The catch-all for any other scalar function: string/date/math functions, null checks, non-aggregate window functions (<code dir="auto">RANK</code>, <code dir="auto">ROW_NUMBER</code>, …).</td></tr><tr><td><code dir="auto">UDF(name, args, engineType, code)</code></td><td>A user-defined function whose body is opaque to this IR — never conflated with <code dir="auto">Function</code>. <code dir="auto">name</code> is <code dir="auto">None</code> when the engine exposes no real (non-generic) identifier. <code dir="auto">code</code> is an identity of its code the adapter computed (<code dir="auto">jvm:</code>/<code dir="auto">python:</code>/<code dir="auto">spark:</code> and a hash), <code dir="auto">None</code> when it computed none; read only by the fingerprint’s code level (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18).</td></tr><tr><td><code dir="auto">AggregateCall(function, arg, distinct)</code></td><td>An aggregate function (SUM, COUNT, AVG, MIN, MAX, …). The one expression that changes cardinality.</td></tr><tr><td><code dir="auto">UnknownExpression(description, sourceType, children)</code></td><td>A construct a front-end translator couldn’t represent — always paired with a diagnostic, never silently dropped.</td></tr><tr><td><code dir="auto">StructField(struct, fieldName)</code></td><td>Accesses one named field of a struct-valued expression (<code dir="auto">.getField(...)</code>, dotted struct access). Matched ahead of the generic <code dir="auto">Function</code>/<code dir="auto">UnknownExpression</code> fallback in <code dir="auto">spark-adapter</code>, since Catalyst’s own <code dir="auto">GetStructField.prettyName</code> is a generic <code dir="auto">"getstructfield"</code> that carries no trace of which field was accessed.</td></tr><tr><td><code dir="auto">StructConstruct(fields: List[(String, Expr)])</code></td><td>Builds a struct from named field values (<code dir="auto">struct(...)</code>/<code dir="auto">F.struct(...)</code>). Field order is preserved, never sorted — the same “no commutative normalisation” convention <code dir="auto">Arithmetic</code>/<code dir="auto">Conditional</code> already follow.</td></tr><tr><td><code dir="auto">NamedExpr(name, expr)</code></td><td>Binds a name to a computed expression — how a plan stage declares an output column. Not an <code dir="auto">Expr</code>.</td></tr><tr><td><code dir="auto">SortOrder(expr, ascending, nullsFirst)</code></td><td>One key of a <code dir="auto">Sort</code> or <code dir="auto">Window</code> ordering.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Node</th>
+<th>Represents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ColumnReference(ref: ColumnRef)</code></td>
+<td>Reads one column.</td>
+</tr>
+<tr>
+<td><code dir="auto">Literal(value, literalType)</code></td>
+<td>A constant. <code dir="auto">literalType</code> uses the same logical-type vocabulary as a contract field’s <code dir="auto">type</code>. <code dir="auto">value == null</code> (type still populated) is a typed SQL <code dir="auto">NULL</code> — fully understood, not <code dir="auto">UnknownExpression</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">Alias(name, expr)</code></td>
+<td>A rename occurring <em>mid</em>-expression (e.g. a struct field’s name) — not the plan-boundary <code dir="auto">NamedExpr</code> below.</td>
+</tr>
+<tr>
+<td><code dir="auto">Cast(expr, targetType)</code></td>
+<td>An explicit type conversion. <code dir="auto">targetType</code> uses the same logical-type vocabulary as <code dir="auto">Literal.literalType</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">Arithmetic(operator, operands)</code></td>
+<td>A numeric operator: <code dir="auto">+</code>, <code dir="auto">-</code>, <code dir="auto">*</code>, <code dir="auto">/</code>, <code dir="auto">%</code>, or unary <code dir="auto">NEGATE</code>. <code dir="auto">operands</code> has one entry for a unary operator, two for binary.</td>
+</tr>
+<tr>
+<td><code dir="auto">Comparison(operator, left, right)</code></td>
+<td>A binary comparison: <code dir="auto">=</code>, <code dir="auto">&#x3C;=></code>, <code dir="auto">&#x3C;</code>, <code dir="auto">&#x3C;=</code>, <code dir="auto">></code>, <code dir="auto">>=</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">BooleanExpr(operator, operands)</code></td>
+<td>A boolean combinator: <code dir="auto">AND</code>/<code dir="auto">OR</code> (two operands) or <code dir="auto">NOT</code> (one).</td>
+</tr>
+<tr>
+<td><code dir="auto">Conditional(branches, elseValue)</code></td>
+<td><code dir="auto">CASE WHEN ... THEN ... [ELSE ...] END</code>, or a two-way <code dir="auto">IF</code> (a single-branch <code dir="auto">Conditional</code> with an <code dir="auto">elseValue</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">Function(name, args)</code></td>
+<td>The catch-all for any other scalar function: string/date/math functions, null checks, non-aggregate window functions (<code dir="auto">RANK</code>, <code dir="auto">ROW_NUMBER</code>, …).</td>
+</tr>
+<tr>
+<td><code dir="auto">UDF(name, args, engineType, code)</code></td>
+<td>A user-defined function whose body is opaque to this IR — never conflated with <code dir="auto">Function</code>. <code dir="auto">name</code> is <code dir="auto">None</code> when the engine exposes no real (non-generic) identifier. <code dir="auto">code</code> is an identity of its code the adapter computed (<code dir="auto">jvm:</code>/<code dir="auto">python:</code>/<code dir="auto">spark:</code> and a hash), <code dir="auto">None</code> when it computed none; read only by the fingerprint’s code level (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18).</td>
+</tr>
+<tr>
+<td><code dir="auto">AggregateCall(function, arg, distinct)</code></td>
+<td>An aggregate function (SUM, COUNT, AVG, MIN, MAX, …). The one expression that changes cardinality.</td>
+</tr>
+<tr>
+<td><code dir="auto">UnknownExpression(description, sourceType, children)</code></td>
+<td>A construct a front-end translator couldn’t represent — always paired with a diagnostic, never silently dropped.</td>
+</tr>
+<tr>
+<td><code dir="auto">StructField(struct, fieldName)</code></td>
+<td>Accesses one named field of a struct-valued expression (<code dir="auto">.getField(...)</code>, dotted struct access). Matched ahead of the generic <code dir="auto">Function</code>/<code dir="auto">UnknownExpression</code> fallback in <code dir="auto">spark-adapter</code>, since Catalyst’s own <code dir="auto">GetStructField.prettyName</code> is a generic <code dir="auto">"getstructfield"</code> that carries no trace of which field was accessed.</td>
+</tr>
+<tr>
+<td><code dir="auto">StructConstruct(fields: List[(String, Expr)])</code></td>
+<td>Builds a struct from named field values (<code dir="auto">struct(...)</code>/<code dir="auto">F.struct(...)</code>). Field order is preserved, never sorted — the same “no commutative normalisation” convention <code dir="auto">Arithmetic</code>/<code dir="auto">Conditional</code> already follow.</td>
+</tr>
+<tr>
+<td><code dir="auto">NamedExpr(name, expr)</code></td>
+<td>Binds a name to a computed expression — how a plan stage declares an output column. Not an <code dir="auto">Expr</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">SortOrder(expr, ascending, nullsFirst)</code></td>
+<td>One key of a <code dir="auto">Sort</code> or <code dir="auto">Window</code> ordering.</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">AggregateCall</code> is reused unchanged whether it sits under an <code dir="auto">Aggregate</code>
 plan node (grouped aggregation) or a <code dir="auto">Window</code> plan node (running/partitioned
 aggregation) — windowing is a property of <em>where</em> the expression sits in
@@ -243,68 +243,68 @@ properties (non-deterministic; seed-bearing). An adapter folds its engine’s ow
 annotation, its seed handling - needs to know any engine’s names. A function the catalog does not list
 is not flagged. See docs/MULTI_ENGINE_ADAPTERS.md, Stage 5.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="plans-planscala--transform-datasets">Plans (<code dir="auto">Plan.scala</code>) — transform datasets</h3><a class="sl-anchor-link" href="#plans-planscala--transform-datasets"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Plans (Plan.scala) — transform datasets”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Node</th><th>Represents</th></tr></thead><tbody><tr><td><code dir="auto">Read(dataset, alias, catalog)</code></td><td>Source: reads a dataset in its entirety. No declared schema — columns come into existence when referenced downstream. <code dir="auto">alias</code> supports self-joins. <code dir="auto">catalog</code> is the data-catalog identity this read actually resolved to (technology/catalogName/location/namespace/table), when the adapter could determine one — <code dir="auto">None</code> means confirmed <em>not</em> catalog-registered (e.g. a bare path read), not “unknown.”</td></tr><tr><td><code dir="auto">Write(dataset, input, format, saveMode, catalog)</code></td><td>Sink: always the root of a complete pipeline. <code dir="auto">format</code> (“parquet”, “csv”, …) and <code dir="auto">saveMode</code> (“append”, “overwrite”, “ignore”, “error”) are populated when the adapter that produced this node could determine them; <code dir="auto">None</code> otherwise, not “no format”/“no save mode.” <code dir="auto">catalog</code> is the same <code dir="auto">CatalogIdentity</code> concept as <code dir="auto">Read.catalog</code>, for this write’s target.</td></tr><tr><td><code dir="auto">Project(input, columns)</code></td><td>Narrows/computes the output column set. <code dir="auto">columns</code> is always the <em>complete</em> output schema — no implicit <code dir="auto">SELECT *</code> passthrough.</td></tr><tr><td><code dir="auto">Filter(input, condition)</code></td><td>Restricts rows; column set unchanged.</td></tr><tr><td><code dir="auto">Join(left, right, joinType, condition)</code></td><td>Combines two datasets row-wise. Both sides’ columns appear in the output.</td></tr><tr><td><code dir="auto">Aggregate(input, groupBy, aggregates)</code></td><td>Groups by <code dir="auto">groupBy</code>, collapses each group via <code dir="auto">aggregates</code>. <code dir="auto">aggregates</code> is the complete output schema — <code dir="auto">groupBy</code> contributes no output columns of its own (see below).</td></tr><tr><td><code dir="auto">Union(inputs)</code></td><td>Concatenates rows from multiple same-shaped plans, matching columns by position. Output names follow the first branch.</td></tr><tr><td><code dir="auto">Sort(input, order)</code></td><td>Orders rows; column set unchanged.</td></tr><tr><td><code dir="auto">Limit(input, limit, offset)</code></td><td>Restricts the number of rows; column set unchanged. <code dir="auto">offset</code> is <code dir="auto">0</code> when the source plan has none.</td></tr><tr><td><code dir="auto">Window(input, windowExprs, partitionBy, orderBy)</code></td><td>Adds columns computed over a window of related rows, without collapsing row count. Input columns pass through unchanged.</td></tr><tr><td><code dir="auto">Generate(input, generator, outputs, outer)</code></td><td>Turns each input row into zero or more rows by a generator (<code dir="auto">explode</code>, <code dir="auto">posexplode</code>, <code dir="auto">inline</code>, …): the input’s columns, then the generated ones (<code dir="auto">outputs</code>), computed from <code dir="auto">generator</code>. Row count not preserved.</td></tr><tr><td><code dir="auto">Expand(input, projections, outputs)</code></td><td>One output row per projection for each input row, column <code dir="auto">i</code> from each projection’s <code dir="auto">i</code>-th expression: how <code dir="auto">ROLLUP</code>/<code dir="auto">CUBE</code>/<code dir="auto">GROUPING SETS</code> are computed beneath their aggregate.</td></tr><tr><td><code dir="auto">UnknownPlan(description, sourceType, children)</code></td><td>A plan node a front-end translator couldn’t represent — always paired with a diagnostic, never silently dropped.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Node</th>
+<th>Represents</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">Read(dataset, alias, catalog)</code></td>
+<td>Source: reads a dataset in its entirety. No declared schema — columns come into existence when referenced downstream. <code dir="auto">alias</code> supports self-joins. <code dir="auto">catalog</code> is the data-catalog identity this read actually resolved to (technology/catalogName/location/namespace/table), when the adapter could determine one — <code dir="auto">None</code> means confirmed <em>not</em> catalog-registered (e.g. a bare path read), not “unknown.”</td>
+</tr>
+<tr>
+<td><code dir="auto">Write(dataset, input, format, saveMode, catalog)</code></td>
+<td>Sink: always the root of a complete pipeline. <code dir="auto">format</code> (“parquet”, “csv”, …) and <code dir="auto">saveMode</code> (“append”, “overwrite”, “ignore”, “error”) are populated when the adapter that produced this node could determine them; <code dir="auto">None</code> otherwise, not “no format”/“no save mode.” <code dir="auto">catalog</code> is the same <code dir="auto">CatalogIdentity</code> concept as <code dir="auto">Read.catalog</code>, for this write’s target.</td>
+</tr>
+<tr>
+<td><code dir="auto">Project(input, columns)</code></td>
+<td>Narrows/computes the output column set. <code dir="auto">columns</code> is always the <em>complete</em> output schema — no implicit <code dir="auto">SELECT *</code> passthrough.</td>
+</tr>
+<tr>
+<td><code dir="auto">Filter(input, condition)</code></td>
+<td>Restricts rows; column set unchanged.</td>
+</tr>
+<tr>
+<td><code dir="auto">Join(left, right, joinType, condition)</code></td>
+<td>Combines two datasets row-wise. Both sides’ columns appear in the output.</td>
+</tr>
+<tr>
+<td><code dir="auto">Aggregate(input, groupBy, aggregates)</code></td>
+<td>Groups by <code dir="auto">groupBy</code>, collapses each group via <code dir="auto">aggregates</code>. <code dir="auto">aggregates</code> is the complete output schema — <code dir="auto">groupBy</code> contributes no output columns of its own (see below).</td>
+</tr>
+<tr>
+<td><code dir="auto">Union(inputs)</code></td>
+<td>Concatenates rows from multiple same-shaped plans, matching columns by position. Output names follow the first branch.</td>
+</tr>
+<tr>
+<td><code dir="auto">Sort(input, order)</code></td>
+<td>Orders rows; column set unchanged.</td>
+</tr>
+<tr>
+<td><code dir="auto">Limit(input, limit, offset)</code></td>
+<td>Restricts the number of rows; column set unchanged. <code dir="auto">offset</code> is <code dir="auto">0</code> when the source plan has none.</td>
+</tr>
+<tr>
+<td><code dir="auto">Window(input, windowExprs, partitionBy, orderBy)</code></td>
+<td>Adds columns computed over a window of related rows, without collapsing row count. Input columns pass through unchanged.</td>
+</tr>
+<tr>
+<td><code dir="auto">Generate(input, generator, outputs, outer)</code></td>
+<td>Turns each input row into zero or more rows by a generator (<code dir="auto">explode</code>, <code dir="auto">posexplode</code>, <code dir="auto">inline</code>, …): the input’s columns, then the generated ones (<code dir="auto">outputs</code>), computed from <code dir="auto">generator</code>. Row count not preserved.</td>
+</tr>
+<tr>
+<td><code dir="auto">Expand(input, projections, outputs)</code></td>
+<td>One output row per projection for each input row, column <code dir="auto">i</code> from each projection’s <code dir="auto">i</code>-th expression: how <code dir="auto">ROLLUP</code>/<code dir="auto">CUBE</code>/<code dir="auto">GROUPING SETS</code> are computed beneath their aggregate.</td>
+</tr>
+<tr>
+<td><code dir="auto">UnknownPlan(description, sourceType, children)</code></td>
+<td>A plan node a front-end translator couldn’t represent — always paired with a diagnostic, never silently dropped.</td>
+</tr>
+</tbody>
+</table>
 <p>Every <code dir="auto">Plan</code> exposes <code dir="auto">children: List[Plan]</code>, the one generic traversal
 mechanism used by both <code dir="auto">Lineage</code> and <code dir="auto">PlanPrinter</code> — neither needs its own
 ad hoc per-node-type walk of the tree structure (only of the type-specific

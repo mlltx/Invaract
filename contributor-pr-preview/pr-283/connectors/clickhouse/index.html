@@ -339,154 +339,154 @@ contract declaring such a column must account for this flattened
 shape.</li>
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="clickhouse-operation-surface-coverage-ledger">ClickHouse operation-surface coverage ledger</h2><a class="sl-anchor-link" href="#clickhouse-operation-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “ClickHouse operation-surface coverage ledger”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Operation</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td><code dir="auto">.read.format("clickhouse").load(...)</code> (TableProvider, no catalog)</td><td>✅ Covered</td><td><code dir="auto">DataSourceV2Relation</code>, same generic case as catalog reads. <code dir="auto">ClickHouseConnectorSpec</code>’s “PASS: TableProvider format-based read/write round-trips real data.”</td></tr><tr><td>Catalog table reference (<code dir="auto">spark.table(...)</code>/<code dir="auto">SELECT * FROM t</code>)</td><td>✅ Covered</td><td><code dir="auto">DataSourceV2Relation</code>, already generic from Iceberg’s pass. <code dir="auto">ClickHouseConnectorSpec</code>’s PASS read test — with the read/write location-format asymmetry above confirmed and worked around.</td></tr><tr><td>Time travel / snapshot reads</td><td>🚫 <strong>N/A, not a real gap</strong></td><td>ClickHouse’s MergeTree engine has no Iceberg/Delta-style snapshot-versioning concept exposed through this connector. Nothing to translate.</td></tr><tr><td>Streaming read (<code dir="auto">readStream</code>)</td><td>🚫 <strong>N/A — connector doesn’t implement <code dir="auto">SupportsRead</code> with any streaming mode</strong></td><td>Confirmed empirically, both <code dir="auto">TableProvider</code>- and catalog-based: <code dir="auto">SparkUnsupportedOperationException</code>/<code dir="auto">AnalysisException</code> before any Command-shaped plan exists. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated rejection test. <strong>Next step</strong>: none — a genuine, permanent connector limitation, the same category as streaming write.</td></tr><tr><td>Change-data-feed / incremental read</td><td>🚫 <strong>N/A, not a real gap</strong></td><td>No CDC mechanism exists for this connector’s plain MergeTree tables. Nothing to translate.</td></tr><tr><td><code dir="auto">.save(path)</code> (path-based, no catalog)</td><td>🚫 <strong>N/A — connector has no path-based write at all</strong></td><td>Confirmed via this connector’s own documentation and empirically: writes are either catalog-based (<code dir="auto">.writeTo(...)</code>) or <code dir="auto">TableProvider</code>-based with explicit <code dir="auto">host</code>/<code dir="auto">database</code>/<code dir="auto">table</code> options, never a bare filesystem path. Not a gap — there is no <code dir="auto">.save(path)</code> shape this connector produces.</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, new table</td><td>✅ Covered</td><td>Same <code dir="auto">ReplaceTableAsSelect</code> shape <code dir="auto">.writeTo(...).createOrReplace()</code> uses, confirmed via probe (not exercised as a dedicated permanent test — <code dir="auto">ClickHouseConnectorSpec</code>’s <code dir="auto">createOrReplace()</code> test covers the identical plan shape).</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td><td>✅ <strong>Covered — closed this pass</strong></td><td>Confirmed empirically to produce <code dir="auto">AppendData</code>, identical to <code dir="auto">.insertInto()</code>/<code dir="auto">.writeTo().append()</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td><code dir="auto">.insertInto(...)</code></td><td>✅ Covered</td><td><code dir="auto">AppendData</code>, already generic. <code dir="auto">ClickHouseConnectorSpec</code>’s translation test.</td></tr><tr><td><code dir="auto">.writeTo(...)</code>, all sub-ops (<code dir="auto">.append()</code>/<code dir="auto">.overwrite(cond)</code>/<code dir="auto">.create()</code>/<code dir="auto">.createOrReplace()</code>)</td><td>✅ Covered</td><td><code dir="auto">AppendData</code>/<code dir="auto">OverwriteByExpression</code>/<code dir="auto">CreateTableAsSelect</code>/<code dir="auto">ReplaceTableAsSelect</code>, all already generic from Iceberg’s pass, confirmed to cover ClickHouse via real PASS/FAIL pairs (<code dir="auto">.overwritePartitions()</code>, DataFrameWriterV2’s dynamic-partition-overwrite sub-op, not investigated — see next row).</td></tr><tr><td><code dir="auto">.writeTo(...).overwritePartitions()</code></td><td>🚫 <strong>N/A — connector doesn’t support partition-level overwrite</strong></td><td>Confirmed via this connector’s own documented caveat (“The connector doesn’t currently support partition-level overwrite operations”), not independently re-probed this pass. <strong>Next step</strong>: a real probe to confirm the exact rejection mode (Spark-level or connector-level), if ever doubted.</td></tr><tr><td>Format-specific DML — <code dir="auto">DELETE FROM ... WHERE ...</code></td><td>✅ <strong>Covered — closed this pass, genuinely new</strong></td><td><code dir="auto">DeleteFromTable</code>, a new connector-agnostic <code dir="auto">WriteCommandSupport</code> case (see above). PASS/FAIL pair in <code dir="auto">ClickHouseConnectorSpec</code>, structural verification only.</td></tr><tr><td>Format-specific DML — <code dir="auto">UPDATE</code>/<code dir="auto">MERGE INTO</code></td><td>🚫 <strong>N/A — rejected before any write occurs</strong></td><td><code dir="auto">UPDATE</code> reaches <code dir="auto">UpdateTable</code> then is rejected by Spark’s own generic “not supported temporarily” message; <code dir="auto">MERGE</code> fails at analysis time before any Command-shaped plan exists at all. Neither is a real Phase-4 case-3 (data-mutating, unmodeled) operation for this connector — both are N/A the same way Parquet/CSV/Avro’s own DML rejections are. <code dir="auto">ClickHouseConnectorSpec</code>’s combined rejection test, asserting the target table is unchanged.</td></tr><tr><td>Streaming write</td><td>🚫 <strong>N/A — connector doesn’t implement <code dir="auto">SupportsStreamingWrite</code></strong></td><td>Confirmed empirically: <code dir="auto">AnalysisException: Table ... doesn't support streaming write - ClickHouseTable(...)</code>, rejected by Spark itself before any Command-shaped write plan is produced. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated rejection test. <strong>Next step</strong>: none — this is a genuine, permanent connector limitation as of 0.10.0, not something Invaract’s translation could close even in principle without the connector itself adding the capability.</td></tr><tr><td>Maintenance operations that touch data (<code dir="auto">OPTIMIZE</code>, <code dir="auto">ALTER TABLE ... DELETE</code>, <code dir="auto">VACUUM</code>)</td><td>🚫 <strong>N/A — unreachable through Spark SQL with this connector</strong></td><td>Confirmed empirically: every attempt fails with <code dir="auto">ParseException</code> at Spark’s own parser, before analysis — the connector registers no SQL extension for them, unlike Delta’s own <code dir="auto">OPTIMIZE</code>/<code dir="auto">VACUUM</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test. <strong>Next step</strong>: none — would require the connector itself to add a parser extension or <code dir="auto">CALL</code>-style procedure mechanism (it currently has neither). TTL-driven expiry, configured at <code dir="auto">CREATE TABLE</code> time rather than invoked as a separate operation, is confirmed not requestable from Spark at all — see the feature-surface ledger below.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.read.format("clickhouse").load(...)</code> (TableProvider, no catalog)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">DataSourceV2Relation</code>, same generic case as catalog reads. <code dir="auto">ClickHouseConnectorSpec</code>’s “PASS: TableProvider format-based read/write round-trips real data.”</td>
+</tr>
+<tr>
+<td>Catalog table reference (<code dir="auto">spark.table(...)</code>/<code dir="auto">SELECT * FROM t</code>)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">DataSourceV2Relation</code>, already generic from Iceberg’s pass. <code dir="auto">ClickHouseConnectorSpec</code>’s PASS read test — with the read/write location-format asymmetry above confirmed and worked around.</td>
+</tr>
+<tr>
+<td>Time travel / snapshot reads</td>
+<td>🚫 <strong>N/A, not a real gap</strong></td>
+<td>ClickHouse’s MergeTree engine has no Iceberg/Delta-style snapshot-versioning concept exposed through this connector. Nothing to translate.</td>
+</tr>
+<tr>
+<td>Streaming read (<code dir="auto">readStream</code>)</td>
+<td>🚫 <strong>N/A — connector doesn’t implement <code dir="auto">SupportsRead</code> with any streaming mode</strong></td>
+<td>Confirmed empirically, both <code dir="auto">TableProvider</code>- and catalog-based: <code dir="auto">SparkUnsupportedOperationException</code>/<code dir="auto">AnalysisException</code> before any Command-shaped plan exists. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated rejection test. <strong>Next step</strong>: none — a genuine, permanent connector limitation, the same category as streaming write.</td>
+</tr>
+<tr>
+<td>Change-data-feed / incremental read</td>
+<td>🚫 <strong>N/A, not a real gap</strong></td>
+<td>No CDC mechanism exists for this connector’s plain MergeTree tables. Nothing to translate.</td>
+</tr>
+<tr>
+<td><code dir="auto">.save(path)</code> (path-based, no catalog)</td>
+<td>🚫 <strong>N/A — connector has no path-based write at all</strong></td>
+<td>Confirmed via this connector’s own documentation and empirically: writes are either catalog-based (<code dir="auto">.writeTo(...)</code>) or <code dir="auto">TableProvider</code>-based with explicit <code dir="auto">host</code>/<code dir="auto">database</code>/<code dir="auto">table</code> options, never a bare filesystem path. Not a gap — there is no <code dir="auto">.save(path)</code> shape this connector produces.</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, new table</td>
+<td>✅ Covered</td>
+<td>Same <code dir="auto">ReplaceTableAsSelect</code> shape <code dir="auto">.writeTo(...).createOrReplace()</code> uses, confirmed via probe (not exercised as a dedicated permanent test — <code dir="auto">ClickHouseConnectorSpec</code>’s <code dir="auto">createOrReplace()</code> test covers the identical plan shape).</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td>
+<td>✅ <strong>Covered — closed this pass</strong></td>
+<td>Confirmed empirically to produce <code dir="auto">AppendData</code>, identical to <code dir="auto">.insertInto()</code>/<code dir="auto">.writeTo().append()</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td><code dir="auto">.insertInto(...)</code></td>
+<td>✅ Covered</td>
+<td><code dir="auto">AppendData</code>, already generic. <code dir="auto">ClickHouseConnectorSpec</code>’s translation test.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...)</code>, all sub-ops (<code dir="auto">.append()</code>/<code dir="auto">.overwrite(cond)</code>/<code dir="auto">.create()</code>/<code dir="auto">.createOrReplace()</code>)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">AppendData</code>/<code dir="auto">OverwriteByExpression</code>/<code dir="auto">CreateTableAsSelect</code>/<code dir="auto">ReplaceTableAsSelect</code>, all already generic from Iceberg’s pass, confirmed to cover ClickHouse via real PASS/FAIL pairs (<code dir="auto">.overwritePartitions()</code>, DataFrameWriterV2’s dynamic-partition-overwrite sub-op, not investigated — see next row).</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).overwritePartitions()</code></td>
+<td>🚫 <strong>N/A — connector doesn’t support partition-level overwrite</strong></td>
+<td>Confirmed via this connector’s own documented caveat (“The connector doesn’t currently support partition-level overwrite operations”), not independently re-probed this pass. <strong>Next step</strong>: a real probe to confirm the exact rejection mode (Spark-level or connector-level), if ever doubted.</td>
+</tr>
+<tr>
+<td>Format-specific DML — <code dir="auto">DELETE FROM ... WHERE ...</code></td>
+<td>✅ <strong>Covered — closed this pass, genuinely new</strong></td>
+<td><code dir="auto">DeleteFromTable</code>, a new connector-agnostic <code dir="auto">WriteCommandSupport</code> case (see above). PASS/FAIL pair in <code dir="auto">ClickHouseConnectorSpec</code>, structural verification only.</td>
+</tr>
+<tr>
+<td>Format-specific DML — <code dir="auto">UPDATE</code>/<code dir="auto">MERGE INTO</code></td>
+<td>🚫 <strong>N/A — rejected before any write occurs</strong></td>
+<td><code dir="auto">UPDATE</code> reaches <code dir="auto">UpdateTable</code> then is rejected by Spark’s own generic “not supported temporarily” message; <code dir="auto">MERGE</code> fails at analysis time before any Command-shaped plan exists at all. Neither is a real Phase-4 case-3 (data-mutating, unmodeled) operation for this connector — both are N/A the same way Parquet/CSV/Avro’s own DML rejections are. <code dir="auto">ClickHouseConnectorSpec</code>’s combined rejection test, asserting the target table is unchanged.</td>
+</tr>
+<tr>
+<td>Streaming write</td>
+<td>🚫 <strong>N/A — connector doesn’t implement <code dir="auto">SupportsStreamingWrite</code></strong></td>
+<td>Confirmed empirically: <code dir="auto">AnalysisException: Table ... doesn't support streaming write - ClickHouseTable(...)</code>, rejected by Spark itself before any Command-shaped write plan is produced. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated rejection test. <strong>Next step</strong>: none — this is a genuine, permanent connector limitation as of 0.10.0, not something Invaract’s translation could close even in principle without the connector itself adding the capability.</td>
+</tr>
+<tr>
+<td>Maintenance operations that touch data (<code dir="auto">OPTIMIZE</code>, <code dir="auto">ALTER TABLE ... DELETE</code>, <code dir="auto">VACUUM</code>)</td>
+<td>🚫 <strong>N/A — unreachable through Spark SQL with this connector</strong></td>
+<td>Confirmed empirically: every attempt fails with <code dir="auto">ParseException</code> at Spark’s own parser, before analysis — the connector registers no SQL extension for them, unlike Delta’s own <code dir="auto">OPTIMIZE</code>/<code dir="auto">VACUUM</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test. <strong>Next step</strong>: none — would require the connector itself to add a parser extension or <code dir="auto">CALL</code>-style procedure mechanism (it currently has neither). TTL-driven expiry, configured at <code dir="auto">CREATE TABLE</code> time rather than invoked as a separate operation, is confirmed not requestable from Spark at all — see the feature-surface ledger below.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="clickhouse-feature-surface-coverage-ledger">ClickHouse feature-surface coverage ledger</h2><a class="sl-anchor-link" href="#clickhouse-feature-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “ClickHouse feature-surface coverage ledger”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td><code dir="auto">ORDER BY</code>/sorting-key nullability (<code dir="auto">allow_nullable_key</code>)</td><td>✅ Confirmed orthogonal</td><td>ClickHouse enforces its own constraint independently of Invaract. Since connector <code dir="auto">0.11.0</code>, <code dir="auto">DataFrameWriterV2.create()</code> carries a column’s <code dir="auto">nullable = false</code> into the generated DDL (in <code dir="auto">0.10.0</code> it did not, so every key was rejected); a nullable key is still rejected. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated feature-surface test checks both against the real server.</td></tr><tr><td>Read/write location-format asymmetry (<code dir="auto">Table.properties()</code>/<code dir="auto">Table.name()</code>)</td><td>✅ Confirmed and worked around</td><td>Not a “feature” in the schema-evolution sense, but a real, confirmed connector-specific behavior contract authors must account for. See the write-up above; exercised directly in the read test.</td></tr><tr><td><code dir="auto">PARTITION BY</code></td><td>✅ <strong>Confirmed working — closed this pass</strong></td><td>Spark’s native <code dir="auto">PARTITIONED BY (col)</code> clause, not a <code dir="auto">TBLPROPERTIES</code> key. Confirmed against the real server’s <code dir="auto">create_table_query</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td>Replicated engines</td><td>❓ <strong>Real connector support confirmed, environment-limited — closed as far as this pass can</strong></td><td>A dedicated <code dir="auto">ReplicatedMergeTreeEngineSpec</code> class exists in the connector’s own jar (confirmed via decompilation). Rejected in this environment with <code dir="auto">NO_ELEMENTS_IN_CONFIG</code> — the standalone single-node test server has no <code dir="auto">{shard}</code>/<code dir="auto">{replica}</code> macros or Keeper configured. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test pins this real rejection. <strong>Next step</strong>: a multi-node test environment with Keeper configured, if this connector’s replicated-engine behavior ever needs deeper verification — out of reach of the current single-binary test infrastructure.</td></tr><tr><td>Materialized views</td><td>🚫 <strong>N/A — unreachable through Spark SQL with this connector — closed this pass</strong></td><td><code dir="auto">CREATE MATERIALIZED VIEW</code> fails with <code dir="auto">ParseException</code>, the same pattern as maintenance operations above. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td>Compression/codec options</td><td>✅ <strong>Confirmed and clarified — closed this pass</strong></td><td><code dir="auto">spark.clickhouse.{read,write}.compression.codec</code> (confirmed via the connector’s own decompiled <code dir="auto">ClickHouseSQLConf</code>) controls Spark↔ClickHouse wire-transfer compression only — zero effect on a column’s real storage-layer codec, which this connector doesn’t expose at all. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td>TTL-driven expiry</td><td>✅ <strong>Confirmed not requestable from Spark — closed this pass</strong></td><td>The <code dir="auto">ttl</code> <code dir="auto">TBLPROPERTIES</code> key is silently accepted without applying anything, confirmed against the real server’s <code dir="auto">create_table_query</code> (no <code dir="auto">TTL</code> clause appears) — the same “accepted but inert” pattern as <code dir="auto">LowCardinality</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td>Type mapping — <code dir="auto">Array</code>/<code dir="auto">Map</code>/<code dir="auto">Struct</code> (Spark’s own complex types)</td><td>✅ <strong>Confirmed transparent — closed this pass</strong></td><td>Real round-trip: <code dir="auto">CREATE TABLE</code>, write (<code dir="auto">AppendData</code>, the already-known shape), read-back, and contract verification against a contract declaring <code dir="auto">array</code>/<code dir="auto">map</code>/<code dir="auto">struct</code> field types all pass. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td></tr><tr><td>Type mapping — <code dir="auto">LowCardinality</code></td><td>✅ <strong>Confirmed transparent on read; confirmed not requestable from Spark on write — closed this pass</strong></td><td>The connector’s own <code dir="auto">SchemaUtils</code> (decompiled directly) has no <code dir="auto">LowCardinality</code> handling at all — the wrapped base type flows through on read. Two plausible <code dir="auto">TBLPROPERTIES</code> mechanisms tried on write, both silently ignored — confirmed against the real server’s <code dir="auto">system.columns</code> (<code dir="auto">Nullable(String)</code>, not <code dir="auto">LowCardinality(String)</code>). <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test. <strong>Next step</strong>: none — no mechanism exists in this connector version to request it from Spark.</td></tr><tr><td>Type mapping — <code dir="auto">Nested</code></td><td>🔧 <strong>Found a real distinction, not a bug — fully closed</strong></td><td>Spark’s <code dir="auto">ARRAY&#x3C;STRUCT&#x3C;...>></code> produces ClickHouse’s <code dir="auto">Array(Tuple(...))</code>, not true <code dir="auto">Nested(...)</code> — confirmed against <code dir="auto">system.columns</code>. A contract author should not assume <code dir="auto">ARRAY&#x3C;STRUCT&#x3C;...>></code> gives true <code dir="auto">Nested</code> semantics. Reading a genuinely pre-existing <code dir="auto">Nested</code> column (created via raw SQL passthrough) surfaces as <strong>two separate top-level Spark columns literally named <code dir="auto">"items.name"</code>/<code dir="auto">"items.count"</code></strong> (ClickHouse’s own dotted-parallel-array representation, unflattened into a real nested struct) — confirmed against the real server’s <code dir="auto">create_table_query</code>, not the transparent round-trip the connector’s <code dir="auto">SchemaUtils</code> unwrap-logic symbols might have suggested. <code dir="auto">ClickHouseConnectorSpec</code>’s two dedicated tests pin both directions.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">ORDER BY</code>/sorting-key nullability (<code dir="auto">allow_nullable_key</code>)</td>
+<td>✅ Confirmed orthogonal</td>
+<td>ClickHouse enforces its own constraint independently of Invaract. Since connector <code dir="auto">0.11.0</code>, <code dir="auto">DataFrameWriterV2.create()</code> carries a column’s <code dir="auto">nullable = false</code> into the generated DDL (in <code dir="auto">0.10.0</code> it did not, so every key was rejected); a nullable key is still rejected. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated feature-surface test checks both against the real server.</td>
+</tr>
+<tr>
+<td>Read/write location-format asymmetry (<code dir="auto">Table.properties()</code>/<code dir="auto">Table.name()</code>)</td>
+<td>✅ Confirmed and worked around</td>
+<td>Not a “feature” in the schema-evolution sense, but a real, confirmed connector-specific behavior contract authors must account for. See the write-up above; exercised directly in the read test.</td>
+</tr>
+<tr>
+<td><code dir="auto">PARTITION BY</code></td>
+<td>✅ <strong>Confirmed working — closed this pass</strong></td>
+<td>Spark’s native <code dir="auto">PARTITIONED BY (col)</code> clause, not a <code dir="auto">TBLPROPERTIES</code> key. Confirmed against the real server’s <code dir="auto">create_table_query</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td>Replicated engines</td>
+<td>❓ <strong>Real connector support confirmed, environment-limited — closed as far as this pass can</strong></td>
+<td>A dedicated <code dir="auto">ReplicatedMergeTreeEngineSpec</code> class exists in the connector’s own jar (confirmed via decompilation). Rejected in this environment with <code dir="auto">NO_ELEMENTS_IN_CONFIG</code> — the standalone single-node test server has no <code dir="auto">{shard}</code>/<code dir="auto">{replica}</code> macros or Keeper configured. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test pins this real rejection. <strong>Next step</strong>: a multi-node test environment with Keeper configured, if this connector’s replicated-engine behavior ever needs deeper verification — out of reach of the current single-binary test infrastructure.</td>
+</tr>
+<tr>
+<td>Materialized views</td>
+<td>🚫 <strong>N/A — unreachable through Spark SQL with this connector — closed this pass</strong></td>
+<td><code dir="auto">CREATE MATERIALIZED VIEW</code> fails with <code dir="auto">ParseException</code>, the same pattern as maintenance operations above. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td>Compression/codec options</td>
+<td>✅ <strong>Confirmed and clarified — closed this pass</strong></td>
+<td><code dir="auto">spark.clickhouse.{read,write}.compression.codec</code> (confirmed via the connector’s own decompiled <code dir="auto">ClickHouseSQLConf</code>) controls Spark↔ClickHouse wire-transfer compression only — zero effect on a column’s real storage-layer codec, which this connector doesn’t expose at all. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td>TTL-driven expiry</td>
+<td>✅ <strong>Confirmed not requestable from Spark — closed this pass</strong></td>
+<td>The <code dir="auto">ttl</code> <code dir="auto">TBLPROPERTIES</code> key is silently accepted without applying anything, confirmed against the real server’s <code dir="auto">create_table_query</code> (no <code dir="auto">TTL</code> clause appears) — the same “accepted but inert” pattern as <code dir="auto">LowCardinality</code>. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td>Type mapping — <code dir="auto">Array</code>/<code dir="auto">Map</code>/<code dir="auto">Struct</code> (Spark’s own complex types)</td>
+<td>✅ <strong>Confirmed transparent — closed this pass</strong></td>
+<td>Real round-trip: <code dir="auto">CREATE TABLE</code>, write (<code dir="auto">AppendData</code>, the already-known shape), read-back, and contract verification against a contract declaring <code dir="auto">array</code>/<code dir="auto">map</code>/<code dir="auto">struct</code> field types all pass. <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test.</td>
+</tr>
+<tr>
+<td>Type mapping — <code dir="auto">LowCardinality</code></td>
+<td>✅ <strong>Confirmed transparent on read; confirmed not requestable from Spark on write — closed this pass</strong></td>
+<td>The connector’s own <code dir="auto">SchemaUtils</code> (decompiled directly) has no <code dir="auto">LowCardinality</code> handling at all — the wrapped base type flows through on read. Two plausible <code dir="auto">TBLPROPERTIES</code> mechanisms tried on write, both silently ignored — confirmed against the real server’s <code dir="auto">system.columns</code> (<code dir="auto">Nullable(String)</code>, not <code dir="auto">LowCardinality(String)</code>). <code dir="auto">ClickHouseConnectorSpec</code>’s dedicated test. <strong>Next step</strong>: none — no mechanism exists in this connector version to request it from Spark.</td>
+</tr>
+<tr>
+<td>Type mapping — <code dir="auto">Nested</code></td>
+<td>🔧 <strong>Found a real distinction, not a bug — fully closed</strong></td>
+<td>Spark’s <code dir="auto">ARRAY&#x3C;STRUCT&#x3C;...>></code> produces ClickHouse’s <code dir="auto">Array(Tuple(...))</code>, not true <code dir="auto">Nested(...)</code> — confirmed against <code dir="auto">system.columns</code>. A contract author should not assume <code dir="auto">ARRAY&#x3C;STRUCT&#x3C;...>></code> gives true <code dir="auto">Nested</code> semantics. Reading a genuinely pre-existing <code dir="auto">Nested</code> column (created via raw SQL passthrough) surfaces as <strong>two separate top-level Spark columns literally named <code dir="auto">"items.name"</code>/<code dir="auto">"items.count"</code></strong> (ClickHouse’s own dotted-parallel-array representation, unflattened into a real nested struct) — confirmed against the real server’s <code dir="auto">create_table_query</code>, not the transparent round-trip the connector’s <code dir="auto">SchemaUtils</code> unwrap-logic symbols might have suggested. <code dir="auto">ClickHouseConnectorSpec</code>’s two dedicated tests pin both directions.</td>
+</tr>
+</tbody>
+</table>
 <p>Net assessment: both ledgers are now fully closed — every operation-
 surface row has a ✅/🚫 disposition and every feature-surface row has a
 ✅/🔧 disposition, no ❓ remaining anywhere. The one row that isn’t a

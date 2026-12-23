@@ -165,139 +165,139 @@ excluded when <code dir="auto">ignoreExtension=false</code> — a read-time filt
 no effect on schema/verification either way once a file is included.</li>
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="avro-operation-surface-coverage-ledger">Avro operation-surface coverage ledger</h2><a class="sl-anchor-link" href="#avro-operation-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Avro operation-surface coverage ledger”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Operation</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td><code dir="auto">.read.format("avro").load(path)</code></td><td>✅ Covered</td><td>Same generic <code dir="auto">LogicalRelation</code>+<code dir="auto">HadoopFsRelation</code> handling as Parquet/CSV, confirmed for Avro specifically via <code dir="auto">injectCheckRule</code> probe. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a contract’s declared input schema is satisfied by a plain avro .load(path) read.”</td></tr><tr><td>Catalog table reference (<code dir="auto">spark.table(...)</code>/<code dir="auto">SELECT * FROM t</code>)</td><td>✅ Covered</td><td>Same <code dir="auto">LogicalRelation</code> shape via the default <code dir="auto">spark_catalog</code>, confirmed via probe. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a contract’s declared input schema is satisfied by a catalog table reference read.”</td></tr><tr><td>Time travel / snapshot reads</td><td>🚫 <strong>N/A, not a real gap</strong></td><td>Plain Avro (<code dir="auto">USING avro</code>, no table-format layer) has no versioning concept at all — the same architectural constraint as Parquet/CSV. Nothing to translate.</td></tr><tr><td>Streaming read (<code dir="auto">readStream</code>)</td><td>✅ Covered</td><td>Generic <code dir="auto">StreamingRelation</code>/<code dir="auto">FileSource</code> handling, confirmed empirically for Avro. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a streaming avro source satisfies a contract’s declared input schema.”</td></tr><tr><td>Change-data-feed / incremental read</td><td>🚫 <strong>N/A, not a real gap</strong></td><td>No CDC mechanism exists for plain Avro — a table-format-only feature, the same constraint as Parquet/CSV. Nothing to translate.</td></tr><tr><td><code dir="auto">.save(path)</code>, all four save modes</td><td>✅ Covered</td><td><code dir="auto">InsertIntoHadoopFsRelationCommand</code>, confirmed for Avro via real probe (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>) and <code dir="auto">AvroConnectorSpec</code>’s translation test plus PASS/FAIL enforcement pair.</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, new table</td><td>✅ Covered</td><td><code dir="auto">CreateDataSourceTableAsSelectCommand</code>, <code dir="auto">table.provider = "avro"</code>. The path-less case specifically closed this pass — see the location fix above and its dedicated tests.</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td><td>✅ Covered</td><td>Same nested-double-write pattern Parquet/CSV’s passes documented, confirmed independently for Avro via a real PASS/FAIL pair (the FAIL half asserts the nested insert never ran).</td></tr><tr><td><code dir="auto">.insertInto(...)</code></td><td>✅ Covered</td><td>Same <code dir="auto">InsertIntoHadoopFsRelationCommand</code> shape. <code dir="auto">AvroConnectorSpec</code>’s translation test via <code dir="auto">SparkAdapterListener</code>.</td></tr><tr><td><code dir="auto">.writeTo(...)</code> (DataFrameWriterV2) — <code dir="auto">.append()</code>/<code dir="auto">.overwrite(cond)</code> against an <em>existing</em> table</td><td>🚫 <strong>N/A — rejected by Spark itself, not an Invaract gap</strong></td><td>Confirmed empirically for Avro specifically: <code dir="auto">AnalysisException: Cannot write into v1 table</code> — the same V1/V2 constraint as Parquet/CSV (Avro’s own <code dir="auto">org.apache.spark.sql.v2.avro</code> classes exist but aren’t reached under the default <code dir="auto">useV1SourceList</code>). <code dir="auto">AvroConnectorSpec</code>’s test proving rejection and zero committed rows.</td></tr><tr><td><code dir="auto">.writeTo(...).create()</code>, new table</td><td>✅ Covered</td><td>With the format made explicit (<code dir="auto">.using("avro")</code>), reuses the exact same <code dir="auto">CreateDataSourceTableAsSelectCommand</code> path <code dir="auto">.saveAsTable()</code> already uses — confirmed via <code dir="auto">injectCheckRule</code>. <code dir="auto">AvroConnectorSpec</code>’s translation test.</td></tr><tr><td><code dir="auto">.writeTo(...).createOrReplace()</code>/<code dir="auto">.replace()</code></td><td>🚫 <strong>N/A — rejected by Spark itself, not an Invaract gap</strong></td><td>Same <code dir="auto">StagingTableCatalog</code> constraint as Parquet/CSV — not re-probed with a dedicated test this pass (CSV’s pass already confirmed this is connector-agnostic for any V1-provider-backed format); the generic <code dir="auto">.writeTo()</code>-against-existing-table test above exercises the same rejection path. <strong>Next step</strong>: a dedicated Avro-specific <code dir="auto">createOrReplace()</code>/<code dir="auto">.replace()</code> test, if ever doubted — cheap to add, mirroring CSV’s.</td></tr><tr><td>Format-specific DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</td><td>🚫 <strong>N/A — not an Avro capability at all</strong></td><td>Confirmed empirically: Spark itself rejects all three against a plain Avro table, the same messages as Parquet/CSV’s. <code dir="auto">AvroConnectorSpec</code>’s regression test proving rejection and an unchanged row count.</td></tr><tr><td>Streaming write</td><td>✅ Covered</td><td><code dir="auto">WriteToStream</code>/<code dir="auto">FileStreamSink</code>, confirmed to generalize to Avro via <code dir="auto">AvroConnectorSpec</code>’s streaming PASS/FAIL pair. A per-microbatch <code dir="auto">WriteToMicroBatchDataSourceV1</code> node was also observed reaching <code dir="auto">injectCheckRule</code> during investigation — confirmed <strong>not</strong> <code dir="auto">Command</code>-shaped (<code dir="auto">isInstanceOf[Command] == false</code>), so it’s inert with respect to <code dir="auto">ContractEnforcementRule</code>’s fail-closed net; the one real enforcement point remains the outer <code dir="auto">WriteToStream</code> node, already covered.</td></tr><tr><td>Maintenance operations that touch data</td><td>🚫 <strong>N/A — no such mechanism exists</strong></td><td>Plain Avro has no connector-level maintenance command, the same constraint as Parquet/CSV. Nothing to classify.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.read.format("avro").load(path)</code></td>
+<td>✅ Covered</td>
+<td>Same generic <code dir="auto">LogicalRelation</code>+<code dir="auto">HadoopFsRelation</code> handling as Parquet/CSV, confirmed for Avro specifically via <code dir="auto">injectCheckRule</code> probe. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a contract’s declared input schema is satisfied by a plain avro .load(path) read.”</td>
+</tr>
+<tr>
+<td>Catalog table reference (<code dir="auto">spark.table(...)</code>/<code dir="auto">SELECT * FROM t</code>)</td>
+<td>✅ Covered</td>
+<td>Same <code dir="auto">LogicalRelation</code> shape via the default <code dir="auto">spark_catalog</code>, confirmed via probe. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a contract’s declared input schema is satisfied by a catalog table reference read.”</td>
+</tr>
+<tr>
+<td>Time travel / snapshot reads</td>
+<td>🚫 <strong>N/A, not a real gap</strong></td>
+<td>Plain Avro (<code dir="auto">USING avro</code>, no table-format layer) has no versioning concept at all — the same architectural constraint as Parquet/CSV. Nothing to translate.</td>
+</tr>
+<tr>
+<td>Streaming read (<code dir="auto">readStream</code>)</td>
+<td>✅ Covered</td>
+<td>Generic <code dir="auto">StreamingRelation</code>/<code dir="auto">FileSource</code> handling, confirmed empirically for Avro. <code dir="auto">AvroConnectorSpec</code>’s “PASS: a streaming avro source satisfies a contract’s declared input schema.”</td>
+</tr>
+<tr>
+<td>Change-data-feed / incremental read</td>
+<td>🚫 <strong>N/A, not a real gap</strong></td>
+<td>No CDC mechanism exists for plain Avro — a table-format-only feature, the same constraint as Parquet/CSV. Nothing to translate.</td>
+</tr>
+<tr>
+<td><code dir="auto">.save(path)</code>, all four save modes</td>
+<td>✅ Covered</td>
+<td><code dir="auto">InsertIntoHadoopFsRelationCommand</code>, confirmed for Avro via real probe (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>) and <code dir="auto">AvroConnectorSpec</code>’s translation test plus PASS/FAIL enforcement pair.</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, new table</td>
+<td>✅ Covered</td>
+<td><code dir="auto">CreateDataSourceTableAsSelectCommand</code>, <code dir="auto">table.provider = "avro"</code>. The path-less case specifically closed this pass — see the location fix above and its dedicated tests.</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td>
+<td>✅ Covered</td>
+<td>Same nested-double-write pattern Parquet/CSV’s passes documented, confirmed independently for Avro via a real PASS/FAIL pair (the FAIL half asserts the nested insert never ran).</td>
+</tr>
+<tr>
+<td><code dir="auto">.insertInto(...)</code></td>
+<td>✅ Covered</td>
+<td>Same <code dir="auto">InsertIntoHadoopFsRelationCommand</code> shape. <code dir="auto">AvroConnectorSpec</code>’s translation test via <code dir="auto">SparkAdapterListener</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...)</code> (DataFrameWriterV2) — <code dir="auto">.append()</code>/<code dir="auto">.overwrite(cond)</code> against an <em>existing</em> table</td>
+<td>🚫 <strong>N/A — rejected by Spark itself, not an Invaract gap</strong></td>
+<td>Confirmed empirically for Avro specifically: <code dir="auto">AnalysisException: Cannot write into v1 table</code> — the same V1/V2 constraint as Parquet/CSV (Avro’s own <code dir="auto">org.apache.spark.sql.v2.avro</code> classes exist but aren’t reached under the default <code dir="auto">useV1SourceList</code>). <code dir="auto">AvroConnectorSpec</code>’s test proving rejection and zero committed rows.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).create()</code>, new table</td>
+<td>✅ Covered</td>
+<td>With the format made explicit (<code dir="auto">.using("avro")</code>), reuses the exact same <code dir="auto">CreateDataSourceTableAsSelectCommand</code> path <code dir="auto">.saveAsTable()</code> already uses — confirmed via <code dir="auto">injectCheckRule</code>. <code dir="auto">AvroConnectorSpec</code>’s translation test.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).createOrReplace()</code>/<code dir="auto">.replace()</code></td>
+<td>🚫 <strong>N/A — rejected by Spark itself, not an Invaract gap</strong></td>
+<td>Same <code dir="auto">StagingTableCatalog</code> constraint as Parquet/CSV — not re-probed with a dedicated test this pass (CSV’s pass already confirmed this is connector-agnostic for any V1-provider-backed format); the generic <code dir="auto">.writeTo()</code>-against-existing-table test above exercises the same rejection path. <strong>Next step</strong>: a dedicated Avro-specific <code dir="auto">createOrReplace()</code>/<code dir="auto">.replace()</code> test, if ever doubted — cheap to add, mirroring CSV’s.</td>
+</tr>
+<tr>
+<td>Format-specific DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</td>
+<td>🚫 <strong>N/A — not an Avro capability at all</strong></td>
+<td>Confirmed empirically: Spark itself rejects all three against a plain Avro table, the same messages as Parquet/CSV’s. <code dir="auto">AvroConnectorSpec</code>’s regression test proving rejection and an unchanged row count.</td>
+</tr>
+<tr>
+<td>Streaming write</td>
+<td>✅ Covered</td>
+<td><code dir="auto">WriteToStream</code>/<code dir="auto">FileStreamSink</code>, confirmed to generalize to Avro via <code dir="auto">AvroConnectorSpec</code>’s streaming PASS/FAIL pair. A per-microbatch <code dir="auto">WriteToMicroBatchDataSourceV1</code> node was also observed reaching <code dir="auto">injectCheckRule</code> during investigation — confirmed <strong>not</strong> <code dir="auto">Command</code>-shaped (<code dir="auto">isInstanceOf[Command] == false</code>), so it’s inert with respect to <code dir="auto">ContractEnforcementRule</code>’s fail-closed net; the one real enforcement point remains the outer <code dir="auto">WriteToStream</code> node, already covered.</td>
+</tr>
+<tr>
+<td>Maintenance operations that touch data</td>
+<td>🚫 <strong>N/A — no such mechanism exists</strong></td>
+<td>Plain Avro has no connector-level maintenance command, the same constraint as Parquet/CSV. Nothing to classify.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="avro-feature-surface-coverage-ledger">Avro feature-surface coverage ledger</h2><a class="sl-anchor-link" href="#avro-feature-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Avro feature-surface coverage ledger”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td><code dir="auto">avroSchema</code> option (explicit external reader schema)</td><td>✅ Confirmed transparent</td><td>Invaract sees exactly the schema Spark reports, including an extra undeclared-in-the-data field (reads back <code dir="auto">null</code>). <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr><tr><td>Logical types (<code dir="auto">decimal</code>/<code dir="auto">date</code>/<code dir="auto">timestamp</code>) round-trip</td><td>✅ Confirmed — <code dir="auto">date</code>/<code dir="auto">timestamp</code>; see the dedicated gap row below for <code dir="auto">decimal</code></td><td>Exact round-trip confirmed for all three at the schema/value level; <code dir="auto">date</code>/<code dir="auto">timestamp</code> satisfy a declaring contract normally. <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr><tr><td>Contract type declaration for decimal fields</td><td>🔧 <strong>Found, not fixed this pass — pre-existing, cross-connector gap</strong></td><td><code dir="auto">ContractValidator</code>’s bare <code dir="auto">"decimal"</code> keyword can never match <code dir="auto">StructuralVerifier</code>’s <code dir="auto">DataType.typeName</code> comparison (always precision/scale-qualified, e.g. <code dir="auto">"decimal(10,2)"</code>), and there’s no parametrized form to declare instead — true for every connector, not Avro-specific, and never previously exercised by any existing connector’s tests. <strong>Next step</strong>: teach <code dir="auto">ContractValidator</code>/<code dir="auto">StructuralVerifier</code> to accept and compare a parametrized <code dir="auto">decimal(p,s)</code> contract type — a <code dir="auto">contract</code>/<code dir="auto">ir</code> module design change, out of scope for a spark-adapter connector pass. <code dir="auto">AvroConnectorSpec</code>’s dedicated test documents and pins the current (mismatching) behavior.</td></tr><tr><td>Nullability on read-back</td><td>✅ Confirmed — independently, not inherited</td><td>Every field reports <code dir="auto">nullable = true</code> after an Avro write+read round-trip regardless of declared nullability (Avro’s <code dir="auto">["null", T]</code> union representation). <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr><tr><td><code dir="auto">recordName</code>/<code dir="auto">recordNamespace</code> write options</td><td>✅ Confirmed transparent</td><td>Writer-side Avro schema metadata only; zero effect on the read-back DataFrame schema. <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr><tr><td>Compression codec options</td><td>✅ Confirmed transparent</td><td>Storage-representation detail only; zero effect on read-back schema or data. <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr><tr><td><code dir="auto">ignoreExtension</code></td><td>✅ Confirmed — genuinely Avro-specific</td><td>Default (<code dir="auto">true</code>) includes every file in a directory regardless of extension; <code dir="auto">false</code> restricts to <code dir="auto">.avro</code>-suffixed files. <code dir="auto">AvroConnectorSpec</code>’s test.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">avroSchema</code> option (explicit external reader schema)</td>
+<td>✅ Confirmed transparent</td>
+<td>Invaract sees exactly the schema Spark reports, including an extra undeclared-in-the-data field (reads back <code dir="auto">null</code>). <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+<tr>
+<td>Logical types (<code dir="auto">decimal</code>/<code dir="auto">date</code>/<code dir="auto">timestamp</code>) round-trip</td>
+<td>✅ Confirmed — <code dir="auto">date</code>/<code dir="auto">timestamp</code>; see the dedicated gap row below for <code dir="auto">decimal</code></td>
+<td>Exact round-trip confirmed for all three at the schema/value level; <code dir="auto">date</code>/<code dir="auto">timestamp</code> satisfy a declaring contract normally. <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+<tr>
+<td>Contract type declaration for decimal fields</td>
+<td>🔧 <strong>Found, not fixed this pass — pre-existing, cross-connector gap</strong></td>
+<td><code dir="auto">ContractValidator</code>’s bare <code dir="auto">"decimal"</code> keyword can never match <code dir="auto">StructuralVerifier</code>’s <code dir="auto">DataType.typeName</code> comparison (always precision/scale-qualified, e.g. <code dir="auto">"decimal(10,2)"</code>), and there’s no parametrized form to declare instead — true for every connector, not Avro-specific, and never previously exercised by any existing connector’s tests. <strong>Next step</strong>: teach <code dir="auto">ContractValidator</code>/<code dir="auto">StructuralVerifier</code> to accept and compare a parametrized <code dir="auto">decimal(p,s)</code> contract type — a <code dir="auto">contract</code>/<code dir="auto">ir</code> module design change, out of scope for a spark-adapter connector pass. <code dir="auto">AvroConnectorSpec</code>’s dedicated test documents and pins the current (mismatching) behavior.</td>
+</tr>
+<tr>
+<td>Nullability on read-back</td>
+<td>✅ Confirmed — independently, not inherited</td>
+<td>Every field reports <code dir="auto">nullable = true</code> after an Avro write+read round-trip regardless of declared nullability (Avro’s <code dir="auto">["null", T]</code> union representation). <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+<tr>
+<td><code dir="auto">recordName</code>/<code dir="auto">recordNamespace</code> write options</td>
+<td>✅ Confirmed transparent</td>
+<td>Writer-side Avro schema metadata only; zero effect on the read-back DataFrame schema. <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+<tr>
+<td>Compression codec options</td>
+<td>✅ Confirmed transparent</td>
+<td>Storage-representation detail only; zero effect on read-back schema or data. <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+<tr>
+<td><code dir="auto">ignoreExtension</code></td>
+<td>✅ Confirmed — genuinely Avro-specific</td>
+<td>Default (<code dir="auto">true</code>) includes every file in a directory regardless of extension; <code dir="auto">false</code> restricts to <code dir="auto">.avro</code>-suffixed files. <code dir="auto">AvroConnectorSpec</code>’s test.</td>
+</tr>
+</tbody>
+</table>
 <p>Net assessment: Avro’s operation surface is fully enumerated with no ❓
 rows — every row is either ✅ Covered (via mechanisms Parquet/CSV’s
 passes already proved out, confirmed to generalize) or a genuinely

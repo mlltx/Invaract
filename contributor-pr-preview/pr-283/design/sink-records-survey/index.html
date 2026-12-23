@@ -80,67 +80,67 @@ provider’s access log, a table format’s commit log. After a run, Invaract re
 attributes each change to the run or to someone else. That proof does not depend on which library the job used, which
 credentials it held, or what permissions anyone granted.</p>
 <p><strong>How confident each destination’s record can make us</strong> (details in section 3):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Destination</th><th>Confidence</th><th>Why, in one line</th></tr></thead><tbody><tr><td><strong>Postgres</strong> with pgaudit</td><td><strong>High</strong></td><td>Every write logged as it runs, with the run’s label and transaction; commit status from the database itself (probe 1)</td></tr><tr><td><strong>MySQL</strong></td><td><strong>Medium to high</strong></td><td>Binary log of committed changes with the connection, joined to the user; no per-run label (probe 2)</td></tr><tr><td><strong>BigQuery</strong></td><td><strong>Medium to high</strong> (unverified)</td><td>Jobs history plus audit logs of row changes, with the caller; streaming writes only in the audit logs</td></tr><tr><td><strong>Delta Lake / Iceberg tables</strong></td><td><strong>High for what, low for who</strong></td><td>A complete commit history with operation, mode, rows and schema; no writer identity by default (probe 3)</td></tr><tr><td><strong>S3</strong></td><td><strong>Medium</strong> (unverified)</td><td>CloudTrail object-level events, opt-in, about 5 minutes late on average; server access logs are best effort and not enough</td></tr><tr><td><strong>GCS</strong></td><td><strong>Medium</strong> (unverified)</td><td>Data Access audit logs, off by default</td></tr><tr><td><strong>Snowflake</strong></td><td><strong>Medium</strong> (unverified)</td><td>Access history names modified objects, but can lag by hours</td></tr><tr><td><strong>Parquet or CSV files</strong> on the job’s machine</td><td><strong>High</strong> for Parquet, <strong>medium</strong> for CSV</td><td>No log of their own. A watch on the job’s own view of the file system attributes every write, child processes included (probe 5); Parquet’s footer states its schema and rows, CSV only names (probe 6)</td></tr><tr><td><strong>Parquet or CSV files</strong> on object storage</td><td><strong>Medium</strong> (unverified)</td><td>As S3 and GCS below for who and when; the file’s footer for what</td></tr><tr><td><strong>SQLite, Kafka</strong></td><td><strong>Low</strong></td><td>No record of who wrote what; only before-and-after state</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Destination</th>
+<th>Confidence</th>
+<th>Why, in one line</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Postgres</strong> with pgaudit</td>
+<td><strong>High</strong></td>
+<td>Every write logged as it runs, with the run’s label and transaction; commit status from the database itself (probe 1)</td>
+</tr>
+<tr>
+<td><strong>MySQL</strong></td>
+<td><strong>Medium to high</strong></td>
+<td>Binary log of committed changes with the connection, joined to the user; no per-run label (probe 2)</td>
+</tr>
+<tr>
+<td><strong>BigQuery</strong></td>
+<td><strong>Medium to high</strong> (unverified)</td>
+<td>Jobs history plus audit logs of row changes, with the caller; streaming writes only in the audit logs</td>
+</tr>
+<tr>
+<td><strong>Delta Lake / Iceberg tables</strong></td>
+<td><strong>High for what, low for who</strong></td>
+<td>A complete commit history with operation, mode, rows and schema; no writer identity by default (probe 3)</td>
+</tr>
+<tr>
+<td><strong>S3</strong></td>
+<td><strong>Medium</strong> (unverified)</td>
+<td>CloudTrail object-level events, opt-in, about 5 minutes late on average; server access logs are best effort and not enough</td>
+</tr>
+<tr>
+<td><strong>GCS</strong></td>
+<td><strong>Medium</strong> (unverified)</td>
+<td>Data Access audit logs, off by default</td>
+</tr>
+<tr>
+<td><strong>Snowflake</strong></td>
+<td><strong>Medium</strong> (unverified)</td>
+<td>Access history names modified objects, but can lag by hours</td>
+</tr>
+<tr>
+<td><strong>Parquet or CSV files</strong> on the job’s machine</td>
+<td><strong>High</strong> for Parquet, <strong>medium</strong> for CSV</td>
+<td>No log of their own. A watch on the job’s own view of the file system attributes every write, child processes included (probe 5); Parquet’s footer states its schema and rows, CSV only names (probe 6)</td>
+</tr>
+<tr>
+<td><strong>Parquet or CSV files</strong> on object storage</td>
+<td><strong>Medium</strong> (unverified)</td>
+<td>As S3 and GCS below for who and when; the file’s footer for what</td>
+</tr>
+<tr>
+<td><strong>SQLite, Kafka</strong></td>
+<td><strong>Low</strong></td>
+<td>No record of who wrote what; only before-and-after state</td>
+</tr>
+</tbody>
+</table>
 <p><strong>The pattern behind the table.</strong> The strongest destinations have three things:</p>
 <ul>
 <li>a record of committed changes;</li>
@@ -164,36 +164,36 @@ for a destination to be “verified”, and report the destination as unverifiab
 </ol>
 <div class="sl-heading-wrapper level-h2"><h2 id="1-the-questions-asked-of-each-destination">1. The questions asked of each destination</h2><a class="sl-anchor-link" href="#1-the-questions-asked-of-each-destination"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “1. The questions asked of each destination”</span></a></div>
 <p>For a record to prove “this run wrote here, and only here, and this is what it wrote”, it has to answer five questions:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Question</th><th>Why it matters</th></tr></thead><tbody><tr><td><strong>Complete</strong>: does every kind of write appear (inserts, bulk loads, truncates, writes inside database functions, streaming)?</td><td>A write the record misses is a write nothing checks</td></tr><tr><td><strong>Committed-only</strong>: does it tell a change that stayed from one that was rolled back?</td><td>Probe 3 of the Python survey’s enforce toy counted rolled-back rows as written</td></tr><tr><td><strong>Attribution</strong>: can each change be tied to this run, rather than another job writing at the same time?</td><td>Without it, another team’s write looks like this job’s</td></tr><tr><td><strong>Delay</strong>: how soon after the run is the record complete?</td><td>Verification, and any readiness step waiting on it, waits that long</td></tr><tr><td><strong>Content</strong>: does it give the place, the operation, the amount, and ideally the schema?</td><td>Classification (a data asset or a readiness signal) needs more than “something changed”</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Why it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Complete</strong>: does every kind of write appear (inserts, bulk loads, truncates, writes inside database functions, streaming)?</td>
+<td>A write the record misses is a write nothing checks</td>
+</tr>
+<tr>
+<td><strong>Committed-only</strong>: does it tell a change that stayed from one that was rolled back?</td>
+<td>Probe 3 of the Python survey’s enforce toy counted rolled-back rows as written</td>
+</tr>
+<tr>
+<td><strong>Attribution</strong>: can each change be tied to this run, rather than another job writing at the same time?</td>
+<td>Without it, another team’s write looks like this job’s</td>
+</tr>
+<tr>
+<td><strong>Delay</strong>: how soon after the run is the record complete?</td>
+<td>Verification, and any readiness step waiting on it, waits that long</td>
+</tr>
+<tr>
+<td><strong>Content</strong>: does it give the place, the operation, the amount, and ideally the schema?</td>
+<td>Classification (a data asset or a readiness signal) needs more than “something changed”</td>
+</tr>
+</tbody>
+</table>
 <p>And one practical question: <strong>what must be switched on</strong>, by whom, at what cost.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="2-which-destinations-are-likely">2. Which destinations are likely</h2><a class="sl-anchor-link" href="#2-which-destinations-are-likely"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “2. Which destinations are likely”</span></a></div>
 <p>Ranked by judgement, not by measured usage: no usage data was available here. These are the places a Python data job
@@ -405,44 +405,44 @@ namespace, the job’s own copies of the machine’s mounts. It watches only tho
 <p>A write through them can only come from the job, or from a process it started. That holds however short-lived the process
 is, because nothing has to be looked up after the fact: the mount itself identifies the writer.</p>
 <p>The job wrote six files while another team wrote into the same folder:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Written by</th><th>Recorded as the run’s</th></tr></thead><tbody><tr><td>Polars (<code dir="auto">write_parquet</code>)</td><td>yes</td></tr><tr><td>DuckDB (<code dir="auto">COPY ... TO</code>)</td><td>yes</td></tr><tr><td>pandas (<code dir="auto">to_csv</code>)</td><td>yes</td></tr><tr><td>a short-lived shell command</td><td>yes</td></tr><tr><td>a grandchild process</td><td>yes</td></tr><tr><td>the job’s <code dir="auto">_SUCCESS</code></td><td>yes</td></tr><tr><td>another team, same folder</td><td><strong>no</strong>: it went through the ordinary mount, not the job’s view</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Written by</th>
+<th>Recorded as the run’s</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Polars (<code dir="auto">write_parquet</code>)</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>DuckDB (<code dir="auto">COPY ... TO</code>)</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>pandas (<code dir="auto">to_csv</code>)</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>a short-lived shell command</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>a grandchild process</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>the job’s <code dir="auto">_SUCCESS</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>another team, same folder</td>
+<td><strong>no</strong>: it went through the ordinary mount, not the job’s view</td>
+</tr>
+</tbody>
+</table>
 <p>This closes probe 4’s gap: the shell command’s write is now attributed by construction.</p>
 <p><strong>What the watch cannot see (probe 6).</strong></p>
 <ul>
@@ -454,42 +454,42 @@ the declared folders before and after the run.</li>
 ends up at the declared place should attribute a “write, then rename into place” to the run (UNVERIFIED).</li>
 </ul>
 <p><strong>What is in it: read the file, not the data (probe 6).</strong></p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>File</th><th>Written by</th><th>What the file states, without reading its data</th></tr></thead><tbody><tr><td><code dir="auto">part-0.parquet</code></td><td>Polars</td><td>rows=2; <code dir="auto">created_by: Polars (python) version 2.1.0</code>; schema <code dir="auto">id: int64</code></td></tr><tr><td><code dir="auto">part-1.parquet</code></td><td>DuckDB</td><td>rows=1; <code dir="auto">created_by: DuckDB version v2.0.0</code>; schema <code dir="auto">id: int32 not null</code></td></tr><tr><td><code dir="auto">typed.csv</code></td><td>pandas</td><td>rows=3; header <code dir="auto">id, amount, day, name</code> exactly; types only <em>inferred</em> from the values: <code dir="auto">int64, double, date32, string</code></td></tr><tr><td><code dir="auto">summary.csv</code></td><td>pandas</td><td>rows=1; header <code dir="auto">id</code>; delimiter sniffing guessed <code dir="auto">'i'</code>, wrongly, for a one-column file</td></tr><tr><td><code dir="auto">_SUCCESS</code></td><td>the job</td><td>an empty file: a marker</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Written by</th>
+<th>What the file states, without reading its data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">part-0.parquet</code></td>
+<td>Polars</td>
+<td>rows=2; <code dir="auto">created_by: Polars (python) version 2.1.0</code>; schema <code dir="auto">id: int64</code></td>
+</tr>
+<tr>
+<td><code dir="auto">part-1.parquet</code></td>
+<td>DuckDB</td>
+<td>rows=1; <code dir="auto">created_by: DuckDB version v2.0.0</code>; schema <code dir="auto">id: int32 not null</code></td>
+</tr>
+<tr>
+<td><code dir="auto">typed.csv</code></td>
+<td>pandas</td>
+<td>rows=3; header <code dir="auto">id, amount, day, name</code> exactly; types only <em>inferred</em> from the values: <code dir="auto">int64, double, date32, string</code></td>
+</tr>
+<tr>
+<td><code dir="auto">summary.csv</code></td>
+<td>pandas</td>
+<td>rows=1; header <code dir="auto">id</code>; delimiter sniffing guessed <code dir="auto">'i'</code>, wrongly, for a one-column file</td>
+</tr>
+<tr>
+<td><code dir="auto">_SUCCESS</code></td>
+<td>the job</td>
+<td>an empty file: a marker</td>
+</tr>
+</tbody>
+</table>
 <p>What this means:</p>
 <ul>
 <li><strong>Parquet</strong> states its exact schema, nullability and row count, and the library that wrote it, in a footer that can be
@@ -514,44 +514,44 @@ from the run’s own events.</li>
 <li>only new files is append.</li>
 </ul>
 <p><strong>Confidence by where the files live.</strong></p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Where</th><th>Who</th><th>Complete</th><th>Content</th><th>Delay</th><th>Needs</th></tr></thead><tbody><tr><td>a local disk or a mounted volume, on the job’s machine</td><td><strong>High</strong>: by construction (probe 5)</td><td><strong>High</strong> for writes; deletes and renames from the before-and-after listing</td><td><strong>High</strong> for Parquet; <strong>medium</strong> for CSV (types guessed)</td><td>immediate</td><td>Linux; administrator capability for the launcher (<code dir="auto">unshare</code>, fanotify). Containers often lack it: the watch would then run on the host (UNVERIFIED)</td></tr><tr><td>a shared file system (NFS), written from the job’s machine</td><td>as above, if fanotify reports local writes to NFS (UNVERIFIED)</td><td>as above</td><td>as above</td><td>immediate</td><td>as above</td></tr><tr><td>object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>) through pyarrow, fsspec or boto3</td><td>the watch does not apply (a network write). CloudTrail or GCS Data Access logs: <strong>medium</strong></td><td>as those logs</td><td><strong>High</strong> for Parquet, by reading the footer afterwards</td><td>minutes</td><td>the audit logs switched on (S3 and GCS sections above)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Where</th>
+<th>Who</th>
+<th>Complete</th>
+<th>Content</th>
+<th>Delay</th>
+<th>Needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a local disk or a mounted volume, on the job’s machine</td>
+<td><strong>High</strong>: by construction (probe 5)</td>
+<td><strong>High</strong> for writes; deletes and renames from the before-and-after listing</td>
+<td><strong>High</strong> for Parquet; <strong>medium</strong> for CSV (types guessed)</td>
+<td>immediate</td>
+<td>Linux; administrator capability for the launcher (<code dir="auto">unshare</code>, fanotify). Containers often lack it: the watch would then run on the host (UNVERIFIED)</td>
+</tr>
+<tr>
+<td>a shared file system (NFS), written from the job’s machine</td>
+<td>as above, if fanotify reports local writes to NFS (UNVERIFIED)</td>
+<td>as above</td>
+<td>as above</td>
+<td>immediate</td>
+<td>as above</td>
+</tr>
+<tr>
+<td>object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>) through pyarrow, fsspec or boto3</td>
+<td>the watch does not apply (a network write). CloudTrail or GCS Data Access logs: <strong>medium</strong></td>
+<td>as those logs</td>
+<td><strong>High</strong> for Parquet, by reading the footer afterwards</td>
+<td>minutes</td>
+<td>the audit logs switched on (S3 and GCS sections above)</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="sqlite-and-kafka-not-probed">SQLite and Kafka (not probed)</h3><a class="sl-anchor-link" href="#sqlite-and-kafka-not-probed"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “SQLite and Kafka (not probed)”</span></a></div>
 <ul>
 <li><strong>SQLite.</strong> No log of who wrote what: only the file’s state before and after, and table counts. Confidence: low.</li>
@@ -586,40 +586,40 @@ record shows only that the file was opened. “Read the orders” can be confirm
 </ul>
 <p><strong>Postgres (probe 8).</strong> pgaudit with <code dir="auto">pgaudit.log = 'read, write'</code> logs each read with the run’s label, and names every
 table it touches:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The job’s statement</th><th>Tables pgaudit named</th></tr></thead><tbody><tr><td>a join of <code dir="auto">raw.orders</code> and <code dir="auto">raw.customers</code></td><td>both</td></tr><tr><td><code dir="auto">SELECT * FROM raw.order_summary</code> (a view)</td><td>the view <strong>and</strong> the two tables behind it</td></tr><tr><td><code dir="auto">SELECT raw.total_pay()</code> (a function)</td><td>the call, <strong>and</strong> <code dir="auto">hr.salaries</code>, read inside the function and never named by the job</td></tr><tr><td><code dir="auto">COPY raw.customers TO STDOUT</code></td><td><code dir="auto">raw.customers</code></td></tr><tr><td>pandas <code dir="auto">read_sql</code></td><td><code dir="auto">raw.orders</code>, plus SQLAlchemy’s own reads of <code dir="auto">pg_catalog</code>, which are easily filtered</td></tr><tr><td>another team’s read of <code dir="auto">hr.salaries</code></td><td>logged with their own label, so not the run’s</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The job’s statement</th>
+<th>Tables pgaudit named</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a join of <code dir="auto">raw.orders</code> and <code dir="auto">raw.customers</code></td>
+<td>both</td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT * FROM raw.order_summary</code> (a view)</td>
+<td>the view <strong>and</strong> the two tables behind it</td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT raw.total_pay()</code> (a function)</td>
+<td>the call, <strong>and</strong> <code dir="auto">hr.salaries</code>, read inside the function and never named by the job</td>
+</tr>
+<tr>
+<td><code dir="auto">COPY raw.customers TO STDOUT</code></td>
+<td><code dir="auto">raw.customers</code></td>
+</tr>
+<tr>
+<td>pandas <code dir="auto">read_sql</code></td>
+<td><code dir="auto">raw.orders</code>, plus SQLAlchemy’s own reads of <code dir="auto">pg_catalog</code>, which are easily filtered</td>
+</tr>
+<tr>
+<td>another team’s read of <code dir="auto">hr.salaries</code></td>
+<td>logged with their own label, so not the run’s</td>
+</tr>
+</tbody>
+</table>
 <p>Logging reads is heavier than logging writes, because a job usually reads more than it writes.</p>
 <p><strong>Elsewhere</strong> (not probed; search results):</p>
 <ul>
@@ -642,68 +642,68 @@ plugin. Confidence: low to medium.</li>
 SQL that the database itself runs, <code dir="auto">INSERT ... SELECT</code>, where the statement text names both sides. Snowflake’s access
 history may record such lineage; UNVERIFIED.</p>
 <p><strong>Confidence on the read side.</strong></p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Source</th><th>Which inputs were read</th><th>Which columns</th><th>Who</th><th>Delay</th></tr></thead><tbody><tr><td>Parquet or CSV files on the job’s machine (watch)</td><td><strong>High</strong> (probe 7)</td><td>no</td><td><strong>High</strong>, by construction</td><td>immediate</td></tr><tr><td>Postgres with pgaudit</td><td><strong>High</strong> (probe 8), views and functions included</td><td>no (tables only)</td><td><strong>High</strong> (<code dir="auto">PGAPPNAME</code>)</td><td>immediate</td></tr><tr><td>Snowflake access history</td><td><strong>High</strong> (unverified)</td><td><strong>yes</strong> (unverified)</td><td>user</td><td>2 to 3 hours</td></tr><tr><td>BigQuery</td><td><strong>Medium</strong> (unverified; the Storage Read API is the open question)</td><td>no</td><td>service account</td><td>unverified</td></tr><tr><td>S3 or GCS</td><td><strong>Medium</strong> (unverified; opt-in, heavy)</td><td>no</td><td>caller</td><td>minutes</td></tr><tr><td>MySQL</td><td><strong>Low to medium</strong></td><td>no</td><td>database user</td><td>immediate</td></tr><tr><td>Delta or Iceberg on their own</td><td><strong>None</strong></td><td>no</td><td>no</td><td>—</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Source</th>
+<th>Which inputs were read</th>
+<th>Which columns</th>
+<th>Who</th>
+<th>Delay</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Parquet or CSV files on the job’s machine (watch)</td>
+<td><strong>High</strong> (probe 7)</td>
+<td>no</td>
+<td><strong>High</strong>, by construction</td>
+<td>immediate</td>
+</tr>
+<tr>
+<td>Postgres with pgaudit</td>
+<td><strong>High</strong> (probe 8), views and functions included</td>
+<td>no (tables only)</td>
+<td><strong>High</strong> (<code dir="auto">PGAPPNAME</code>)</td>
+<td>immediate</td>
+</tr>
+<tr>
+<td>Snowflake access history</td>
+<td><strong>High</strong> (unverified)</td>
+<td><strong>yes</strong> (unverified)</td>
+<td>user</td>
+<td>2 to 3 hours</td>
+</tr>
+<tr>
+<td>BigQuery</td>
+<td><strong>Medium</strong> (unverified; the Storage Read API is the open question)</td>
+<td>no</td>
+<td>service account</td>
+<td>unverified</td>
+</tr>
+<tr>
+<td>S3 or GCS</td>
+<td><strong>Medium</strong> (unverified; opt-in, heavy)</td>
+<td>no</td>
+<td>caller</td>
+<td>minutes</td>
+</tr>
+<tr>
+<td>MySQL</td>
+<td><strong>Low to medium</strong></td>
+<td>no</td>
+<td>database user</td>
+<td>immediate</td>
+</tr>
+<tr>
+<td>Delta or Iceberg on their own</td>
+<td><strong>None</strong></td>
+<td>no</td>
+<td>no</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="5-reading-the-code-what-the-records-cannot-say">5. Reading the code: what the records cannot say</h2><a class="sl-anchor-link" href="#5-reading-the-code-what-the-records-cannot-say"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “5. Reading the code: what the records cannot say”</span></a></div>
 <p>The records prove <em>what happened</em>: where the job read and wrote, who did it, and what landed. They cannot say <em>how</em> the
 outputs were made: which filters, joins and groupings were applied, which columns were read, and which input columns each
@@ -786,68 +786,68 @@ reported as untraced, not assumed.</li>
 <li>Condition strings (<code dir="auto">df.query("amount > 0")</code>) need parsing.</li>
 <li>Every pandas release must be re-checked, as the Beam Python adapter re-records its fixtures per release.</li>
 </ul>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Library</th><th>The job’s description</th><th>How it is obtained without changing the job</th><th>Checks it supports</th><th>Effort</th><th>Confidence</th></tr></thead><tbody><tr><td><strong>Polars, lazy API</strong></td><td>the library’s own optimised plan (probe 10)</td><td>a wrapper records <code dir="auto">explain()</code> at <code dir="auto">collect()</code> or <code dir="auto">sink_*</code></td><td>locations, schema, filters, joins, groupings, <strong>columns read</strong>, lineage</td><td>small</td><td><strong>High</strong></td></tr><tr><td><strong>DuckDB</strong></td><td>the library’s own plan, and the SQL text</td><td><code dir="auto">EXPLAIN</code> on the statement; the Python API is compiled, so capturing the text needs wrapping its module functions (UNVERIFIED for connection methods)</td><td>as Polars</td><td>medium</td><td><strong>High</strong> where the SQL text is caught</td></tr><tr><td><strong>SQL sent to Postgres or BigQuery</strong></td><td>the SQL text, from the database’s records</td><td>pgaudit, or BigQuery’s jobs history; sqlglot for lineage (probe 11)</td><td>as Polars, plus the role check</td><td>small</td><td><strong>High</strong> (Postgres tested)</td></tr><tr><td><strong>pandas</strong></td><td>a trace of what ran (probe 12)</td><td>the tracer in the job’s interpreter</td><td>locations, schema, filters, joins, groupings, table-level lineage; columns only as names flow</td><td>medium, with upkeep per release</td><td><strong>Medium to high</strong></td></tr><tr><td><strong>Polars, eager API</strong></td><td>none of its own</td><td>a tracer like pandas’</td><td>as pandas</td><td>medium</td><td><strong>Medium</strong></td></tr><tr><td><strong>anything else</strong></td><td>none</td><td>records only</td><td>where, who and what landed</td><td>—</td><td>as section 3</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>The job’s description</th>
+<th>How it is obtained without changing the job</th>
+<th>Checks it supports</th>
+<th>Effort</th>
+<th>Confidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Polars, lazy API</strong></td>
+<td>the library’s own optimised plan (probe 10)</td>
+<td>a wrapper records <code dir="auto">explain()</code> at <code dir="auto">collect()</code> or <code dir="auto">sink_*</code></td>
+<td>locations, schema, filters, joins, groupings, <strong>columns read</strong>, lineage</td>
+<td>small</td>
+<td><strong>High</strong></td>
+</tr>
+<tr>
+<td><strong>DuckDB</strong></td>
+<td>the library’s own plan, and the SQL text</td>
+<td><code dir="auto">EXPLAIN</code> on the statement; the Python API is compiled, so capturing the text needs wrapping its module functions (UNVERIFIED for connection methods)</td>
+<td>as Polars</td>
+<td>medium</td>
+<td><strong>High</strong> where the SQL text is caught</td>
+</tr>
+<tr>
+<td><strong>SQL sent to Postgres or BigQuery</strong></td>
+<td>the SQL text, from the database’s records</td>
+<td>pgaudit, or BigQuery’s jobs history; sqlglot for lineage (probe 11)</td>
+<td>as Polars, plus the role check</td>
+<td>small</td>
+<td><strong>High</strong> (Postgres tested)</td>
+</tr>
+<tr>
+<td><strong>pandas</strong></td>
+<td>a trace of what ran (probe 12)</td>
+<td>the tracer in the job’s interpreter</td>
+<td>locations, schema, filters, joins, groupings, table-level lineage; columns only as names flow</td>
+<td>medium, with upkeep per release</td>
+<td><strong>Medium to high</strong></td>
+</tr>
+<tr>
+<td><strong>Polars, eager API</strong></td>
+<td>none of its own</td>
+<td>a tracer like pandas’</td>
+<td>as pandas</td>
+<td>medium</td>
+<td><strong>Medium</strong></td>
+</tr>
+<tr>
+<td><strong>anything else</strong></td>
+<td>none</td>
+<td>records only</td>
+<td>where, who and what landed</td>
+<td>—</td>
+<td>as section 3</td>
+</tr>
+</tbody>
+</table>
 <p><strong>The risk to check first: mixed jobs.</strong> A job that reads with pandas, hands the frame to Polars (<code dir="auto">pl.from_pandas</code>) or to
 DuckDB (which can query a pandas DataFrame by its variable name), and writes from there, crosses adapters. The chain then
 holds only if the adapters share one record of where each frame came from. How often real jobs mix libraries should be
@@ -876,36 +876,36 @@ DataFrame, a Polars DataFrame, or a Polars LazyFrame);</li>
 (<code dir="auto">invaract.read("orders")</code>, <code dir="auto">invaract.write(df, "report")</code>) inside a <code dir="auto">with invaract.run("contract.yaml"):</code> block; not
 built in the toy.</p>
 <p><strong>Probe 13’s runs:</strong></p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The job</th><th>Result</th></tr></thead><tbody><tr><td>correct (pandas)</td><td><code dir="auto">wrote 'report' -> data/out/report (2 rows; region: string not null; total: int64 not null)</code>, then <code dir="auto">readiness 'report_ready' written</code></td></tr><tr><td><code dir="auto">total</code> as text</td><td><code dir="auto">REFUSED OUTPUT_FIELD_TYPE_MISMATCH: total is string, the contract says long</code>; nothing written</td></tr><tr><td>lost the <code dir="auto">region</code> column</td><td><code dir="auto">REFUSED MISSING_OUTPUT_FIELD: 'report' has no column region</code>; nothing written</td></tr><tr><td>returned an undeclared output</td><td><code dir="auto">REFUSED UNDECLARED_OUTPUT: the job returned 'debug_dump', which the contract does not declare</code>; nothing written</td></tr><tr><td>correct (Polars, lazy)</td><td>Polars’ full plan recorded before it ran (<code dir="auto">PROJECT 3/5 COLUMNS</code>, <code dir="auto">SELECTION: col("status") == "paid"</code>, the join, the grouping), then written as above</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The job</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>correct (pandas)</td>
+<td><code dir="auto">wrote 'report' -> data/out/report (2 rows; region: string not null; total: int64 not null)</code>, then <code dir="auto">readiness 'report_ready' written</code></td>
+</tr>
+<tr>
+<td><code dir="auto">total</code> as text</td>
+<td><code dir="auto">REFUSED OUTPUT_FIELD_TYPE_MISMATCH: total is string, the contract says long</code>; nothing written</td>
+</tr>
+<tr>
+<td>lost the <code dir="auto">region</code> column</td>
+<td><code dir="auto">REFUSED MISSING_OUTPUT_FIELD: 'report' has no column region</code>; nothing written</td>
+</tr>
+<tr>
+<td>returned an undeclared output</td>
+<td><code dir="auto">REFUSED UNDECLARED_OUTPUT: the job returned 'debug_dump', which the contract does not declare</code>; nothing written</td>
+</tr>
+<tr>
+<td>correct (Polars, lazy)</td>
+<td>Polars’ full plan recorded before it ran (<code dir="auto">PROJECT 3/5 COLUMNS</code>, <code dir="auto">SELECTION: col("status") == "paid"</code>, the join, the grouping), then written as above</td>
+</tr>
+</tbody>
+</table>
 <p><strong>How the requirements come out.</strong></p>
 <ul>
 <li><strong>Wrote where it said: by construction.</strong> The job names an output and Invaract writes it to the contract’s location.</li>
@@ -957,32 +957,32 @@ does (about 0.9 s per call, Java needed where the job runs).</li>
 <p><strong>Decision (2026-11-01): readiness signals are dropped.</strong> Every declared output is a data asset, so nothing in the design
 writes or checks a marker.</p>
 <p>A real job reads and writes in several functions and files, so the design has three pieces, not one:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Piece</th><th>Where it goes</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">@invaract.job("contract.yaml")</code></td><td>once, on the job’s entry point</td><td>starts a run. At its end it checks that every declared output was written (and every declared input read), then publishes all the outputs together, or none</td></tr><tr><td><code dir="auto">invaract.read("orders")</code></td><td>wherever the job reads, in any function or file</td><td>reads a declared input by name from the contract’s location; anything undeclared is refused at once</td></tr><tr><td><code dir="auto">invaract.write(df, "report")</code></td><td>wherever the job writes, in any function or file</td><td>checks the table against the contract there and then, and holds it in staging until the run ends</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Piece</th>
+<th>Where it goes</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">@invaract.job("contract.yaml")</code></td>
+<td>once, on the job’s entry point</td>
+<td>starts a run. At its end it checks that every declared output was written (and every declared input read), then publishes all the outputs together, or none</td>
+</tr>
+<tr>
+<td><code dir="auto">invaract.read("orders")</code></td>
+<td>wherever the job reads, in any function or file</td>
+<td>reads a declared input by name from the contract’s location; anything undeclared is refused at once</td>
+</tr>
+<tr>
+<td><code dir="auto">invaract.write(df, "report")</code></td>
+<td>wherever the job writes, in any function or file</td>
+<td>checks the table against the contract there and then, and holds it in staging until the run ends</td>
+</tr>
+</tbody>
+</table>
 <p>There are optional decorator forms of the last two: <code dir="auto">@invaract.reads("customers")</code> passes the input in as a parameter, and
 <code dir="auto">@invaract.writes("audit")</code> writes whatever the function returns. A read or write outside a run is an error that says to
 add <code dir="auto">@invaract.job</code>.</p>
@@ -996,36 +996,36 @@ writes <code dir="auto">report</code> and <code dir="auto">audit</code>. The cha
 <code dir="auto">invaract.write(report, "report")</code>; the <code dir="auto">os.makedirs</code> lines went.</li>
 </ul>
 <p>No paths remain in the job: they are in the contract.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The job</th><th>Result</th></tr></thead><tbody><tr><td>correct</td><td>both inputs read; <code dir="auto">report</code> and <code dir="auto">audit</code> checked and staged; at the run’s end, both published</td></tr><tr><td>a bug in <code dir="auto">build.report</code> (<code dir="auto">total</code> as text)</td><td><code dir="auto">REFUSED OUTPUT_FIELD_TYPE_MISMATCH: 'report'.total is string</code>, raised at the write; nothing published</td></tr><tr><td>a bug in <code dir="auto">build.audit</code> (<code dir="auto">order_id</code> dropped)</td><td><code dir="auto">report</code> passed and was staged; <code dir="auto">REFUSED MISSING_OUTPUT_FIELD: 'audit' has no column order_id</code>; <strong>neither</strong> output published</td></tr><tr><td><code dir="auto">main</code> forgets the audit</td><td><code dir="auto">REFUSED MISSING_OUTPUT: ... 'audit', which the job never wrote</code>, found at the run’s end; nothing published</td></tr><tr><td><code dir="auto">main</code> writes <code dir="auto">debug_dump</code></td><td><code dir="auto">REFUSED UNDECLARED_OUTPUT: ... 'debug_dump'</code>; nothing published</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The job</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>correct</td>
+<td>both inputs read; <code dir="auto">report</code> and <code dir="auto">audit</code> checked and staged; at the run’s end, both published</td>
+</tr>
+<tr>
+<td>a bug in <code dir="auto">build.report</code> (<code dir="auto">total</code> as text)</td>
+<td><code dir="auto">REFUSED OUTPUT_FIELD_TYPE_MISMATCH: 'report'.total is string</code>, raised at the write; nothing published</td>
+</tr>
+<tr>
+<td>a bug in <code dir="auto">build.audit</code> (<code dir="auto">order_id</code> dropped)</td>
+<td><code dir="auto">report</code> passed and was staged; <code dir="auto">REFUSED MISSING_OUTPUT_FIELD: 'audit' has no column order_id</code>; <strong>neither</strong> output published</td>
+</tr>
+<tr>
+<td><code dir="auto">main</code> forgets the audit</td>
+<td><code dir="auto">REFUSED MISSING_OUTPUT: ... 'audit', which the job never wrote</code>, found at the run’s end; nothing published</td>
+</tr>
+<tr>
+<td><code dir="auto">main</code> writes <code dir="auto">debug_dump</code></td>
+<td><code dir="auto">REFUSED UNDECLARED_OUTPUT: ... 'debug_dump'</code>; nothing published</td>
+</tr>
+</tbody>
+</table>
 <p>After the correct run, the published schemas were exactly the contract’s: <code dir="auto">region: string not null; total: int64 not null</code> and <code dir="auto">order_id: int64 not null; status: string</code>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="7-what-this-means-for-the-design">7. What this means for the design</h2><a class="sl-anchor-link" href="#7-what-this-means-for-the-design"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “7. What this means for the design”</span></a></div>
 <ul>
@@ -1205,81 +1205,81 @@ by default.</li>
 <a href="https://docs.snowflake.cn/sql-reference/account-usage">Account Usage</a>: 365 days; up to 2 to 3 hours of latency.</li>
 </ul>
 <div class="sl-heading-wrapper level-h3"><h3 id="unverified">Unverified</h3><a class="sl-anchor-link" href="#unverified"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Unverified”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Claim</th><th>The cheapest check</th></tr></thead><tbody><tr><td>BigQuery’s jobs history has <code dir="auto">destination_table</code>, <code dir="auto">labels</code> and DML row counts, and its audit logs record streaming and Write API rows with the caller</td><td>a load, a DML statement and a streaming insert in a test project, then read both back</td></tr><tr><td>An assumed-role session named per run appears in CloudTrail’s S3 events</td><td>one PutObject with a named session, then the event</td></tr><tr><td>GCS Data Access log delay, and Snowflake’s edition requirement</td><td>a test bucket’s write, timed; Snowflake’s documentation</td></tr><tr><td>asyncpg honours <code dir="auto">PGAPPNAME</code></td><td>probe 1 with asyncpg</td></tr><tr><td>A MySQL driver can carry a per-run label without code, or an audit plugin records connection attributes</td><td>the drivers’ documentation; probe 2 with Percona’s or MariaDB’s audit plugin</td></tr><tr><td>A rename into a declared place can be attributed by matching inodes</td><td>probe 5 with a write-then-<code dir="auto">os.replace</code> job</td></tr><tr><td>fanotify reports writes made from this machine to an NFS mount</td><td>probe 5 on an NFS mount</td></tr><tr><td>The launcher can run on platforms that deny containers administrator capability (the watch on the host instead)</td><td>probe 5 inside a container without <code dir="auto">CAP_SYS_ADMIN</code>, and on its host</td></tr><tr><td>BigQuery records Storage Read API reads, and its Data Access logs are on by default</td><td>a <code dir="auto">read_gbq</code> (Storage Read API) from a test project, then the audit logs</td></tr><tr><td>CloudTrail records the byte ranges of partial <code dir="auto">GetObject</code> reads</td><td>a Parquet read of an S3 object, then the event</td></tr><tr><td>Snowflake’s access history records lineage from inputs to the columns a statement writes</td><td>an <code dir="auto">INSERT ... SELECT</code> in a test account, then <code dir="auto">ACCESS_HISTORY</code></td></tr><tr><td>How many real pandas jobs a syntax-tree analyser can read end to end</td><td>run probe 9’s analyser, extended, over a sample of the real jobs</td></tr><tr><td>How much of a real job the pandas tracer follows end to end, and how often jobs mix pandas, Polars and DuckDB</td><td>probe 12’s tracer over a sample of the real jobs</td></tr><tr><td>DuckDB statements can be captured from its Python API without changing the job</td><td>wrap <code dir="auto">duckdb.sql</code> and try a connection’s <code dir="auto">execute</code>, which is compiled</td></tr><tr><td>Polars’ structured plan output (<code dir="auto">serialize</code>) is stable enough to check rules from</td><td>read Polars’ stability policy; compare the output across two releases</td></tr><tr><td>How small the decorator’s diff is across real jobs</td><td>convert a sample of the real jobs</td></tr><tr><td>Kafka can attribute writes to a producer principal</td><td>a broker with authorizer logging at the right level</td></tr></tbody></table></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs/SINK_RECORDS_SURVEY.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3></div></footer></div></div></main></div></div></div></div></body></html>
+<table>
+<thead>
+<tr>
+<th>Claim</th>
+<th>The cheapest check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>BigQuery’s jobs history has <code dir="auto">destination_table</code>, <code dir="auto">labels</code> and DML row counts, and its audit logs record streaming and Write API rows with the caller</td>
+<td>a load, a DML statement and a streaming insert in a test project, then read both back</td>
+</tr>
+<tr>
+<td>An assumed-role session named per run appears in CloudTrail’s S3 events</td>
+<td>one PutObject with a named session, then the event</td>
+</tr>
+<tr>
+<td>GCS Data Access log delay, and Snowflake’s edition requirement</td>
+<td>a test bucket’s write, timed; Snowflake’s documentation</td>
+</tr>
+<tr>
+<td>asyncpg honours <code dir="auto">PGAPPNAME</code></td>
+<td>probe 1 with asyncpg</td>
+</tr>
+<tr>
+<td>A MySQL driver can carry a per-run label without code, or an audit plugin records connection attributes</td>
+<td>the drivers’ documentation; probe 2 with Percona’s or MariaDB’s audit plugin</td>
+</tr>
+<tr>
+<td>A rename into a declared place can be attributed by matching inodes</td>
+<td>probe 5 with a write-then-<code dir="auto">os.replace</code> job</td>
+</tr>
+<tr>
+<td>fanotify reports writes made from this machine to an NFS mount</td>
+<td>probe 5 on an NFS mount</td>
+</tr>
+<tr>
+<td>The launcher can run on platforms that deny containers administrator capability (the watch on the host instead)</td>
+<td>probe 5 inside a container without <code dir="auto">CAP_SYS_ADMIN</code>, and on its host</td>
+</tr>
+<tr>
+<td>BigQuery records Storage Read API reads, and its Data Access logs are on by default</td>
+<td>a <code dir="auto">read_gbq</code> (Storage Read API) from a test project, then the audit logs</td>
+</tr>
+<tr>
+<td>CloudTrail records the byte ranges of partial <code dir="auto">GetObject</code> reads</td>
+<td>a Parquet read of an S3 object, then the event</td>
+</tr>
+<tr>
+<td>Snowflake’s access history records lineage from inputs to the columns a statement writes</td>
+<td>an <code dir="auto">INSERT ... SELECT</code> in a test account, then <code dir="auto">ACCESS_HISTORY</code></td>
+</tr>
+<tr>
+<td>How many real pandas jobs a syntax-tree analyser can read end to end</td>
+<td>run probe 9’s analyser, extended, over a sample of the real jobs</td>
+</tr>
+<tr>
+<td>How much of a real job the pandas tracer follows end to end, and how often jobs mix pandas, Polars and DuckDB</td>
+<td>probe 12’s tracer over a sample of the real jobs</td>
+</tr>
+<tr>
+<td>DuckDB statements can be captured from its Python API without changing the job</td>
+<td>wrap <code dir="auto">duckdb.sql</code> and try a connection’s <code dir="auto">execute</code>, which is compiled</td>
+</tr>
+<tr>
+<td>Polars’ structured plan output (<code dir="auto">serialize</code>) is stable enough to check rules from</td>
+<td>read Polars’ stability policy; compare the output across two releases</td>
+</tr>
+<tr>
+<td>How small the decorator’s diff is across real jobs</td>
+<td>convert a sample of the real jobs</td>
+</tr>
+<tr>
+<td>Kafka can attribute writes to a producer principal</td>
+<td>a broker with authorizer logging at the right level</td>
+</tr>
+</tbody>
+</table></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs/SINK_RECORDS_SURVEY.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3></div></footer></div></div></main></div></div></div></div></body></html>

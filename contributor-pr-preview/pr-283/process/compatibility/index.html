@@ -61,80 +61,80 @@
      scripts, which do it automatically. -->
 <p>Invaract maintains compatibility across multiple versions of Java, Scala, and Apache Spark.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="quick-reference">Quick Reference</h2><a class="sl-anchor-link" href="#quick-reference"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Quick Reference”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Component</th><th>Version</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td><strong>Java</strong></td><td>11, 17, 21</td><td>✓ Supported</td><td>21 recommended (latest LTS)</td></tr><tr><td><strong>Scala</strong></td><td>2.12.18</td><td>✓ Supported</td><td>Standard for Spark 3.5.x</td></tr><tr><td><strong>Apache Spark</strong></td><td>3.5.7</td><td>✓ Primary</td><td>Latest stable, well-tested</td></tr><tr><td><strong>sbt</strong></td><td>1.9+</td><td>✓ Supported</td><td>Build tool for plugin/runner</td></tr><tr><td><strong>Node.js</strong></td><td>22</td><td>✓ Supported</td><td>To build the documentation sites</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Version</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Java</strong></td>
+<td>11, 17, 21</td>
+<td>✓ Supported</td>
+<td>21 recommended (latest LTS)</td>
+</tr>
+<tr>
+<td><strong>Scala</strong></td>
+<td>2.12.18</td>
+<td>✓ Supported</td>
+<td>Standard for Spark 3.5.x</td>
+</tr>
+<tr>
+<td><strong>Apache Spark</strong></td>
+<td>3.5.7</td>
+<td>✓ Primary</td>
+<td>Latest stable, well-tested</td>
+</tr>
+<tr>
+<td><strong>sbt</strong></td>
+<td>1.9+</td>
+<td>✓ Supported</td>
+<td>Build tool for plugin/runner</td>
+</tr>
+<tr>
+<td><strong>Node.js</strong></td>
+<td>22</td>
+<td>✓ Supported</td>
+<td>To build the documentation sites</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="javajdk-compatibility">Java/JDK Compatibility</h2><a class="sl-anchor-link" href="#javajdk-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Java/JDK Compatibility”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="supported-versions">Supported Versions</h3><a class="sl-anchor-link" href="#supported-versions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Supported Versions”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>JDK</th><th>Status</th><th>Tested On</th><th>Notes</th></tr></thead><tbody><tr><td>11</td><td>✓ Supported</td><td>Ubuntu, macOS, Windows</td><td>Oldest supported LTS</td></tr><tr><td>17</td><td>✓ Supported</td><td>Ubuntu, macOS, Windows</td><td>Mid-cycle LTS</td></tr><tr><td>21</td><td>✓ Supported</td><td>Ubuntu, macOS, Windows</td><td>Latest LTS (recommended)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>JDK</th>
+<th>Status</th>
+<th>Tested On</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11</td>
+<td>✓ Supported</td>
+<td>Ubuntu, macOS, Windows</td>
+<td>Oldest supported LTS</td>
+</tr>
+<tr>
+<td>17</td>
+<td>✓ Supported</td>
+<td>Ubuntu, macOS, Windows</td>
+<td>Mid-cycle LTS</td>
+</tr>
+<tr>
+<td>21</td>
+<td>✓ Supported</td>
+<td>Ubuntu, macOS, Windows</td>
+<td>Latest LTS (recommended)</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="bytecode-target">Bytecode Target</h3><a class="sl-anchor-link" href="#bytecode-target"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Bytecode Target”</span></a></div>
 <ul>
 <li><strong>Compile target</strong>: Java 1.8 (via <code dir="auto">-target:jvm-1.8</code> in scalacOptions)</li>
@@ -172,30 +172,30 @@
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="scala-compatibility">Scala Compatibility</h2><a class="sl-anchor-link" href="#scala-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Scala Compatibility”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="supported-versions-1">Supported Versions</h3><a class="sl-anchor-link" href="#supported-versions-1"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Supported Versions”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Scala</th><th>Status</th><th>Spark Support</th><th>Binaries</th></tr></thead><tbody><tr><td>2.12.18</td><td>✓ Primary</td><td>Spark 3.5.x</td><td>Included</td></tr><tr><td>2.13.x</td><td>◐ Planned (Phase 1)</td><td>Spark 3.5.x, 3.6.x</td><td>Future</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Scala</th>
+<th>Status</th>
+<th>Spark Support</th>
+<th>Binaries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.12.18</td>
+<td>✓ Primary</td>
+<td>Spark 3.5.x</td>
+<td>Included</td>
+</tr>
+<tr>
+<td>2.13.x</td>
+<td>◐ Planned (Phase 1)</td>
+<td>Spark 3.5.x, 3.6.x</td>
+<td>Future</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="current-release-010">Current Release (0.1.0)</h3><a class="sl-anchor-link" href="#current-release-010"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Current Release (0.1.0)”</span></a></div>
 <ul>
 <li><strong>Scala 2.12.18</strong> (standard binary for Spark 3.5.7)</li>
@@ -216,52 +216,52 @@
 marked “Verified” on every push, not a one-time spot check. See
 <code dir="auto">docs/SPARK_ADAPTER.md</code>’s “Spark version compatibility” section for how the job works, and
 <code dir="auto">docs-site</code>’s <a href="https://github.com/mlltx/invaract/blob/main/docs-site/src/content/docs/reference/spark-version-support.mdx">Spark Version Support</a> page for the user-facing version.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Spark</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td>&#x3C; 3.5.6 (incl. 3.5.1)</td><td>Not supported</td><td>Fails for real, confirmed by CI, not assumed: <code dir="auto">delta-spark</code> 3.3.3 (this module’s pinned Delta version) needs a class (<code dir="auto">SupportsNonDeterministicExpression</code>) that doesn’t exist before Spark 3.5.6, so any spec building a Delta-extended session aborts with <code dir="auto">ClassNotFoundException</code>.</td></tr><tr><td>3.5.6</td><td><!-- generate-version-docs:BEGIN spark 3.5.6 -->✓ Verified<!-- generate-version-docs:END --></td><td>Floor of the supported range — the actual, CI-confirmed floor, not 3.5.1.</td></tr><tr><td>3.5.7</td><td><!-- generate-version-docs:BEGIN spark 3.5.7 -->✓ Verified<!-- generate-version-docs:END --></td><td>Verified patch. No longer the default — superseded by 3.5.9 below after CVE-2026-32773 (GHSA-9437-39hj-3c93, Spark History Server stored XSS) showed 3.5.7 was still affected.</td></tr><tr><td>3.5.9</td><td><!-- generate-version-docs:BEGIN spark 3.5.9 -->✓ Verified, Primary<!-- generate-version-docs:END --></td><td>Newest verified patch, and the current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">sparkVersion</code>); what a real <code dir="auto">./dev/test</code> run installs.</td></tr><tr><td>Other 3.5.x ≥ 3.5.6</td><td>Expected, unverified</td><td>Spark’s own patch releases don’t change Catalyst’s plan shapes, but only the three rows above are actually CI-checked.</td></tr><tr><td>3.4.x</td><td>Not supported</td><td>Never verified; not a claim this repo makes.</td></tr><tr><td>4.x</td><td>Not supported</td><td>Requires Scala 2.13 (Spark 4.0 dropped 2.12); this repo has no Scala cross-build. A real project, not a CI-leg addition — see <code dir="auto">docs/SPARK_ADAPTER.md</code>’s “Deferred: Spark 4.x” note.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Spark</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>&#x3C; 3.5.6 (incl. 3.5.1)</td>
+<td>Not supported</td>
+<td>Fails for real, confirmed by CI, not assumed: <code dir="auto">delta-spark</code> 3.3.3 (this module’s pinned Delta version) needs a class (<code dir="auto">SupportsNonDeterministicExpression</code>) that doesn’t exist before Spark 3.5.6, so any spec building a Delta-extended session aborts with <code dir="auto">ClassNotFoundException</code>.</td>
+</tr>
+<tr>
+<td>3.5.6</td>
+<td><!-- generate-version-docs:BEGIN spark 3.5.6 -->✓ Verified<!-- generate-version-docs:END --></td>
+<td>Floor of the supported range — the actual, CI-confirmed floor, not 3.5.1.</td>
+</tr>
+<tr>
+<td>3.5.7</td>
+<td><!-- generate-version-docs:BEGIN spark 3.5.7 -->✓ Verified<!-- generate-version-docs:END --></td>
+<td>Verified patch. No longer the default — superseded by 3.5.9 below after CVE-2026-32773 (GHSA-9437-39hj-3c93, Spark History Server stored XSS) showed 3.5.7 was still affected.</td>
+</tr>
+<tr>
+<td>3.5.9</td>
+<td><!-- generate-version-docs:BEGIN spark 3.5.9 -->✓ Verified, Primary<!-- generate-version-docs:END --></td>
+<td>Newest verified patch, and the current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">sparkVersion</code>); what a real <code dir="auto">./dev/test</code> run installs.</td>
+</tr>
+<tr>
+<td>Other 3.5.x ≥ 3.5.6</td>
+<td>Expected, unverified</td>
+<td>Spark’s own patch releases don’t change Catalyst’s plan shapes, but only the three rows above are actually CI-checked.</td>
+</tr>
+<tr>
+<td>3.4.x</td>
+<td>Not supported</td>
+<td>Never verified; not a claim this repo makes.</td>
+</tr>
+<tr>
+<td>4.x</td>
+<td>Not supported</td>
+<td>Requires Scala 2.13 (Spark 4.0 dropped 2.12); this repo has no Scala cross-build. A real project, not a CI-leg addition — see <code dir="auto">docs/SPARK_ADAPTER.md</code>’s “Deferred: Spark 4.x” note.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="why-spark-35x">Why Spark 3.5.x</h3><a class="sl-anchor-link" href="#why-spark-35x"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Why Spark 3.5.x”</span></a></div>
 <ul>
 <li>Long-term support line</li>
@@ -295,68 +295,68 @@ about another” gap the Spark-version matrix closed applied here too — CI’s
 <code dir="auto">docs/connectors/delta.md</code> and <code dir="auto">docs/connectors/iceberg.md</code>’s own “Version compatibility”
 sections for the full mechanism and rationale.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="delta-lake">Delta Lake</h3><a class="sl-anchor-link" href="#delta-lake"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Delta Lake”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Version</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td>3.3.3</td><td><!-- generate-version-docs:BEGIN delta 3.3.3 -->✓ Verified, Primary and only supported release<!-- generate-version-docs:END --></td><td>Current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">deltaVersion</code>). Also the newest published release — confirmed via <code dir="auto">delta-spark_2.12</code>’s own <code dir="auto">maven-metadata.xml</code>.</td></tr><tr><td>3.3.0 – 3.3.2</td><td>Not supported</td><td>Confirmed by a real CI failure (the identical <code dir="auto">TableCapabilityCheck</code> error 3.2.x hits), then root-caused: delta-io’s own <code dir="auto">LATEST_RELEASED_SPARK_VERSION</code> shows these three still target Spark 3.5.3 — only 3.3.3 moved to 3.5.6.</td></tr><tr><td>3.2.x</td><td>Not supported</td><td>Same underlying reason as above — targets Spark 3.5.0/3.5.3, below this repo’s Spark floor. See <code dir="auto">docs/connectors/delta.md</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.3.3</td>
+<td><!-- generate-version-docs:BEGIN delta 3.3.3 -->✓ Verified, Primary and only supported release<!-- generate-version-docs:END --></td>
+<td>Current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">deltaVersion</code>). Also the newest published release — confirmed via <code dir="auto">delta-spark_2.12</code>’s own <code dir="auto">maven-metadata.xml</code>.</td>
+</tr>
+<tr>
+<td>3.3.0 – 3.3.2</td>
+<td>Not supported</td>
+<td>Confirmed by a real CI failure (the identical <code dir="auto">TableCapabilityCheck</code> error 3.2.x hits), then root-caused: delta-io’s own <code dir="auto">LATEST_RELEASED_SPARK_VERSION</code> shows these three still target Spark 3.5.3 — only 3.3.3 moved to 3.5.6.</td>
+</tr>
+<tr>
+<td>3.2.x</td>
+<td>Not supported</td>
+<td>Same underlying reason as above — targets Spark 3.5.0/3.5.3, below this repo’s Spark floor. See <code dir="auto">docs/connectors/delta.md</code>.</td>
+</tr>
+</tbody>
+</table>
 <p>Unlike Iceberg below, Delta currently has <strong>no working floor below the current pin</strong> — <code dir="auto">3.3.3</code>
 is the only <code dir="auto">delta-spark</code> release compatible with this repo’s supported Spark range at all, not
 just the newest. The <code dir="auto">delta-version-matrix</code> CI job stays a single-leg job until delta-io
 publishes a release that also targets Spark 3.5.6+.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="iceberg">Iceberg</h3><a class="sl-anchor-link" href="#iceberg"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Iceberg”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Version</th><th>Status</th><th>Notes</th></tr></thead><tbody><tr><td>1.10.0</td><td>Not supported</td><td>Confirmed real bug inside this release (<code dir="auto">apache/iceberg#14232</code>, Avro API mismatch) — this is why the repo never pinned it, not something re-tested by the matrix.</td></tr><tr><td>1.10.2</td><td><!-- generate-version-docs:BEGIN iceberg 1.10.2 -->✓ Verified<!-- generate-version-docs:END --></td><td>Latest patch of the previous minor line.</td></tr><tr><td>1.11.0</td><td><!-- generate-version-docs:BEGIN iceberg 1.11.0 -->✓ Verified<!-- generate-version-docs:END --></td><td>The default until 1.12.0.</td></tr><tr><td>1.12.0</td><td><!-- generate-version-docs:BEGIN iceberg 1.12.0 -->✓ Verified, Primary<!-- generate-version-docs:END --></td><td>Current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">icebergVersion</code>), and the newest published release — confirmed via <code dir="auto">iceberg-spark-runtime-3.5_2.12</code>’s own <code dir="auto">maven-metadata.xml</code>. Moved to because its runtime jar bundles fewer vulnerable library copies than 1.11.0’s (docs/CVE_REMEDIATION.md, section 7ai).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Status</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.10.0</td>
+<td>Not supported</td>
+<td>Confirmed real bug inside this release (<code dir="auto">apache/iceberg#14232</code>, Avro API mismatch) — this is why the repo never pinned it, not something re-tested by the matrix.</td>
+</tr>
+<tr>
+<td>1.10.2</td>
+<td><!-- generate-version-docs:BEGIN iceberg 1.10.2 -->✓ Verified<!-- generate-version-docs:END --></td>
+<td>Latest patch of the previous minor line.</td>
+</tr>
+<tr>
+<td>1.11.0</td>
+<td><!-- generate-version-docs:BEGIN iceberg 1.11.0 -->✓ Verified<!-- generate-version-docs:END --></td>
+<td>The default until 1.12.0.</td>
+</tr>
+<tr>
+<td>1.12.0</td>
+<td><!-- generate-version-docs:BEGIN iceberg 1.12.0 -->✓ Verified, Primary<!-- generate-version-docs:END --></td>
+<td>Current default (<code dir="auto">spark-adapter/build.sbt</code>’s <code dir="auto">icebergVersion</code>), and the newest published release — confirmed via <code dir="auto">iceberg-spark-runtime-3.5_2.12</code>’s own <code dir="auto">maven-metadata.xml</code>. Moved to because its runtime jar bundles fewer vulnerable library copies than 1.11.0’s (docs/CVE_REMEDIATION.md, section 7ai).</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="execution-environment">Execution Environment</h2><a class="sl-anchor-link" href="#execution-environment"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Execution Environment”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="local-development">Local Development</h3><a class="sl-anchor-link" href="#local-development"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Local Development”</span></a></div>
 <p><strong>GitHub Codespaces (Recommended):</strong></p>
@@ -382,36 +382,36 @@ publishes a release that also targets Spark 3.5.6+.</p>
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="platform-compatibility">Platform Compatibility</h2><a class="sl-anchor-link" href="#platform-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Platform Compatibility”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="operating-systems">Operating Systems</h3><a class="sl-anchor-link" href="#operating-systems"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Operating Systems”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>OS</th><th>Status</th><th>Tested</th><th>Notes</th></tr></thead><tbody><tr><td>Linux (Ubuntu 22.04+)</td><td>✓ Supported</td><td>CI</td><td>Primary development target</td></tr><tr><td>macOS (12+)</td><td>✓ Supported</td><td>CI</td><td>Works with Apple Silicon (arm64)</td></tr><tr><td>Windows 11</td><td>✓ Supported</td><td>CI</td><td>Requires WSL2 for native build</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>Status</th>
+<th>Tested</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux (Ubuntu 22.04+)</td>
+<td>✓ Supported</td>
+<td>CI</td>
+<td>Primary development target</td>
+</tr>
+<tr>
+<td>macOS (12+)</td>
+<td>✓ Supported</td>
+<td>CI</td>
+<td>Works with Apple Silicon (arm64)</td>
+</tr>
+<tr>
+<td>Windows 11</td>
+<td>✓ Supported</td>
+<td>CI</td>
+<td>Requires WSL2 for native build</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="linux">Linux</h3><a class="sl-anchor-link" href="#linux"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Linux”</span></a></div>
 <ul>
 <li>Ubuntu 20.04+, Debian 11+, CentOS 7+</li>
