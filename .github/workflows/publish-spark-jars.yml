@@ -87,6 +87,9 @@ jobs:
       - name: Build spark-adapter
         run: cd spark-adapter && sbt -batch clean compile test assembly
 
+      - name: Check the spark-adapter jar
+        run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
+
       # The tag is a fixed, non-version one on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running
       # against the same tag updates the existing release in place and
@@ -108,7 +111,7 @@ jobs:
           the product, and what's the test harness" for why those four and not
           `plugin`/`runner`). `spark-adapter`'s own jar already bundles
           `verification-core`/`fingerprint`/`ir`/`contract`'s compiled classes via
-          `sbt-assembly` - the standalone jars below are for a consumer who wants just
+          `sbt-assembly`, and leaves Scala's library to Spark - the standalone jars below are for a consumer who wants just
           one of those (e.g. a non-Spark engine adapter reusing `verification-core`),
           without the rest of `spark-adapter`'s footprint.
 

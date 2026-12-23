@@ -521,7 +521,8 @@ Run fingerprint-diff --help to see the options.
 
 Before the comparison starts, `./dev/fingerprint-diff` itself checks that Java is installed,
 that it starts with your `JAVA_OPTS`, and that `INVARACT_JAR`, when set, names a jar that
-contains the comparison, and says so when any isn't true. Whatever goes wrong, the status is
+contains the comparison and Scala's library (`invaract-verification-core-*.jar` does; the Spark
+adapter's jar leaves Scala to Spark), and says so when any isn't true. Whatever goes wrong, the status is
 `2`, never `1`: a pipeline step never reads a failure as a change.
 
 ## `./dev/fingerprint-diff` prints a "Note"

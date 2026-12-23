@@ -32,6 +32,12 @@ Invaract runs on (the contract model, the IR, fingerprinting and the shared veri
 code), so the other jars on the release page are only for building something of your own on
 a single module.
 
+It does not contain what Spark already has. Scala's library comes from your Spark
+installation (Scala 2.12), and the SnakeYAML Invaract reads contracts with is renamed to
+`com.invaract.shaded.snakeyaml`, so neither can clash with the versions on your cluster. To
+run something from Invaract in plain Java, without Spark, use the
+`invaract-verification-core` jar.
+
 ```bash
 curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-spark-adapter-0.11.0.jar"
 ```

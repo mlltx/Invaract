@@ -2515,6 +2515,15 @@ fails an application whose plugin it cannot load), and a job whose own builder s
 `SparkSessionExtensions` (`InvaractSparkSessionExtension.firstTime`), so listing it twice, or
 in both places, checks each write once.
 
+With no pin file, `LaunchSettings` holds an application launched with a contract (and not in
+dry-run mode) to the `spark.invaract.*` settings of its `SparkContext`'s conf. The context's
+conf is fixed once the application starts, while a session's is the job's to change, so a
+running job's `spark.conf.set`, `newSession()` or later `builder.config` cannot switch to dry
+run, swap the contract or turn a check off (without this, a `newSession()` with `dryRun=true`
+wrote to an undeclared location). An application launched without a contract is configured by
+the job itself and is left alone. A `builder.config` that runs before the context exists is
+part of the launch and cannot be told apart from `spark-submit --conf`.
+
 `PinnedSettings` reads the `.properties` file the driver's environment variable
 `INVARACT_PINNED_CONF` names. While one is named (`PinnedSettings.inForce`) it is the only
 source `SparkConfigSource` reads: a setting it leaves out is unset, whatever the session's conf
