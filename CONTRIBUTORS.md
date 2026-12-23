@@ -17,7 +17,6 @@ Contributors to the initial project foundation:
 - Project vision and mission statement
 - Architecture and design decisions
 - Initial plugin implementation and test harness
-- Web UI for results visualization
 - Comprehensive documentation suite
 - Community infrastructure setup
 
@@ -54,7 +53,6 @@ Invaract builds on ideas and tools from the broader data engineering ecosystem:
 - [Scala](https://www.scala-lang.org/) – Functional programming language
 - [ODCS](https://github.com/opendatadiscovery/open-data-contracts-standard) – Open Data Contract Standard
 - [OpenLineage](https://openlineage.io/) – Data lineage standard
-- [Next.js](https://nextjs.org/) – React framework
 - [sbt](https://www.scala-sbt.org/) – Scala build tool
 - GitHub – Platform for open-source collaboration
 

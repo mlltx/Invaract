@@ -10,7 +10,7 @@ Invaract maintains compatibility across multiple versions of Java, Scala, and Ap
 | **Scala** | 2.12.18 | ✓ Supported | Standard for Spark 3.5.x |
 | **Apache Spark** | 3.5.7 | ✓ Primary | Latest stable, well-tested |
 | **sbt** | 1.9+ | ✓ Supported | Build tool for plugin/runner |
-| **Node.js** | 20 | ✓ Supported | For web UI development |
+| **Node.js** | 22 | ✓ Supported | To build the documentation sites |
 
 ## Java/JDK Compatibility
 
@@ -174,13 +174,13 @@ publishes a release that also targets Spark 3.5.6+.
 ### Local Development
 
 **GitHub Codespaces (Recommended):**
-- Auto-provisioned: JDK 21, sbt, Spark 3.5.7, Node.js 20
+- Auto-provisioned: JDK 21, sbt, Spark 3.5.7, Node.js 22
 - Works from any browser (including mobile)
 - No local setup required
 - Port forwarding available
 
 **Local Machine:**
-- Manual installation of: JDK 21, sbt, Spark 3.5.7, Node.js 20
+- Manual installation of: JDK 21, sbt, Spark 3.5.7, Node.js 22
 - Supported on: Linux, macOS, Windows (with WSL2)
 - See [CONTRIBUTING.md](../CONTRIBUTING.md) for setup
 
@@ -301,10 +301,6 @@ sbt update             # Download latest compatible
 cd ../runner
 sbt dependencyUpdates
 sbt update
-
-cd ../web
-npm outdated          # See available upgrades
-npm update            # Update in package.json
 ```
 
 ## Known Issues
@@ -315,7 +311,7 @@ npm update            # Update in package.json
 
 **Status**: Cosmetic (non-blocking)
 
-**Impact**: Web UI falls back to displaying expected schema; data is correct
+**Impact**: The report only; the data is correct
 
 **Plan**: Fix in next patch release
 

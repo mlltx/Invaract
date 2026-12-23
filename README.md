@@ -102,10 +102,10 @@ into an engine-independent IR, verify one against the other structurally,
 and — via a `SparkSessionExtensions` check rule — abort the write if it
 fails. This is what a real user of Invaract depends on.
 
-**`plugin/`, `runner/`, `demo/`, `web/` are the example above and its test
+**`plugin/`, `runner/` and `demo/` are the example above and its test
 harness**, not the product: a small illustrative transformation, the demo
 job that installs the engine and drives it (exactly like a real job
-would), fixtures, and a mobile-friendly results viewer. See
+would), and fixtures. See
 [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
 
 ## Try the full demo
@@ -113,8 +113,7 @@ would), fixtures, and a mobile-friendly results viewer. See
 ```bash
 git clone https://github.com/mlltx/Invaract.git
 cd Invaract
-./dev/test      # build everything, run the passing case, validate the report
-./dev/report    # results UI on :3000
+./dev/test      # build everything, run the passing case, print what it read, wrote and checked
 ```
 
 Needs JDK 21, sbt, and Spark 3.5.1 on your `PATH` — see
@@ -159,7 +158,7 @@ Rules](https://mlltx.github.io/Invaract/guides/enforcing-dml-rules/).
 | `./dev/build` | Build every module's jar, in dependency order, without running the demo job |
 | `./dev/regression` | Proves a satisfied contract's write executes and a violated one is aborted before any output is written |
 | `./dev/regression-docker` | Same regression pack, in a self-contained Docker image — no local JDK/sbt/Spark needed |
-| `./dev/report` | Start the web results UI on `localhost:3000` |
+| `./dev/report` | Print the last run's report as a short summary (`--plan` adds the translated plan and column lineage) |
 | `cd spark-adapter && sbt test` | Run one module's unit tests (`contract`/`ir`/`spark-adapter`/`plugin`) |
 | `cd spark-adapter && sbt stryker` | Mutation testing for one module (`ir`/`spark-adapter` only) |
 
@@ -174,7 +173,6 @@ Rules](https://mlltx.github.io/Invaract/guides/enforcing-dml-rules/).
 ├── plugin/                  # Example: demo transformation
 ├── runner/                  # Example: demo job (DemoJobHarness)
 ├── demo/                    # Example: fixtures + generated output
-├── web/                     # Example: mobile-friendly results UI
 ├── dev/                     # Development scripts
 ├── docs/                    # Module-level design docs (developer-facing)
 ├── docs-site/               # User documentation (Astro Starlight)
@@ -199,6 +197,6 @@ Apache License 2.0 — see [LICENSE](LICENSE).
 
 ---
 
-**Status**: Phase 1 (verification engine) complete; example harness and
-web UI stable. See [ROADMAP.md](ROADMAP.md) for what's next.
+**Status**: Phase 1 (verification engine) complete; example harness
+stable. See [ROADMAP.md](ROADMAP.md) for what's next.
 **Last Updated**: 2026-08-29

@@ -1334,7 +1334,7 @@ jobs:
   # Decides whether the Spark/Delta/Iceberg version-compatibility matrices run. They
   # prove spark-adapter's translation holds across Spark/Delta/Iceberg releases, so a
   # PR that touches neither spark-adapter, verification-core nor this workflow (docs,
-  # harness, web, CI scripts, ...) cannot change their answer. Push events (main,
+  # harness, CI scripts, ...) cannot change their answer. Push events (main,
   # develop, feature/**) always run them, so nothing merges without a full run.
   changes:
     name: Detect engine changes
@@ -1902,6 +1902,11 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_python_wheel
 
+      # dev/report prints a demo run's report as a summary, which ./dev/test ends with
+      - name: Unit-test dev/report
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_dev_report
+
       # foss_scan.py is the FOSS scan (foss-scan.yml): what it collects, how it judges findings, its report and its gate
       - name: Unit-test foss_scan.py
         shell: bash
@@ -2150,8 +2155,8 @@ jobs:
     # a CycloneDX SBOM per publishable artifact so users can run their own
     # scanners (grype, Dependency-Check, ...) against exactly what a real
     # Invaract release depends on. One per module rather than one merged
-    # SBOM, since these are 6 separately versioned jars plus the web UI, not
-    # a single artifact.
+    # SBOM, since these are separately versioned jars, not a single
+    # artifact.
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2206,20 +2211,6 @@ jobs:
           done
           exit $status
 
-      - name: Set up Node.js 20
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '20'
-
-      # The web UI's runtime dependencies only (`--omit dev`): what it ships with, as the other SBOMs list what the
-      # jars depend on. The dev tools also fail `npm sbom`'s tree validation outright: eslint 10 is newer than the
-      # eslint plugins eslint-config-next pulls in declare support for (ESBOMPROBLEMS), though `eslint .` runs fine.
-      - name: Generate SBOM for web
-        working-directory: web
-        run: |
-          npm ci
-          npm sbom --sbom-format cyclonedx --omit dev > sbom.json
-
       - name: Upload SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -2235,7 +2226,6 @@ jobs:
             runner/target/*.bom.json
             notification-kafka/target/*.bom.json
             registry-client/target/*.bom.json
-            web/sbom.json
           if-no-files-found: error
 
   notification-kafka:

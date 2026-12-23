@@ -14,7 +14,7 @@ pull request and push, and daily on `main`.
 | Scala, main sources | 187 | Semgrep (source), SpotBugs with Find Security Bugs (the compiled classes of 9 modules) |
 | GitHub Actions workflows, composite actions, Dependabot's configuration | 16 | zizmor, CodeQL |
 | Python | 107 | CodeQL |
-| TypeScript and JavaScript | 15 | CodeQL |
+| TypeScript and JavaScript | 10 | CodeQL |
 | Scala, tests | 287 | not scanned: test code |
 | Shell | 20 | **not yet**: no shell scanner (phase 3) |
 

@@ -9,7 +9,7 @@ import { Tabs, TabItem, Aside, Steps } from '@astrojs/starlight/components';
 
 <Aside type="note" title="No published package yet">
 Invaract is early-stage and hasn't published a Maven Central artifact yet. If you're
-contributing to Invaract itself, or want to build the example harness and web UI, you use
+contributing to Invaract itself, or want to build the example harness, you use
 it by cloning the repository and building its modules from source — either on your own
 machine or, if you'd rather not install the toolchain yourself, in GitHub Codespaces. Both
 paths are covered below.
@@ -30,7 +30,7 @@ with `pip install invaract`. See [Use Invaract with Python Jobs](/guides/using-i
 | JDK | 21 | Building and running every module |
 | sbt | Any recent sbt launcher; each module pins its own version (1.9.8 or 1.11.7) and sbt fetches it | Building each module |
 | Apache Spark | 3.5.9 | Running a real job via `spark-submit` |
-| Node.js | 20 | The results web UI (`web/`) |
+| Python | 3 | The summary `./dev/test` prints, and the scan scripts |
 | Python | 3.9 or later, with `apache-beam` | Only for Beam Python pipelines |
 
 You don't need to install these by hand if you use Codespaces — its dev container
@@ -74,9 +74,7 @@ or [Beam Python pipelines](/guides/using-invaract-with-beam-python/).
    export PATH="$SPARK_HOME/bin:$PATH"
    ```
 
-4. Install Node.js 20 (only needed for the results web UI).
-
-5. Clone the repository:
+4. Clone the repository:
 
    ```bash
    git clone https://github.com/mlltx/Invaract.git

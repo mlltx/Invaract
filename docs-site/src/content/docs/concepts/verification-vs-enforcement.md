@@ -15,7 +15,7 @@ purposes, and a real job typically uses both together. (Beam works differently: 
 A `QueryExecutionListener`, registered once at session construction, invoked by Spark
 *after* every query executes. It translates the write's real plan into the IR for
 reporting purposes — this is what feeds `demo/output/report.json`'s `transformationIR`
-section and the results web UI.
+section.
 
 By definition, this runs after Spark has already run the query. It's useful for
 reporting and observability. It cannot prevent anything.

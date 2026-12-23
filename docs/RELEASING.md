@@ -22,7 +22,7 @@ test-scope infrastructure, but it is what a third-party adapter compiles its con
 against, and `spark-adapter` itself lists it as a test dependency. All seven have Maven Central
 publishing settings in their `build.sbt`/`project/*.sbt` (identical, copied from `ir`).
 
-`plugin`, `runner`, `demo`, and `web` are the example harness — never
+`plugin`, `runner`, and `demo` are the example harness — never
 published, nothing to release. `notification-kafka` is an optional
 extension a user currently builds from source themselves (see its own
 `build.sbt` comment and docs-site's notification-sinks guide); it is not
