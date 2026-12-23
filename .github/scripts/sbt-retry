@@ -7,6 +7,11 @@
 # score below its threshold - is returned at once, with sbt's own exit status. Only the end of the output is read,
 # where sbt reports why it stopped: a test that logs an HTTP 503 earlier on is not a reason to run again.
 #
+# A file named `sbt-repositories` next to wherever this is run from (.github/scripts/maven-mirror.repositories, linked or copied
+# there) is where sbt then downloads from, for every build, its plugins and sbt itself, in place of the repositories each
+# build names: Google's mirror of Maven Central first, which has the same files and does not refuse CI's bursts, then
+# Maven Central. `local` stays ahead of both: the engine modules are published there. Without the file nothing changes.
+#
 #   INVARACT_REAL_SBT            the sbt this runs; or, when it is not set, the path in a file named `real-sbt` next to
 #                                wherever this is run from (the symlink setup-jdk-sbt makes), which needs nothing set
 #                                in the job's environment
@@ -20,6 +25,10 @@ if [ -z "$real" ] && [ -f "$(dirname "$0")/real-sbt" ]; then
   real="$(cat "$(dirname "$0")/real-sbt")"
 fi
 : "${real:?INVARACT_REAL_SBT (or a real-sbt file next to this) names the sbt to run}"
+repositories="$(cd "$(dirname "$0")" && pwd)/sbt-repositories"
+if [ -f "$repositories" ]; then
+  set -- -Dsbt.override.build.repos=true "-Dsbt.repository.config=$repositories" "$@"
+fi
 attempts="${INVARACT_SBT_ATTEMPTS:-4}"
 delay="${INVARACT_SBT_RETRY_DELAY:-20}"
 log="$(mktemp)"

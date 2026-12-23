@@ -38,6 +38,8 @@ ENV PATH="${SPARK_HOME}/bin:${PATH}"
 # `sbt` is .github/scripts/sbt-retry (see its header), here rather than above so that editing it does not
 # invalidate the cached Spark download
 COPY --chmod=755 .github/scripts/sbt-retry /usr/local/bin/sbt
+# the wrapper then downloads from Google's mirror of Maven Central first
+COPY .github/scripts/maven-mirror.repositories /usr/local/bin/sbt-repositories
 ENV INVARACT_REAL_SBT=/usr/local/share/sbt/bin/sbt
 
 WORKDIR /workspace
