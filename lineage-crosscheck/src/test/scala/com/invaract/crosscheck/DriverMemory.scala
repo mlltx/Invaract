@@ -85,7 +85,8 @@ object MemoryTools {
   val invaractEnforce: MemoryTool = MemoryTool("invaract", "Invaract, enforcing a contract", InvaractJars, dir => {
     val contract = dir.resolve("contract.yaml")
     Files.write(contract, s"""id: memory\nversion: "1.0.0"\noutputs:\n  - { name: out, location: "${Harness.slashes(dir.resolve("out"))}" }\n""".getBytes(StandardCharsets.UTF_8))
-    invaract(dir) + ("spark.invaract.contract" -> contract.toString)
+    // the contract declares no input: the read is not what is being measured
+    invaract(dir) + ("spark.invaract.contract" -> contract.toString) + ("spark.invaract.rejectUndeclaredInputs" -> "false")
   })
   val invaractDryRun: MemoryTool = MemoryTool("invaract-dry-run", "Invaract, dry-run mode", InvaractJars, dir => invaract(dir) + ("spark.invaract.dryRun" -> "true"))
   val splineDefault: MemoryTool = MemoryTool("spline", "Spline agent 2.4.0", SplineJars, spline(scan = true))

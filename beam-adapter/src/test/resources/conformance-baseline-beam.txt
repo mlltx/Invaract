@@ -47,7 +47,7 @@ runtime-data-quality-violation-blocks
 streaming-write-is-checked-like-a-batch-write
 streaming-write-to-the-wrong-location
 undeclared-input-rejected
-undeclared-output-column-allowed-when-relaxed
+undeclared-output-column-allowed-by-default
 undeclared-output-column-rejected
 unrecognized-step-does-not-hide-an-undeclared-read
 rejoining-branches-keep-the-read-beneath-them-visible

@@ -99,7 +99,7 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     def evaluate(inPlace: Boolean) = VerificationPipeline.evaluateWrite(
       constrained,
       CheckedWrite(rewrite, Nil, Cols().add("amount", LogicalType.LongType), caseSensitive = false, None, Set.empty, rewritesInPlace = inPlace),
-      VerificationOptions(), None)
+      VerificationOptions(rejectUndeclaredInputs = true), None)
     assert(types(evaluate(inPlace = false)).contains(ViolationType.UndeclaredInput))
     assert(types(evaluate(inPlace = false)).contains(ViolationType.DataQualityUnproven))
     assert(!types(evaluate(inPlace = true)).contains(ViolationType.UndeclaredInput))
@@ -134,6 +134,20 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     assert(types(result) == List(ViolationType.UnsupportedContractFeature))
     assert(result.violations.head.message.contains("requireProvenConstraints"))
     assert(check(options = VerificationOptions(requireProvenConstraints = false), capabilities = Some(withoutStaticAnalysis)).passed)
+  }
+
+  test("rejectUndeclaredOutputFields refuses a column written that is not declared, and not one only read") {
+    val plain = contract(List(Field("amount", "long")))
+    def evaluate(read: List[(String, com.invaract.contract.LogicalSchema)], written: Cols, options: VerificationOptions) =
+      types(VerificationPipeline.evaluateWrite(plain, CheckedWrite(passthrough, read, written, caseSensitive = false, None, Set.empty), options, None))
+    val extraRead = List("in" -> Cols().add("amount", LogicalType.LongType).add("unused", LogicalType.LongType).toLogical)
+    val declared = Cols().add("amount", LogicalType.LongType)
+    val extraWritten = Cols().add("amount", LogicalType.LongType).add("extra", LogicalType.LongType)
+    val writes = VerificationOptions(rejectUndeclaredOutputFields = true)
+    assert(evaluate(extraRead, declared, writes) == Nil)
+    assert(evaluate(extraRead, extraWritten, writes) == List(ViolationType.UndeclaredOutputColumn))
+    assert(evaluate(extraRead, declared, VerificationOptions(rejectUndeclaredFields = true)) == List(ViolationType.UndeclaredInputColumn))
+    assert(evaluate(extraRead, extraWritten, VerificationOptions()) == Nil)
   }
 
   private def withoutStaticAnalysis: AdapterCapabilities = {

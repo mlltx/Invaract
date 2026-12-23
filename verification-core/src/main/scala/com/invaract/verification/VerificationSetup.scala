@@ -164,6 +164,8 @@ object VerificationSetup {
       rejectUndeclaredInputs = strict(InvaractConf.RejectUndeclaredInputs, options.rejectUndeclaredInputs),
       rejectUndeclaredFields = strict(InvaractConf.RejectUndeclaredFields, options.rejectUndeclaredFields),
       requireProvenConstraints = strict(InvaractConf.RequireProvenConstraints, options.requireProvenConstraints),
+      // `rejectUndeclaredFields=false` turns off the write half too, where an engine has it on by default
+      rejectUndeclaredOutputFields = strict(InvaractConf.RejectUndeclaredFields, options.rejectUndeclaredOutputFields),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
       fingerprintManifest = manifest,
       fingerprintKey = configuredKey.orElse(options.fingerprintKey),

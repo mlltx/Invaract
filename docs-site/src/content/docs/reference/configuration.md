@@ -23,8 +23,9 @@ On Spark, Invaract itself is installed with
 Beam, by the `--runner` above; a Python job, by reading and writing through the `invaract` package
 ([Use Invaract with Python Jobs](/guides/using-invaract-with-python/)). The settings below then apply. Every setting is optional.
 Settings that switch something on take `true` or `false` (in any case), and are off unless
-set to `true`, except three strict checks that are on unless set to `false`:
-`rejectUndeclaredInputs`, `rejectUndeclaredFields` and `requireProvenConstraints`. Any other value, such as `yes`, is refused when the job starts, with an error
+set to `true`. `requireProvenConstraints` is on unless set to `false`, and on Spark so are the
+checks for undeclared inputs and undeclared output columns (see
+[Making the checks stricter](#making-the-checks-stricter)). Any other value, such as `yes`, is refused when the job starts, with an error
 naming the setting.
 
 On Spark, a setting that names a file (`contract`, `orgPolicy`, `orgPolicyOverlays`,
@@ -60,8 +61,8 @@ In dry-run mode the same message is a warning and the job carries on.
 
 | Setting | Spark | Beam Java | Beam Python | Python | What it does | Guide |
 |---|---|---|---|---|---|---|
-| Reject undeclared inputs | `spark.invaract.rejectUndeclaredInputs` | `--invaractRejectUndeclaredInputs` | `--invaract_reject_undeclared_inputs` | `INVARACT_REJECT_UNDECLARED_INPUTS` | On unless `false`: a read the contract doesn't declare blocks the write (`UNDECLARED_INPUT`), including one inside a subquery or in the second path of a read. On Spark, a write that reads a DataFrame built from an RDD is blocked too (`UNVERIFIABLE_WRITE`), since what the RDD was computed from can't be seen. | [Violation types](/reference/violation-types/) |
-| Reject undeclared fields | `spark.invaract.rejectUndeclaredFields` | `--invaractRejectUndeclaredFields` | `--invaract_reject_undeclared_fields` | `INVARACT_REJECT_UNDECLARED_FIELDS` | On unless `false`: a column the contract doesn't declare blocks the write (`UNDECLARED_FIELD`). | [Violation types](/reference/violation-types/) |
+| Reject undeclared inputs | `spark.invaract.rejectUndeclaredInputs` | `--invaractRejectUndeclaredInputs` | `--invaract_reject_undeclared_inputs` | `INVARACT_REJECT_UNDECLARED_INPUTS` | On Spark, on unless `false`; elsewhere on when `true`: a read the contract doesn't declare blocks the write (`UNDECLARED_INPUT`), including one inside a subquery or in the second path of a read. On Spark, a write that reads a DataFrame built from an RDD is blocked too (`UNVERIFIABLE_WRITE`), since what the RDD was computed from can't be seen. | [Violation types](/reference/violation-types/) |
+| Reject undeclared fields | `spark.invaract.rejectUndeclaredFields` | `--invaractRejectUndeclaredFields` | `--invaract_reject_undeclared_fields` | `INVARACT_REJECT_UNDECLARED_FIELDS` | A column the contract doesn't declare blocks the write. On Spark, unset checks the columns a job **writes** (`UNDECLARED_OUTPUT_COLUMN`); `true` also checks the columns it reads (`UNDECLARED_INPUT_COLUMN`); `false` checks neither. Elsewhere, on when `true`, for both. | [Violation types](/reference/violation-types/) |
 | Require proven constraints | `spark.invaract.requireProvenConstraints` | `--invaractRequireProvenConstraints` | `--invaract_require_proven_constraints` | `INVARACT_REQUIRE_PROVEN_CONSTRAINTS` | On unless `false`: a write is refused unless each value constraint its output declares is proven from the job's logic or checked on its data (`DATA_QUALITY_UNPROVEN`). `false` writes it and logs what went unchecked. Beam cannot prove constraints, so it refuses a contract that has them unless this is `false`; a Python job checks them with `runtimeDataQuality`. | [Verify static data quality](/guides/verifying-static-data-quality/) |
 | Static data quality | `spark.invaract.staticDataQuality` | `--invaractStaticDataQuality` | `--invaract_static_data_quality` | `INVARACT_STATIC_DATA_QUALITY` | `true`: prove the contract's value constraints from the job's logic. | [Verify static data quality](/guides/verifying-static-data-quality/) |
 | Runtime data quality | `spark.invaract.runtimeDataQuality` | `--invaractRuntimeDataQuality` | `--invaract_runtime_data_quality` | `INVARACT_RUNTIME_DATA_QUALITY` | `true`: check every row a job writes against its outputs' declared value constraints before publishing (Python jobs; Spark and Beam refuse constrained outputs). | [Check data values at run time](/guides/checking-data-values-at-run-time/) |

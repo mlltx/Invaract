@@ -2524,6 +2524,14 @@ wrote to an undeclared location). An application launched without a contract is 
 the job itself and is left alone. A `builder.config` that runs before the context exists is
 part of the launch and cannot be told apart from `spark-submit --conf`.
 
+**Defaults.** `ContractEnforcementRule.DefaultOptions`, used by the extension, by
+`forContract(contract)` and by the dry run's self-check, sets `rejectUndeclaredInputs` and
+`rejectUndeclaredOutputFields` (the write half of `rejectUndeclaredFields`);
+`requireProvenConstraints` is on for every engine (`VerificationOptions`' own default). The
+two undeclared checks are Spark's alone: Beam cannot always locate a read, and the Python
+checker cannot say which reads fed which write, so strict defaults there refused correct
+jobs. A configured `rejectUndeclaredFields` sets both halves (`true`) or neither (`false`).
+
 `PinnedSettings` reads the `.properties` file the driver's environment variable
 `INVARACT_PINNED_CONF` names. While one is named (`PinnedSettings.inForce`) it is the only
 source `SparkConfigSource` reads: a setting it leaves out is unset, whatever the session's conf

@@ -558,6 +558,45 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     assert(violations(unproven, ContractEnforcementRule.RejectUndeclaredFieldsConfKey -> "false")(extra = true) == Nil)
   }
 
+  test("attached with a contract alone: an undeclared read is refused, and an undeclared column is refused when written, not when read") {
+    val input = scratchDir.resolve("scope_in").toString
+    val other = scratchDir.resolve("scope_other").toString
+    val output = scratchDir.resolve("scope_out.parquet").toString
+    val setup = SparkSession.builder().master("local[1]").appName("setup").config("spark.ui.enabled", "false").getOrCreate()
+    try {
+      setup.range(3).withColumn("unused", col("id")).write.mode("overwrite").parquet(input)
+      setup.range(3).write.mode("overwrite").parquet(other)
+    } finally setup.stop()
+    val contractFile = Files.createTempFile(scratchDir, "scope", ".yaml")
+    Files.write(
+      contractFile,
+      s"""id: scope
+         |version: "1.0.0"
+         |status: active
+         |inputs:
+         |  - { name: in, location: $input, schema: { fields: [ { name: id, type: long } ] } }
+         |outputs:
+         |  - { name: out, location: $output, schema: { fields: [ { name: id, type: long } ] } }
+         |""".stripMargin.getBytes("UTF-8")
+    )
+    def violations(confs: (String, String)*)(job: SparkSession => org.apache.spark.sql.DataFrame): List[String] = {
+      val spark = buildSession((InvaractSparkSessionExtension.ContractConfKey -> contractFile.toString) +: confs: _*)
+      try { job(spark).write.mode("overwrite").parquet(output); Nil }
+      catch { case e: ContractViolationException => e.result.violations.map(_.violationType) }
+      finally spark.stop()
+    }
+    def declaredOnly(s: SparkSession) = s.read.parquet(input).select("id")
+    def joined(s: SparkSession) = declaredOnly(s).join(s.read.parquet(other), Seq("id"))
+    def fromRdd(s: SparkSession) = { val df = declaredOnly(s); s.createDataFrame(df.rdd, df.schema) }
+
+    assert(violations()(declaredOnly) == Nil, "the input's undeclared column 'unused' is only read")
+    assert(violations(ContractEnforcementRule.RejectUndeclaredFieldsConfKey -> "true")(declaredOnly) == List(ViolationType.UndeclaredInputColumn))
+    assert(violations()(s => s.read.parquet(input)) == List(ViolationType.UndeclaredOutputColumn), "written, it is refused")
+    assert(violations()(joined) == List(ViolationType.UndeclaredInput))
+    assert(violations(ContractEnforcementRule.RejectUndeclaredInputsConfKey -> "false")(joined) == Nil)
+    assert(violations()(fromRdd) == List(ViolationType.UnverifiableWrite), "what an RDD was computed from cannot be seen")
+  }
+
   test("dry-run with a sink.class that cannot be built falls back the same way") {
     val outputPath = scratchDir.resolve("dry_run_bad_class.parquet").toString
     val badClass = writeNotifyProps("sink.enabled" -> "true", "sink.class" -> "com.example.NoSuchSink")

@@ -238,19 +238,16 @@ class CapabilityCheckSpec extends AnyFunSuite {
   private val plan = Write(DatasetRef("out/path"), Project(Read(DatasetRef("in")), List(NamedExpr("id", ColumnReference(ColumnRef("id", Some("in")))))))
   private def write = CheckedWrite(plan, Nil, Cols().add("id", LongType, nullable = false), caseSensitive = false, None, Set.empty)
 
-  // The plan reads an input the contract does not declare, which is not what these tests are about.
-  private val lenient = VerificationOptions(rejectUndeclaredInputs = false)
-
   test("pipeline: with no capabilities declared the check is skipped, exactly as before") {
-    VerificationPipeline.verifyWrite(catalogContract, write, lenient)
-    VerificationPipeline.verifyWrite(catalogContract, write, lenient, capabilities = None)
+    VerificationPipeline.verifyWrite(catalogContract, write, VerificationOptions())
+    VerificationPipeline.verifyWrite(catalogContract, write, VerificationOptions(), capabilities = None)
   }
 
   test("pipeline: a contract that relies on an unsupported capability is rejected, with the violation first, and the event published") {
     val caps = parsed(Map("check.schema" -> (("unsupported", Some("this engine cannot see column types")))))
     val sink = new TestNotificationSink
     val ex = intercept[ContractViolationException] {
-      VerificationPipeline.verifyWrite(catalogContract, write, lenient, Some(sink), None, Some(caps))
+      VerificationPipeline.verifyWrite(catalogContract, write, VerificationOptions(), Some(sink), None, Some(caps))
     }
     assert(ex.result.violations.map(_.violationType) == List(ViolationType.UnsupportedContractFeature))
     assert(ex.getMessage.contains("[UNSUPPORTED_CONTRACT_FEATURE]") && ex.getMessage.contains("this engine cannot see column types"))
@@ -258,16 +255,16 @@ class CapabilityCheckSpec extends AnyFunSuite {
   }
 
   test("pipeline: a fully supporting or partially supporting adapter lets a conforming write through") {
-    VerificationPipeline.verifyWrite(catalogContract, write, lenient, None, None, Some(parsed()))
+    VerificationPipeline.verifyWrite(catalogContract, write, VerificationOptions(), None, None, Some(parsed()))
     val partial = parsed(Map("check.schema" -> (("partial", Some("flat schemas only")))))
-    VerificationPipeline.verifyWrite(catalogContract, write, lenient, None, None, Some(partial))
+    VerificationPipeline.verifyWrite(catalogContract, write, VerificationOptions(), None, None, Some(partial))
   }
 
   test("pipeline: the capability violation comes before the structural ones, and does not hide them") {
     val caps = parsed(Map("check.schema" -> (("unsupported", Some("no types")))))
     val ex = intercept[ContractViolationException] {
       VerificationPipeline.verifyWrite(
-        catalogContract, CheckedWrite(plan, Nil, Cols(), caseSensitive = false, None, Set.empty), lenient, None, None, Some(caps)
+        catalogContract, CheckedWrite(plan, Nil, Cols(), caseSensitive = false, None, Set.empty), VerificationOptions(), None, None, Some(caps)
       )
     }
     assert(ex.result.violations.map(_.violationType) == List(ViolationType.UnsupportedContractFeature, ViolationType.MissingOutputField))

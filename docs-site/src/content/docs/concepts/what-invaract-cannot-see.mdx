@@ -22,6 +22,7 @@ fixed.
 | `FileSystem.rename`, or `hadoop fs -mv`, onto a declared output | Not a Spark query. |
 | `CREATE VIEW v AS SELECT * FROM <input>` | A view stores no data; who may read it is the catalog's access control. |
 | A relative declared location (`out/result`) matched by `/anywhere/out/result` | By design: a relative location matches any location ending in it. |
+| A column **read** from a declared input that the contract does not declare | By design: by default only the columns a job writes are checked. |
 | A contract that names a **view** as an input | A read through a view is reported as a read of the tables under it: declare those tables. |
 
 A write Invaract does see but cannot check is refused, not passed: see
@@ -29,13 +30,16 @@ A write Invaract does see but cannot check is refused, not passed: see
 
 ## Closing what can be closed
 
-Reads of undeclared datasets and columns the contract doesn't declare are refused by
-default. A platform team that attaches Invaract to other teams' jobs should also
+On Spark, a read of an undeclared dataset and a write of an undeclared column are refused by
+default. A platform team that attaches Invaract to other teams' jobs should
 [pin its settings](/guides/locking-settings-for-a-platform/), so a job's own configuration
-cannot turn those checks off, and add an
-[organizational policy](/guides/enforcing-organizational-policy/#common-organizational-policy-patterns)
-with `require_absolute_location`, so every contract names its datasets by a full URL,
-path or catalog table name: the relative location in the table above is by design.
+cannot turn those checks off, and can close two more gaps:
+
+- `spark.invaract.rejectUndeclaredFields=true`: the columns a job reads must be declared too,
+  not only the ones it writes.
+- An [organizational policy](/guides/enforcing-organizational-policy/#common-organizational-policy-patterns)
+  with `require_absolute_location`, so every contract names its datasets by a full URL,
+  path or catalog table name.
 
 <Aside>
 The rest (RDD actions, code on the executors, data that has left Spark, a file moved by

@@ -157,10 +157,10 @@ inferred and what it deliberately can't.
 ```scala
 import com.invaract.sparkadapter.{ContractEnforcementRule}
 import com.invaract.verification.{VerificationOptions}
-val options = VerificationOptions(
+// DefaultOptions is what Spark enforces when told nothing; change from there
+val options = ContractEnforcementRule.DefaultOptions.copy(
   computeFingerprint = true,
-  rejectUndeclaredInputs = true,
-  rejectUndeclaredFields = true
+  rejectUndeclaredFields = true // the columns read must be declared too
 )
 
 val spark = SparkSession
@@ -172,10 +172,14 @@ val spark = SparkSession
 ```
 
 Each flag composes with its `spark.invaract.*` conf-key equivalent
-(`computeFingerprint`/`rejectUndeclaredInputs`/`rejectUndeclaredFields`) rather than
-overriding it: a flag ends up on if *either* side turns it on, so a platform attaching a
-`--conf` can never be silently overridden by code that left it at its default, and code
-that deliberately opted in can never be silently turned off by a missing conf key.
+(`computeFingerprint`/`rejectUndeclaredInputs`/`rejectUndeclaredFields`). A missing conf
+key leaves the code's choice. `computeFingerprint=false` never turns off what code asked
+for; `rejectUndeclaredInputs=false`, `rejectUndeclaredFields=false` and
+`requireProvenConstraints=false` do turn their check off.
+
+Options you build yourself with `VerificationOptions(...)` have the two undeclared checks
+off. Start from `ContractEnforcementRule.DefaultOptions` to keep them, as above;
+`forContract(contract)` with no options uses it.
 
 `fingerprintManifest = Some(LiteralPolicy.Numeric)` (from `com.invaract.fingerprint`, or
 `LiteralPolicy.All`/`LiteralPolicy.NoLiterals`) also publishes the fingerprint's manifest, which

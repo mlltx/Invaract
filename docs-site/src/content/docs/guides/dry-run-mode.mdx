@@ -446,10 +446,11 @@ through the answer like this.
    [Write a Contract](/guides/writing-a-contract/).
 6. **Switch to enforcement**: replace `spark.invaract.dryRun=true` with
    `spark.invaract.contract=<your reviewed contract>`. The enforcement events carry the same
-   `job` (`engine`, `jobId`, `attributes`), so the job's dry run and its enforced runs can be followed together. Enforcement is strict
-   by default: a read or column the contract does not declare, and a value constraint nothing
-   proves, refuse the write. Each has a [setting](/reference/configuration/#making-the-checks-stricter)
-   to relax it while you finish a contract.
+   `job` (`engine`, `jobId`, `attributes`), so the job's dry run and its enforced runs can be followed together. Enforcement on Spark is
+   strict by default: a read of an undeclared dataset, a write of an undeclared column, and a
+   value constraint nothing proves, refuse the write. Each has a
+   [setting](/reference/configuration/#making-the-checks-stricter) to relax it while you
+   finish a contract.
 
 ## Need a custom callback?
 

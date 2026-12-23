@@ -68,6 +68,11 @@ import scala.util.control.NonFatal
 object ContractEnforcementRule {
   private val logger = LoggerFactory.getLogger(ContractEnforcementRule.getClass)
 
+  /** What Spark enforces when a job is not told otherwise, attached by configuration or by `forContract(contract)`: a
+    * read of an undeclared dataset and a write of an undeclared column are refused, and so is a value constraint
+    * nothing proves. A caller passing options of its own starts from these to keep them. */
+  val DefaultOptions: VerificationOptions = VerificationOptions(rejectUndeclaredInputs = true, rejectUndeclaredOutputFields = true)
+
   /** Builds a Spark check rule (pass to
     * `SparkSession.Builder.withExtensions(_.injectCheckRule(...))`) that
     * verifies any write this session performs against `contract`, throwing
@@ -87,7 +92,7 @@ object ContractEnforcementRule {
     * class's own doc. Nothing is registered with Spark and nothing is
     * asynchronous, so there is no timing window.
     */
-  def forContract(contract: Contract, options: VerificationOptions = VerificationOptions()): SparkSession => LogicalPlan => Unit =
+  def forContract(contract: Contract, options: VerificationOptions = DefaultOptions): SparkSession => LogicalPlan => Unit =
     session =>
       // OpenLineage attaches through configuration alone, to a job that installs Invaract in code too
       AttachSetup.openLineageSink(SparkConfigSource(session)) match {

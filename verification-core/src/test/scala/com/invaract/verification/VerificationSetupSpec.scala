@@ -272,15 +272,28 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     }
   }
 
-  test("resolveVerificationOptions: the checks that are on by default can be turned off by configuration; an opt-in one only raised") {
+  test("resolveVerificationOptions: a check that is on by some engine's default can be turned off by configuration; an opt-in one only raised") {
     val strict = List(InvaractConf.RejectUndeclaredInputs, InvaractConf.RejectUndeclaredFields, InvaractConf.RequireProvenConstraints)
     allFlags.foreach { case (name, flag) =>
-      assert(flag(VerificationOptions()) == strict.contains(name), s"$name: the default")
+      assert(flag(VerificationOptions()) == (name == InvaractConf.RequireProvenConstraints), s"$name: the shared default")
       assert(!flag(VerificationSetup.resolveVerificationOptions(allOff, config(name -> "false"))), name)
     }
     val allOn = VerificationOptions(true, true, true, true, true, true).copy(requireEventDelivery = true)
     val resolved = VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*))
     allFlags.foreach { case (name, flag) => assert(flag(resolved) != strict.contains(name), name) }
+  }
+
+  test("resolveVerificationOptions: rejectUndeclaredFields sets the write half an engine may have on by default, and unset leaves it") {
+    val writesOnly = VerificationOptions(rejectUndeclaredOutputFields = true)
+    def resolve(options: VerificationOptions, value: Option[String]) =
+      VerificationSetup.resolveVerificationOptions(options, config(value.map(InvaractConf.RejectUndeclaredFields -> _).toList: _*))
+    assert(!VerificationOptions().rejectUndeclaredOutputFields && !VerificationOptions().refusesUndeclaredOutputColumns)
+    assert(VerificationOptions(rejectUndeclaredFields = true).refusesUndeclaredOutputColumns && writesOnly.refusesUndeclaredOutputColumns)
+    assert(resolve(writesOnly, None) == writesOnly, "nothing configured: writes only")
+    val both = resolve(writesOnly, Some("true"))
+    assert(both.rejectUndeclaredFields && both.rejectUndeclaredOutputFields, "asked for: reads and writes")
+    val neither = resolve(writesOnly, Some("false"))
+    assert(!neither.rejectUndeclaredFields && !neither.rejectUndeclaredOutputFields && !neither.refusesUndeclaredOutputColumns)
   }
 
   test("ConfigSource.choice: one of the named values, any case and spacing; unset is None; anything else refused, listing them") {

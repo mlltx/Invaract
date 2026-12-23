@@ -131,7 +131,7 @@ object InvaractSparkSessionExtension {
           session.listenerManager.register(new SparkAdapterListener(Some(sink), Some(contract)))
           // a stream's writes as it runs, each micro-batch's rows counted (StreamingProgressReporter)
           StreamingProgressReporter.installFor(session, sink, Some(s"${contract.id}@${contract.version}"))
-          ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(session)
+          ContractEnforcementRule.forContract(contract, ContractEnforcementRule.DefaultOptions, sink)(session)
         case AttachPlan.Enforce(contract, None) =>
           ContractEnforcementRule.forContract(contract)(session)
       }

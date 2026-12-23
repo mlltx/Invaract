@@ -370,20 +370,19 @@ object Scenarios {
       job(), defaults, Expectation.Reject(Set(ViolationType.OutputFieldNullabilityMismatch))
     ),
     Scenario(
-      "undeclared-output-column-allowed-when-relaxed",
-      "with rejectUndeclaredFields turned off, an output column the contract does not declare is allowed",
-      "A team that adds columns over time turns the no-extra-columns check off. A job that adds an unlisted column then goes through.",
+      "undeclared-output-column-allowed-by-default",
+      "with rejectUndeclaredFields off, an output column the contract does not declare is allowed",
+      "A job adds an extra column the contract does not list. With the no-extra-columns option off, Invaract allows it, because most teams add columns over time.",
       Set(Capability.CheckSchema),
-      contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))), defaults.copy(rejectUndeclaredFields = false),
-      Expectation.Pass
+      contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))), defaults, Expectation.Pass
     ),
     Scenario(
       "undeclared-output-column-rejected",
-      "by default, an output column the contract does not declare is blocked",
-      "A job adds a column the contract does not list, perhaps by accident or perhaps personal data. Invaract stops it without being asked to.",
+      "with rejectUndeclaredFields, an output column the contract does not declare is blocked",
+      "A strict team turns on the no-extra-columns option. A job that adds an unlisted column, perhaps by accident or perhaps personal data, is stopped.",
       Set(Capability.CheckSchema),
       contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))),
-      defaults, Expectation.Reject(Set(ViolationType.UndeclaredOutputColumn))
+      defaults.copy(rejectUndeclaredFields = true), Expectation.Reject(Set(ViolationType.UndeclaredOutputColumn))
     ),
     Scenario(
       "declared-input-not-read",
@@ -424,8 +423,7 @@ object Scenarios {
       "reading an input that is not a source of the output does not stand in for the one that is",
       "The job's write of one output skips the input that output is built from and reads the other output's source instead. Invaract still reports the missing input.",
       Set(Capability.CheckInputExistence),
-      twoOutputContract("customers"), job(extraWrites = writesAudit), defaults.copy(rejectUndeclaredInputs = false),
-      Expectation.Reject(Set(ViolationType.MissingInput))
+      twoOutputContract("customers"), job(extraWrites = writesAudit), defaults, Expectation.Reject(Set(ViolationType.MissingInput))
     ),
     Scenario(
       "derived-from-rejects-a-read-of-another-outputs-source",

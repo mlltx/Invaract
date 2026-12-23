@@ -482,8 +482,8 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * default) hashes with plain SHA-256. It does not turn fingerprinting on.
   */
 case class VerificationOptions(
-  rejectUndeclaredInputs: Boolean = true,
-  rejectUndeclaredFields: Boolean = true,
+  rejectUndeclaredInputs: Boolean = false,
+  rejectUndeclaredFields: Boolean = false,
   computeFingerprint: Boolean = false,
   staticDataQuality: Boolean = false,
   roleConsistency: Boolean = false,
@@ -493,8 +493,15 @@ case class VerificationOptions(
   requireEventDelivery: Boolean = false,
   // Strict by default: an output's declared value constraint that is neither proven from the job's logic nor checked on
   // its data (`runtimeDataQuality`) refuses the write. `false` writes it anyway and logs what went unchecked.
-  requireProvenConstraints: Boolean = true
+  requireProvenConstraints: Boolean = true,
+  // The write half of rejectUndeclaredFields: a column written that the contract does not declare is refused, while a
+  // column of an input that is read is not. An engine that is strict about what jobs write by default sets it (Spark:
+  // ContractEnforcementRule.DefaultOptions).
+  rejectUndeclaredOutputFields: Boolean = false
 ) {
+  /** Whether an undeclared column of a written dataset is refused. */
+  def refusesUndeclaredOutputColumns: Boolean = rejectUndeclaredFields || rejectUndeclaredOutputFields
+
   /** Whether value constraints must be proven: asked for, and not checked on the data instead. */
   def mustProveConstraints: Boolean = requireProvenConstraints && !runtimeDataQuality
 

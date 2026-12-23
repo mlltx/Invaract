@@ -12,7 +12,7 @@ filtered-delete-allowed
 catalog-required-output-unregistered
 catalog-required-output-registered
 output-nullability-mismatch
-undeclared-output-column-allowed-when-relaxed
+undeclared-output-column-allowed-by-default
 undeclared-output-column-rejected
 declared-input-not-read
 undeclared-input-rejected
