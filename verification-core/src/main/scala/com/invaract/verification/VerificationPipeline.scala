@@ -257,7 +257,7 @@ object VerificationPipeline {
       if (options.requireProvenConstraints && canProve)
         unproven.map { case (field, constraint) => Violations.dataQualityUnproven(field, constraint, writeLocation) }
       else Nil
-    if (!options.requireProvenConstraints && unproven.nonEmpty) logger.warn(LogText.oneLine(uncheckedConstraints(unproven, writeLocation)))
+    uncheckedWarning(options, unproven, writeLocation).foreach(warning => logger.warn(LogText.oneLine(warning)))
     val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation) ++ unprovenViolations
     // See VerificationOptions.roleConsistency's own doc and
     // docs/CONTRACT_MODEL.md's "Input and Output Types" section: only
@@ -280,6 +280,11 @@ object VerificationPipeline {
       structuralResult.unverifiableInputs
     )
   }
+
+  /** What to warn about a write whose `unproven` constraints nothing checks: something only when
+    * `requireProvenConstraints` is off (on, they are violations instead) and there are any. */
+  private[invaract] def uncheckedWarning(options: VerificationOptions, unproven: List[(String, String)], location: Option[String]): Option[String] =
+    if (!options.requireProvenConstraints && unproven.nonEmpty) Some(uncheckedConstraints(unproven, location)) else None
 
   /** What is logged when a write goes ahead with constraints nothing checked (`requireProvenConstraints` off). */
   private[invaract] def uncheckedConstraints(unproven: List[(String, String)], location: Option[String]): String =

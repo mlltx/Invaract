@@ -78,6 +78,15 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     assert(VerificationPipeline.uncheckedConstraints(List("a" -> "<= 1"), None).contains("the write to an output"))
   }
 
+  test("the warning is given only with the requirement off and something unchecked") {
+    val one = List("amount" -> "<= 5")
+    val off = VerificationOptions(requireProvenConstraints = false)
+    assert(VerificationPipeline.uncheckedWarning(off, one, Some("out/path")) == Some(VerificationPipeline.uncheckedConstraints(one, Some("out/path"))))
+    assert(VerificationPipeline.uncheckedWarning(off, Nil, Some("out/path")).isEmpty, "nothing unchecked")
+    assert(VerificationPipeline.uncheckedWarning(VerificationOptions(), one, Some("out/path")).isEmpty, "required: a violation, not a warning")
+    assert(VerificationPipeline.uncheckedWarning(VerificationOptions(), Nil, None).isEmpty)
+  }
+
   test("data checked at run time needs no proof") {
     val runtime = VerificationOptions(runtimeDataQuality = true)
     assert(!runtime.mustProveConstraints && VerificationOptions().mustProveConstraints)
