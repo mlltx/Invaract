@@ -2640,6 +2640,14 @@ fails an application whose plugin it cannot load), and a job whose own builder s
 <code dir="auto">spark.sql.extensions</code>. The extension injects its check rule once per
 <code dir="auto">SparkSessionExtensions</code> (<code dir="auto">InvaractSparkSessionExtension.firstTime</code>), so listing it twice, or
 in both places, checks each write once.</p>
+<p>With no pin file, <code dir="auto">LaunchSettings</code> holds an application launched with a contract (and not in
+dry-run mode) to the <code dir="auto">spark.invaract.*</code> settings of its <code dir="auto">SparkContext</code>’s conf. The context’s
+conf is fixed once the application starts, while a session’s is the job’s to change, so a
+running job’s <code dir="auto">spark.conf.set</code>, <code dir="auto">newSession()</code> or later <code dir="auto">builder.config</code> cannot switch to dry
+run, swap the contract or turn a check off (without this, a <code dir="auto">newSession()</code> with <code dir="auto">dryRun=true</code>
+wrote to an undeclared location). An application launched without a contract is configured by
+the job itself and is left alone. A <code dir="auto">builder.config</code> that runs before the context exists is
+part of the launch and cannot be told apart from <code dir="auto">spark-submit --conf</code>.</p>
 <p><code dir="auto">PinnedSettings</code> reads the <code dir="auto">.properties</code> file the driver’s environment variable
 <code dir="auto">INVARACT_PINNED_CONF</code> names. While one is named (<code dir="auto">PinnedSettings.inForce</code>) it is the only
 source <code dir="auto">SparkConfigSource</code> reads: a setting it leaves out is unset, whatever the session’s conf

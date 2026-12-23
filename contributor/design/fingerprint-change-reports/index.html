@@ -198,8 +198,8 @@ unchanged.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="33-where-users-get-it">3.3 Where users get it</h3><a class="sl-anchor-link" href="#33-where-users-get-it"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “3.3 Where users get it”</span></a></div>
 <ul>
 <li><strong>The library</strong> in <code dir="auto">fingerprint</code>, which any adapter and any tool can call.</li>
-<li><strong>A command:</strong> <code dir="auto">dev/fingerprint-diff &#x3C;before> &#x3C;after></code>, and the same entry point in the published jar
-(<code dir="auto">java -cp invaract-spark-adapter.jar com.invaract.fingerprint.DiffMain</code>). It reads two validation or
+<li><strong>A command:</strong> <code dir="auto">dev/fingerprint-diff &#x3C;before> &#x3C;after></code>, and the same entry point in the published
+<code dir="auto">verification-core</code> jar (<code dir="auto">java -cp invaract-verification-core.jar com.invaract.verification.FingerprintDiffCommand</code>). It reads two validation or
 dry-run events (a file sink’s JSON lines, picking a job’s output by name) or two manifests, and prints
 the report as text or JSON.</li>
 <li><strong>Publishing the manifest</strong> is opt-in and attachable without touching the job (CLAUDE.md’s External
@@ -423,8 +423,8 @@ hash they cannot resolve, and the manifest travels on the validation event.</p>
 <li>
 <p><strong>The command</strong> is <code dir="auto">com.invaract.verification.FingerprintDiffCommand</code>, in <code dir="auto">verification-core</code> rather
 than <code dir="auto">fingerprint</code>: reading events needs the event JSON and YAML readers that live there.
-<code dir="auto">dev/fingerprint-diff</code> runs it with plain Java from <code dir="auto">verification-core</code>’s jar, or any jar that bundles
-it (<code dir="auto">INVARACT_JAR</code>, such as <code dir="auto">spark-adapter</code>’s); it needs no Spark. Without <code dir="auto">--fail-on</code> it only
+<code dir="auto">dev/fingerprint-diff</code> runs it with plain Java from <code dir="auto">verification-core</code>’s jar (<code dir="auto">INVARACT_JAR</code> names
+another; not <code dir="auto">spark-adapter</code>’s, which leaves Scala to Spark); it needs no Spark. Without <code dir="auto">--fail-on</code> it only
 reports (status 0); <code dir="auto">--fail-on LEVEL</code> exits 1 at that severity or a more serious one; 2 when there is
 nothing to compare (a file that cannot be read or holds no fingerprint, wrong arguments). Its title is
 the contract the AFTER run was checked against.</p>

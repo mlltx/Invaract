@@ -400,7 +400,10 @@ application whose plugin it cannot load, and a <code dir="auto">DriverPlugin</co
 the application ends up with; the session built afterwards honours it, from Scala and from
 PySpark (confirmed with a prototype, then <code dir="auto">InvaractSparkPluginJobSpec</code>). The extension
 injects its rule once per <code dir="auto">SparkSessionExtensions</code>, so being listed twice is harmless.
-<code dir="auto">PinnedSettings</code> fixes the second: the environment variable <code dir="auto">INVARACT_PINNED_CONF</code> names a
+<code dir="auto">LaunchSettings</code> narrows the
+second without any setup: an application launched with a contract reads Invaract’s settings
+from its <code dir="auto">SparkContext</code>’s conf, which a running job cannot change.
+<code dir="auto">PinnedSettings</code> closes it: the environment variable <code dir="auto">INVARACT_PINNED_CONF</code> names a
 file whose settings <code dir="auto">SparkConfigSource</code> reads instead of the session’s: while it is named, it
 is the only source, so a setting the platform did not pin cannot be set by the job either. An
 environment variable, because it is the one input a job’s Spark calls cannot overwrite and
