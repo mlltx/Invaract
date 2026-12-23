@@ -78,7 +78,7 @@ others, so a release that left any of them out would be unresolvable. <code dir=
 test-scope infrastructure, but it is what a third-party adapter compiles its conformance tests
 against, and <code dir="auto">spark-adapter</code> itself lists it as a test dependency. All seven have Maven Central
 publishing settings in their <code dir="auto">build.sbt</code>/<code dir="auto">project/*.sbt</code> (identical, copied from <code dir="auto">ir</code>).</p>
-<p><code dir="auto">plugin</code>, <code dir="auto">runner</code>, <code dir="auto">demo</code>, and <code dir="auto">web</code> are the example harness — never
+<p><code dir="auto">plugin</code>, <code dir="auto">runner</code>, and <code dir="auto">demo</code> are the example harness — never
 published, nothing to release. <code dir="auto">notification-kafka</code> is an optional
 extension a user currently builds from source themselves (see its own
 <code dir="auto">build.sbt</code> comment and docs-site’s notification-sinks guide); it is not
