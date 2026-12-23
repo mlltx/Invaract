@@ -73,7 +73,11 @@ name := "invaract-spark-adapter"
 // classes, so every moved class is a deliberate MissingClassProblem (see
 // `mimaBinaryIssueFilters` below). Bumped for that, and for the Ivy-cache
 // coordinate-collision reason contract/build.sbt documents.
-ThisBuild / version := "0.11.0"
+// 0.11.0 -> 0.12.0: the first versioned release of this jar (the `spark-v0.12.0` GitHub release). Enforcement became
+// strict by default (unproven value constraints, undeclared reads and written columns), the jar no longer bundles
+// Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
+// is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
+ThisBuild / version := "0.12.0"
 scalaVersion := "2.12.18"
 organization := "com.invaract"
 
@@ -1086,7 +1090,7 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.11.0.jar"
+assembly / assemblyJarName := "invaract-spark-adapter-0.12.0.jar"
 
 // The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
 // Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,

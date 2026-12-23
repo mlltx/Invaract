@@ -16,6 +16,9 @@ data. No finding out from a downstream dashboard.
 3. **Get a useful failure** — a violating write is aborted, nothing is
    written, and you get an exact diagnosis: which field, why, how to fix it.
 
+▶ **[Run it on your own Spark platform →](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**
+— download a released jar and follow it step by step; no build needed.
+
 📖 **[Full documentation →](https://mlltx.github.io/Invaract/)** — install,
 write your first contract, guides, reference.
 
@@ -116,8 +119,8 @@ cd Invaract
 ./dev/test      # build everything, run the passing case, print what it read, wrote and checked
 ```
 
-Needs JDK 21, sbt, and Spark 3.5.1 on your `PATH` — see
-[Installation](https://mlltx.github.io/Invaract/getting-started/installation/).
+Needs JDK 21, sbt, and Spark 3.5.9 on your `PATH` — see
+[Build from Source](https://mlltx.github.io/Invaract/getting-started/installation/).
 Don't want to install those locally? [GitHub
 Codespaces](https://github.com/features/codespaces) is a supported,
 zero-setup alternative — its dev container provisions all three for you.

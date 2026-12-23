@@ -34,12 +34,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS is paused (December 2026): GitHub repeatedly had no hosted macOS runner to give these two jobs, which
+        # left `main` and pull requests red with nothing run. To bring it back, put `macos-latest` back in this list
+        # and exclude its Java 11 below, as Windows's is.
+        os: [ubuntu-latest, windows-latest]
         java-version: ['11', '17', '21']
         exclude:
           # Reduce matrix size: test all Java versions on Linux, others on default
-          - os: macos-latest
-            java-version: '11'
           - os: windows-latest
             java-version: '11'
 
@@ -1892,6 +1893,10 @@ jobs:
       - name: Unit-test check_spark_jar.py
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_check_spark_jar
+
+      - name: Unit-test spark-release.sh
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_spark_release
 
       # modules.json is the one list of the repository's sbt modules; every file that keeps its own
       # (the CI loops, the release steps, dev/build, the warm-up list, the dependency graph, the mutation

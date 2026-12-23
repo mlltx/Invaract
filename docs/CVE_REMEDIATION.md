@@ -2884,7 +2884,7 @@ Working through it:
 ```bash
 ./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
 ./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
-./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar
+./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar
 ```
 
 It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with

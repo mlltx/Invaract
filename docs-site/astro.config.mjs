@@ -44,9 +44,10 @@ export default defineConfig({
 				{
 					label: 'Getting Started',
 					items: [
-						{ label: 'Installation', slug: 'getting-started/installation' },
-						{ label: 'Quick Start', slug: 'getting-started/quick-start' },
-						{ label: 'Your First Contract', slug: 'getting-started/first-contract' },
+						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
+						{ label: 'Build from Source', slug: 'getting-started/installation' },
+						{ label: 'Try the Demo', slug: 'getting-started/quick-start' },
+						{ label: 'Demo: Block a Bad Write', slug: 'getting-started/first-contract' },
 					],
 				},
 				{

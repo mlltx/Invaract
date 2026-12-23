@@ -13,6 +13,14 @@ toolchain — Maven, Gradle, or anything else that isn't sbt — can't add it as
 dependency coordinate. This guide covers the alternative: a prebuilt jar, published as a
 GitHub Release asset, that you download instead of building Invaract from source yourself.
 
+## For production, use a versioned release
+
+Each version of the Spark jar is also published once, as its own release tagged
+`spark-v<version>` with a `.sha256` checksum beside it, and is never changed afterwards. Use
+that for anything you run for real:
+[Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) shows the
+download. The rest of this page describes the rolling release, which follows `main`.
+
 ## Where the jars come from
 
 Every push to `main` that passes Invaract's full CI suite (including the proof that
@@ -27,7 +35,7 @@ a specific Invaract commit, build that commit's jars yourself with `./dev/build`
 of depending on this release staying put.
 </Aside>
 
-You need one jar. `invaract-spark-adapter-0.11.0.jar` already contains everything else
+You need one jar. `invaract-spark-adapter-0.12.0.jar` already contains everything else
 Invaract runs on (the contract model, the IR, fingerprinting and the shared verification
 code), so the other jars on the release page are only for building something of your own on
 a single module.
@@ -39,7 +47,7 @@ run something from Invaract in plain Java, without Spark, use the
 `invaract-verification-core` jar.
 
 ```bash
-curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-spark-adapter-0.11.0.jar"
+curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-spark-adapter-0.12.0.jar"
 ```
 
 Check the release page for the current filename if the version has moved — it follows
@@ -55,7 +63,7 @@ nothing for your build to compile against.
 spark-submit \
   --class com.example.MySparkJob \
   --master local[*] \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   --conf spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   target/my-job.jar \
@@ -79,9 +87,9 @@ Maven:
 
    ```bash
    mvn install:install-file \
-     -Dfile=invaract-spark-adapter-0.11.0.jar \
+     -Dfile=invaract-spark-adapter-0.12.0.jar \
      -DgroupId=com.invaract -DartifactId=invaract-spark-adapter \
-     -Dversion=0.11.0 -Dpackaging=jar
+     -Dversion=0.12.0 -Dpackaging=jar
    ```
 
    This puts it in `~/.m2/repository` under the same `com.invaract` coordinate Invaract's
@@ -93,7 +101,7 @@ Maven:
    <dependency>
      <groupId>com.invaract</groupId>
      <artifactId>invaract-spark-adapter</artifactId>
-     <version>0.11.0</version>
+     <version>0.12.0</version>
      <scope>provided</scope>
    </dependency>
    ```
@@ -115,7 +123,7 @@ Maven:
    spark-submit \
      --class com.example.MySparkJob \
      --master local[*] \
-     --jars invaract-spark-adapter-0.11.0.jar \
+     --jars invaract-spark-adapter-0.12.0.jar \
      target/my-job.jar \
      ...
    ```

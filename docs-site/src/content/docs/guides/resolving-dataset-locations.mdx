@@ -78,7 +78,7 @@ without touching that job's source at all:
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   --conf spark.invaract.locationMap=/path/to/location-map.properties \
   my-real-job.jar
 ```
@@ -104,7 +104,7 @@ before the first check ever runs. See
 that one-time setup.
 
 <Aside type="tip" title="No extra --jars entry either">
-Location resolution is part of `invaract-spark-adapter-0.11.0.jar`, so it needs no extra
+Location resolution is part of `invaract-spark-adapter-0.12.0.jar`, so it needs no extra
 `--jars` entry. (`unzip -l` on that jar lists
 `com/invaract/verification/location/*.class`.)
 </Aside>
@@ -117,7 +117,7 @@ small internal service — point Invaract at it instead of maintaining a mapping
 ```bash
 spark-submit \
   --class com.example.MyRealJob \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   --conf spark.invaract.locationUrl=https://locations.corp.internal/v1 \
   --conf spark.invaract.locationTokenEnv=LOCATIONS_TOKEN \
   my-real-job.jar

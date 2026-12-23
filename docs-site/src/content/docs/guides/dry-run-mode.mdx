@@ -129,7 +129,7 @@ way [installing the enforcement rule itself](/guides/installing-the-enforcement-
 spark-submit \
   --conf spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension \
   --conf spark.invaract.dryRun=true \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   my-job.jar
 ```
 
@@ -161,7 +161,7 @@ spark-submit \
   --conf spark.invaract.jobId=orders_nightly \
   --conf spark.invaract.job.metadata.team=orders \
   --files /etc/invaract/dry-run.properties \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   my-job.jar
 ```
 
