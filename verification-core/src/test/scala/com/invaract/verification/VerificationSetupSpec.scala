@@ -180,6 +180,9 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   // --- options ---------------------------------------------------------------------------------
 
+  private val allOff =
+    VerificationOptions(rejectUndeclaredInputs = false, rejectUndeclaredFields = false, requireProvenConstraints = false)
+
   private val allFlags = List(
     InvaractConf.RejectUndeclaredInputs -> ((o: VerificationOptions) => o.rejectUndeclaredInputs),
     InvaractConf.RejectUndeclaredFields -> ((o: VerificationOptions) => o.rejectUndeclaredFields),
@@ -263,18 +266,34 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("resolveVerificationOptions: each key turns on exactly its own flag and no other") {
     allFlags.foreach { case (name, flag) =>
-      val resolved = VerificationSetup.resolveVerificationOptions(VerificationOptions(), config(name -> "true"))
+      val resolved = VerificationSetup.resolveVerificationOptions(allOff, config(name -> "true"))
       assert(flag(resolved), name)
       assert(allFlags.filter(_._1 != name).forall { case (_, other) => !other(resolved) }, name)
     }
   }
 
-  test("resolveVerificationOptions: configuration can only ever raise a flag - 'false' never turns off what code turned on") {
+  test("resolveVerificationOptions: a check that is on by some engine's default can be turned off by configuration; an opt-in one only raised") {
+    val strict = List(InvaractConf.RejectUndeclaredInputs, InvaractConf.RejectUndeclaredFields, InvaractConf.RequireProvenConstraints)
     allFlags.foreach { case (name, flag) =>
-      assert(!flag(VerificationSetup.resolveVerificationOptions(VerificationOptions(), config(name -> "false"))), name)
+      assert(flag(VerificationOptions()) == (name == InvaractConf.RequireProvenConstraints), s"$name: the shared default")
+      assert(!flag(VerificationSetup.resolveVerificationOptions(allOff, config(name -> "false"))), name)
     }
     val allOn = VerificationOptions(true, true, true, true, true, true).copy(requireEventDelivery = true)
-    assert(VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*)) == allOn)
+    val resolved = VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*))
+    allFlags.foreach { case (name, flag) => assert(flag(resolved) != strict.contains(name), name) }
+  }
+
+  test("resolveVerificationOptions: rejectUndeclaredFields sets the write half an engine may have on by default, and unset leaves it") {
+    val writesOnly = VerificationOptions(rejectUndeclaredOutputFields = true)
+    def resolve(options: VerificationOptions, value: Option[String]) =
+      VerificationSetup.resolveVerificationOptions(options, config(value.map(InvaractConf.RejectUndeclaredFields -> _).toList: _*))
+    assert(!VerificationOptions().rejectUndeclaredOutputFields && !VerificationOptions().refusesUndeclaredOutputColumns)
+    assert(VerificationOptions(rejectUndeclaredFields = true).refusesUndeclaredOutputColumns && writesOnly.refusesUndeclaredOutputColumns)
+    assert(resolve(writesOnly, None) == writesOnly, "nothing configured: writes only")
+    val both = resolve(writesOnly, Some("true"))
+    assert(both.rejectUndeclaredFields && both.rejectUndeclaredOutputFields, "asked for: reads and writes")
+    val neither = resolve(writesOnly, Some("false"))
+    assert(!neither.rejectUndeclaredFields && !neither.rejectUndeclaredOutputFields && !neither.refusesUndeclaredOutputColumns)
   }
 
   test("ConfigSource.choice: one of the named values, any case and spacing; unset is None; anything else refused, listing them") {
@@ -433,7 +452,7 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
       VerificationSetup.enforceOrgPolicy(plainContract, VerificationOptions(), config(InvaractConf.OrgPolicy -> bad), None, None)
     }
     assert(ex.getMessage.contains(bad) && ex.getMessage.contains("rejectUndeclredFields"))
-    assert(ex.getMessage.contains("known keys: computeFingerprint, rejectUndeclaredFields, rejectUndeclaredInputs, roleConsistency, runtimeDataQuality, staticDataQuality"))
+    assert(ex.getMessage.contains("known keys: computeFingerprint, rejectUndeclaredFields, rejectUndeclaredInputs, requireProvenConstraints, roleConsistency, runtimeDataQuality, staticDataQuality"))
   }
 
   // --- small helpers ---------------------------------------------------------------------------

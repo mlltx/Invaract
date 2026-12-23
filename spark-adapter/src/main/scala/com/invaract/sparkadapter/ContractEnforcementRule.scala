@@ -68,6 +68,11 @@ import scala.util.control.NonFatal
 object ContractEnforcementRule {
   private val logger = LoggerFactory.getLogger(ContractEnforcementRule.getClass)
 
+  /** What Spark enforces when a job is not told otherwise, attached by configuration or by `forContract(contract)`: a
+    * read of an undeclared dataset and a write of an undeclared column are refused, and so is a value constraint
+    * nothing proves. A caller passing options of its own starts from these to keep them. */
+  val DefaultOptions: VerificationOptions = VerificationOptions(rejectUndeclaredInputs = true, rejectUndeclaredOutputFields = true)
+
   /** Builds a Spark check rule (pass to
     * `SparkSession.Builder.withExtensions(_.injectCheckRule(...))`) that
     * verifies any write this session performs against `contract`, throwing
@@ -87,7 +92,7 @@ object ContractEnforcementRule {
     * class's own doc. Nothing is registered with Spark and nothing is
     * asynchronous, so there is no timing window.
     */
-  def forContract(contract: Contract, options: VerificationOptions = VerificationOptions()): SparkSession => LogicalPlan => Unit =
+  def forContract(contract: Contract, options: VerificationOptions = DefaultOptions): SparkSession => LogicalPlan => Unit =
     session =>
       // OpenLineage attaches through configuration alone, to a job that installs Invaract in code too
       AttachSetup.openLineageSink(SparkConfigSource(session)) match {
@@ -214,6 +219,9 @@ object ContractEnforcementRule {
     * attachability every other flag in this block documents.
     */
   val StaticDataQualityConfKey = "spark.invaract.staticDataQuality"
+
+  /** `false` writes outputs whose value constraints nothing proves, and logs them; on when unset. */
+  val RequireProvenConstraintsConfKey = "spark.invaract.requireProvenConstraints"
 
   /** Attaches `VerificationOptions.roleConsistency` — see that field's own
     * doc and docs/CONTRACT_MODEL.md's "Input and Output Types" section —
@@ -828,8 +836,19 @@ object ContractEnforcementRule {
       // a CREATE TABLE AS SELECT whose catalog places the table: the append Spark fills it with names it (where it is)
       publishLineage = !WriteCommandSupport.namedByInnerWrite(plan),
       // the settings the write's results depend on, for the configuration fingerprint; only when one is computed
-      configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None
+      configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None,
+      rewritesInPlace = rewritesInPlace(plan)
     )
+  }
+
+  /** The write option Iceberg's `rewrite_data_files` marks its appends with: the files it lays out again are a task set
+    * it staged itself, and Iceberg fails a write naming one that does not exist. */
+  private[sparkadapter] val IcebergRewriteOption = "rewritten-file-scan-task-set-id"
+
+  private def rewritesInPlace(plan: LogicalPlan): Boolean = plan match {
+    case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
+      append.writeOptions.keys.exists(_.equalsIgnoreCase(IcebergRewriteOption))
+    case _ => false
   }
 
   /** The write `translated` is, as lineage sees it: `info.lineageQuery` in place of its own query (or, for a Delta table

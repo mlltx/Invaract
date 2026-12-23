@@ -132,6 +132,21 @@ all.
 
 </Steps>
 
+## What Spark refuses by default
+
+A contract is enforced strictly without any setting:
+
+| A job that | Is refused with | To allow it |
+|---|---|---|
+| reads a dataset the contract doesn't declare as an input | `UNDECLARED_INPUT` | `spark.invaract.rejectUndeclaredInputs=false` |
+| writes a column its output doesn't declare | `UNDECLARED_OUTPUT_COLUMN` | `spark.invaract.rejectUndeclaredFields=false` |
+| writes an output with `constraints` that nothing proves | `DATA_QUALITY_UNPROVEN` | `spark.invaract.requireProvenConstraints=false` |
+
+The first check also refuses a write of a DataFrame built from an RDD
+(`createDataFrame(rdd)`, or a `foreachBatch` batch Invaract cannot trace to its source):
+what it was computed from can't be seen. Columns of the data a job **reads** don't have to be
+declared; set `spark.invaract.rejectUndeclaredFields=true` to require that too.
+
 ## Need more control?
 
 Call `ContractEnforcementRule.forContract` yourself when you need something the conf-driven

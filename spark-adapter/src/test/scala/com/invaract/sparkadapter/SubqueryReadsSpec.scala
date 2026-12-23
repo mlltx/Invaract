@@ -56,7 +56,7 @@ class SubqueryReadsSpec extends ConnectorSpecBase {
        |$rules
        |""".stripMargin
 
-  private val strict = VerificationOptions(rejectUndeclaredInputs = true)
+  private val strict = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
 
   private val readingSecInASubquery = List(
     "scalar" -> "SELECT id, (SELECT max(id) FROM sec) AS m FROM o",
@@ -143,7 +143,7 @@ class SubqueryReadsSpec extends ConnectorSpecBase {
   test("two jobs that differ only in the subquery's table fingerprint differently") {
     def fingerprintOf(sql: String, subqueryInput: String): String = {
       val sink = new TestNotificationSink
-      withSink(sink)(withContract(contract(Seq(orders, subqueryInput)), VerificationOptions(computeFingerprint = true))(write(sql)))
+      withSink(sink)(withContract(contract(Seq(orders, subqueryInput)), ConnectorSpecBase.lenient.copy(computeFingerprint = true))(write(sql)))
       sink.events.collect { case e: ContractValidationEvent => e }.last.fingerprints.map(_.overall.value).getOrElse(fail("no fingerprint"))
     }
     val withSec = fingerprintOf("SELECT id FROM o WHERE id IN (SELECT id FROM sec)", sec)

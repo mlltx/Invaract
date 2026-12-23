@@ -95,7 +95,7 @@ private[invaract] object OutputChecker {
         formatFinding(expectedOutput, write.format, write.dataset.location) ++
           saveModeFinding(expectedOutput, write.saveMode, write.dataset.location) ++
           catalogFinding(expectedOutput, write) ++
-          SchemaChecker.check(expectedOutput.schema.fields, outputSchema, SchemaChecker.Side.Output, write.dataset.location, options.rejectUndeclaredFields, caseSensitive)
+          SchemaChecker.check(expectedOutput.schema.fields, outputSchema, SchemaChecker.Side.Output, write.dataset.location, options.refusesUndeclaredOutputColumns, caseSensitive)
     }
     location ++ rest
   }

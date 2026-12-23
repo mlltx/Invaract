@@ -12,13 +12,12 @@ next step, not just a restatement of the problem), and — where relevant — th
 [View Verification Results](/guides/viewing-results/)) and in the four-part
 explanation `ContractEnforcementRule` prints when it aborts a write.
 
-`rejectUndeclaredInputs`/`rejectUndeclaredFields` below are `VerificationOptions` flags,
-off by default — set explicitly in code or, to attach either one to a job without changing
-its source, via `spark-submit --conf spark.invaract.rejectUndeclaredInputs=true`/
-`spark.invaract.rejectUndeclaredFields=true`. See
-[Fingerprint a Transformation](/guides/fingerprinting-transformations/#turn-it-on)
-for both mechanisms worked through in full (it documents `computeFingerprint`, the third
-flag in the same case class, the identical way).
+`rejectUndeclaredInputs`/`rejectUndeclaredFields` below are settings. On Spark, undeclared
+inputs and undeclared **output** columns are refused unless the setting is `false`
+(`spark-submit --conf spark.invaract.rejectUndeclaredInputs=false`); undeclared columns of
+what a job reads are checked only when `spark.invaract.rejectUndeclaredFields=true`. On Beam
+and in Python jobs both settings are off unless `true`. See
+[Making the checks stricter](/reference/configuration/#making-the-checks-stricter).
 
 ## What each violation carries
 
@@ -52,7 +51,7 @@ that sets them, so a consumer can group or route findings without special-casing
 | `UNDECLARED_*_COLUMN` | dataset | path | — / actual type | — |
 | `*_FIELD_TYPE_MISMATCH`, `*_FIELD_NULLABILITY_MISMATCH` | dataset | path | declared / actual | — |
 | `ROLE_CONSISTENCY_VIOLATION` | the input | — | — | — |
-| `DATA_QUALITY_VIOLATION` | write | field | declared constraint / — | — |
+| `DATA_QUALITY_VIOLATION`, `DATA_QUALITY_UNPROVEN` | write | field | declared constraint / — | — |
 | `RUNTIME_DATA_QUALITY_VIOLATION` | write | field | declared constraint / failing rows, with example values | — |
 | `OUTPUT_PARTITIONING_MISMATCH` | write | — | declared partition keys or overwrite mode / the write's | — |
 | `INPUT_CSV_OPTIONS_MISMATCH`, `OUTPUT_CSV_OPTIONS_MISMATCH` | the read or write | — | declared CSV options / the ones used (only those that differ) | — |
@@ -70,10 +69,10 @@ that sets them, so a consumer can group or route findings without special-casing
 | Type | Meaning |
 |---|---|
 | `MISSING_INPUT` | A dataset the contract declares as an input was never read by the plan. A `.checkpoint()` between the read and the write does not cause this: Invaract sees through it, so an input read before a checkpoint counts as read (see [Notification sinks](/guides/notification-sinks/#what-an-event-looks-like)). It is also not reported when the plan contains a lineage boundary Invaract could not see through (for example a checkpoint created before the enforcement rule was installed) — the input is then reported as unverifiable instead, since its absence isn't proven. An unrelated checkpoint elsewhere in the job never excuses a genuinely missing input. See `unverifiableInputs` in the [notification sinks guide](/guides/notification-sinks/#what-an-event-looks-like) for that report-only alternative. When the output the write lands on declares [`derivedFrom`](/guides/mapping-outputs-to-inputs/), only *those* inputs are expected of that write. |
-| `UNDECLARED_INPUT` | The plan read a dataset the contract doesn't declare as an input, anywhere in the query: in a join, a union, a subquery (`IN`, `EXISTS`, a scalar subquery), or as one of several paths a single read names. Only checked when `rejectUndeclaredInputs` is enabled. The table a row-level `DELETE`/`UPDATE`/`MERGE` changes is not an input, even though the command reads it. Also raised, under the same option, for a read of an input the contract does declare but not as a source of the output being written (via that output's [`derivedFrom`](/guides/mapping-outputs-to-inputs/)). |
+| `UNDECLARED_INPUT` | The plan read a dataset the contract doesn't declare as an input, anywhere in the query: in a join, a union, a subquery (`IN`, `EXISTS`, a scalar subquery), or as one of several paths a single read names. Checked by default on Spark; elsewhere when `rejectUndeclaredInputs` is enabled. The table a row-level `DELETE`/`UPDATE`/`MERGE` changes is not an input, even though the command reads it. Also raised, under the same option, for a read of an input the contract does declare but not as a source of the output being written (via that output's [`derivedFrom`](/guides/mapping-outputs-to-inputs/)). |
 | `INPUT_FORMAT_MISMATCH` | The input declares a `format` and the job reads it in another: a folder of CSV files the contract declares, read as Parquet, say. Only checked when the engine reports the format a read uses; see [What Each Engine Checks](/reference/what-each-engine-checks/). |
 | `MISSING_INPUT_FIELD` | A required input field is absent from the actual input schema. |
-| `UNDECLARED_INPUT_COLUMN` | The actual input schema has a column the contract doesn't declare. Only checked when `rejectUndeclaredFields` is enabled. |
+| `UNDECLARED_INPUT_COLUMN` | The actual input schema has a column the contract doesn't declare. Only checked when `rejectUndeclaredFields` is `true`. |
 | `INPUT_FIELD_TYPE_MISMATCH` | An input field's actual type doesn't match the contract's declared type — including the contents of an `array<...>`/`map<...>`/`struct<...>` type or a struct's `properties` (the violation's `column` is then a dotted path such as `address.zip`). |
 | `INPUT_FIELD_NULLABILITY_MISMATCH` | The contract requires an input field to be non-null, but the actual schema permits nulls. |
 | `MISSING_INPUT_CATALOG_REGISTRATION` | The contract's input declares `catalog: { required: true }`, but the actual read has no catalog registration at all. |
@@ -91,7 +90,7 @@ that sets them, so a consumer can group or route findings without special-casing
 | `OUTPUT_PARTITIONING_MISMATCH` | The output declares partition keys (fields marked `partitioned`) and the write partitions by other columns, in another order, or not at all (`actual: none`); or an `overwrite` replaces partitions another way than the output's `partitionOverwriteMode` says (`expected: static overwrite`, `actual: dynamic overwrite`). Only checked when the engine reports how the write is partitioned. |
 | `OUTPUT_CSV_OPTIONS_MISMATCH` | The output declares `csv:` options and the write used other ones (a different delimiter, no header, another encoding, ...). `expected`/`actual` list only the options that differ. Only checked for options the engine reports. |
 | `MISSING_OUTPUT_FIELD` | A required output field is absent from the actual output schema. |
-| `UNDECLARED_OUTPUT_COLUMN` | The actual output schema has a column the contract doesn't declare. Only checked when `rejectUndeclaredFields` is enabled. |
+| `UNDECLARED_OUTPUT_COLUMN` | The actual output schema has a column the contract doesn't declare. Checked by default on Spark; elsewhere when `rejectUndeclaredFields` is enabled. |
 | `OUTPUT_FIELD_TYPE_MISMATCH` | An output field's actual type doesn't match the contract's declared type — including the contents of an `array<...>`/`map<...>`/`struct<...>` type or a struct's `properties` (the violation's `column` is then a dotted path such as `address.zip`). |
 | `OUTPUT_FIELD_NULLABILITY_MISMATCH` | The contract requires an output field to be non-null, but the actual schema permits nulls. Filtering nulls out (`filter(col.isNotNull)`) does not change that: Spark marks a column non-null from how its values are computed, and the check runs before Spark optimizes the plan. Give the column a value that cannot be null (`coalesce(col, <default>)`), or set `nullable: true` if nulls are expected. |
 | `MISSING_OUTPUT_CATALOG_REGISTRATION` | The contract's output declares `catalog: { required: true }`, but the actual write has no catalog registration at all. |
@@ -124,15 +123,16 @@ rather than one extracted DML operation:
 
 ## Static data-quality violations
 
-Produced when a contract declares an output field's `nullable: false` or a
-[static data-quality constraint](/guides/verifying-static-data-quality/) and the
-transformation's own semantics *prove* it cannot hold — never merely that it
-might fail, which is reported (not enforced) instead. Only checked when
-`staticDataQuality` is enabled (off by default; see the guide linked above for
-both ways to enable it, the identical mechanism `computeFingerprint` uses).
+An output field's [value constraints](/guides/verifying-static-data-quality/) must be shown
+to hold: proven from the transformation's own logic, or checked on the data with
+`runtimeDataQuality` where the engine can. A write with a constraint that is neither is refused
+(`DATA_QUALITY_UNPROVEN`) unless `requireProvenConstraints` is set to `false`, which writes it and
+logs what went unchecked. A constraint the logic *proves* broken is refused
+(`DATA_QUALITY_VIOLATION`) whenever constraints are being proven, or `staticDataQuality` is on.
 
 | Type | Meaning |
 |---|---|
+| `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp or literal in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
 | `DATA_QUALITY_VIOLATION` | The transformation's own logic provably guarantees an output field can produce a value that violates its declared `nullable: false`/`equals`/`oneOf`/`range` constraint — e.g. a filter's negation, or an arithmetic operation, that demonstrably crosses a declared bound. |
 
 ## Runtime data-quality violations

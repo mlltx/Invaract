@@ -399,7 +399,7 @@ trait TypeGuaranteeCheck {
 | Key | Meaning |
 |---|---|
 | `inject.rules` | A list of ordinary [DML rule](/guides/enforcing-dml-rules/) entries (`{type, ...properties}`, the same shape a contract's own `rules:` uses) merged into every governed contract's `rules` before verification runs. A rule the contract already declares isn't duplicated. |
-| `inject.minVerificationOptions` | A map of `VerificationOptions` flag name (`rejectUndeclaredInputs`, `rejectUndeclaredFields`, `computeFingerprint`) to `true` — ORed onto a job's own options. A flag a job left `false` can be forced `true` by policy; the reverse never happens. An unrecognized key (e.g. a typo) is rejected — `ContractEnforcementRule` fails loudly rather than silently ignoring it. |
+| `inject.minVerificationOptions` | A map of `VerificationOptions` flag name (`rejectUndeclaredInputs`, `rejectUndeclaredFields`, `requireProvenConstraints`, `computeFingerprint`) to `true` — ORed onto a job's own options. A flag a job left `false` can be forced `true` by policy; the reverse never happens. An unrecognized key (e.g. a typo) is rejected — `ContractEnforcementRule` fails loudly rather than silently ignoring it. |
 
 ## Exemptions
 

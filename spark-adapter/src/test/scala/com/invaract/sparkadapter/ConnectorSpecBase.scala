@@ -28,11 +28,18 @@ import org.scalatest.funsuite.AnyFunSuite
   * place of hand-writing the closure, and calls `super.afterAll()` first if
   * it needs its own additional teardown (e.g. stopping a test server).
   */
+object ConnectorSpecBase {
+  /** The default of every connector spec: these are about what a connector's plans show, with contracts that declare only
+    * what each case is about, so the checks that are strict by default are off unless a test asks for them. */
+  val lenient: VerificationOptions =
+    VerificationOptions(rejectUndeclaredInputs = false, rejectUndeclaredFields = false, requireProvenConstraints = false)
+}
+
 trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {
   protected var spark: SparkSession = _
 
   @volatile protected var activeContract: Option[Contract] = None
-  @volatile protected var activeOptions: VerificationOptions = VerificationOptions()
+  @volatile protected var activeOptions: VerificationOptions = ConnectorSpecBase.lenient
   // None by default (every existing *ConnectorSpec's behavior is
   // unaffected) - a spec that wants to observe real ContractValidationEvent
   // JSON (not just PASS/FAIL) sets this via withSink, and injectContractCheck
@@ -54,7 +61,7 @@ trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {
 
   protected def parseContract(yaml: String) = ContractParser.parse(yaml)
 
-  protected def withContract[T](yaml: String, options: VerificationOptions = VerificationOptions())(body: => T): T = {
+  protected def withContract[T](yaml: String, options: VerificationOptions = ConnectorSpecBase.lenient)(body: => T): T = {
     activeContract = Some(parseContract(yaml))
     activeOptions = options
     try body

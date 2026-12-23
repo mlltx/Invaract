@@ -51,6 +51,7 @@ fingerprint-flags-nothing-for-a-deterministic-job
 fingerprint-flags-a-generated-id
 static-data-quality-proves-a-constant
 static-data-quality-cannot-prove-a-passthrough
+an-unproven-constraint-is-blocked-by-default
 static-data-quality-violation-blocks
 runtime-data-quality-passes
 runtime-data-quality-violation-blocks

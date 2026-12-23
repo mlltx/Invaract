@@ -72,7 +72,7 @@ class ForeachBatchSpec extends AnyFunSuite {
        |""".stripMargin
   )
 
-  private def enforcing(dir: Path, output: String, options: VerificationOptions = VerificationOptions(), extraInputs: String = "") =
+  private def enforcing(dir: Path, output: String, options: VerificationOptions = ConnectorSpecBase.lenient, extraInputs: String = "") =
     ContractEnforcementRule.forContract(contract(dir, output, extraInputs), options)
 
   /** Runs a stream over the events folder into `f` once, and returns what it failed with, if anything. */
@@ -114,7 +114,7 @@ class ForeachBatchSpec extends AnyFunSuite {
 
   test("FAIL: under rejectUndeclaredInputs, a function joining each batch with an undeclared table") {
     val out = Files.createTempDirectory("fb-out").resolve("out").toString
-    withSession(dir => enforcing(dir, out, VerificationOptions(rejectUndeclaredInputs = true))) {
+    withSession(dir => enforcing(dir, out, ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))) {
       (spark, dir) =>
         val secret = dir.resolve("secret").toString
         val s = spark

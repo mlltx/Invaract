@@ -1787,7 +1787,7 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
       .getOrElse(fail("the CALL's analyzed plan was never captured"))
 
     val sink = new com.invaract.verification.notification.TestNotificationSink
-    val reporter = new DryRunReporter(sink, com.invaract.verification.notification.JobInfo(), VerificationOptions())
+    val reporter = new DryRunReporter(sink, com.invaract.verification.notification.JobInfo(), ConnectorSpecBase.lenient)
     reporter.check(callPlan)
 
     val events = sink.events.collect { case e: com.invaract.verification.notification.ContractInferenceEvent => e }
@@ -1808,7 +1808,7 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
       .getOrElse(fail("the DELETE's analyzed plan was never captured"))
 
     val sink = new com.invaract.verification.notification.TestNotificationSink
-    val reporter = new DryRunReporter(sink, com.invaract.verification.notification.JobInfo(), VerificationOptions())
+    val reporter = new DryRunReporter(sink, com.invaract.verification.notification.JobInfo(), ConnectorSpecBase.lenient)
     reporter.check(dmlPlan)
 
     val events = sink.events.collect { case e: com.invaract.verification.notification.ContractInferenceEvent => e }
@@ -1847,9 +1847,9 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
     )
     val job = com.invaract.verification.notification.JobInfo(engine = Some("spark"), jobId = Some("calls"))
     val sink = new com.invaract.verification.notification.TestNotificationSink
-    ContractEnforcementRule.verifyOrThrow(contractRequiring("id", required = false), callPlan, VerificationOptions(), Some(sink), None, job = Some(job))
+    ContractEnforcementRule.verifyOrThrow(contractRequiring("id", required = false), callPlan, ConnectorSpecBase.lenient, Some(sink), None, job = Some(job))
     intercept[ContractViolationException] {
-      ContractEnforcementRule.verifyOrThrow(contractRequiring("not_a_column", required = true), callPlan, VerificationOptions(), Some(sink), None, job = Some(job))
+      ContractEnforcementRule.verifyOrThrow(contractRequiring("not_a_column", required = true), callPlan, ConnectorSpecBase.lenient, Some(sink), None, job = Some(job))
     }
     val events = sink.events.collect { case e: com.invaract.verification.notification.ContractValidationEvent => e }
     assert(events.map(e => e.status -> e.job) == List("PASSED" -> Some(job), "FAILED" -> Some(job)))

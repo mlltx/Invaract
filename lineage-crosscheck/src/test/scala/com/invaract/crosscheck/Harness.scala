@@ -105,6 +105,8 @@ object Harness {
       .config("spark.sql.warehouse.dir", out.warehouse)
       .config("spark.sql.extensions", ("com.invaract.sparkadapter.InvaractSparkSessionExtension" :: job.extensions).mkString(","))
       .config("spark.invaract.contract", contract.toString)
+      // the contract names only the output (contractFor)
+      .config("spark.invaract.rejectUndeclaredInputs", "false")
       .config("spark.invaract.openLineageConfig", olConfig.toString)
       .config("spark.invaract.computeFingerprint", "true")
       .config("spark.invaract.notifyConfig", notify.toString)

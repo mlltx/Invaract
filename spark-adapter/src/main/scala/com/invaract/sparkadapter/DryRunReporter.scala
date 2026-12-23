@@ -339,7 +339,7 @@ private[sparkadapter] object DryRunReporter {
     val reporter = new DryRunReporter(
       sink,
       jobInfoOf(session),
-      ContractEnforcementRule.resolveVerificationOptions(VerificationOptions(), session),
+      ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
       contractMetadata = contractMetadataOf(session)
     )
     session.sparkContext.addSparkListener(new SparkListener {

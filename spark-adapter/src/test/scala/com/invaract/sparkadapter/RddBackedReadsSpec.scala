@@ -51,7 +51,7 @@ class RddBackedReadsSpec extends ConnectorSpecBase {
        |""".stripMargin
   private def yaml = contract.replace("ORDERS", orders).replace("OUT", out)
 
-  private val strict = VerificationOptions(rejectUndeclaredInputs = true)
+  private val strict = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
 
   private def joinedWithRddOfSecret: DataFrame = {
     val sec = spark.read.parquet(secret)

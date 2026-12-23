@@ -39,6 +39,7 @@ required-join-columns-present
 role-control-contributing-contradicts
 role-source-contributing-conforms
 static-data-quality-cannot-prove-a-passthrough
+an-unproven-constraint-is-blocked-by-default
 static-data-quality-proves-a-constant
 static-data-quality-violation-blocks
 runtime-data-quality-passes

@@ -168,7 +168,17 @@ def test_a_comparison_with_another_column_is_checked_row_by_row(monkeypatch):
     assert "1 row(s), for example 9" in str(refused.value)
 
 
-def test_without_the_setting_the_constraints_are_not_checked_at_run_time():
+def test_by_default_a_contract_with_constraints_is_refused_unless_they_are_checked():
+    constrained_contract()
+    with pytest.raises(invaract.ContractViolation) as refused:
+        with invaract.run("contract.yaml"):
+            invaract.write(pa.table({"region": ["n"], "total": pa.array([-1], pa.int64())}), "report")
+    assert "requireProvenConstraints" in str(refused.value)
+    assert not os.path.exists("data/out/report")
+
+
+def test_without_the_setting_the_constraints_are_not_checked_at_run_time(monkeypatch):
+    monkeypatch.setenv("INVARACT_REQUIRE_PROVEN_CONSTRAINTS", "false")
     constrained_contract()
     with invaract.run("contract.yaml"):
         invaract.write(pa.table({"region": ["n"], "total": pa.array([-1], pa.int64())}), "report")

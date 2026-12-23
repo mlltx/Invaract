@@ -139,6 +139,25 @@ private[invaract] object StaticDataQualityVerifier {
   private def toViolation(result: DataQualityCheckResult, location: Option[String]): Violation =
     Violations.dataQuality(result.field, result.constraint, location)
 
+  /** Each value constraint (`Field.constraints`, nested fields included) of the output written to `location` that `results`
+    * neither proves nor disproves, as (field, constraint): every one of them when `results` holds nothing, as for a
+    * row-level change whose plan is not a `Write`. `nullable: false` is not listed: the schema check already holds every
+    * write to it.
+    */
+  def unproven(contract: Contract, location: String, results: List[DataQualityCheckResult]): List[(String, String)] = {
+    val decided = results.collect {
+      case DataQualityCheckResult(field, constraint, DataQualityVerdict.Guaranteed | DataQualityVerdict.Violated) => (field, constraint)
+    }.toSet
+    def declared(field: Field, path: String): List[(String, String)] =
+      checksFor(field.copy(nullable = true), path, ColumnPropertyState.Unknown, Map.empty).map(c => (c.field, c.constraint)) ++
+        field.properties.flatMap(child => declared(child, s"$path.${child.name}"))
+    OutputChecker
+      .matchOutput(contract.outputs, List(location))
+      .toList
+      .flatMap(_.schema.fields.flatMap(f => declared(f, f.name)))
+      .filterNot(decided)
+  }
+
   /** Trusted axioms for every real `Read` scope the plan contains, keyed
     * exactly the way `PropertyAnalysis`'s own `Read` case looks them up
     * (`ColumnRef(fieldName, Some(realScope))`, `realScope` being the

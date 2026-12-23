@@ -103,6 +103,8 @@ object PySparkHarness {
         "--add-opens=java.base/sun.net.www.protocol.jar=ALL-UNNAMED"),
       "spark.sql.extensions" -> "com.invaract.sparkadapter.InvaractSparkSessionExtension",
       "spark.invaract.contract" -> contract.toString,
+      // the contract names only the output (Harness.contractFor)
+      "spark.invaract.rejectUndeclaredInputs" -> "false",
       "spark.invaract.openLineageConfig" -> olConfig.toString,
       "spark.invaract.computeFingerprint" -> "true",
       "spark.invaract.notifyConfig" -> notify.toString,
