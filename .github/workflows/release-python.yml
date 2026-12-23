@@ -75,6 +75,8 @@ jobs:
 
       - name: Set up JDK 21 and sbt
         uses: $/.github/actions/setup-jdk-sbt
+        with:
+          maven-mirror: 'false' # what is published comes from Maven Central itself, as in release.yml
 
       - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
         uses: $/.github/actions/publish-engine-modules
