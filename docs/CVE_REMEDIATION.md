@@ -18,8 +18,7 @@ and they support very different remediation paths:
 | Ecosystem | How GitHub sees it | Automated fix PRs? |
 |---|---|---|
 | Scala/Java deps (`contract`, `ir`, `spark-adapter`, `plugin`, `runner`) | Submitted as `maven`-ecosystem entries by [`dependency-graph.yml`](../.github/workflows/dependency-graph.yml) (`scalacenter/sbt-dependency-submission`), each time `Test and Build` finishes on `main` (so after every push to `main`, once its test run has saved sbt's dependency cache for it to restore). Without this workflow the graph would be empty and Dependabot would see zero Scala dependencies. | **No.** Dependabot has no `build.sbt` updater — it can *see* vulnerable coordinates via the submitted graph, but cannot open a version-bump PR for them. These alerts are manual-only. |
-| `web/` npm deps | `web/package-lock.json`, parsed natively. | Yes, once `dependabot.yml` is configured (see §4). |
-| `docs-site/` npm deps | `docs-site/package-lock.json`, parsed natively. | Yes, same. |
+| `docs-site/` npm deps | `docs-site/package-lock.json`, parsed natively. | Yes, once `dependabot.yml` is configured (see §4). |
 | `contributor-docs/` npm deps | `contributor-docs/package-lock.json`, parsed natively. | Yes, same — but only since §7l: it was missing from `dependabot.yml` until then. |
 | GitHub Actions pins (`.github/workflows/*.yml`) | Parsed natively. | Yes, same. |
 
@@ -118,8 +117,8 @@ shipped to anyone:
    runtimes, H2, the Arrow `dependencyOverrides`) — CI/dev-machine attack
    surface only. Real, but lowest urgency of the Scala tier: fix on a normal
    cadence, don't treat as an incident.
-4. **`web/` and `docs-site/` npm deps** — these are the demo results viewer
-   and the docs site, not the verification engine (see CLAUDE.md's "What's
+4. **`docs-site/` and `contributor-docs/` npm deps** — these build the two
+   documentation sites, not the verification engine (see CLAUDE.md's "What's
    the product" section). Prioritize normally, but a CVE here never blocks
    an engine release.
 5. **GitHub Actions pins** — CI supply-chain risk (a compromised action
@@ -155,19 +154,19 @@ most of the prioritization decision.
 
 ## 4. Remediation workflow, by ecosystem
 
-### npm (`web/`, `docs-site/`, `contributor-docs/`) and GitHub Actions — now automated
+### npm (`docs-site/`, `contributor-docs/`) and GitHub Actions — now automated
 
 `.github/dependabot.yml` (added alongside this document) configures weekly
 version-update PRs for these ecosystems, grouped by minor/patch so
-routine bumps land as one PR instead of dozens, while majors (a Next.js or
-Astro major, especially) still arrive as their own PR for manual review —
+routine bumps land as one PR instead of dozens, while majors (an Astro
+major, especially) still arrive as their own PR for manual review —
 those can carry real breaking changes and shouldn't be batch-merged blind.
 Security-relevant updates Dependabot opens outside that schedule (its normal
 behavior for alerts with a known severity) are not blocked by the grouping.
 
 These PRs go through the exact same `pull_request`-triggered CI as any other
 PR (`test.yml`'s full matrix, plus `docker-regression`) — nothing extra to
-configure, since `web`/`docs-site` changes don't touch the mutation-testing
+configure, since `docs-site` changes don't touch the mutation-testing
 or MiMa jobs (those only run for `ir`/`spark-adapter`). `docs-site` changes
 specifically must still pass `cd docs-site && npm run build`
 (`deploy-docs.yml`) per CLAUDE.md's Documentation Policy — a Dependabot bump
@@ -2527,6 +2526,12 @@ each time the jar is built, and `dev/lib.sh` adds them. The regression pack pass
 runtime's shaded Jackson and Guava (12), Spark's own Jetty and Guava (8), Hive 2.3.9 and `commons-lang` 2.6 (3), and
 `commons-configuration` 1.10 (2, one of them inside Spline's agent), which has no fixed 1.x release.
 
+## 7am. `web/` removed
+
+The demo results viewer (`web/`, a Next.js app) is gone, and its npm dependencies with it: the one open advisory it had left
+(`minimatch`, High, through its ESLint tooling) and the regular upkeep §7r and §7ac describe. Those sections stay as the record of
+what was done. `./dev/report` now prints the same report as text, in plain Python with no dependencies.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2906,8 +2911,6 @@ for either site once `parse5` and `css-what` were upgraded, while OSV had seven 
 | `parse5` | 7.3.0 | 8.1.1 | `npm update`, with `hast-util-raw` 9.2.2 |
 | `css-select`, with `css-what` and `domutils` | 6.0.0, 7.0.0, 3.2.2 | 7.0.0, 8.1.0, 4.1.2 | `overrides`: `svgo` 4.1.0 still asks for the older ones |
 | `postcss-selector-parser` | 7.1.6 | 7.2.1 | the existing `overrides` entry raised |
-
-`web/` had three advisories against `minimatch` 11.0.4, which its own `overrides` held there: raised to 11.0.8 or later.
 
 Drop the `css-select` and `css-what` overrides once `svgo` asks for those versions itself.
 

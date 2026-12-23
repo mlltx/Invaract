@@ -214,5 +214,5 @@ No → the developer docs.
 
 `public/images/` is the home for screenshots, diagrams, and other visual assets — currently
 empty, since no useful screenshots exist yet for this stage of the project (see
-`ROADMAP.md`; the results web UI is the most likely future source of one). Don't fabricate
+`ROADMAP.md`). Don't fabricate
 a screenshot — if a page would benefit from one, note the gap rather than faking it.

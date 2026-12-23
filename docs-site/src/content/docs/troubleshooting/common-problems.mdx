@@ -12,14 +12,11 @@ import { Aside } from '@astrojs/starlight/components';
 Work through this in order:
 
 1. **Check the console output** — the script names which of its 7 steps failed.
-2. **Review the report**:
-   ```bash
-   cat demo/output/report.json | jq .
-   ```
-   Look at `status`, `contractVerification` (is this an engine rejection, or something
-   else?), and `error`.
-3. **Check the web UI** (`./dev/report`) for the Contract Verification and Plugin Events
-   sections.
+2. **Read the summary** it prints in step 7 (`./dev/report` prints it again). A `Contract:`
+   line that says `FAILED` is an engine rejection, with each violation and its fix below it;
+   a failed `Job:` with no violation is something else, and `Error:` says what.
+3. **Look at the whole report** if that is not enough: `demo/output/report.json` also has
+   the transformation's own event log, under `plugin.events`.
 4. **Narrow down where the problem is**:
    - Verification/translation issue → run `cd spark-adapter && sbt test` before assuming
      it's the demo transformation.
@@ -521,7 +518,8 @@ Run fingerprint-diff --help to see the options.
 
 Before the comparison starts, `./dev/fingerprint-diff` itself checks that Java is installed,
 that it starts with your `JAVA_OPTS`, and that `INVARACT_JAR`, when set, names a jar that
-contains the comparison, and says so when any isn't true. Whatever goes wrong, the status is
+contains the comparison and Scala's library (`invaract-verification-core-*.jar` does; the Spark
+adapter's jar leaves Scala to Spark), and says so when any isn't true. Whatever goes wrong, the status is
 `2`, never `1`: a pipeline step never reads a failure as a change.
 
 ## `./dev/fingerprint-diff` prints a "Note"

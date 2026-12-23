@@ -16,7 +16,7 @@ This project adheres to the Contributor Covenant [Code of Conduct](CODE_OF_CONDU
 - **sbt 1.9+** (Scala Build Tool)
 - **Git**
 - **Apache Spark 3.5.1** (installed via Dev Container, or manually)
-- **Node.js 20+** (for web UI development)
+- **Node.js 22.12+** (to build the documentation sites)
 
 #### Setup in GitHub Codespaces (Recommended)
 
@@ -74,10 +74,11 @@ This also runs in CI on every push (`.github/workflows/test.yml`).
 ### Viewing Results
 
 ```bash
-# Start web UI on http://localhost:3000
+# Print the last run as a short summary (./dev/test ends with it)
 ./dev/report
 
-# Forward port to mobile device via Codespaces
+# The same, with the translated plan and where each column comes from
+./dev/report --plan
 ```
 
 ## How to Contribute
@@ -114,7 +115,7 @@ This also runs in CI on every push (`.github/workflows/test.yml`).
    ```
 5. **Verify test report**:
    ```bash
-   ./dev/report  # Visually inspect results in web UI
+   ./dev/report  # What the run read, wrote and checked
    ```
 6. **Push to your fork** and **create a pull request**
 
@@ -271,7 +272,7 @@ git checkout -b feature/add-new-transformation
 
 # 4. View results
 ./dev/report
-# Inspect in browser at http://localhost:3000
+# Check the contract verdict, and the input and output columns
 
 # 5. Commit
 git add plugin/

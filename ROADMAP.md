@@ -112,12 +112,11 @@ The goal of Phase 0 is to establish the organizational, legal, and technical inf
     mutant *is* an uncovered-line report, and a killed mutant additionally
     proves the covering test asserts on actual behavior, not just that the
     line executed. This does not extend to `contract` (no Stryker4s wired
-    to it at all) or to `plugin`/`runner`/`web` — those have no coverage
+    to it at all) or to `plugin`/`runner` — those have no coverage
     signal, line- or mutation-based, of any kind. Treat as closed for the
     engine's mutation-tested modules, still open for `contract` and the
     harness.
-  - [ ] Lint checks — open: no scalafmt/scalafix (or ESLint config beyond
-    `web/.eslintrc.json`, which only covers `web/`) found for the Scala
+  - [ ] Lint checks — open: no scalafmt/scalafix found for the Scala
     modules.
 
 - [x] **Build configuration** — done.

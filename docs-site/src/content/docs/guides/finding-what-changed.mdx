@@ -76,7 +76,8 @@ own tooling on the events, also [Read the manifest yourself](#read-the-manifest-
    The comparison runs in plain Java from Invaract's own jar: it does not need Spark, the
    job, or its data, so you can run it on your laptop with two files copied from the
    cluster. It builds this repository the first time it runs; set `INVARACT_JAR` to an
-   Invaract jar you already have (`invaract-spark-adapter-*.jar` works) to skip that.
+   `invaract-verification-core-*.jar` you already have to skip that. (The Spark adapter's jar
+   can't be used here: it leaves Scala to Spark.)
 
 </Steps>
 

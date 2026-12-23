@@ -61,7 +61,6 @@ class Manifest:
 MANIFESTS = [
     Manifest("docs-site", "npm", fs.BUILD),
     Manifest("contributor-docs", "npm", fs.BUILD),
-    Manifest("web", "npm", fs.TEST),  # the demo run's report viewer
     Manifest("pythonio-adapter/python", "pyproject", fs.SHIPPED),
     Manifest("pythonio-adapter/lint", "pyproject", fs.SHIPPED),
     Manifest("beam-adapter/python", "pyproject", fs.SHIPPED),

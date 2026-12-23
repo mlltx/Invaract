@@ -115,9 +115,15 @@ These control the Beam wrapper runner itself, not what Invaract checks.
 
 ## Pinned settings (Spark)
 
-A job's own code can set any Spark setting, including `spark.invaract.*` ones: a
-`SparkSession.builder.config(...)` in the job replaces what `spark-submit --conf` gave. A
-platform that must stop a job loosening Invaract's settings gives them in a file instead: the
+When an application is launched with `spark.invaract.contract` (and not in dry-run mode),
+Invaract reads its settings as they were when the application started. A `spark.conf.set`, a
+`newSession()` with its own settings or a later `SparkSession.builder.config(...)` cannot
+switch to dry run, name another contract or turn a stricter check off; the driver's log names
+what was ignored. An application launched without a contract is configured by the job itself.
+
+A `SparkSession.builder.config(...)` that runs before the application's `SparkContext` exists
+is part of that launch, and replaces what `spark-submit --conf` gave. A platform that must
+also stop that gives Invaract its settings in a file instead: the
 environment variable `INVARACT_PINNED_CONF` of the driver names a `.properties` file of
 settings, spelt as above.
 

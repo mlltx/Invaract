@@ -41,7 +41,22 @@ write — using the example job this repository ships with. It assumes you've co
    Step 7/7: Validating execution report...
      Status: PASS
      Plugin Version: 0.1.0
-     Duration: 13660ms
+     Duration: 7309ms
+
+   Job:      ✓ PASS
+   Contract: ✓ PASSED
+     demo/contracts/invaract_output.yaml
+     Spark 3.5.9, Java 21.0.13.1, 7309 ms
+
+   Input: 10 rows
+     id (integer), value (integer)
+
+   Output: 10 rows
+     id (integer), value (integer), value_squared (integer), value_tier (string)
+       id=1, value=10, value_squared=100, value_tier=low
+       id=2, value=20, value_squared=400, value_tier=low
+       id=3, value=30, value_squared=900, value_tier=low
+
      Notification events: 3 line(s) in demo/output/events.jsonl (CONTRACT_VALIDATION, WRITE, and JOB_SUMMARY all present)
 
    ✓ All validation passed
@@ -52,25 +67,17 @@ write — using the example job this repository ships with. It assumes you've co
    Exit code `0` means the engine actually verified a real Spark write — not just that
    the code compiled.
 
-2. ### View the result
+2. ### Read the result
 
-   Start the results UI:
+   Step 7 prints a summary of the run. To see it again, with the plan Invaract checked and
+   where each output column comes from:
 
    ```bash
-   ./dev/report
+   ./dev/report --plan
    ```
 
-   Open `http://localhost:3000`. In Codespaces, the port is auto-forwarded — open the
-   forwarded URL, including on your phone, since the UI is responsive down to 375px
-   screens.
-
-   You'll see:
-
-   - A **PASS** status badge
-   - Build info (plugin/Spark/Java versions, duration)
-   - Input/output schema and sample rows
-   - The translated **Transformation IR** — the actual Spark plan Invaract checked
-   - **Contract verification**: `PASSED (invaract_demo_output@1.0.0)`, no violations
+   `Contract: ✓ PASSED` is Invaract's verdict on the write, separate from whether the Spark
+   job itself ran (`Job:`). See [View Verification Results](/guides/viewing-results/).
 
 3. ### See it actually block a bad write
 

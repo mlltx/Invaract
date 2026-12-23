@@ -1,14 +1,106 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env python3
+"""Prints a demo run's report (demo/output/report.json) as a short summary, for a terminal of any width.
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$SCRIPT_DIR"
+  ./dev/report                                              the last ./dev/test run
+  ./dev/report demo/output/regression_fail_report.json      another report, such as a regression case
+  ./dev/report --plan                                       with the translated plan and where each column comes from
 
-echo "Starting results viewer..."
-echo ""
-echo "The web UI will open at: http://localhost:3000"
-echo "Press Ctrl+C to stop the server"
-echo ""
+./dev/test ends by printing this. Exits 0 when the report could be read, whatever it says, and 2 when it could not.
+"""
+import argparse
+import json
+import os
+import shutil
+import sys
+import textwrap
 
-cd web
-npm run dev
+DEFAULT = "demo/output/report.json"
+MARKS = {"PASS": "✓", "PASSED": "✓", "FAIL": "✕", "FAILED": "✕"}
+
+
+def shorten(text, root):
+    """`text` with this repository's own absolute paths made relative, so a line fits a narrow screen."""
+    return str(text).replace(f"file:{root}/", "").replace(f"{root}/", "")
+
+
+def summary(report, width, root="", plan=False):
+    """The lines to print for `report`, each at most `width` wide where it can be broken (a plan is never broken)."""
+    lines = []
+
+    def say(text="", indent=0):
+        pad = " " * indent
+        lines.extend(textwrap.wrap(shorten(text, root), max(width, 30), initial_indent=pad, subsequent_indent=pad + "  ",
+                                   break_long_words=False, break_on_hyphens=False) or [""])
+
+    def verdict(label, value):
+        say(f"{label} {MARKS.get(value, '?')} {value or 'not reported'}")
+
+    def columns(schema):
+        return ", ".join(f"{c.get('name')} ({c.get('type')})" for c in schema) or "none"
+
+    verdict("Job:     ", report.get("status"))
+    check = report.get("contractVerification") or {}
+    verdict("Contract:", check.get("status"))
+    if check.get("contractPath"):
+        say(check["contractPath"], 2)
+    spark = report.get("sparkVersion") or "unknown"  # the harness does not know it when its write was refused
+    say(("" if spark == "unknown" else f"Spark {spark}, ") + f"Java {report.get('javaVersion', '?')}, {report.get('durationMs', '?')} ms", 2)
+
+    for v in check.get("violations") or []:
+        say()
+        say(f"✕ {v.get('type', 'violation')}: {v.get('message', '')}")
+        for key, label in (("column", "Column"), ("expected", "Expected"), ("actual", "Actual"), ("location", "At"), ("remediation", "Fix")):
+            if v.get(key):
+                say(f"{label}: {v[key]}", 2)
+    if report.get("error"):
+        say()
+        say(f"Error: {report['error']}")
+
+    for name in ("input", "output"):
+        side = report.get(name)
+        say()
+        if not side:  # a refused write reports neither
+            say(f"{name.capitalize()}: not reported")
+            continue
+        say(f"{name.capitalize()}: {side.get('rowCount')} rows")
+        say(columns(side.get("schema") or []), 2)
+        for row in (side.get("sample") or [])[:3]:
+            say(", ".join(f"{k}={v}" for k, v in row.items()), 4)
+
+    if plan:
+        ir = report.get("transformationIR") or {}
+        say()
+        say("Plan:")
+        lines.extend("  " + shorten(l, root) for l in (ir.get("renderedPlan") or "not captured").rstrip().split("\n"))
+        say()
+        say("Where each column comes from:")
+        for c in ir.get("lineage") or []:
+            say(f"{c.get('output')} <- {', '.join(c.get('sources') or []) or 'no input column'} ({c.get('derivation')})", 2)
+        for d in ir.get("diagnostics") or []:
+            say(f"Note: {d}", 2)
+    return lines
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Print a demo run's report as a short summary.")
+    parser.add_argument("file", nargs="?", default=DEFAULT, help=f"the report (default: {DEFAULT})")
+    parser.add_argument("--plan", action="store_true", help="also print the translated plan and each column's sources")
+    args = parser.parse_args(argv)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = args.file if args.file != DEFAULT else os.path.join(root, DEFAULT)
+    try:
+        with open(path, encoding="utf-8") as f:
+            report = json.load(f)
+        if not isinstance(report, dict):
+            raise ValueError("it is not a JSON object")
+    except (OSError, ValueError) as e:
+        print(f"Cannot read a report from {args.file}: {e}\nRun ./dev/test to make one.", file=sys.stderr)
+        return 2
+    if hasattr(sys.stdout, "reconfigure"):  # Windows' own code page has no ✓
+        sys.stdout.reconfigure(encoding="utf-8")
+    print("\n".join(summary(report, min(shutil.get_terminal_size().columns, 100), root, args.plan)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

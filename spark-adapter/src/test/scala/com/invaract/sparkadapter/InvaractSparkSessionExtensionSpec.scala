@@ -506,6 +506,29 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     } finally spark.stop()
   }
 
+  test("launched with a contract, a running job cannot switch to dry run or name its own contract to get a write through") {
+    val declared = scratchDir.resolve("held_declared.parquet").toString
+    val elsewhere = scratchDir.resolve("held_elsewhere.parquet").toString
+    val contractFile = Files.createTempFile(scratchDir, "contract", ".yaml")
+    Files.write(contractFile, passingContractYaml.replace("OUTPUT_PATH", declared).getBytes("UTF-8"))
+    val ownContract = Files.createTempFile(scratchDir, "own", ".yaml")
+    Files.write(ownContract, passingContractYaml.replace("OUTPUT_PATH", elsewhere).getBytes("UTF-8"))
+    val spark = buildSession(InvaractSparkSessionExtension.ContractConfKey -> contractFile.toString)
+    try {
+      def refuses(session: SparkSession, settings: (String, String)*): Unit = {
+        settings.foreach { case (k, v) => session.conf.set(k, v) }
+        intercept[ContractViolationException](
+          session.range(3).withColumn("doubled", col("id") * 2).write.mode("overwrite").parquet(elsewhere)
+        )
+        assert(!Files.exists(java.nio.file.Paths.get(elsewhere)))
+      }
+      // Set before the session's first query, when its rule has not been built yet, and on sessions of their own.
+      refuses(spark, InvaractSparkSessionExtension.DryRunConfKey -> "true")
+      refuses(spark.newSession(), InvaractSparkSessionExtension.DryRunConfKey -> "true")
+      refuses(spark.newSession(), InvaractSparkSessionExtension.ContractConfKey -> ownContract.toString)
+    } finally spark.stop()
+  }
+
   test("dry-run with a sink.class that cannot be built falls back the same way") {
     val outputPath = scratchDir.resolve("dry_run_bad_class.parquet").toString
     val badClass = writeNotifyProps("sink.enabled" -> "true", "sink.class" -> "com.example.NoSuchSink")
