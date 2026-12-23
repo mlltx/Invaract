@@ -148,67 +148,67 @@ cannot write), the exception is <code dir="auto">invaract.CheckNotRun</code>, th
 a <code dir="auto">datetime64</code> at midnight, a decimal is an <code dir="auto">object</code> column of <code dir="auto">Decimal</code> values of whatever precision they happen to have,
 and a column with no values has no type. So Invaract writes each column of a pandas frame as the type the contract
 declares for it, <strong>when no value changes</strong>:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>pandas holds</th><th>the contract declares</th><th>written as declared when</th></tr></thead><tbody><tr><td><code dir="auto">float64</code> (integers with a missing value)</td><td><code dir="auto">long</code>, <code dir="auto">integer</code>, <code dir="auto">short</code>, <code dir="auto">byte</code></td><td>every value is a whole number that fits</td></tr><tr><td><code dir="auto">int64</code></td><td><code dir="auto">integer</code>, <code dir="auto">short</code>, <code dir="auto">byte</code></td><td>every value fits</td></tr><tr><td><code dir="auto">int64</code>, <code dir="auto">float32</code></td><td><code dir="auto">double</code>, <code dir="auto">float</code></td><td>every value is exact in it</td></tr><tr><td><code dir="auto">datetime64</code></td><td><code dir="auto">date</code></td><td>every value is at midnight</td></tr><tr><td>a time zone other than UTC</td><td><code dir="auto">timestamp</code></td><td>always: the same moments, in UTC</td></tr><tr><td><code dir="auto">Decimal</code> values, <code dir="auto">float64</code>, <code dir="auto">int64</code></td><td><code dir="auto">decimal(p,s)</code></td><td>every value fits <code dir="auto">p</code> and <code dir="auto">s</code> exactly (a float, as the nearest float to a decimal: <code dir="auto">19.99</code>, not <code dir="auto">0.1 + 0.2</code>)</td></tr><tr><td><code dir="auto">category</code></td><td>the type of its values</td><td>as for those values</td></tr><tr><td>lists, dicts (<code dir="auto">object</code>)</td><td><code dir="auto">array&#x3C;...></code>, <code dir="auto">map&#x3C;...></code>, <code dir="auto">struct&#x3C;...></code></td><td>every value converts back unchanged (a list of whole numbers held as floats beside a missing one, <code dir="auto">[1.0, NaN]</code>, is written as <code dir="auto">array&#x3C;long></code>)</td></tr><tr><td>no values at all (a column of <code dir="auto">None</code>, an empty frame)</td><td>any type</td><td>always</td></tr><tr><td>a sparse column</td><td>its values’ type</td><td>always: it is written as its values</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>pandas holds</th>
+<th>the contract declares</th>
+<th>written as declared when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">float64</code> (integers with a missing value)</td>
+<td><code dir="auto">long</code>, <code dir="auto">integer</code>, <code dir="auto">short</code>, <code dir="auto">byte</code></td>
+<td>every value is a whole number that fits</td>
+</tr>
+<tr>
+<td><code dir="auto">int64</code></td>
+<td><code dir="auto">integer</code>, <code dir="auto">short</code>, <code dir="auto">byte</code></td>
+<td>every value fits</td>
+</tr>
+<tr>
+<td><code dir="auto">int64</code>, <code dir="auto">float32</code></td>
+<td><code dir="auto">double</code>, <code dir="auto">float</code></td>
+<td>every value is exact in it</td>
+</tr>
+<tr>
+<td><code dir="auto">datetime64</code></td>
+<td><code dir="auto">date</code></td>
+<td>every value is at midnight</td>
+</tr>
+<tr>
+<td>a time zone other than UTC</td>
+<td><code dir="auto">timestamp</code></td>
+<td>always: the same moments, in UTC</td>
+</tr>
+<tr>
+<td><code dir="auto">Decimal</code> values, <code dir="auto">float64</code>, <code dir="auto">int64</code></td>
+<td><code dir="auto">decimal(p,s)</code></td>
+<td>every value fits <code dir="auto">p</code> and <code dir="auto">s</code> exactly (a float, as the nearest float to a decimal: <code dir="auto">19.99</code>, not <code dir="auto">0.1 + 0.2</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">category</code></td>
+<td>the type of its values</td>
+<td>as for those values</td>
+</tr>
+<tr>
+<td>lists, dicts (<code dir="auto">object</code>)</td>
+<td><code dir="auto">array&#x3C;...></code>, <code dir="auto">map&#x3C;...></code>, <code dir="auto">struct&#x3C;...></code></td>
+<td>every value converts back unchanged (a list of whole numbers held as floats beside a missing one, <code dir="auto">[1.0, NaN]</code>, is written as <code dir="auto">array&#x3C;long></code>)</td>
+</tr>
+<tr>
+<td>no values at all (a column of <code dir="auto">None</code>, an empty frame)</td>
+<td>any type</td>
+<td>always</td>
+</tr>
+<tr>
+<td>a sparse column</td>
+<td>its values’ type</td>
+<td>always: it is written as its values</td>
+</tr>
+</tbody>
+</table>
 <p>Otherwise the column is written as pandas holds it, and the write is refused as a type mismatch, as it would be anyway.
 Values of another kind are never converted (numbers and text, true/false and numbers), and a time zone is never added or
 dropped: datetimes without a zone are not a moment in UTC until the job says so.</p>
@@ -289,40 +289,40 @@ a contract.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">jobs/orders/build.py:2:5: IVR002 `paid[['order_id', 'status']].to_parquet` writes data outside invaract: write it with invaract.write(&#x3C;frame>, &#x3C;name>), or mark the line `# invaract: allow`</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">jobs/orders/load.py:4:14: IVR001 `pd.read_parquet` reads data outside invaract: read it with invaract.read(&#x3C;name>), or mark the line `# invaract: allow`</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">jobs/orders/load.py:8:12: IVR001 `pd.read_csv` reads data outside invaract: read it with invaract.read(&#x3C;name>), or mark the line `# invaract: allow`</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">jobs/orders/main.py:8:5: IVR002 `paid.merge(load.customers(), on='customer_id').to_parquet` writes data outside invaract: write it with invaract.write(&#x3C;frame>, &#x3C;name>), or mark the line `# invaract: allow`</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">4 read(s) or write(s) outside invaract</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="jobs/orders/build.py:2:5: IVR002 &#x60;paid[[&#x27;order_id&#x27;, &#x27;status&#x27;]].to_parquet&#x60; writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line &#x60;# invaract: allow&#x60;jobs/orders/load.py:4:14: IVR001 &#x60;pd.read_parquet&#x60; reads data outside invaract: read it with invaract.read(<name>), or mark the line &#x60;# invaract: allow&#x60;jobs/orders/load.py:8:12: IVR001 &#x60;pd.read_csv&#x60; reads data outside invaract: read it with invaract.read(<name>), or mark the line &#x60;# invaract: allow&#x60;jobs/orders/main.py:8:5: IVR002 &#x60;paid.merge(load.customers(), on=&#x27;customer_id&#x27;).to_parquet&#x60; writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line &#x60;# invaract: allow&#x60;4 read(s) or write(s) outside invaract"><div></div></button></div></figure></div>
 <p>It exits 0 when it finds nothing, 1 when it finds something, and 2 when a file cannot be parsed, so it can gate a CI
 build or a pre-commit hook. What it finds:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Code</th><th>What it is</th></tr></thead><tbody><tr><td><code dir="auto">IVR001</code></td><td>A read: pandas, Polars, pyarrow, DuckDB, numpy and other libraries’ readers.</td></tr><tr><td><code dir="auto">IVR002</code></td><td>A write: those libraries’ writers, <code dir="auto">open</code> and the other openers (<code dir="auto">gzip.open</code>, <code dir="auto">zipfile.ZipFile</code>, <code dir="auto">os.open</code>, …) in a mode that writes, a <code dir="auto">Path</code>’s writers, and copies, moves and deletes (<code dir="auto">shutil</code>, <code dir="auto">os.rename</code>, …).</td></tr><tr><td><code dir="auto">IVR003</code></td><td>A connection: a database driver, <code dir="auto">sqlalchemy</code>, a cloud or storage client, an HTTP client.</td></tr><tr><td><code dir="auto">IVR004</code></td><td>SQL that reads or writes files: <code dir="auto">COPY</code>, <code dir="auto">ATTACH</code>, <code dir="auto">read_parquet(...)</code>, a file named after <code dir="auto">FROM</code>.</td></tr><tr><td><code dir="auto">IVR005</code></td><td>Another program started (<code dir="auto">subprocess</code>, <code dir="auto">os.system</code>): what it reads and writes, nothing here sees.</td></tr><tr><td><code dir="auto">IVR006</code></td><td>Code the scan cannot follow: <code dir="auto">exec</code> and <code dir="auto">eval</code>, <code dir="auto">getattr</code> and imports by a name built at run time, native code loaded with <code dir="auto">ctypes</code> or <code dir="auto">cffi</code>, code run in another interpreter, and code that reaches under the checks themselves (into the invaract package’s own parts, or to the function underneath a library’s).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">IVR001</code></td>
+<td>A read: pandas, Polars, pyarrow, DuckDB, numpy and other libraries’ readers.</td>
+</tr>
+<tr>
+<td><code dir="auto">IVR002</code></td>
+<td>A write: those libraries’ writers, <code dir="auto">open</code> and the other openers (<code dir="auto">gzip.open</code>, <code dir="auto">zipfile.ZipFile</code>, <code dir="auto">os.open</code>, …) in a mode that writes, a <code dir="auto">Path</code>’s writers, and copies, moves and deletes (<code dir="auto">shutil</code>, <code dir="auto">os.rename</code>, …).</td>
+</tr>
+<tr>
+<td><code dir="auto">IVR003</code></td>
+<td>A connection: a database driver, <code dir="auto">sqlalchemy</code>, a cloud or storage client, an HTTP client.</td>
+</tr>
+<tr>
+<td><code dir="auto">IVR004</code></td>
+<td>SQL that reads or writes files: <code dir="auto">COPY</code>, <code dir="auto">ATTACH</code>, <code dir="auto">read_parquet(...)</code>, a file named after <code dir="auto">FROM</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">IVR005</code></td>
+<td>Another program started (<code dir="auto">subprocess</code>, <code dir="auto">os.system</code>): what it reads and writes, nothing here sees.</td>
+</tr>
+<tr>
+<td><code dir="auto">IVR006</code></td>
+<td>Code the scan cannot follow: <code dir="auto">exec</code> and <code dir="auto">eval</code>, <code dir="auto">getattr</code> and imports by a name built at run time, native code loaded with <code dir="auto">ctypes</code> or <code dir="auto">cffi</code>, code run in another interpreter, and code that reaches under the checks themselves (into the invaract package’s own parts, or to the function underneath a library’s).</td>
+</tr>
+</tbody>
+</table>
 <p>It reads the code as Python does, so writing the call another way is no way around it: a function under another name
 (<code dir="auto">reader = pd.read_csv</code>), one passed on without being called (<code dir="auto">map(pd.read_csv, paths)</code>), one looked up by a name that is
 spelled out (<code dir="auto">getattr(pd, "read_csv")</code>), and a mode or a SQL statement kept in a variable are all found. Where it cannot
@@ -339,51 +339,51 @@ fields described <a href="#what-a-finding-says">below</a>.</p>
 <p>The lint in CI checks the code in the repository; a platform may also want to know about the code that actually runs.
 <code dir="auto">INVARACT_LINT</code> runs the same scan inside the job, when the run starts, before the job reads anything, and publishes what
 it found as a <code dir="auto">CODE_SCAN</code> event:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">INVARACT_LINT</code></th><th>What happens</th></tr></thead><tbody><tr><td><code dir="auto">off</code> (the default)</td><td>No scan.</td></tr><tr><td><code dir="auto">report</code></td><td>The job’s code is scanned and a <code dir="auto">CODE_SCAN</code> event published; the run goes on whatever it found.</td></tr><tr><td><code dir="auto">enforce</code></td><td>The same, and the run is refused before the job reads anything if a call reads or writes data outside the package and no <code dir="auto"># invaract: allow</code> marker explains it: one <code dir="auto">UNGOVERNED_DATA_ACCESS</code> violation per call. A file it cannot parse, or no file to scan at all, leaves the run not checked (exit status 2): nothing can be said for code that was not read.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">INVARACT_LINT</code></th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">off</code> (the default)</td>
+<td>No scan.</td>
+</tr>
+<tr>
+<td><code dir="auto">report</code></td>
+<td>The job’s code is scanned and a <code dir="auto">CODE_SCAN</code> event published; the run goes on whatever it found.</td>
+</tr>
+<tr>
+<td><code dir="auto">enforce</code></td>
+<td>The same, and the run is refused before the job reads anything if a call reads or writes data outside the package and no <code dir="auto"># invaract: allow</code> marker explains it: one <code dir="auto">UNGOVERNED_DATA_ACCESS</code> violation per call. A file it cannot parse, or no file to scan at all, leaves the run not checked (exit status 2): nothing can be said for code that was not read.</td>
+</tr>
+</tbody>
+</table>
 <p>It needs <code dir="auto">invaract-lint</code> installed beside the package (<code dir="auto">pip install invaract[lint]</code>); a run asked to scan without it is
 not checked, never let through unscanned. The job’s code is every module loaded when the run starts that is not part of
 Python or an installed package: the script, and the job’s own modules it imports. A module the job imports later, while
 it runs, is scanned when the run finishes, before anything is published, so with <code dir="auto">enforce</code> a write hidden in a module
 imported late still stops the run. A platform that knows where a job’s code lives can name it instead:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Variable</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">INVARACT_LINT_PATHS</code></td><td>Files and folders to scan instead of the job’s loaded modules, comma-separated.</td></tr><tr><td><code dir="auto">INVARACT_LINT_EXCLUDE</code></td><td>Files and folders to leave out, by name or glob, comma-separated (<code dir="auto">tests,vendor/*</code>).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">INVARACT_LINT_PATHS</code></td>
+<td>Files and folders to scan instead of the job’s loaded modules, comma-separated.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_LINT_EXCLUDE</code></td>
+<td>Files and folders to leave out, by name or glob, comma-separated (<code dir="auto">tests,vendor/*</code>).</td>
+</tr>
+</tbody>
+</table>
 <p>A job with a <code dir="auto">to_parquet</code> left in a helper, run with <code dir="auto">INVARACT_LINT=enforce</code>, is refused as it starts:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="text"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">Why it violates the contract (1 violation):</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">1. [UNGOVERNED_DATA_ACCESS] `df.to_parquet` in backup (jobs/helpers.py:7:5) writes data outside Invaract, so no check sees it (IVR002 frame-write)</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">How to correct it:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">  </span></span><span style="--0:#d6deeb;--1:#403f53">1. Write it with invaract.write(&#x3C;frame>, &#x3C;name>), to an output the contract declares. If it must stay as it is, mark its line `# invaract: allow - &#x3C;why>`: the exception is then reported with its reason on every run, and no longer refuses it.</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="Why it violates the contract (1 violation):  1. [UNGOVERNED_DATA_ACCESS] &#x60;df.to_parquet&#x60; in backup (jobs/helpers.py:7:5) writes data outside Invaract, so no check sees it (IVR002 frame-write)How to correct it:  1. Write it with invaract.write(<frame>, <name>), to an output the contract declares. If it must stay as it is, mark its line &#x60;# invaract: allow - <why>&#x60;: the exception is then reported with its reason on every run, and no longer refuses it."><div></div></button></div></figure></div>
@@ -415,28 +415,28 @@ watches the run itself.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="watch-what-the-job-does-as-it-runs">Watch what the job does as it runs</h2><a class="sl-anchor-link" href="#watch-what-the-job-does-as-it-runs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Watch what the job does as it runs”</span></a></div>
 <p><code dir="auto">INVARACT_STRICT</code> watches the job while it runs. A read or write made around the package is seen when it happens,
 however the code that made it is written, and with <code dir="auto">enforce</code> it is stopped before it happens:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">INVARACT_STRICT</code></th><th>What happens</th></tr></thead><tbody><tr><td><code dir="auto">off</code> (the default)</td><td>Nothing is watched.</td></tr><tr><td><code dir="auto">report</code></td><td>What the job does around the package is recorded, and published as one <code dir="auto">CODE_SCAN</code> event (phase <code dir="auto">RUNTIME</code>) when the run ends; the run goes on.</td></tr><tr><td><code dir="auto">enforce</code></td><td>The same, and a read or write no marker explains is refused where it is about to be made: the call raises <code dir="auto">ContractViolation</code>, the file is not read or written, nothing the run staged is published, and the run ends with exit status 1 even if the job catches the error.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">INVARACT_STRICT</code></th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">off</code> (the default)</td>
+<td>Nothing is watched.</td>
+</tr>
+<tr>
+<td><code dir="auto">report</code></td>
+<td>What the job does around the package is recorded, and published as one <code dir="auto">CODE_SCAN</code> event (phase <code dir="auto">RUNTIME</code>) when the run ends; the run goes on.</td>
+</tr>
+<tr>
+<td><code dir="auto">enforce</code></td>
+<td>The same, and a read or write no marker explains is refused where it is about to be made: the call raises <code dir="auto">ContractViolation</code>, the file is not read or written, nothing the run staged is published, and the run ends with exit status 1 even if the job catches the error.</td>
+</tr>
+</tbody>
+</table>
 <p>It needs <code dir="auto">invaract-lint</code> installed beside the package (<code dir="auto">pip install invaract[lint]</code>), because the list of what counts as
 a read or a write is the lint’s: one list, used by the scan and by the watch. Without it a run that opens is not checked
 (<code dir="auto">CheckNotRun</code>), and a job Invaract opens the run for (<code dir="auto">INVARACT_AUTO_RUN</code>) ends not checked, with exit status 2, rather
@@ -523,66 +523,66 @@ user that can write only where its contract says.</p>
 runs many jobs can also <strong>require</strong> that every job opens a run, or <strong>open the run itself</strong>, without changing any job’s
 source. Every switch below is an environment variable the platform sets, so a job’s code cannot turn it off.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="choose-a-setup">Choose a setup</h3><a class="sl-anchor-link" href="#choose-a-setup"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Choose a setup”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>You want</th><th>Set</th><th>Job teams</th><th>What happens</th></tr></thead><tbody><tr><td>Nothing yet</td><td>nothing</td><td>nothing</td><td>Nothing. The installed package looks at a few environment variables as each Python process starts, and stops there.</td></tr><tr><td>Teams opt in</td><td>nothing</td><td>annotate their jobs</td><td>What the rest of this guide describes.</td></tr><tr><td>Teams opt in, watched from the first line</td><td><code dir="auto">INVARACT_STRICT=report</code> or <code dir="auto">enforce</code></td><td>annotate their jobs</td><td>The watch starts before the job’s first line, not at <code dir="auto">import invaract</code>, and lasts until the process ends.</td></tr><tr><td>To see what every job reads and writes</td><td><code dir="auto">INVARACT_AUTO_RUN=true</code>, <code dir="auto">INVARACT_DRY_RUN=true</code></td><td>nothing</td><td>Each job that touches data publishes its reads and writes (a <code dir="auto">CODE_SCAN</code> event) and a dry run’s draft. No job fails, and no contract is needed.</td></tr><tr><td>Invaract recommended</td><td><code dir="auto">INVARACT_REQUIRE_RUN=report</code></td><td>annotate, or see a warning</td><td>A job that touches data and opens no run says what it touched, and publishes it. Its outcome is unchanged.</td></tr><tr><td>Invaract required in every job’s source</td><td><code dir="auto">INVARACT_REQUIRE_RUN=enforce</code></td><td>annotate</td><td>The same, and the job ends with exit status 2 (“not checked”).</td></tr><tr><td>Every job held to its contract, with no source change</td><td><code dir="auto">INVARACT_AUTO_RUN=true</code>, <code dir="auto">INVARACT_CONTRACT=&#x3C;the job's contract></code></td><td>nothing; may call <code dir="auto">invaract.read</code> and <code dir="auto">invaract.write</code> with no annotation</td><td>Every job that touches data has a run, judged by its contract. What it does around the package is reported.</td></tr><tr><td>The same, and data moves only through Invaract</td><td>as above, with <code dir="auto">INVARACT_STRICT=enforce</code> and <code dir="auto">INVARACT_LINT=enforce</code></td><td>use <code dir="auto">invaract.read</code> and <code dir="auto">invaract.write</code></td><td>A read or write around the package is refused where it happens.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>Set</th>
+<th>Job teams</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Nothing yet</td>
+<td>nothing</td>
+<td>nothing</td>
+<td>Nothing. The installed package looks at a few environment variables as each Python process starts, and stops there.</td>
+</tr>
+<tr>
+<td>Teams opt in</td>
+<td>nothing</td>
+<td>annotate their jobs</td>
+<td>What the rest of this guide describes.</td>
+</tr>
+<tr>
+<td>Teams opt in, watched from the first line</td>
+<td><code dir="auto">INVARACT_STRICT=report</code> or <code dir="auto">enforce</code></td>
+<td>annotate their jobs</td>
+<td>The watch starts before the job’s first line, not at <code dir="auto">import invaract</code>, and lasts until the process ends.</td>
+</tr>
+<tr>
+<td>To see what every job reads and writes</td>
+<td><code dir="auto">INVARACT_AUTO_RUN=true</code>, <code dir="auto">INVARACT_DRY_RUN=true</code></td>
+<td>nothing</td>
+<td>Each job that touches data publishes its reads and writes (a <code dir="auto">CODE_SCAN</code> event) and a dry run’s draft. No job fails, and no contract is needed.</td>
+</tr>
+<tr>
+<td>Invaract recommended</td>
+<td><code dir="auto">INVARACT_REQUIRE_RUN=report</code></td>
+<td>annotate, or see a warning</td>
+<td>A job that touches data and opens no run says what it touched, and publishes it. Its outcome is unchanged.</td>
+</tr>
+<tr>
+<td>Invaract required in every job’s source</td>
+<td><code dir="auto">INVARACT_REQUIRE_RUN=enforce</code></td>
+<td>annotate</td>
+<td>The same, and the job ends with exit status 2 (“not checked”).</td>
+</tr>
+<tr>
+<td>Every job held to its contract, with no source change</td>
+<td><code dir="auto">INVARACT_AUTO_RUN=true</code>, <code dir="auto">INVARACT_CONTRACT=&#x3C;the job's contract></code></td>
+<td>nothing; may call <code dir="auto">invaract.read</code> and <code dir="auto">invaract.write</code> with no annotation</td>
+<td>Every job that touches data has a run, judged by its contract. What it does around the package is reported.</td>
+</tr>
+<tr>
+<td>The same, and data moves only through Invaract</td>
+<td>as above, with <code dir="auto">INVARACT_STRICT=enforce</code> and <code dir="auto">INVARACT_LINT=enforce</code></td>
+<td>use <code dir="auto">invaract.read</code> and <code dir="auto">invaract.write</code></td>
+<td>A read or write around the package is refused where it happens.</td>
+</tr>
+</tbody>
+</table>
 <p>A sensible order is to see what there is (dry run), then make the gap visible (<code dir="auto">INVARACT_REQUIRE_RUN=report</code>), then hold
 every job to its contract (<code dir="auto">INVARACT_AUTO_RUN=true</code>), then enforce. <code dir="auto">INVARACT_REQUIRE_RUN=enforce</code> is the alternative to
 auto-run for an organisation that wants the annotation written in every job’s source.</p>
@@ -651,40 +651,40 @@ is not 0.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="what-counts-as-a-job">What counts as a job</h3><a class="sl-anchor-link" href="#what-counts-as-a-job"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What counts as a job”</span></a></div>
 <p>Every Python process in the environment starts with the package installed, but only a job’s own process is attached.
 A process counts as a job when its main program is:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Started as</th><th>A job?</th></tr></thead><tbody><tr><td><code dir="auto">python path/to/script.py</code></td><td>Yes, if the script is the job’s own: not inside Python’s or an installed package’s folders.</td></tr><tr><td><code dir="auto">python -m package.module</code></td><td>Yes, if the top-level package is the job’s own, by the same rule.</td></tr><tr><td><code dir="auto">python -c "..."</code>, code on standard input</td><td>Yes.</td></tr><tr><td>an interactive <code dir="auto">python</code></td><td>No.</td></tr><tr><td>a library’s command (<code dir="auto">pip</code>, <code dir="auto">pytest</code>, <code dir="auto">airflow</code>, <code dir="auto">jupyter</code>)</td><td>No: it lives beside the installed packages.</td></tr><tr><td><code dir="auto">python -m invaract ...</code> (the launcher)</td><td>Always.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Started as</th>
+<th>A job?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">python path/to/script.py</code></td>
+<td>Yes, if the script is the job’s own: not inside Python’s or an installed package’s folders.</td>
+</tr>
+<tr>
+<td><code dir="auto">python -m package.module</code></td>
+<td>Yes, if the top-level package is the job’s own, by the same rule.</td>
+</tr>
+<tr>
+<td><code dir="auto">python -c "..."</code>, code on standard input</td>
+<td>Yes.</td>
+</tr>
+<tr>
+<td>an interactive <code dir="auto">python</code></td>
+<td>No.</td>
+</tr>
+<tr>
+<td>a library’s command (<code dir="auto">pip</code>, <code dir="auto">pytest</code>, <code dir="auto">airflow</code>, <code dir="auto">jupyter</code>)</td>
+<td>No: it lives beside the installed packages.</td>
+</tr>
+<tr>
+<td><code dir="auto">python -m invaract ...</code> (the launcher)</td>
+<td>Always.</td>
+</tr>
+</tbody>
+</table>
 <p>Name what the default gets wrong with <code dir="auto">INVARACT_ATTACH_INCLUDE</code> and <code dir="auto">INVARACT_ATTACH_EXCLUDE</code>: comma-separated patterns
 (<code dir="auto">*</code> matches anything) matched against a script’s full path, its path as given and its file name, a module’s dotted
 name, <code dir="auto">-c</code> for code on the command line and <code dir="auto">-</code> for standard input. An excluded program is never a job; otherwise an
@@ -722,84 +722,84 @@ not seen. <code dir="auto">python -S</code> skips <code dir="auto">.pth</code> f
 <div class="sl-heading-wrapper level-h2"><h2 id="the-settings">The settings</h2><a class="sl-anchor-link" href="#the-settings"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “The settings”</span></a></div>
 <p>Every Invaract setting is an environment variable of the job, spelled <code dir="auto">INVARACT_&#x3C;SETTING></code> (a switch is
 <code dir="auto">INVARACT_DRY_RUN=true</code>), so a platform can set them for a job it does not own:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Variable</th><th>What it does</th></tr></thead><tbody><tr><td><code dir="auto">INVARACT_CONTRACT</code></td><td>The contract to enforce: a file path, or <code dir="auto">registry://&#x3C;id>@&#x3C;version></code> (<a href="/Invaract/guides/using-a-contract-registry/">Use a Contract Registry</a>). Overrides the one <code dir="auto">@invaract.job</code> names.</td></tr><tr><td><code dir="auto">INVARACT_DRY_RUN=true</code></td><td>Infer a contract from the job’s writes instead of enforcing one (<a href="#start-from-a-job-with-no-contract">above</a>).</td></tr><tr><td><code dir="auto">INVARACT_NOTIFY_CONFIG</code></td><td>Where the run’s events go: each check, each output published, and the run’s summary (<a href="/Invaract/guides/notification-sinks/#events-from-a-python-job">Events from a Python job</a>).</td></tr><tr><td><code dir="auto">INVARACT_JOB_ID</code>, <code dir="auto">INVARACT_JOB_ATTRIBUTES</code></td><td>The job’s stable identity across runs, and facts about this run as <code dir="auto">key=value</code> pairs (<code dir="auto">team=orders,dag=orders_daily</code>), named by every event’s <code dir="auto">job</code>.</td></tr><tr><td><code dir="auto">INVARACT_CONTRACT_METADATA</code></td><td>Facts about the contract a dry run drafts, as <code dir="auto">key=value</code> pairs (<code dir="auto">owner=orders-team,source=erp</code>), written into every draft’s <code dir="auto">extensions</code> (<a href="/Invaract/guides/dry-run-mode/#tag-the-draft-and-link-events-back-to-the-run">Tag the draft</a>).</td></tr><tr><td><code dir="auto">INVARACT_LOCATION_MAP</code></td><td>How <code dir="auto">ref://</code> locations resolve (<a href="/Invaract/guides/resolving-dataset-locations/">Resolve Dataset Locations</a>).</td></tr><tr><td><code dir="auto">INVARACT_LOCATION_URL</code>, <code dir="auto">INVARACT_LOCATION_TOKEN_ENV</code></td><td>A location service <code dir="auto">ref://</code> locations the map does not hold are asked of, and the name of the variable holding its token (<a href="/Invaract/guides/resolving-dataset-locations/#or-ask-a-location-service">Or ask a location service</a>).</td></tr><tr><td><code dir="auto">INVARACT_ORG_POLICY</code>, <code dir="auto">INVARACT_ORG_POLICY_OVERLAYS</code></td><td>Organizational policy layered on the contract (<a href="/Invaract/guides/enforcing-organizational-policy/">Enforce Organizational Policy</a>).</td></tr><tr><td><code dir="auto">INVARACT_REJECT_UNDECLARED_FIELDS=true</code></td><td>Refuse an output column the contract does not declare.</td></tr><tr><td><code dir="auto">INVARACT_RUNTIME_DATA_QUALITY=true</code></td><td>Check every row the job writes against its outputs’ declared value constraints, before anything is published (<a href="/Invaract/guides/checking-data-values-at-run-time/">Check Data Values at Run Time</a>).</td></tr><tr><td><code dir="auto">INVARACT_REGISTRY_URL</code>, <code dir="auto">INVARACT_REGISTRY_CLIENT_CLASS</code></td><td>The contract registry.</td></tr><tr><td><code dir="auto">INVARACT_CHECKER</code></td><td>The command that runs the checker, instead of the one the package carries.</td></tr><tr><td><code dir="auto">INVARACT_LINT</code>, <code dir="auto">INVARACT_LINT_PATHS</code>, <code dir="auto">INVARACT_LINT_EXCLUDE</code></td><td>Scan the job’s own code when the run starts: <code dir="auto">report</code> or <code dir="auto">enforce</code> (<a href="#scan-the-jobs-code-when-it-starts">above</a>).</td></tr><tr><td><code dir="auto">INVARACT_STRICT</code>, <code dir="auto">INVARACT_STRICT_ALLOW</code></td><td>Watch what the job does as it runs: <code dir="auto">report</code> or <code dir="auto">enforce</code> (<a href="#watch-what-the-job-does-as-it-runs">above</a>).</td></tr><tr><td><code dir="auto">INVARACT_REQUIRE_RUN</code></td><td><code dir="auto">report</code> or <code dir="auto">enforce</code>: a job that touches data and opens no run is reported, or ends not checked (<a href="#require-a-run">above</a>).</td></tr><tr><td><code dir="auto">INVARACT_AUTO_RUN=true</code></td><td>Invaract opens the job’s run itself, with no annotation (<a href="#let-invaract-open-the-run">above</a>).</td></tr><tr><td><code dir="auto">INVARACT_ATTACH</code>, <code dir="auto">INVARACT_ATTACH_INCLUDE</code>, <code dir="auto">INVARACT_ATTACH_EXCLUDE</code></td><td><code dir="auto">startup</code> (default) or <code dir="auto">import</code>: when Invaract attaches; and which programs are jobs (<a href="#what-counts-as-a-job">above</a>).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">INVARACT_CONTRACT</code></td>
+<td>The contract to enforce: a file path, or <code dir="auto">registry://&#x3C;id>@&#x3C;version></code> (<a href="/Invaract/guides/using-a-contract-registry/">Use a Contract Registry</a>). Overrides the one <code dir="auto">@invaract.job</code> names.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_DRY_RUN=true</code></td>
+<td>Infer a contract from the job’s writes instead of enforcing one (<a href="#start-from-a-job-with-no-contract">above</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_NOTIFY_CONFIG</code></td>
+<td>Where the run’s events go: each check, each output published, and the run’s summary (<a href="/Invaract/guides/notification-sinks/#events-from-a-python-job">Events from a Python job</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_JOB_ID</code>, <code dir="auto">INVARACT_JOB_ATTRIBUTES</code></td>
+<td>The job’s stable identity across runs, and facts about this run as <code dir="auto">key=value</code> pairs (<code dir="auto">team=orders,dag=orders_daily</code>), named by every event’s <code dir="auto">job</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_CONTRACT_METADATA</code></td>
+<td>Facts about the contract a dry run drafts, as <code dir="auto">key=value</code> pairs (<code dir="auto">owner=orders-team,source=erp</code>), written into every draft’s <code dir="auto">extensions</code> (<a href="/Invaract/guides/dry-run-mode/#tag-the-draft-and-link-events-back-to-the-run">Tag the draft</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_LOCATION_MAP</code></td>
+<td>How <code dir="auto">ref://</code> locations resolve (<a href="/Invaract/guides/resolving-dataset-locations/">Resolve Dataset Locations</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_LOCATION_URL</code>, <code dir="auto">INVARACT_LOCATION_TOKEN_ENV</code></td>
+<td>A location service <code dir="auto">ref://</code> locations the map does not hold are asked of, and the name of the variable holding its token (<a href="/Invaract/guides/resolving-dataset-locations/#or-ask-a-location-service">Or ask a location service</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_ORG_POLICY</code>, <code dir="auto">INVARACT_ORG_POLICY_OVERLAYS</code></td>
+<td>Organizational policy layered on the contract (<a href="/Invaract/guides/enforcing-organizational-policy/">Enforce Organizational Policy</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_REJECT_UNDECLARED_FIELDS=true</code></td>
+<td>Refuse an output column the contract does not declare.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_RUNTIME_DATA_QUALITY=true</code></td>
+<td>Check every row the job writes against its outputs’ declared value constraints, before anything is published (<a href="/Invaract/guides/checking-data-values-at-run-time/">Check Data Values at Run Time</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_REGISTRY_URL</code>, <code dir="auto">INVARACT_REGISTRY_CLIENT_CLASS</code></td>
+<td>The contract registry.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_CHECKER</code></td>
+<td>The command that runs the checker, instead of the one the package carries.</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_LINT</code>, <code dir="auto">INVARACT_LINT_PATHS</code>, <code dir="auto">INVARACT_LINT_EXCLUDE</code></td>
+<td>Scan the job’s own code when the run starts: <code dir="auto">report</code> or <code dir="auto">enforce</code> (<a href="#scan-the-jobs-code-when-it-starts">above</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_STRICT</code>, <code dir="auto">INVARACT_STRICT_ALLOW</code></td>
+<td>Watch what the job does as it runs: <code dir="auto">report</code> or <code dir="auto">enforce</code> (<a href="#watch-what-the-job-does-as-it-runs">above</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_REQUIRE_RUN</code></td>
+<td><code dir="auto">report</code> or <code dir="auto">enforce</code>: a job that touches data and opens no run is reported, or ends not checked (<a href="#require-a-run">above</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_AUTO_RUN=true</code></td>
+<td>Invaract opens the job’s run itself, with no annotation (<a href="#let-invaract-open-the-run">above</a>).</td>
+</tr>
+<tr>
+<td><code dir="auto">INVARACT_ATTACH</code>, <code dir="auto">INVARACT_ATTACH_INCLUDE</code>, <code dir="auto">INVARACT_ATTACH_EXCLUDE</code></td>
+<td><code dir="auto">startup</code> (default) or <code dir="auto">import</code>: when Invaract attaches; and which programs are jobs (<a href="#what-counts-as-a-job">above</a>).</td>
+</tr>
+</tbody>
+</table>
 <p>A read of an input the contract does not declare is always refused, since every read names the input it reads. Every
 setting, with its spelling on the other engines, is in <a href="/Invaract/reference/configuration/">Configuration Settings</a>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="formats-save-modes-and-locations">Formats, save modes and locations</h2><a class="sl-anchor-link" href="#formats-save-modes-and-locations"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Formats, save modes and locations”</span></a></div>
@@ -828,96 +828,96 @@ job; a write laid out otherwise than the contract declares is refused. See <a hr
 </ul>
 <div class="sl-heading-wrapper level-h3"><h3 id="file-formats">File formats</h3><a class="sl-anchor-link" href="#file-formats"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “File formats”</span></a></div>
 <p>Each format has the name Spark gives it, so one contract means the same thing for a Python job and a Spark job:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Format</th><th>What it is</th><th>Read and written</th></tr></thead><tbody><tr><td><code dir="auto">parquet</code></td><td>Parquet</td><td>with the types the files hold</td></tr><tr><td><code dir="auto">csv</code></td><td>comma-separated text, or as the contract’s <code dir="auto">csv:</code> options say</td><td>as the contract types each column</td></tr><tr><td><code dir="auto">json</code></td><td>JSON lines: one object per line, as Spark’s <code dir="auto">json</code> source writes</td><td>as the contract types each column; an empty value is left out of its line, dates are <code dir="auto">yyyy-MM-dd</code>, timestamps ISO 8601, decimals numbers</td></tr><tr><td><code dir="auto">orc</code></td><td>ORC</td><td>with the types the files hold (pyarrow has no ORC support on Windows)</td></tr><tr><td><code dir="auto">avro</code></td><td>Avro, needs <code dir="auto">invaract[avro]</code></td><td>with the types the files hold: an optional column is a union with <code dir="auto">null</code>; dates, timestamps and decimals are Avro’s logical types; the record is named <code dir="auto">topLevelRecord</code>, as Spark names it</td></tr><tr><td><code dir="auto">feather</code></td><td>Arrow’s own file format, which pandas’ <code dir="auto">to_feather</code> writes</td><td>with the types the files hold</td></tr><tr><td><code dir="auto">excel</code></td><td><code dir="auto">.xlsx</code> workbooks, needs <code dir="auto">invaract[excel]</code></td><td>the first sheet, its first row naming the columns, as the contract types each column; a timestamp with a time zone is written in UTC, as a cell holds none, and a binary or nested column is refused</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>What it is</th>
+<th>Read and written</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">parquet</code></td>
+<td>Parquet</td>
+<td>with the types the files hold</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code></td>
+<td>comma-separated text, or as the contract’s <code dir="auto">csv:</code> options say</td>
+<td>as the contract types each column</td>
+</tr>
+<tr>
+<td><code dir="auto">json</code></td>
+<td>JSON lines: one object per line, as Spark’s <code dir="auto">json</code> source writes</td>
+<td>as the contract types each column; an empty value is left out of its line, dates are <code dir="auto">yyyy-MM-dd</code>, timestamps ISO 8601, decimals numbers</td>
+</tr>
+<tr>
+<td><code dir="auto">orc</code></td>
+<td>ORC</td>
+<td>with the types the files hold (pyarrow has no ORC support on Windows)</td>
+</tr>
+<tr>
+<td><code dir="auto">avro</code></td>
+<td>Avro, needs <code dir="auto">invaract[avro]</code></td>
+<td>with the types the files hold: an optional column is a union with <code dir="auto">null</code>; dates, timestamps and decimals are Avro’s logical types; the record is named <code dir="auto">topLevelRecord</code>, as Spark names it</td>
+</tr>
+<tr>
+<td><code dir="auto">feather</code></td>
+<td>Arrow’s own file format, which pandas’ <code dir="auto">to_feather</code> writes</td>
+<td>with the types the files hold</td>
+</tr>
+<tr>
+<td><code dir="auto">excel</code></td>
+<td><code dir="auto">.xlsx</code> workbooks, needs <code dir="auto">invaract[excel]</code></td>
+<td>the first sheet, its first row naming the columns, as the contract types each column; a timestamp with a time zone is written in UTC, as a cell holds none, and a binary or nested column is refused</td>
+</tr>
+</tbody>
+</table>
 <p>Every format is written partitioned the same way, Hive-style (<code dir="auto">region=north/</code>).</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="files-tables-and-object-storage">Files, tables and object storage</h2><a class="sl-anchor-link" href="#files-tables-and-object-storage"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Files, tables and object storage”</span></a></div>
 <p>How an output is published when the job returns depends on where it lives:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Output</th><th>Staged during the run</th><th>Published when the job returns</th></tr></thead><tbody><tr><td>Files, local or mounted file system</td><td>in a hidden folder beside the location</td><td>renamed into place: all at once</td></tr><tr><td>Files, HDFS (<code dir="auto">hdfs://</code>, <code dir="auto">viewfs://</code>)</td><td>in a hidden folder beside the location, on HDFS</td><td>renamed into place: all at once</td></tr><tr><td>Files, object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">az://</code>, <code dir="auto">abfss://</code>)</td><td>on the job’s local disk</td><td>copied into place, <code dir="auto">_SUCCESS</code> written last (see below)</td></tr><tr><td>Delta Lake or Iceberg table, anywhere</td><td>uncommitted</td><td>one commit: all at once</td></tr><tr><td>PostgreSQL table</td><td>in a temporary table, in the run’s own transaction</td><td>one transaction: all at once</td></tr><tr><td>SQLite table</td><td>in a database file of its own, on the job’s local disk</td><td>one transaction: all at once</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Staged during the run</th>
+<th>Published when the job returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Files, local or mounted file system</td>
+<td>in a hidden folder beside the location</td>
+<td>renamed into place: all at once</td>
+</tr>
+<tr>
+<td>Files, HDFS (<code dir="auto">hdfs://</code>, <code dir="auto">viewfs://</code>)</td>
+<td>in a hidden folder beside the location, on HDFS</td>
+<td>renamed into place: all at once</td>
+</tr>
+<tr>
+<td>Files, object storage (<code dir="auto">s3://</code>, <code dir="auto">gs://</code>, <code dir="auto">az://</code>, <code dir="auto">abfss://</code>)</td>
+<td>on the job’s local disk</td>
+<td>copied into place, <code dir="auto">_SUCCESS</code> written last (see below)</td>
+</tr>
+<tr>
+<td>Delta Lake or Iceberg table, anywhere</td>
+<td>uncommitted</td>
+<td>one commit: all at once</td>
+</tr>
+<tr>
+<td>PostgreSQL table</td>
+<td>in a temporary table, in the run’s own transaction</td>
+<td>one transaction: all at once</td>
+</tr>
+<tr>
+<td>SQLite table</td>
+<td>in a database file of its own, on the job’s local disk</td>
+<td>one transaction: all at once</td>
+</tr>
+</tbody>
+</table>
 <p>In every case nothing is published unless the whole run passed, and a refused or failed run leaves the output as it was.</p>
 <p>The outputs of a run are published one after another, in the order the job first wrote them. If one fails to publish
 (the disk fills, the store refuses a file), the outputs already published by a rename are put back as they were, and the
@@ -1073,4 +1073,4 @@ formats and locations it reads and writes.</li>
 <li><a href="/Invaract/reference/what-each-engine-checks/">What Each Engine Checks</a>: what each engine checks and what it cannot, in plain words.</li>
 <li><a href="/Invaract/reference/engine-capabilities/">Engine Capabilities</a>: the same, per capability, with the adapters’ own notes.</li>
 <li><a href="/Invaract/guides/dry-run-mode/">Dry-Run Mode</a>: from a draft contract to an enforced one.</li>
-</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/guides/using-invaract-with-python.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-23T19:15:46.000Z">Dec 23, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/guides/using-invaract-with-beam-python/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Use with Beam Python Pipelines</span></span></a><a href="/Invaract/guides/dry-run-mode/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Infer a Starting Contract (Dry Run)</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+</ul></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/guides/using-invaract-with-python.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-23T20:18:53.000Z">Dec 23, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/guides/using-invaract-with-beam-python/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Use with Beam Python Pipelines</span></span></a><a href="/Invaract/guides/dry-run-mode/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Infer a Starting Contract (Dry Run)</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>

@@ -81,24 +81,24 @@ job’s numbers move. See the sections below.</li>
 <div class="sl-heading-wrapper level-h2"><h2 id="turn-it-on">Turn it on</h2><a class="sl-anchor-link" href="#turn-it-on"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “Turn it on”</span></a></div>
 <p>Set one Spark setting on a job that already has Invaract installed. Nothing in the job’s
 code changes:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Setting</th><th>What each validation event carries</th></tr></thead><tbody><tr><td><code dir="auto">spark.invaract.fingerprintManifest=true</code></td><td>the fingerprint, and the manifest the comparison needs to say what changed and where. Use this one.</td></tr><tr><td><code dir="auto">spark.invaract.computeFingerprint=true</code></td><td>the fingerprint only: enough to tell <em>whether</em> something changed, and which columns</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What each validation event carries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark.invaract.fingerprintManifest=true</code></td>
+<td>the fingerprint, and the manifest the comparison needs to say what changed and where. Use this one.</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.invaract.computeFingerprint=true</code></td>
+<td>the fingerprint only: enough to tell <em>whether</em> something changed, and which columns</td>
+</tr>
+</tbody>
+</table>
 <div class="expressive-code"><link rel="stylesheet" href="/Invaract/_astro/ec.w36nc.css"><script type="module" src="/Invaract/_astro/ec.0vx5m.js"></script><figure class="frame is-terminal not-content"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#82AAFF;--1:#3B61B0">spark-submit</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">--jars</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">invaract-spark-adapter-0.11.0.jar</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">--conf</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">--conf</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">spark.invaract.contract=/etc/invaract/orders_daily.yaml</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">--conf</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#ECC48D;--1:#3B61B0">spark.invaract.notifyConfig=/etc/invaract/notify.properties</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#82AAFF;--1:#3B61B0">--conf</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--1:#3B61B0"><span style="--0:#ECC48D">spark.invaract.fingerprintManifest=</span><span style="--0:#82AAFF">true</span></span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#F78C6C;--1:#AA0982">\</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#ECC48D;--1:#3B61B0">orders_daily.py</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="spark-submit \  --jars invaract-spark-adapter-0.11.0.jar \  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \  --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \  --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \  --conf spark.invaract.fingerprintManifest=true \  orders_daily.py"><div></div></button></div></figure></div>
 <p>Because it’s a setting, a platform team can turn it on for jobs whose source they don’t own.
 To turn it on in code instead, pass <code dir="auto">VerificationOptions(computeFingerprint = true)</code> (or
@@ -154,64 +154,64 @@ session time zone)?</li>
 </ul>
 <p>If all three are the same, the job computed the same thing; look at the data it read. The
 full list:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Level</th><th>What it answers</th></tr></thead><tbody><tr><td><code dir="auto">overall</code></td><td>Did <em>anything</em> about this transformation change — including which datasets it reads and writes, and things that don’t belong to any single output, like the write’s format or save mode?</td></tr><tr><td><code dir="auto">logic</code></td><td>Did the transformation’s <em>code</em> change? <code dir="auto">overall</code> without the datasets: each read is its place among the job’s reads, and the write names no location. The same job run against a development and a production environment, or against each day’s partition, has the same <code dir="auto">logic</code> and a different <code dir="auto">overall</code>.</td></tr><tr><td><code dir="auto">equivalent</code></td><td>Did the code change in a way that matters? <code dir="auto">logic</code> with the rewrites Spark itself treats as the same expression undone: a condition’s <code dir="auto">AND</code>/<code dir="auto">OR</code> operands in another order or grouping, <code dir="auto">b &#x3C; a</code> for <code dir="auto">a > b</code>, <code dir="auto">a &#x3C;= b</code> for <code dir="auto">NOT (a > b)</code>, the two sides of <code dir="auto">=</code> swapped. A refactoring that only rewrote conditions like that moves <code dir="auto">logic</code>, not <code dir="auto">equivalent</code>.</td></tr><tr><td><code dir="auto">code</code></td><td>Did the <em>code of a function it calls</em> change? <code dir="auto">logic</code> with the code of every function the job calls folded in: each UDF’s (Scala, Java, Python, Hive), and the function of each typed Dataset operation (<code dir="auto">map</code>, <code dir="auto">filter</code>, <code dir="auto">mapGroups</code>, …) and pandas operation (<code dir="auto">mapInPandas</code>, <code dir="auto">applyInPandas</code>). It moves when a function’s body is edited with nothing else changed, which <code dir="auto">logic</code> cannot see. <code dir="auto">functions</code> lists the functions identified, <code dir="auto">unidentified</code> those whose code Invaract could not identify. Equal to <code dir="auto">logic</code> when the job calls no function it identified.</td></tr><tr><td><code dir="auto">configuration</code></td><td>Did the <em>settings its results depend on</em> change? The settings Spark resolved into the job’s expressions that change what they return, listed (<code dir="auto">settings</code>) and hashed: <code dir="auto">evalMode=ANSI</code> or <code dir="auto">LEGACY</code> (ANSI mode), <code dir="auto">timeZoneId=...</code> (the session time zone, only where an expression depends on it), <code dir="auto">failOnError</code>, <code dir="auto">legacySizeOfNull</code>. A job no setting affects has none. Not part of <code dir="auto">overall</code> or <code dir="auto">logic</code>, which describe the code.</td></tr><tr><td><code dir="auto">inputs</code></td><td>Which physical datasets does this transformation read, and how many times (keyed <code dir="auto">"&#x3C;location>#&#x3C;occurrence>"</code>, so a self-join’s two reads of the same table never collapse into one entry)?</td></tr><tr><td><code dir="auto">outputs(name).expression</code></td><td>Did this column’s own computation change, syntactically — including what its value depends on besides its own expression: an aggregate’s <code dir="auto">GROUP BY</code> keys, a window function’s <code dir="auto">PARTITION BY</code>, <code dir="auto">ORDER BY</code> and frame, every branch of a <code dir="auto">UNION</code> it comes from?</td></tr><tr><td><code dir="auto">outputs(name).lineage</code></td><td>Did this column’s <em>resolved</em> dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)?</td></tr><tr><td><code dir="auto">outputs(name).combined</code></td><td>The practical “did this column change” signal — moves whenever either of the two above does.</td></tr><tr><td><code dir="auto">outputs(name).code</code></td><td><code dir="auto">combined</code> with the code of the functions this column’s computation calls: it moves when one of their bodies is edited. Equal to <code dir="auto">combined</code> for a column that calls none.</td></tr><tr><td><code dir="auto">outputs(name).nonDeterministic</code></td><td><code dir="auto">true</code>/<code dir="auto">false</code>/absent (unknown) — does this column’s definition contain a call Invaract recognizes as producing a different result every run (<code dir="auto">rand()</code>, <code dir="auto">uuid()</code>, <code dir="auto">current_timestamp()</code>, …)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine’s own spelling — Spark’s <code dir="auto">random()</code>, BigQuery’s <code dir="auto">GENERATE_UUID()</code> — is mapped onto it). Metadata only; it never affects any hash above.</td></tr><tr><td><code dir="auto">rowMutation</code></td><td>Present only for a MERGE/UPDATE/DELETE: did the row-matching logic itself change — a MERGE’s <code dir="auto">ON</code> condition, a conditional DELETE/UPDATE’s predicate, or which columns an UPDATE assigns? Absent (and <code dir="auto">overall</code> unaffected by its absence) for an ordinary INSERT/overwrite write.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>What it answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">overall</code></td>
+<td>Did <em>anything</em> about this transformation change — including which datasets it reads and writes, and things that don’t belong to any single output, like the write’s format or save mode?</td>
+</tr>
+<tr>
+<td><code dir="auto">logic</code></td>
+<td>Did the transformation’s <em>code</em> change? <code dir="auto">overall</code> without the datasets: each read is its place among the job’s reads, and the write names no location. The same job run against a development and a production environment, or against each day’s partition, has the same <code dir="auto">logic</code> and a different <code dir="auto">overall</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">equivalent</code></td>
+<td>Did the code change in a way that matters? <code dir="auto">logic</code> with the rewrites Spark itself treats as the same expression undone: a condition’s <code dir="auto">AND</code>/<code dir="auto">OR</code> operands in another order or grouping, <code dir="auto">b &#x3C; a</code> for <code dir="auto">a > b</code>, <code dir="auto">a &#x3C;= b</code> for <code dir="auto">NOT (a > b)</code>, the two sides of <code dir="auto">=</code> swapped. A refactoring that only rewrote conditions like that moves <code dir="auto">logic</code>, not <code dir="auto">equivalent</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">code</code></td>
+<td>Did the <em>code of a function it calls</em> change? <code dir="auto">logic</code> with the code of every function the job calls folded in: each UDF’s (Scala, Java, Python, Hive), and the function of each typed Dataset operation (<code dir="auto">map</code>, <code dir="auto">filter</code>, <code dir="auto">mapGroups</code>, …) and pandas operation (<code dir="auto">mapInPandas</code>, <code dir="auto">applyInPandas</code>). It moves when a function’s body is edited with nothing else changed, which <code dir="auto">logic</code> cannot see. <code dir="auto">functions</code> lists the functions identified, <code dir="auto">unidentified</code> those whose code Invaract could not identify. Equal to <code dir="auto">logic</code> when the job calls no function it identified.</td>
+</tr>
+<tr>
+<td><code dir="auto">configuration</code></td>
+<td>Did the <em>settings its results depend on</em> change? The settings Spark resolved into the job’s expressions that change what they return, listed (<code dir="auto">settings</code>) and hashed: <code dir="auto">evalMode=ANSI</code> or <code dir="auto">LEGACY</code> (ANSI mode), <code dir="auto">timeZoneId=...</code> (the session time zone, only where an expression depends on it), <code dir="auto">failOnError</code>, <code dir="auto">legacySizeOfNull</code>. A job no setting affects has none. Not part of <code dir="auto">overall</code> or <code dir="auto">logic</code>, which describe the code.</td>
+</tr>
+<tr>
+<td><code dir="auto">inputs</code></td>
+<td>Which physical datasets does this transformation read, and how many times (keyed <code dir="auto">"&#x3C;location>#&#x3C;occurrence>"</code>, so a self-join’s two reads of the same table never collapse into one entry)?</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs(name).expression</code></td>
+<td>Did this column’s own computation change, syntactically — including what its value depends on besides its own expression: an aggregate’s <code dir="auto">GROUP BY</code> keys, a window function’s <code dir="auto">PARTITION BY</code>, <code dir="auto">ORDER BY</code> and frame, every branch of a <code dir="auto">UNION</code> it comes from?</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs(name).lineage</code></td>
+<td>Did this column’s <em>resolved</em> dependency shape change — which source columns it derives from, how directly, and through which aggregate function(s)?</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs(name).combined</code></td>
+<td>The practical “did this column change” signal — moves whenever either of the two above does.</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs(name).code</code></td>
+<td><code dir="auto">combined</code> with the code of the functions this column’s computation calls: it moves when one of their bodies is edited. Equal to <code dir="auto">combined</code> for a column that calls none.</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs(name).nonDeterministic</code></td>
+<td><code dir="auto">true</code>/<code dir="auto">false</code>/absent (unknown) — does this column’s definition contain a call Invaract recognizes as producing a different result every run (<code dir="auto">rand()</code>, <code dir="auto">uuid()</code>, <code dir="auto">current_timestamp()</code>, …)? Recognition goes by a shared catalog of functions, so it is the same on every engine adapter (an engine’s own spelling — Spark’s <code dir="auto">random()</code>, BigQuery’s <code dir="auto">GENERATE_UUID()</code> — is mapped onto it). Metadata only; it never affects any hash above.</td>
+</tr>
+<tr>
+<td><code dir="auto">rowMutation</code></td>
+<td>Present only for a MERGE/UPDATE/DELETE: did the row-matching logic itself change — a MERGE’s <code dir="auto">ON</code> condition, a conditional DELETE/UPDATE’s predicate, or which columns an UPDATE assigns? Absent (and <code dir="auto">overall</code> unaffected by its absence) for an ordinary INSERT/overwrite write.</td>
+</tr>
+</tbody>
+</table>
 <p>Changing <code dir="auto">amount * 1.20</code> to <code dir="auto">amount * 1.25</code> moves <code dir="auto">value</code>’s <code dir="auto">expression</code> and <code dir="auto">combined</code> but
 <strong>not</strong> its <code dir="auto">lineage</code> (same source column, same kind of computation), nor anything of
 <code dir="auto">customer_id</code>’s. You don’t need to compare these hashes by hand:
@@ -234,36 +234,36 @@ machine’s own unless <code dir="auto">spark.sql.session.timeZone</code> sets i
 <code dir="auto">logic</code> does not: its code is the same.</p>
 <p><code dir="auto">configuration</code> records the settings a job’s results depend on, read from the expressions
 Spark resolved them into, so it changes only for a job a setting affects:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Job</th><th><code dir="auto">configuration.settings</code></th></tr></thead><tbody><tr><td>a plain selection of columns</td><td>none, whatever the session</td></tr><tr><td>arithmetic, <code dir="auto">sum</code>, a cast that can fail</td><td><code dir="auto">evalMode=LEGACY</code>, or <code dir="auto">evalMode=ANSI</code> with ANSI mode on</td></tr><tr><td><code dir="auto">hour(ts)</code>, a string cast to a timestamp</td><td>also <code dir="auto">timeZoneId=...</code>, the session’s</td></tr><tr><td><code dir="auto">element_at</code></td><td>also <code dir="auto">failOnError=true</code> with ANSI mode on</td></tr><tr><td><code dir="auto">try_cast</code>, <code dir="auto">try_add</code></td><td>none: a <code dir="auto">try_</code> function is the job’s code</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Job</th>
+<th><code dir="auto">configuration.settings</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a plain selection of columns</td>
+<td>none, whatever the session</td>
+</tr>
+<tr>
+<td>arithmetic, <code dir="auto">sum</code>, a cast that can fail</td>
+<td><code dir="auto">evalMode=LEGACY</code>, or <code dir="auto">evalMode=ANSI</code> with ANSI mode on</td>
+</tr>
+<tr>
+<td><code dir="auto">hour(ts)</code>, a string cast to a timestamp</td>
+<td>also <code dir="auto">timeZoneId=...</code>, the session’s</td>
+</tr>
+<tr>
+<td><code dir="auto">element_at</code></td>
+<td>also <code dir="auto">failOnError=true</code> with ANSI mode on</td>
+</tr>
+<tr>
+<td><code dir="auto">try_cast</code>, <code dir="auto">try_add</code></td>
+<td>none: a <code dir="auto">try_</code> function is the job’s code</td>
+</tr>
+</tbody>
+</table>
 <p>So when a job’s output changes:</p>
 <ul>
 <li><code dir="auto">logic</code> the same, <code dir="auto">configuration</code> different: a setting changed, and <code dir="auto">settings</code> says which.
@@ -401,27 +401,27 @@ appears whenever those rules can check a statement.</li>
 <p>A fingerprint hashes Invaract’s translation of the job. When a release of Invaract sees more
 of a job than the release before it, the same job’s fingerprint changes once, at the upgrade,
 with no change to the job itself — and its <code dir="auto">version</code> changes with it:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Version</th><th>What changed</th><th>Jobs whose fingerprint differs from the version before</th></tr></thead><tbody><tr><td>6 (current)</td><td>A query whose <code dir="auto">HAVING</code> or <code dir="auto">ORDER BY</code> uses an aggregate it does not select (<code dir="auto">HAVING max(status) = 'paid'</code>) fingerprints the same on every run; under version 5 it could differ between two runs of the same job. The first version with a manifest.</td><td>Only such queries.</td></tr><tr><td>5</td><td>Fingerprints what earlier versions missed: casts, windows, unions, a function’s parameters, a sample.</td><td>Any job that uses one of those.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Version</th>
+<th>What changed</th>
+<th>Jobs whose fingerprint differs from the version before</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>6 (current)</td>
+<td>A query whose <code dir="auto">HAVING</code> or <code dir="auto">ORDER BY</code> uses an aggregate it does not select (<code dir="auto">HAVING max(status) = 'paid'</code>) fingerprints the same on every run; under version 5 it could differ between two runs of the same job. The first version with a manifest.</td>
+<td>Only such queries.</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Fingerprints what earlier versions missed: casts, windows, unions, a function’s parameters, a sample.</td>
+<td>Any job that uses one of those.</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">./dev/fingerprint-diff</code> compares runs of different versions: it lists the changes the
 upgrade explains apart from the job’s own
 (<a href="/Invaract/guides/finding-what-changed/#when-the-two-runs-used-different-invaract-releases">details</a>).
@@ -433,66 +433,66 @@ comparable, whichever release took them and whichever of those Spark versions ra
 <div class="sl-heading-wrapper level-h2"><h2 id="what-it-costs">What it costs</h2><a class="sl-anchor-link" href="#what-it-costs"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “What it costs”</span></a></div>
 <p>The fingerprint is computed while Invaract checks the write, before the write runs. Measured on
 real Spark 3.5.9 writes (the medians of nine runs on a 4-core machine):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Job</th><th>Output columns</th><th>Spark’s own time for the write</th><th>Fingerprint</th><th>Fingerprint and manifest</th><th>Event grows by</th><th>Event grows by, with manifest</th></tr></thead><tbody><tr><td>filter, join and aggregate</td><td>5</td><td>268 ms</td><td>2.5 ms</td><td>2.6 ms</td><td>3.9 KB</td><td>16 KB</td></tr><tr><td>join and project</td><td>100</td><td>239 ms</td><td>9.4 ms</td><td>11 ms</td><td>56 KB</td><td>254 KB</td></tr><tr><td>join and project</td><td>1,000</td><td>1,330 ms</td><td>127 ms</td><td>192 ms</td><td>553 KB</td><td>2.5 MB</td></tr><tr><td>union of 50 branches</td><td>2</td><td>2,112 ms</td><td>3.5 ms</td><td>5.7 ms</td><td>10 KB</td><td>88 KB</td></tr><tr><td>star join of 20 tables</td><td>21</td><td>445 ms</td><td>3.0 ms</td><td>3.7 ms</td><td>16 KB</td><td>84 KB</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Job</th>
+<th>Output columns</th>
+<th>Spark’s own time for the write</th>
+<th>Fingerprint</th>
+<th>Fingerprint and manifest</th>
+<th>Event grows by</th>
+<th>Event grows by, with manifest</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>filter, join and aggregate</td>
+<td>5</td>
+<td>268 ms</td>
+<td>2.5 ms</td>
+<td>2.6 ms</td>
+<td>3.9 KB</td>
+<td>16 KB</td>
+</tr>
+<tr>
+<td>join and project</td>
+<td>100</td>
+<td>239 ms</td>
+<td>9.4 ms</td>
+<td>11 ms</td>
+<td>56 KB</td>
+<td>254 KB</td>
+</tr>
+<tr>
+<td>join and project</td>
+<td>1,000</td>
+<td>1,330 ms</td>
+<td>127 ms</td>
+<td>192 ms</td>
+<td>553 KB</td>
+<td>2.5 MB</td>
+</tr>
+<tr>
+<td>union of 50 branches</td>
+<td>2</td>
+<td>2,112 ms</td>
+<td>3.5 ms</td>
+<td>5.7 ms</td>
+<td>10 KB</td>
+<td>88 KB</td>
+</tr>
+<tr>
+<td>star join of 20 tables</td>
+<td>21</td>
+<td>445 ms</td>
+<td>3.0 ms</td>
+<td>3.7 ms</td>
+<td>16 KB</td>
+<td>84 KB</td>
+</tr>
+</tbody>
+</table>
 <p>The fingerprint costs about 1% of the write’s own time for an ordinary job, and about 10% for
 a table of a thousand columns: the cost grows with the number of output columns (about
 0.13 ms each), as does the validation event (about 550 bytes each, for the fingerprints of
@@ -506,4 +506,4 @@ its size doesn’t grow with the table.</p>
 <p>Identifying the functions a job calls (the <code dir="auto">code</code> level) adds about a millisecond for each one,
 measured on a real Scala UDF: Invaract reads its bytecode from the job’s class path. A function
 that calls much of your own code costs more, since that code is read too (at most 400 methods per
-function). Nothing is read when fingerprinting is off.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/guides/fingerprinting-transformations.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-23T19:15:46.000Z">Dec 23, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/guides/finding-what-changed/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Find Out What Changed Between Two Runs</span></span></a><a href="/Invaract/guides/viewing-results/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>View Verification Results</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+function). Nothing is read when fingerprinting is off.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs-site/src/content/docs/guides/fingerprinting-transformations.mdx" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a><p>Last updated: <time datetime="2026-12-23T20:18:53.000Z">Dec 23, 2026</time></p></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/guides/finding-what-changed/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Find Out What Changed Between Two Runs</span></span></a><a href="/Invaract/guides/viewing-results/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>View Verification Results</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
