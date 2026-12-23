@@ -3866,6 +3866,15 @@ name) is the lever that would, and `mutation-shard-drift-check` would need to
 learn that a file may then appear in more than one shard. Re-fit from the next
 run's shard times.
 
+**A test that overflowed a 512 MB stack (December 2026).** shard-3 still lost a runner now and then: one test JVM went from
+2.5 GB to 10 GB in under a minute, on some runs and not others. The JVM's own accounting (`-XX:NativeMemoryTracking=summary`)
+put the growth in a thread's working memory, not the heap, and the thread dump taken with it named `DeepPlansSpec`, whose test
+of `DeepPlans.onLargeStack` recursed without end on the real 512 MB stack. To unwind a full stack the JVM records every frame
+outside the heap, where `-Xmx` does not reach. A 15-line Java program shows the same: 0.5 GB interpreted, 1.5 to 3.4 GB
+compiled, and more than 11 GB with the recursion inlined further, so what a run needed depended on what the JIT had done by then.
+The test now runs out of a 16 MB stack; its JVM, run alone, peaks at 0.5 GB instead of 3.6 GB. A test that means to overflow
+a stack should give it a small one.
+
 Two guardrails make a future loss cheaper to diagnose and recover from:
 
 - `.github/scripts/memwatch.sh` wraps every `sbt stryker` invocation and prints a

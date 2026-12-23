@@ -22,13 +22,16 @@ private[sparkadapter] object DeepPlans {
     try Right(body)
     catch { case e: StackOverflowError => Left(e) }
 
-  /** `body` on a new thread with a `LargeStackBytes` stack, waited for; `Left` if even that ran out. Anything else
+  /** `body` on a new thread with a stack of `stackBytes`, waited for; `Left` if even that ran out. Anything else
     * `body` throws (a `ContractViolationException` above all) is rethrown on the calling thread as itself, unwrapped.
     *
     * The new thread inherits the caller's active `SparkSession` (Spark keeps it in an inheritable thread-local), so
     * `SparkSession.active` and `SQLConf.get` mean the same there as on the analyzer thread that called this.
+    *
+    * `stackBytes` is for tests that run out of stack on purpose: unwinding a full stack costs the JVM several times its
+    * size in native memory (`DeepPlansSpec`).
     */
-  def onLargeStack[A](body: => A): Either[StackOverflowError, A] = {
+  def onLargeStack[A](body: => A, stackBytes: Long = LargeStackBytes): Either[StackOverflowError, A] = {
     @volatile var outcome: Option[Either[StackOverflowError, A]] = None
     @volatile var thrown: Option[Throwable] = None
     val worker = new Thread(
@@ -37,7 +40,7 @@ private[sparkadapter] object DeepPlans {
         try outcome = Some(attempt(body))
         catch { case e: Throwable => thrown = Some(e) },
       "invaract-deep-plan",
-      LargeStackBytes
+      stackBytes
     )
     worker.start()
     worker.join()

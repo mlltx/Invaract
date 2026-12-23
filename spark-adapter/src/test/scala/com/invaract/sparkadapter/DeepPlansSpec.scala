@@ -86,7 +86,10 @@ class DeepPlansSpec extends ConnectorSpecBase {
   test("onLargeStack: work too deep for this thread fits; work with no end still overflows") {
     assert(DeepPlans.attempt(depth(1000000)).isLeft, "a million frames do not fit the test thread's stack")
     assert(DeepPlans.onLargeStack(depth(1000000)) == Right(1000000))
-    assert(DeepPlans.onLargeStack(depth(Int.MaxValue)).isLeft)
+    // On a 16 MB stack, not the real 512 MB one: to unwind a full stack the JVM records every frame outside the heap,
+    // 3 GB or more for 512 MB of these frames (the more of the recursion the JIT had inlined, the more), which `-Xmx` does
+    // not bound and which ran mutation-testing runners out of memory.
+    assert(DeepPlans.onLargeStack(depth(Int.MaxValue), 16L * 1024 * 1024).isLeft)
   }
 
   test("onLargeStack: an exception arrives on the calling thread as itself, and the active session is the caller's") {
