@@ -87,8 +87,7 @@ don't present it as something external consumers would bind to.
   package's strict mode (`INVARACT_STRICT`) follows docs/PYTHONIO_LINT_AND_STRICT.md; CI's `pythonio-native-checker` job holds the native build to the JVM's replies and runs the conformance scenarios as real
   Python jobs, `pythonio-python` runs the package's tests against the native build, and `pythonio-lint` tests the lint)
 - **Example harness**: `plugin` (demo transformation), `runner` (demo job
-  — `DemoJobHarness`), `demo` (fixtures + generated output), `web` (report
-  viewer)
+  — `DemoJobHarness`), `demo` (fixtures + generated output)
 - **Lineage cross-check**: `lineage-crosscheck` (not published, built by its own CI job on every pull request and push)
   runs a corpus of real Spark jobs with Invaract, `openlineage-spark`, Spline's agent and DataHub's agent
   (`io.acryl:acryl-spark-lineage`, compared in DataHub's model, Invaract's events put through DataHub's own converter;
@@ -509,7 +508,7 @@ Whenever a change adds or changes **user-facing** behavior — anything in
 `contract`/`ir`/`spark-adapter`'s public surface, the contract format, a `dev/` script, or
 how a user installs/configures/runs the engine — you MUST determine whether
 `docs-site/` needs updating, as part of the same task, not a follow-up. A change scoped
-entirely to `plugin`/`runner`/`demo`/`web` internals with no effect on how a real
+entirely to `plugin`/`runner`/`demo` internals with no effect on how a real
 Invaract user would install, configure, or use the engine does not require a docs-site
 update — but check that assumption before skipping it, since a change to the example
 harness sometimes does change what a guide demonstrates (e.g. the actual console output

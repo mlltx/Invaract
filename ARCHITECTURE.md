@@ -9,7 +9,7 @@ design decisions behind them.
 
 **The product is the verification engine — `contract`, `ir`,
 `spark-adapter`, and `fingerprint`.** Everything else in this repository
-(`plugin`, `runner`, `demo`, `web`) is an example integration and test
+(`plugin`, `runner`, `demo`) is an example integration and test
 harness built to prove the engine works against a real Spark job, not
 something a real Invaract user would import. See "Two halves of this
 repository" below before reading further — conflating the two is the
