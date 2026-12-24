@@ -94,7 +94,12 @@ controlTables:
 
 Every other key is a property of that rule's type, such as `key` or `formats`. Write it at the
 same level as `type`: a nested `properties:` block is not read, and the rule then runs with its
-defaults.
+defaults. A property a built-in type doesn't read has no effect, and draws a warning from the lint
+and in the log of each job the policy governs (in versions after 0.12.0):
+
+```
+[Warning] org-policy.yaml: policies[0]: 'properties' is not a property forbid_control_sensitivity_tags reads, so it has no effect on policy 'control-no-restricted-fields' (it reads 'tags'). Write a rule's properties next to 'type', not under a key of their own.
+```
 
 ## Policy types
 

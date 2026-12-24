@@ -106,14 +106,18 @@ for f in sorted(events.glob("*.json")):  # names start with the time, so the lat
     e = json.loads(f.read_text())
     job = jobs.setdefault(e["job"].get("jobId") or e["job"]["name"], {"checks": {}})
     if e["eventType"] == "CONTRACT_INFERENCE":
-        job["checks"].setdefault(e["job"]["runId"], []).append((e["status"], e["selfCheck"], e["reason"]))
+        job["checks"].setdefault(e["job"]["runId"], []).append(e)
     elif e["eventType"] == "DRY_RUN_SUMMARY":
         job["summary"] = e
 for name, job in sorted(jobs.items()):
     s = job.get("summary")
     checks = job["checks"].get(s["job"]["runId"], []) if s else []
-    ready = bool(checks) and s["mergeStatus"] == "MERGED" and all(c[:2] == ("INFERRED", "PASSED") for c in checks)
+    ready = bool(checks) and s["mergeStatus"] == "MERGED" and all((c["status"], c["selfCheck"]) == ("INFERRED", "PASSED") for c in checks)
     print("READY " if ready else "REVIEW", name, dict(s["statusCounts"]) if s else "no summary: the run did not end normally")
+    for c in checks:
+        for why in [c["reason"]] + [v["message"] for v in c["selfCheckViolations"]]:
+            if why:
+                print("       ", why)
     if s and s.get("mergedContractYaml"):
         (drafts / f"{name}.yaml").write_text(s["mergedContractYaml"])
 ```
@@ -127,6 +131,8 @@ python3 readiness.py events/ drafts/
 ```
 REVIEW legacy_export {'NO_WRITES_OBSERVED': 1}
 READY  orders_daily {'INFERRED': 1}
+REVIEW ref_rates {'INFERRED': 1}
+        This write reads a DataFrame built from an RDD (createDataFrame(rdd), rdd.toDF), and Invaract cannot see what the RDD was computed from. It was never checked against contract 'inferred_contract@0.1.0'.
 ```
 
 `READY` means the draft would have let that run's writes through. For a `REVIEW` job, the
@@ -135,9 +141,9 @@ status says why: see [what each status means](/guides/dry-run-mode/#the-statuses
 [Invaract can't see](/concepts/what-invaract-cannot-see/).
 
 <Aside type="caution" title="READY isn't a promise">
-Dry run saw one run. It also reports a job that writes a DataFrame built from an RDD
-(`createDataFrame(rdd)`) as ready, though enforcement refuses that write. Enforce each job in
-a test environment before production.
+Dry run saw one run, and a job can do something else on another day. Enforce each job in a test
+environment before production. Invaract 0.12.0 also calls a write of a DataFrame built from an RDD
+(`ref_rates` above) ready, though enforcement refuses it; later versions don't.
 </Aside>
 
 ## Phase 3: write your organization's rules

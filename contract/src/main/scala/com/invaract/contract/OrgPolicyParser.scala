@@ -152,7 +152,7 @@ object OrgPolicyParser {
     val scope = optString(raw, "scope").map(parseScope(_, context)).getOrElse(PolicyScope.All)
     val when = optValue(raw, "when").map(v => parseCondition(loadMap(v, s"$context.when"), context))
     val mode = optString(raw, "mode").map(parseMode(_, context)).getOrElse(PolicyMode.Enforce)
-    val properties = raw -- Set("id", "type", "description", "scope", "when", "mode")
+    val properties = raw -- PolicyRule.CommonKeys
     PolicyRule(id, ruleType, properties, description, scope, when, mode)
   }
 

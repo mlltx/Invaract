@@ -1639,10 +1639,13 @@ reports:
 - `NO_WRITES_OBSERVED` - summary only.
 
 **The self-check.** Each draft is verified with `StructuralVerifier.verify`
-against the plan it came from, under `resolveVerificationOptions(VerificationOptions(), session)` -
-the job's own `spark.invaract.*` conf, so `PASSED` means "would pass as
+against the plan it came from, under `resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session)` -
+the job's own `spark.invaract.*` conf over what enforcement defaults to, so `PASSED` means "would pass as
 configured". `ContractValidator` runs first (`INVALID`); an exception in the
-check is `ERROR`, with the cause in `diagnostics`. It is its own field, not
+check is `ERROR`, with the cause in `diagnostics`. A write enforcement refuses before it looks at the
+contract (one that reads a DataFrame built from an RDD, under `rejectUndeclaredInputs`) is `FAILED` with that
+refusal: `ContractEnforcementRule.hiddenSource` is the one place that decides it, and both ask it, so a new
+refusal of this kind belongs there. It is its own field, not
 folded into `status`: a draft that fails its own write is still worth
 publishing, for a human to look at.
 

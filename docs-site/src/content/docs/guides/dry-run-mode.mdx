@@ -103,12 +103,10 @@ not have blocked this write, and `FAILED` (with `selfCheckViolations`), `INVALID
 `ERROR` otherwise. That is a better readiness signal than the count of successes: a draft
 that doesn't pass its own write isn't something to promote.
 
-<Aside type="caution" title="One case the self-check misses">
-A write of a DataFrame built from an RDD (`createDataFrame(rdd)`, `rdd.toDF`) is reported
-`INFERRED` with `selfCheck: PASSED`, but enforcement refuses it as an `UNVERIFIABLE_WRITE`, because
-Invaract can't see what the RDD was computed from. Run each job once under enforcement in a test
-environment before production.
-</Aside>
+A write of a DataFrame built from an RDD (`createDataFrame(rdd)`, `rdd.toDF`) is `FAILED` with an
+`UNVERIFIABLE_WRITE`: Invaract can't see what the RDD was computed from, so enforcement refuses it
+unless `spark.invaract.rejectUndeclaredInputs=false`. Invaract 0.12.0 reported such a write as
+`PASSED`.
 
 ### What's in an event
 

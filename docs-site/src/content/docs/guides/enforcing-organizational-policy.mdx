@@ -160,7 +160,8 @@ given [sensitivity tag](/reference/contract-format/#sensitivity-tags):
 
 <Aside type="caution" title="Properties go next to type, not under a key of their own">
 Write `key: owner` at the same level as `type:`. Invaract doesn't read a nested `properties:`
-block. For `require_field`, the column's type is `fieldType`, because `type` is already the
+block: the rule runs with its defaults, or is refused if the property is required. Versions after
+0.12.0 warn about any property a rule doesn't read, in the check above and in the job's log. For `require_field`, the column's type is `fieldType`, because `type` is already the
 kind of rule.
 </Aside>
 

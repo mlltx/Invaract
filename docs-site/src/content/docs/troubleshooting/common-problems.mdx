@@ -86,8 +86,9 @@ the job (`coalesce(customer, 'unknown')`), or declare it `nullable: true`. A fie
 the job also has `spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin` and
 `spark.invaract.contract`, that it isn't in dry-run mode (which doesn't check policies), and that
 the rule isn't `mode: warn`. If `INVARACT_PINNED_CONF` is set, the policy has to be named in that
-file. A rule that runs but ignores its properties may have them under a nested `properties:` key:
-write them next to `type`.
+file. A rule that runs but ignores its properties may have them misspelt, or under a nested
+`properties:` key: write them next to `type`. Search the job's log for
+`Invaract: organizational policy`, where versions after 0.12.0 warn about both.
 
 ## A write is rejected with `UNVERIFIABLE_WRITE`
 
