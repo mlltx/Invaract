@@ -1885,6 +1885,10 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_workflow_conditions
 
+      - name: Check that docs publishes wait for each other and none is cancelled
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_docs_queue
+
       - name: Unit-test sbt-retry
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_sbt_retry

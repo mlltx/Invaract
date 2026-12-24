@@ -95,13 +95,20 @@ run_demo_job_harness() {
   fi
 
   if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]] && command -v spark-submit.cmd &> /dev/null; then
+    # The jars go in as `local:` URIs, which Spark reads from the disk. A plain path makes the driver serve each jar over the
+    # network and the executor, in the same process here, download it back; on GitHub's Windows runners that download sometimes
+    # never finishes, and the job fails 10 minutes later ("unable to send heartbeats to driver"). Three slashes, so that git-bash
+    # sees a URL and does not rewrite it as a list of paths.
+    local plugin_uri runner_uri
+    plugin_uri="local:///$(cygpath -ma "$PLUGIN_JAR")"
+    runner_uri="local:///$(cygpath -ma "$RUNNER_JAR")"
     SPARK_HOME="$(cygpath -w "$SPARK_HOME")" \
       spark-submit.cmd \
         --class com.invaract.runner.DemoJobHarness \
         --master local[*] \
-        --jars "$jars" \
+        --jars "$plugin_uri${jars#"$PLUGIN_JAR"}" \
         $conf_args \
-        "$RUNNER_JAR" \
+        "$runner_uri" \
         "$input" "$output" "$report" $contract $extra
   elif command -v spark-submit &> /dev/null; then
     spark-submit \
