@@ -61,7 +61,10 @@ class ContractInferenceSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.sparkContext.setLogLevel("ERROR")
   }
 
-  override def afterAll(): Unit = spark.stop()
+  override def afterAll(): Unit = {
+    spark.stop()
+    capturedPlans.clear() // held until the last suite has run otherwise (ConnectorSpecBase)
+  }
 
   /** Runs `action` (expected to trigger exactly one recognized write) and
     * returns the last contract `dryRun`'s callback inferred from it - the

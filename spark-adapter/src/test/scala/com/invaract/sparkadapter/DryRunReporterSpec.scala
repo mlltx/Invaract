@@ -73,7 +73,10 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.sparkContext.setLogLevel("ERROR")
   }
 
-  override def afterAll(): Unit = spark.stop()
+  override def afterAll(): Unit = {
+    spark.stop()
+    capturedPlans.clear() // held until the last suite has run otherwise (ConnectorSpecBase)
+  }
 
   private def reporterFor(
       sink: NotificationSink,

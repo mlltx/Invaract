@@ -1245,6 +1245,11 @@ checks, in one `DeclaredOutputs` per application and contract, shared by every s
 which publishes a FAILED `ContractValidationEvent` with one `MISSING_OUTPUT` per declared output nothing landed on and
 logs the explanation as an error. The job's other writes have happened by then; nothing is blocked.
 
+Once an application's end is reported, its record is dropped. The table of records lives as long as the JVM, so a record
+left in it kept the stopped `SparkContext` and everything that context holds: a process that starts one application after
+another (a long-lived service, a test suite) filled up. A session first used after its application stopped gets a record
+that is attached to nothing, for the same reason. The exit hook below holds the record itself, never the context.
+
 With `spark.invaract.failOnMissingOutput=true` (`InvaractConf.FailOnMissingOutput`) the driver also exits with status 1
 (`DeclaredOutputs.ExitStatus`), so a scheduler or CI step running the job sees it fail and stops what depends on it. The
 exit is made by a Hadoop `ShutdownHookManager` hook at priority 0, after Spark's own shutdown (40) and the file systems'
@@ -3874,6 +3879,18 @@ outside the heap, where `-Xmx` does not reach. A 15-line Java program shows the 
 compiled, and more than 11 GB with the recursion inlined further, so what a run needed depended on what the JIT had done by then.
 The test now runs out of a 16 MB stack; its JVM, run alone, peaks at 0.5 GB instead of 3.6 GB. A test that means to overflow
 a stack should give it a small one.
+
+**A second pass that spent its time collecting garbage (December 2026).** Stryker's initial test run is the whole suite twice
+in one JVM. The first pass took about 10 minutes and the second over 40, because the first left the 1 GB heap nearly full and
+the JVM then collected almost without pause (36 minutes of it in two passes). A heap dump named what stayed: Invaract's own
+records of ended applications (`DeclaredOutputs`, fixed), Delta's log cache (176 MB; capped in `build.sbt` with
+`spark.databricks.delta.delta.log.cacheSize`), and the plans suites capture (about 85 MB; `ConnectorSpecBase.afterAll` clears
+them, and a suite with a buffer of its own must too, because the runner holds every suite until the last has run). Two passes
+now take 11 and 9 minutes, with under a minute of collection.
+
+**`InitialTestRunFailedException` names no test.** Stryker reports only that something failed. The same suite runs in the
+coverage and Spark-version jobs, whose logs do name it. One cause seen there was the ClickHouse server's download: GitHub
+answered it 502 or 503 for a while, and it was tried once. `ClickHouseTestServer` now tries again, for up to three minutes.
 
 Two guardrails make a future loss cheaper to diagnose and recover from:
 

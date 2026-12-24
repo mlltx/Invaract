@@ -1157,11 +1157,11 @@ Test / unmanagedSources / excludeFilter := {
       (Test / unmanagedSources / excludeFilter).value || "IcebergConnectorSpec.scala" || "SparkAdapterListenerIcebergSpec.scala" || "MultiCatalogQualifierSpec.scala"
   // ClickHouse has no supported native Windows server build (a hard
   // platform constraint, unlike Iceberg's JDK-version one above) -
-  // ClickHouseTestServer/ClickHouseConnectorSpec.scala are excluded on
+  // ClickHouseTestServer, its spec and ClickHouseConnectorSpec.scala are excluded on
   // Windows only. Every other test file is dependency-free of ClickHouse
-  // (only these two reference it), so nothing else needs excluding.
+  // (only these reference it), so nothing else needs excluding.
   if (scala.util.Properties.isWin)
-    icebergExcluded || "ClickHouseTestServer.scala" || "ClickHouseConnectorSpec.scala" || "ClickHouseConnectorProbeSpec.scala"
+    icebergExcluded || "ClickHouseTestServer.scala" || "ClickHouseTestServerSpec.scala" || "ClickHouseConnectorSpec.scala" || "ClickHouseConnectorProbeSpec.scala"
   else icebergExcluded
 }
 
@@ -1203,6 +1203,11 @@ Test / javaOptions ++= Seq(
   // worker threads a single small test JVM has no use for.
   "-Xmx1g",
   "-XX:+UseSerialGC",
+  // Delta keeps the log of every table it has opened for an hour after its last use, up to 10,000 of them, in a cache as
+  // old as the JVM: after one pass of this suite, 164 logs and the finished sessions they belong to, a quarter of the heap
+  // above. The mutation tool runs the suite many times in one JVM, and its second pass then spent most of its time in
+  // garbage collection. No test needs more than a few tables open at once.
+  "-Dspark.databricks.delta.delta.log.cacheSize=10",
   "--add-opens=java.base/java.lang=ALL-UNNAMED",
   "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
   "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
