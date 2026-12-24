@@ -32,7 +32,7 @@ long-term support line, and a published release is never changed.
 | Version | Security fixes |
 |---|---|
 | The latest release (`spark-v0.12.x`) and `main` | Yes |
-| Anything earlier, including older `spark-jars-latest` downloads | No: upgrade |
+| Anything earlier, including older `jars-latest` (first named `spark-jars-latest`) downloads | No: upgrade |
 
 ## What is and is not a vulnerability
 

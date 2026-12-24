@@ -36,7 +36,7 @@ to `out/report`. Use your own pipeline's command in its place.
    A Java pipeline needs two:
 
    ```bash
-   RELEASE=https://github.com/mlltx/Invaract/releases/download/spark-jars-latest
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
    curl -fLO "$RELEASE/invaract-beam-adapter_2.12-0.1.0.jar"
    curl -fLO "$RELEASE/invaract-verification-core-0.4.0.jar"
    ```
@@ -47,7 +47,7 @@ to `out/report`. Use your own pipeline's command in its place.
    A Python pipeline needs one, the checker:
 
    ```bash
-   RELEASE=https://github.com/mlltx/Invaract/releases/download/spark-jars-latest
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
    curl -fLO "$RELEASE/invaract-beam-checker-0.1.0.jar"
    ```
 
@@ -56,7 +56,7 @@ to `out/report`. Use your own pipeline's command in its place.
 
    Copy them into your own artifact store and use those copies from now on: this release is
    replaced on every tested build. If a file name has moved on, the
-   [release page](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest) has the
+   [release page](https://github.com/mlltx/Invaract/releases/tag/jars-latest) has the
    current one. You can also [build them yourself](#build-the-jars-yourself).
 
 2. ### Put Invaract where the pipeline is launched

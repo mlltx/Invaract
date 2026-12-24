@@ -214,7 +214,7 @@ The goal of Phase 0 is to establish the organizational, legal, and technical inf
     namespace verification)
   - [x] GitHub Releases with binaries — done: `publish-spark-jars.yml`
     republishes `contract`/`ir`/`spark-adapter`/`fingerprint` jars as
-    GitHub Release assets on the rolling `spark-jars-latest` tag on every
+    GitHub Release assets on the rolling `jars-latest` tag on every
     push to `main` that passes CI.
   - [ ] Documentation on artifact locations (docs-site/, once a real
     release exists)

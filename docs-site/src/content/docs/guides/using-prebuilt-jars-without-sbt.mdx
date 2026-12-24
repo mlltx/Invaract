@@ -26,10 +26,10 @@ download. The rest of this page describes the rolling release, which follows `ma
 Every push to `main` that passes Invaract's full CI suite (including the proof that
 enforcement actually blocks a bad write) rebuilds the engine's jars and republishes them to a
 single rolling GitHub Release tagged
-[`spark-jars-latest`](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest).
+[`jars-latest`](https://github.com/mlltx/Invaract/releases/tag/jars-latest).
 
 <Aside type="caution" title="Rolling, not versioned">
-`spark-jars-latest` is overwritten on every qualifying push to `main` — it always points
+`jars-latest` is overwritten on every qualifying push to `main` — it always points
 at the newest tested build, not a fixed version. If you need reproducible builds pinned to
 a specific Invaract commit, build that commit's jars yourself with `./dev/build` instead
 of depending on this release staying put.
@@ -47,7 +47,7 @@ run something from Invaract in plain Java, without Spark, use the
 `invaract-verification-core` jar.
 
 ```bash
-curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-spark-adapter-0.12.0.jar"
+curl -fLO "https://github.com/mlltx/Invaract/releases/download/jars-latest/invaract-spark-adapter-0.12.0.jar"
 ```
 
 Check the release page for the current filename if the version has moved — it follows
@@ -132,7 +132,7 @@ Maven:
 
 ## Picking up a new build
 
-Because `spark-jars-latest` is a rolling release, "updating" is just re-running the
+Because `jars-latest` is a rolling release, "updating" is just re-running the
 download and `install:install-file` steps above — the same filename gets replaced with
 whatever `main` most recently passed CI with. There's no version bump to track unless
 `spark-adapter`'s own `version` in `build.sbt` changes.

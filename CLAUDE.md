@@ -891,7 +891,7 @@ All created by `sbt assembly` (via `./dev/build`); used by Spark through
 `spark-submit --jars <plugin jar> <runner jar>`.
 
 The `contract`/`ir`/`spark-adapter` jars specifically are also republished as GitHub
-Release assets on the rolling `spark-jars-latest` tag by
+Release assets on the rolling `jars-latest` tag by
 `.github/workflows/publish-spark-jars.yml`, triggered once a push to `main` passes the
 full `Test and Build` suite. This exists for a Spark job built with a non-sbt toolchain
 (Maven, Gradle, ...) to install the engine without a Maven Central release — see the

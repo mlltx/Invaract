@@ -288,14 +288,14 @@ standalone command against a whole contracts repository, in CI or a pre-commit h
 Java and one jar, with no Spark, Beam or sbt:
 
 ```bash
-curl -fLO https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-verification-core-0.4.0.jar
+curl -fLO https://github.com/mlltx/Invaract/releases/download/jars-latest/invaract-verification-core-0.4.0.jar
 java -cp invaract-verification-core-0.4.0.jar \
   com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/
 ```
 
 That release [follows `main`](/guides/using-prebuilt-jars-without-sbt/#where-the-jars-come-from), so
 keep your own copy of the jar. The version in the file name can move on: the
-[release page](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest) has the current one.
+[release page](https://github.com/mlltx/Invaract/releases/tag/jars-latest) has the current one.
 
 A business unit can lint its own contracts against the same layered stack its jobs will
 actually run under, with the exact argument shape `spark-submit` would take:

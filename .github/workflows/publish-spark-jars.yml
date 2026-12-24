@@ -9,8 +9,7 @@ name: Publish Engine Jars
 # on and without needing sbt at all — see
 # docs-site's "Use Prebuilt Jars Without sbt" guide. The same release carries the
 # jars an Apache Beam pipeline needs (docs-site's "Run Invaract on Your Beam
-# Pipelines"); its tag keeps its first name, `spark-jars-latest`, because users'
-# download URLs contain it.
+# Pipelines").
 #
 # Called by "Test and Build" (test.yml) once its summary job has passed on a push
 # to main, not by the push directly: publishing must never happen from a commit
@@ -118,7 +117,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: spark-jars-latest
+          TAG: jars-latest
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
           cat > "$notes" <<'EOF'
