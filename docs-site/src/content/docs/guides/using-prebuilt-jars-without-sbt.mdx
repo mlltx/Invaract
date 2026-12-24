@@ -17,20 +17,21 @@ GitHub releases and add it to your build yourself.
 ## For production, use a versioned release
 
 Each version of the Spark jar is also published once, as its own release tagged
-`spark-v<version>` with a `.sha256` checksum beside it, and is never changed afterwards. Use
-that for anything you run for real:
+`spark-v<version>` with a `.sha256` checksum beside it, and is never changed afterwards. It
+is published only once Invaract's nightly check of its own tests, slower than the suite the
+rolling release waits for, has passed on the same code. Use that for anything you run for real:
 [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) shows the
 download. The rest of this page describes the rolling release, which follows `main`.
 
 ## The rolling release
 
-Every push to `main` that passes Invaract's full CI suite (including the proof that
-enforcement actually blocks a bad write) rebuilds the engine's jars and republishes them to a
+Each time `main` passes Invaract's test suite (including the proof that
+enforcement actually blocks a bad write), CI rebuilds the engine's jars and republishes them to a
 single rolling GitHub Release tagged
 [`spark-jars-latest`](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest).
 
 <Aside type="caution" title="Rolling, not versioned">
-`spark-jars-latest` is overwritten on every qualifying push to `main` — it always points
+`spark-jars-latest` is overwritten each time `main` passes — it always points
 at the newest tested build, not a fixed version. If you need reproducible builds pinned to
 a specific Invaract commit, build that commit's jars yourself with `./dev/build` instead
 of depending on this release staying put.

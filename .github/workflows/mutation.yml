@@ -1,0 +1,724 @@
+name: Mutation testing
+
+# Mutation testing (Stryker4s) of every module modules.json marks `mutation: true`, one job per module, spark-adapter's in
+# shards. Two uses:
+#
+#   - On a pull request, called by test.yml: the engine files the pull request changes, held to 70%, and nothing else.
+#   - Nightly on main: whole modules, held to each build.sbt's own thresholds, for the modules whose code, tests or build (or
+#     those of a module they are built from) changed since the last nightly run that passed (.github/scripts/ci_scope.py). A run
+#     that fails is not what the next one compares with, so its modules are run again until they pass. A manual run (Actions,
+#     Run workflow) does the same, or every module when asked to.
+#
+# Whole modules used to run on every push to main: five hours or more, two thirds of it on pushes that changed no engine
+# source, with the jars waiting for it. A release still needs it: release.yml and publish-spark-jars.yml ask ci_scope.py
+# whether a passed nightly run covers the code they are about to release.
+on:
+  workflow_call:
+  schedule:
+    - cron: '41 0 * * *'
+  workflow_dispatch:
+    inputs:
+      everything:
+        description: Every module, whether or not it changed since the last run that passed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Mutation testing plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read # the last nightly run that passed
+    outputs:
+      modules: ${{ steps.plan.outputs.modules }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Choose the modules
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVERYTHING: ${{ inputs.everything }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            modules="$(python3 .github/scripts/ci_scope.py mutation --pr-base "$PR_BASE")"
+            echo "Modules whose engine files this pull request changes: $modules" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            base=""
+            if [ "$EVERYTHING" != "true" ]; then
+              passed="$(python3 .github/scripts/ci_scope.py passed mutation.yml)" || passed=""
+              base="${passed%%$'\n'*}"
+            fi
+            modules="$(python3 .github/scripts/ci_scope.py mutation --base "$base")"
+            echo "Modules changed since ${base:-the start (no passed run to compare with)}: $modules" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "modules=$modules" >> "$GITHUB_OUTPUT"
+
+  # Split into two parallel jobs (ir vs spark-adapter), not one sequential
+  # job doing both: they're independent modules with independent test
+  # suites - nothing about mutating one depends on the other finishing -
+  # so serializing them on one runner was pure wasted wall-clock.
+  # spark-adapter is by far the larger, slower module (Delta + Iceberg +
+  # everything else); ir is comparatively small and has zero Spark
+  # dependency at all (confirmed by grepping ir/build.sbt), so this also
+  # lets ir's job skip the entire Spark cache/download/configure sequence
+  # spark-adapter's job still needs. `--concurrency 4` on both `sbt
+  # stryker` invocations below: Stryker4s's own concurrency setting
+  # doesn't take effect via stryker4s.conf or build.sbt in this plugin
+  # version (see spark-adapter/stryker4s.conf's comment), but - like
+  # `--mutate`/`--thresholds` elsewhere in this file - it does work as an
+  # explicit CLI flag, confirmed locally (log line "Creating 4
+  # test-runners" vs. the config file's stuck-at-2 default). ubuntu-latest
+  # runners have 4 vCPUs.
+  mutation-testing-ir:
+    name: Mutation testing (ir)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'ir')
+    # One Linux/JDK-21 leg is enough: mutation testing measures test-suite
+    # quality, not OS/JDK compatibility (that's what the `test` matrix is
+    # for), so it doesn't need the full matrix. `sbt stryker` exits
+    # non-zero when the module's score falls below its configured `break`
+    # threshold (see ir/build.sbt) — that failure fails this job, which
+    # test.yml's `summary` folds into a pull request's overall status.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Mutation test ir
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd ir && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      # See the shared comment on CLAUDE.md's "Mutation Testing
+      # Requirement" / the base-commit-not-previous-push reasoning on the
+      # spark-adapter job's equivalent step below - identical logic,
+      # scoped to just this module.
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          echo "Diffing against base commit: $BASE_SHA"
+
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "ir/src/main/scala/" | grep '\.scala$' | sed "s|^ir/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== ir: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== ir: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd ir && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-ir
+          path: ir/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md) gets the same
+  # treatment as ir above, for the same reason: zero Spark dependency (its
+  # only real dependency is ir itself - see fingerprint/build.sbt), so it
+  # skips the Spark cache/download/configure sequence spark-adapter's job
+  # needs, and its own whole-module Stryker run is small and fast enough
+  # not to need spark-adapter's shard-per-runner split. This was a real,
+  # tracked gap (CLAUDE.md's Mutation Testing Requirement: fingerprint
+  # "carries the same Stryker4s settings ... but, unlike ir/spark-adapter,
+  # is not yet wired into CI") - fingerprint has had `strykerThresholdsBreak
+  # := 50` in its own build.sbt since the module was introduced, with
+  # nothing in CI actually enforcing it until this job existed.
+  mutation-testing-fingerprint:
+    name: Mutation testing (fingerprint)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'fingerprint')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      # fingerprint's build.sbt resolves ir as a real libraryDependency
+      # against its own published coordinate (no aggregating root
+      # build.sbt, no unmanagedJars - see fingerprint/build.sbt's own
+      # comment), so it needs `publishLocal` before `sbt stryker` can even
+      # compile fingerprint's sources, let alone mutate them - the same
+      # fix mutation-testing-spark-adapter's own equivalent step already
+      # applies for contract/ir/fingerprint there.
+      - name: Publish ir locally (fingerprint's libraryDependency)
+        shell: bash
+        run: cd ir && sbt publishLocal
+
+      - name: Mutation test fingerprint
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd fingerprint && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      # See the shared comment on CLAUDE.md's "Mutation Testing
+      # Requirement" / the base-commit-not-previous-push reasoning on the
+      # spark-adapter job's equivalent step below - identical logic,
+      # scoped to just this module.
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          echo "Diffing against base commit: $BASE_SHA"
+
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "fingerprint/src/main/scala/" | grep '\.scala$' | sed "s|^fingerprint/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== fingerprint: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== fingerprint: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd fingerprint && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-fingerprint
+          path: fingerprint/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # verification-core (docs/MULTI_ENGINE_ADAPTERS.md, Stage 2): the
+  # engine-neutral verification code extracted from spark-adapter. It has no
+  # Spark dependency, so - like ir and fingerprint above - it skips the Spark
+  # cache/download sequence and runs on its own (fast) Spark-free suite, whole
+  # module plus the PR-scoped incremental check. Its break threshold is the
+  # one in verification-core/build.sbt.
+  mutation-testing-verification-core:
+    name: Mutation testing (verification-core)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'verification-core')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      # verification-core's build.sbt resolves contract, ir and fingerprint as
+      # real libraryDependencies against their published coordinates (no
+      # aggregating root build), so they must be published locally before
+      # `sbt stryker` can even compile it - the shared action does that (and
+      # caches it).
+      - name: Publish contract, ir and fingerprint locally (verification-core's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Mutation test verification-core
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd verification-core && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      # See the shared comment on CLAUDE.md's "Mutation Testing
+      # Requirement" / the base-commit-not-previous-push reasoning on the
+      # spark-adapter job's equivalent step below - identical logic,
+      # scoped to just this module.
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          echo "Diffing against base commit: $BASE_SHA"
+
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "verification-core/src/main/scala/" | grep '\.scala$' | sed "s|^verification-core/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== verification-core: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== verification-core: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd verification-core && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-verification-core
+          path: verification-core/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # adapter-testkit (docs/MULTI_ENGINE_ADAPTERS.md, Stage 4): the conformance kit defines what
+  # "conformant" means, so it is mutation-tested like the code it judges. Spark-free, fast suite
+  # (the reference adapter), so like verification-core it runs whole-module nightly and
+  # incrementally on a PR. The break threshold is the one in adapter-testkit/build.sbt.
+  mutation-testing-adapter-testkit:
+    name: Mutation testing (adapter-testkit)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'adapter-testkit')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      # The kit's build.sbt resolves verification-core (and through it contract, ir and
+      # fingerprint) as published libraryDependencies - the shared action publishes them.
+      - name: Publish the engine modules locally (the kit's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Mutation test adapter-testkit
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd adapter-testkit && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          # Scenarios.scala is excluded from mutation (adapter-testkit/build.sbt says why: the injected code pushes its
+          # object initialiser past the JVM method-size limit), and a --mutate on the command line overrides that
+          # setting, so the file is dropped from the changed list here too.
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "adapter-testkit/src/main/scala/" | grep '\.scala$' | grep -v 'testkit/Scenarios\.scala$' | sed "s|^adapter-testkit/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== adapter-testkit: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== adapter-testkit: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd adapter-testkit && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-adapter-testkit
+          path: adapter-testkit/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # pythonio-adapter (docs/PYTHON_IO_ADAPTER_DESIGN.md): the checker Python jobs reading and writing through the `invaract`
+  # package are checked by. Like adapter-testkit it has no engine of its own to set up, so it runs whole-module nightly and
+  # incrementally on a PR, at the break threshold in pythonio-adapter/build.sbt.
+  mutation-testing-pythonio-adapter:
+    name: Mutation testing (pythonio-adapter)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'pythonio-adapter')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Mutation test pythonio-adapter
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd pythonio-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "pythonio-adapter/src/main/scala/" | grep '\.scala$' | sed "s|^pythonio-adapter/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== pythonio-adapter: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== pythonio-adapter: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd pythonio-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-pythonio-adapter
+          path: pythonio-adapter/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # beam-adapter (docs/BEAM_ADAPTER.md): the Apache Beam adapter. It has no Spark dependency, so like
+  # adapter-testkit and verification-core it skips the Spark cache sequence and runs its own suite (Beam's
+  # in-process DirectRunner) whole-module nightly and incrementally on a PR. The break threshold is the
+  # one in beam-adapter/build.sbt.
+  mutation-testing-beam-adapter:
+    name: Mutation testing (beam-adapter)
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'beam-adapter')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      # beam-adapter's build.sbt resolves contract, ir, verification-core and (in tests) the kit as published
+      # libraryDependencies - the shared action publishes them.
+      - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Mutation test beam-adapter
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: cd beam-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
+
+      - name: Mutation test changed files (incremental, 70% bar)
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "beam-adapter/src/main/scala/" | grep '\.scala$' | sed "s|^beam-adapter/||" || true)
+
+          if [ -z "$CHANGED" ]; then
+            echo "=== beam-adapter: no changed files under src/main/scala, skipping ==="
+          else
+            FILE_COUNT=$(echo "$CHANGED" | wc -l)
+            if [ "$FILE_COUNT" -eq 1 ]; then
+              MUTATE_GLOB="$CHANGED"
+            else
+              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
+            fi
+
+            echo "=== beam-adapter: mutation-testing changed file(s) ==="
+            echo "$CHANGED"
+            (cd beam-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
+          fi
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-beam-adapter
+          path: beam-adapter/target/stryker4s-report/**
+          if-no-files-found: warn
+
+  # spark-adapter's own whole-module Stryker run was, by itself, the real
+  # CI bottleneck this repo had left to fix (docs/SPARK_ADAPTER.md's "CI
+  # mutation-testing wall-clock" section explicitly flagged it as "what
+  # this doesn't change" when ir/spark-adapter were split into separate
+  # jobs: "~30-40 min ... genuine, unavoidable work" at the time, because
+  # it ran every generated mutant, for every one of the module's 17
+  # source files, sequentially on a single runner). Splitting it further
+  # doesn't reduce that work (Stryker4s still reruns the full real-Spark
+  # test suite once per mutant, same as before) - it parallelizes it: each
+  # shard below runs `--mutate` scoped to a fixed subset of files (see
+  # mutation-testing-spark-adapter's `matrix.include`), on its own runner, at
+  # the same time as the others. `fail-fast: false` on the matrix means one
+  # shard hitting a transient failure (a flaky Spark-session startup, a
+  # runner hiccup) no longer takes the others down with it, and GitHub's
+  # "re-run failed jobs" only has to redo that one shard instead of the
+  # entire previous ~30-40 min monolith - the actual ask behind this split,
+  # not just the wall-clock reduction.
+  #
+  # Measured wall-clock (the main run for the PR #81 merge, Oct 2026): shard-1
+  # 66 min, shard-2 68 min, shard-4 72 min and - the outlier - the old
+  # shard-3 152 min (171 mutants, "Mutation run finished! Took 2 hours, 23
+  # minutes"). Splitting by source line count did not balance them: the old
+  # shard-3 held about the same number of lines as the others (2800 vs
+  # 2000-2661) yet took twice as long, because a mutant's cost is the number
+  # (and weight) of tests that cover it, and the verifier / checkpoint code in
+  # that shard sits on nearly every write path in the suite. Line count is
+  # only a first guess at balance here. shard-3 was therefore split into
+  # shard-3 (StructuralVerifier and two small files) and shard-5 (the other
+  # five files), kept even by line count because no per-file timing existed
+  # when that was done; re-tune from the per-file section of a shard's Stryker
+  # HTML report (uploaded as the mutation-report-spark-adapter-<shard>
+  # artifact) if one shard is still clearly the longest. The "~8-10 min per
+  # shard" figure this comment used to quote was stale by roughly an order of
+  # magnitude.
+  #
+  # Re-sharded from 5 to 10 legs, each at `--concurrency 2` instead of 4, to
+  # stop runners being lost to memory exhaustion ("The runner has received a
+  # shutdown signal", 5 of the last 12 main runs before this change). Measured
+  # on a 4 vCPU / 16 GB machine, the same as ubuntu-latest, running the old
+  # shard-3 files: 4 test runners peaked at ~10 GB used with the test JVM
+  # heap already capped at 1 GB (build.sbt's Test / javaOptions; ~14 GB and
+  # kernel OOM kills before the cap), 2 test runners at ~6 GB. (A local 15-minute
+  # comparison suggested the two settings test mutants at about the same rate;
+  # the first real CI run did not bear that out: the shards summed to ~505
+  # runner-minutes against ~360 at --concurrency 4, i.e. about 1.4x the
+  # compute, plus five more runners' setup.) File-to-shard assignment comes
+  # from that run's measured shard times (93/85/69/63/51/45/37/22/20/20 min)
+  # combined with the two earlier main runs' times for the old 5-way grouping,
+  # fitted to per-file costs (non-negative least squares, line count as a weak
+  # prior) and packed into 10 bins of ~40-50 min; StructuralVerifier (~90 min),
+  # WriteCommandSupport (~63), ContractEnforcementRule (~50) and
+  # SparkPlanAdapter (~48) each get a shard to themselves. StructuralVerifier
+  # alone sets the wall-clock floor until it is split.
+  # memwatch.sh prints per-30s memory/thread samples into each job's log
+  # and rerun-on-runner-loss.yml re-runs a run whose only failures are lost
+  # runners, once.
+  #
+  # Because Stryker4s's mutation score is a mutant-count-weighted average,
+  # every shard clearing build.sbt's existing 70% break threshold on its
+  # own subset is a *sufficient* condition for the whole module clearing
+  # 70% overall (a weighted average of numbers that are each >= 70% is
+  # itself >= 70%) - so gating each shard independently, with no CLI
+  # threshold override needed, preserves the module-level guarantee
+  # CLAUDE.md's "Mutation Testing Requirement" describes. It's actually a
+  # bit stricter than the old single whole-module score: a shard that dips
+  # locally below 70% now fails CI even if other shards' higher scores
+  # would have pulled a single aggregate average back above the bar - the
+  # same "a large, well-tested module can absorb a weakly-tested new file"
+  # gap CLAUDE.md already calls out mutation testing as only partially
+  # solving, narrowed a bit further for free.
+  #
+  # Sharding trades one long run for several shorter ones, each paying its
+  # own setup cost - not free, but small next to the mutation work: measured
+  # on shard-1 of that same run, everything before the Stryker step (JDK/sbt
+  # setup, the Spark cache restore) took ~17 s and publishing contract/ir/
+  # fingerprint locally took 1m44s, against a 63m44s mutation step. The Spark
+  # distribution is cached (actions/cache, keyed on OS + version, same as the
+  # `test` job above), sbt's own cache is restored by
+  # .github/actions/setup-jdk-sbt, and the local publish is now restored from cache when
+  # contract/ir/fingerprint are unchanged (see
+  # .github/actions/publish-engine-modules). The mutation step itself also
+  # includes Stryker's own initial full test run, which is not separately
+  # timed in the step list.
+  #
+  # mutation-shard-drift-check (test.yml) is the safety net for the one real
+  # risk a hand-written, per-file shard list introduces: a new file added
+  # to spark-adapter/src/main/scala that nobody assigns to a shard would
+  # otherwise silently never get mutated at all, rather than failing loudly
+  # the way an unassigned file should - the same class of silent-drift bug
+  # version-matrix-drift-check already exists to catch for the Spark/Delta/
+  # Iceberg version matrices.
+  mutation-testing-spark-adapter:
+    name: Mutation testing (spark-adapter, ${{ matrix.name }})
+    runs-on: ubuntu-latest
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.modules), 'spark-adapter')
+    # On the nightly run each shard mutates all of its files: the
+    # whole-module run. On a pull request each shard mutates only its files the PR
+    # changed (against the PR's base commit) and skips the rest of its steps when there
+    # are none, so a PR is held to the 70% bar on exactly what it touched, spread over
+    # the same parallel shards. This replaced a single PR-only job that mutated every
+    # changed file on one runner: a PR changing 13 files (#92) or 18 (#237) needed
+    # longer than GitHub's 360-minute maximum and was cancelled with no score.
+    # Below the 360-minute default so a hung runner (or a Stryker run wedged on a stuck test
+    # JVM) does not hold a slot for six hours, but well above a normal shard: on PR #237,
+    # SparkPlanAdapter.scala alone (shard-4) was cancelled at the old 180-minute limit with 59
+    # of its 61 mutants tested - a 17-minute initial test run, and 10 mutants that hung until
+    # their ~13-minute per-mutant timeout. On PR #240 it was cancelled again at 300 minutes: 126 mutants at the
+    # ~2.85 minutes per mutant shards 2 and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
+    # GitHub's 360-minute maximum. So the file was split (its relation-location helpers into RelationLocations.scala,
+    # shard-11: 97 and 29 mutants), shard-4 runs three test runners instead of two (about 7 GB used at two; four
+    # peaked at ~10 GB with the 1 GB test heap, see below), and the limit is 345: below the maximum, above shard-4's
+    # ~300.
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # WriteCommandSupport.scala alone, at three runners as shard-4 and shard-12: at two it took 246 to 345 minutes on
+          # the last 15 pushes to main and was cancelled at the limit twice (9be098b, e02307c).
+          - name: shard-2
+            files: "src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala"
+            concurrency: 3
+          - name: shard-3
+            files: "src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala"
+          - name: shard-4
+            files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
+            concurrency: 3
+          # CodeIdentity.scala alone: in shard-8 a pull request changing it reached 145 of its 152 mutants at 345
+          # minutes (about 2.4 minutes a mutant at two runners: its own tests read real classes and run Spark jobs),
+          # and on a push it would have shared that limit with the shard's other files. Three runners, as shard-4.
+          - name: shard-12
+            files: "src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
+            concurrency: 3
+          - name: shard-11
+            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala"
+          - name: shard-5
+            files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
+          - name: shard-6
+            files: "src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala,src/main/scala/com/invaract/sparkadapter/FailClosedCommands.scala,src/main/scala/com/invaract/sparkadapter/SparkFunctionAliases.scala,src/main/scala/com/invaract/sparkadapter/notification/HadoopFsNotificationSink.scala,src/main/scala/com/invaract/sparkadapter/DeepPlans.scala,src/main/scala/com/invaract/sparkadapter/TableTargets.scala,src/main/scala/com/invaract/sparkadapter/SchemaDdlSupport.scala"
+          - name: shard-8
+            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala,src/main/scala/com/invaract/sparkadapter/GeneratedAliasNames.scala"
+          # shard-9 and shard-13 were one shard of seven files, 145 mutants: its initial test run took 25 minutes and a mutant
+          # 2.4 minutes, so it needed about 375 minutes and was cancelled at the limit on 14 of the last 15 pushes to main. Split by
+          # mutant count, the first main run took 279 minutes for shard-9's half (66 mutants, about 3.9 minutes a mutant: the
+          # checkpoint and streaming tests are slow) and 228 for shard-13's 79 (2.6 a mutant). So CheckpointRegistry, the heavy
+          # one (36 mutants), is shard-14 on its own with three runners, and shard-9 keeps the other three files (30 mutants):
+          # about 165 and 140 minutes.
+          - name: shard-9
+            files: "src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
+          - name: shard-13
+            files: "src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala"
+          - name: shard-14
+            files: "src/main/scala/com/invaract/sparkadapter/CheckpointRegistry.scala"
+            concurrency: 3
+          - name: shard-10
+            files: "src/main/scala/com/invaract/sparkadapter/ContractSchemas.scala,src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala,src/main/scala/com/invaract/sparkadapter/StateChangingCallSupport.scala,src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala,src/main/scala/com/invaract/sparkadapter/registry/ContractSource.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # The files this shard mutates: all of them on the nightly run; on a pull request, those
+      # the PR changed against its base commit (a fixed anchor, not the previous push:
+      # a sliding baseline would let an undertested file pass once it stops changing).
+      - name: Choose the files to mutate (${{ matrix.name }})
+        id: scope
+        shell: bash
+        env:
+          SHARD_FILES: ${{ matrix.files }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            MUTATE="$SHARD_FILES"
+          else
+            CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- spark-adapter/src/main/scala/ | sed 's|^spark-adapter/||')
+            MUTATE=$(echo "$SHARD_FILES" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -Fxf <(echo "$CHANGED") | paste -sd, - || true)
+          fi
+          echo "mutate=$MUTATE" >> "$GITHUB_OUTPUT"
+          if [ -z "$MUTATE" ]; then
+            echo "=== ${{ matrix.name }}: this pull request changes none of this shard's files, skipping ==="
+          else
+            echo "=== ${{ matrix.name }}: mutating ==="; echo "$MUTATE" | tr ',' '\n'
+          fi
+
+      - name: Set up JDK 21 and sbt
+        if: steps.scope.outputs.mutate != ''
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Cache Spark distribution
+        if: steps.scope.outputs.mutate != ''
+        id: cache-spark
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/spark
+          key: spark-${{ runner.os }}-3.5.9-hadoop3-checked
+
+      - name: Download Spark 3.5.9
+        if: steps.scope.outputs.mutate != '' && steps.cache-spark.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          SPARK_VERSION="3.5.9"
+          SPARK_PACKAGE="spark-${SPARK_VERSION}-bin-hadoop3"
+          SPARK_URL="https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/${SPARK_PACKAGE}.tgz"
+          SPARK_DIR="${RUNNER_TEMP}/spark"
+          .github/scripts/fetch "$SPARK_URL" "${RUNNER_TEMP}/spark.tgz"
+          mkdir -p "$SPARK_DIR"
+          tar -xzf "${RUNNER_TEMP}/spark.tgz" -C "$SPARK_DIR" --strip-components=1
+          rm -f "${RUNNER_TEMP}/spark.tgz"
+
+      - name: Configure Spark environment
+        if: steps.scope.outputs.mutate != ''
+        shell: bash
+        run: |
+          echo "SPARK_HOME=${RUNNER_TEMP}/spark" >> "$GITHUB_ENV"
+          echo "${RUNNER_TEMP}/spark/bin" >> "$GITHUB_PATH"
+
+      # spark-adapter's build.sbt resolves ir and contract as real
+      # libraryDependencies against their own published coordinate (no
+      # aggregating root build.sbt), so both need `publishLocal` before
+      # `sbt stryker` can even compile spark-adapter's sources, let alone
+      # mutate them.
+      # spark-adapter's build.sbt resolves contract/ir as real
+      # libraryDependencies against their own published coordinate (not
+      # unmanagedJars — see spark-adapter/build.sbt's own comment on the
+      # fix and why), so they need `publishLocal`, not just `assembly`,
+      # before anything that compiles spark-adapter can resolve them.
+      - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
+        if: steps.scope.outputs.mutate != ''
+        uses: $/.github/actions/publish-engine-modules
+
+      # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
+      # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
+      # 70% bar for the nightly run's whole shard and a pull request's changed files.
+      # --concurrency 2, not more, except where a shard sets its own (shard-4's 3): see the memory note above this
+      # job (4 test runners lost runners to memory exhaustion).
+      - name: Mutation test spark-adapter (${{ matrix.name }})
+        if: steps.scope.outputs.mutate != ''
+        shell: bash
+        env:
+          MUTATE: ${{ steps.scope.outputs.mutate }}
+        run: |
+          cd spark-adapter
+          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
+
+      - name: Upload mutation report
+        if: always() && steps.scope.outputs.mutate != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-report-spark-adapter-${{ matrix.name }}
+          path: spark-adapter/target/stryker4s-report/**
+          if-no-files-found: warn

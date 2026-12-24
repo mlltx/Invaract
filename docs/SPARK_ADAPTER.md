@@ -3133,7 +3133,7 @@ verifies that logic); every test still passing means it *survived*, which
 `build.sbt`'s `strykerMutate` setting scopes this to the whole module
 (`src/main/scala/**/*.scala`); `strykerThresholdsBreak` gates it at 70% —
 `sbt stryker` exits non-zero below that, which is what makes CI's
-`mutation-testing` job (`.github/workflows/test.yml`) fail the build. Both
+mutation jobs (`.github/workflows/mutation.yml`) fail. Both
 settings live in `build.sbt`, not `stryker4s.conf`: that config file's
 equivalent `mutate`/`thresholds` keys were observed not to take effect
 with this sbt/plugin version combination. Run it locally with:
@@ -3236,8 +3236,9 @@ verdict.
 This module's whole-module score (91.94%) now clears the same 70% bar
 CLAUDE.md's "Mutation Testing Requirement" sets for new/changed code —
 the two are no longer at different levels, though the whole-module number
-stays the CI-blocking gate and the per-PR incremental check (below) stays
-the mechanism that actually enforces the new-code bar on every push.
+is what the nightly run and a release are held to, and the per-PR
+incremental check (below) is the mechanism that actually enforces the
+new-code bar.
 
 #### Mutation testing: the Parquet streaming-sink fix
 
@@ -3471,7 +3472,7 @@ Hive-metastore-unavailable `NoCoverage` gap, and `LogicalRelation`'s
 #### Incremental checking in CI
 
 That 70%-on-new-code bar was originally a manual step (run a scoped
-`sbt stryker` locally, read the report). `.github/workflows/test.yml`'s
+`sbt stryker` locally, read the report). `.github/workflows/mutation.yml`'s
 `mutation-testing-ir`/`mutation-testing-spark-adapter` jobs (see "CI
 mutation-testing wall-clock" below for why there are two, not one) now
 automate it for every PR: a "Mutation test changed files" step diffs
@@ -3544,19 +3545,27 @@ overhead. The two levers above reduced wasted time around that core cost
 
 #### Sharding `spark-adapter`'s whole-module run
 
-> **When the shards run.** On a push to `main`/`develop`/`feature/**` each
+> **When the shards run.** On `mutation.yml`'s nightly run on `main` each
 > shard mutates every file in its list: the whole-module run. On a pull
 > request each shard mutates only the files in its list that the PR changed
 > (diffed against the PR's base commit) and skips its remaining steps when
 > there are none, so a PR is held to the 70% bar on exactly the files it
-> changed, and the merge commit's push run re-checks the whole module
-> against its `break` threshold. (`ir`, `fingerprint` and
-> `verification-core` follow the same rule with a single job each — their
-> whole-module step is skipped on PRs; their incremental step still runs.)
+> changed, and the next nightly run re-checks the whole module against its
+> `break` threshold. (Every other mutation-tested module follows the same
+> rule with a single job.)
+>
+> The nightly run takes only the modules whose code, tests or build changed,
+> or those of a module they are built from, since the last nightly run that
+> *passed* (`.github/scripts/ci_scope.py`), so a failure is run again until
+> it is fixed. Whole modules ran on every push to `main` until December 2026:
+> over two weeks that was 1,033 machine-hours, 681 of them on pushes that
+> changed no engine source, and the published jars waited five hours or more
+> for it. A release still needs it: `release.yml` and the versioned
+> `spark-v` release refuse code no nightly run has passed on.
 
 The bottleneck named above was addressed directly by splitting
 `mutation-testing-spark-adapter` itself into a matrix job (5 legs when this was first written, 10 until the engine-neutral code moved to `verification-core`, 8 now — see "Runner memory and runner loss" below)
-(`.github/workflows/test.yml`), each leg running `sbt stryker --mutate`
+(`.github/workflows/mutation.yml`), each leg running `sbt stryker --mutate`
 scoped to a fixed subset of the module's source files (30 as of
 `RoleConsistencyVerifier`, added to shard-4 — the shard smallest by line
 count at the time, per this section's own "pick whichever shard is
@@ -4023,7 +4032,8 @@ CI's `spark-version-matrix` job (`.github/workflows/test.yml`) closes it
 for the currently-supported floor, Spark 3.5.x: it runs this module's
 **full** `sbt test` suite — the same suite `sbt test` runs locally, no
 subset — against every 3.5.x patch this repo claims to support (currently
-3.5.6, 3.5.7, 3.5.9), one job per patch. `spark-adapter/build.sbt`'s
+3.5.6, 3.5.7, 3.5.9), one job per patch; 3.5.9, the primary one, is what
+every other job runs on, so the `test` job is its leg. `spark-adapter/build.sbt`'s
 `sparkVersion` val reads an `INVARACT_TEST_SPARK_VERSION` environment
 variable (falling back to `supported-versions.properties`' `spark.primary`,
 `3.5.9` today's real pin, when unset — so a plain local `sbt test` is

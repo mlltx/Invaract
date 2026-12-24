@@ -144,15 +144,16 @@ def check_matrix(path, text, everything):
 
 
 def check_mutation_jobs(path, text, mutated):
+    """Every mutation-tested module has a job in mutation.yml, which runs when the plan names that module."""
     found = []
-    summary = re.search(r"^  summary:.*?^    needs: \[([^\]]*)\]", text, re.M | re.S)
-    needs = [n.strip() for n in summary.group(1).split(",")] if summary else []
     for module in mutated:
         job = f"mutation-testing-{module}"
-        if not re.search(rf"^  {re.escape(job)}(-incremental)?:\s*$", text, re.M):
+        block = re.search(rf"^  {re.escape(job)}:\s*$.*?(?=^  [a-z0-9-]+:\s*$|\Z)", text, re.M | re.S)
+        if not block:
             found.append(f"{path}: no `{job}` job, but modules.json says {module} is mutation-tested")
-        elif not any(n.startswith(job) for n in needs):
-            found.append(f"{path}: the `summary` job does not wait for `{job}`")
+        elif f"if: contains(fromJSON(needs.plan.outputs.modules), '{module}')" not in block.group(0):
+            line = text.count("\n", 0, block.start()) + 1
+            found.append(f"{path}:{line}: `{job}` does not run when the plan names {module}")
     return found
 
 
@@ -323,7 +324,7 @@ def check_all(root):
     found += check_build_order("dev/build", read(root, "dev/build"), built)
     found += check_warm_list(".claude/hooks/session-start.sh", read(root, ".claude/hooks/session-start.sh"), built)
     found += check_matrix(".github/workflows/dependency-graph.yml", read(root, ".github/workflows/dependency-graph.yml"), everything)
-    found += check_mutation_jobs(".github/workflows/test.yml", test_yml, mutated)
+    found += check_mutation_jobs(".github/workflows/mutation.yml", read(root, ".github/workflows/mutation.yml"), mutated)
     for adapter in adapters:
         found += check_adapter(root, adapter)
         found += check_adapter_doc(root, adapter, sync_docs)

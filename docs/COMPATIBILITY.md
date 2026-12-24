@@ -83,7 +83,8 @@ CI/CD pipeline tests all supported JDK versions:
 
 This is now a real, CI-enforced matrix, not a projection — CI's `spark-version-matrix` job
 (`.github/workflows/test.yml`) runs `spark-adapter`'s full test suite against every row
-marked "Verified" on every push, not a one-time spot check. See
+marked "Verified" (the primary version's in the `test` job, which every other job shares) whenever
+engine code changes, not a one-time spot check. See
 `docs/SPARK_ADAPTER.md`'s "Spark version compatibility" section for how the job works, and
 `docs-site`'s [Spark Version Support](https://github.com/mlltx/invaract/blob/main/docs-site/src/content/docs/reference/spark-version-support.mdx) page for the user-facing version.
 

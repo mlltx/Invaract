@@ -82,8 +82,8 @@ run (`adapter-scaffold-check`), so it cannot rot.
 `check_modules.py` is the to-do list. It fails until each of these agrees with `modules.json`; it prints the file
 and line, and what is missing:
 
-- `.github/workflows/test.yml`: the `for module in` loops (API compatibility, coverage), the engine-change filter,
-  a `mutation-testing-<engine>-adapter` job and its place in `summary`'s `needs`;
+- `.github/workflows/test.yml`: the `for module in` loops (API compatibility, coverage) and the engine-change filter;
+- `.github/workflows/mutation.yml`: a `mutation-testing-<engine>-adapter` job, started when its `plan` job names the module;
 - `.github/workflows/release.yml` (a `Publish` step, in dependency order) and `release-dry-run.yml`;
 - `dev/build` (build order), `.claude/hooks/session-start.sh` (warm-up), `dependency-graph.yml`;
 - the adapter's own parts: its capability declaration, a test that extends `AdapterConformanceSpec`, one that

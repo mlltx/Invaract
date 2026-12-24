@@ -19,12 +19,15 @@ if [ "$1 $2" = "release create" ]; then
     case "$arg" in *.sha256) cp "$arg" "$GH_LOG.sha256" ;; esac
   done
 fi
+if [ "$1" = "api" ]; then
+  printf '{"workflow_runs": [{"conclusion": "success", "head_branch": "main", "event": "schedule", "head_sha": "%s"}]}' "$GH_PASSED"
+fi
 """
 
 
 @unittest.skipIf(os.name == "nt", "a bash script, run on Linux")
 class SparkReleaseTest(unittest.TestCase):
-    def run_script(self, jars=("invaract-spark-adapter-1.2.3.jar",), notes="1.2.3", exists=False):
+    def run_script(self, jars=("invaract-spark-adapter-1.2.3.jar",), notes="1.2.3", exists=False, mutation_passed=True):
         root = Path(self.temp.name)
         target = root / "spark-adapter" / "target" / "scala-2.12"
         target.mkdir(parents=True)
@@ -39,6 +42,14 @@ class SparkReleaseTest(unittest.TestCase):
         gh.chmod(0o755)
         env = dict(os.environ, PATH=f"{gh.parent}:{os.environ['PATH']}", GH_LOG=str(root / "gh.log"), JAR_SHA="abc123")
         env.pop("GH_EXISTS", None)
+        # ci_scope.py asks which commits mutation testing passed on, and compares this one with them
+        (root / "modules.json").write_text('{"modules": [{"name": "spark-adapter", "mutation": true}]}')
+        (root / "spark-adapter" / "build.sbt").write_text("")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
+        for command in (["init", "-q"], ["add", "spark-adapter/build.sbt", "modules.json"], ["commit", "-qm", "x"]):
+            subprocess.run([*git, *command], cwd=root, check=True)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+        env.update(GITHUB_REPOSITORY="o/r", GH_PASSED=head if mutation_passed else "f" * 40)
         if exists:
             env["GH_EXISTS"] = "1"
         done = subprocess.run(["bash", str(SCRIPT)], cwd=root, env=env, capture_output=True, text=True)
@@ -53,7 +64,8 @@ class SparkReleaseTest(unittest.TestCase):
         done, calls = self.run_script()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(calls[0], "release view spark-v1.2.3")
-        create = calls[1]
+        self.assertIn("actions/workflows/mutation.yml/runs", calls[1])
+        create = calls[2]
         self.assertIn("release create spark-v1.2.3 --target abc123", create)
         self.assertIn("--notes-file docs/releases/spark-1.2.3.md", create)
         self.assertIn("invaract-spark-adapter-1.2.3.jar.sha256", create)
@@ -71,10 +83,16 @@ class SparkReleaseTest(unittest.TestCase):
         self.assertIn("docs/releases/spark-1.2.3.md is missing", done.stderr)
         self.assertEqual(calls, ["release view spark-v1.2.3"])
 
+    def test_a_version_mutation_testing_has_not_passed_on_is_held_without_failing(self):
+        done, calls = self.run_script(mutation_passed=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("::warning title=spark-v1.2.3 is held::Not mutation-tested as they are now: spark-adapter.", done.stdout)
+        self.assertFalse([c for c in calls if c.startswith("release create")])
+
     def test_the_sbt_jars_beside_it_are_not_mistaken_for_it(self):
         done, calls = self.run_script(jars=("invaract-spark-adapter-1.2.3.jar", "invaract-spark-adapter_2.12-1.2.3.jar"))
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("release create spark-v1.2.3 ", calls[1])
+        self.assertIn("release create spark-v1.2.3 ", calls[2])
 
     def test_two_versions_or_no_jar_stop_without_calling_gh(self):
         for jars in ((), ("invaract-spark-adapter-1.2.3.jar", "invaract-spark-adapter-1.2.4.jar")):

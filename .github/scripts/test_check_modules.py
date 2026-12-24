@@ -126,18 +126,21 @@ class Lists(unittest.TestCase):
 
 
 class MutationJobs(unittest.TestCase):
-    TEXT = "jobs:\n  mutation-testing-kit:\n    x: 1\n  mutation-testing-eng-adapter:\n    x: 1\n  mutation-testing-eng-adapter-incremental:\n    x: 1\n  summary:\n    needs: [test, mutation-testing-kit, mutation-testing-eng-adapter, mutation-testing-eng-adapter-incremental]\n    steps: []\n"
+    JOB = "  mutation-testing-{0}:\n    needs: plan\n    if: contains(fromJSON(needs.plan.outputs.modules), '{0}')\n    x: 1\n"
+    TEXT = "jobs:\n" + JOB.format("kit") + JOB.format("eng-adapter") + "  other:\n    x: 1\n"
 
-    def test_jobs_present_and_awaited_is_clean(self):
-        self.assertEqual(c.check_mutation_jobs("t.yml", self.TEXT, ["kit", "eng-adapter"]), [])
+    def test_a_planned_job_for_each_is_clean(self):
+        self.assertEqual(c.check_mutation_jobs("m.yml", self.TEXT, ["kit", "eng-adapter"]), [])
 
     def test_a_module_with_no_job_is_reported(self):
-        found = c.check_mutation_jobs("t.yml", self.TEXT, ["kit", "eng-adapter", "core"])
+        found = c.check_mutation_jobs("m.yml", self.TEXT, ["kit", "eng-adapter", "core"])
+        self.assertEqual(len(found), 1)
         self.assertIn("no `mutation-testing-core` job", found[0])
 
-    def test_a_job_the_summary_does_not_await_is_reported(self):
-        found = c.check_mutation_jobs("t.yml", self.TEXT.replace("mutation-testing-kit, ", ""), ["kit"])
-        self.assertIn("summary", found[0])
+    def test_a_job_the_plan_does_not_start_is_reported_with_its_line(self):
+        for wrong in ("'other'", "'kit-adapter'"):
+            found = c.check_mutation_jobs("m.yml", self.TEXT.replace("'eng-adapter'", wrong), ["kit", "eng-adapter"])
+            self.assertEqual(found, ["m.yml:6: `mutation-testing-eng-adapter` does not run when the plan names eng-adapter"])
 
 
 class Tree(unittest.TestCase):

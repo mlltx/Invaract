@@ -60,6 +60,9 @@
 # next to spark-adapter's own build time. spark-adapter starts only once
 # fingerprint is ready too (a new dependency this module didn't have
 # before), without waiting on plugin.
+#
+# SKIP_TESTS=1 ./dev/build builds the same jars without running the unit tests, for a caller whose commit is tested elsewhere
+# (CI's Docker image and SBOM job). Everything a person runs leaves it unset.
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -78,6 +81,12 @@ NC='\033[0m'
 MODULE_NAMES=()
 MODULE_PIDS=()
 MODULE_LOGS=()
+
+TESTS="test"
+if [ "${SKIP_TESTS:-}" = "1" ]; then
+  TESTS=""
+  echo "SKIP_TESTS=1 set, building without the unit tests."
+fi
 
 # start_module MODULE SBT_COMMAND — launches the build in the background
 # and records its PID/log file; does not wait for it.
@@ -133,36 +142,36 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
   # running them in parallel failed plugin's dependency resolution with
   # "not found: ...\Coursier\Cache\v1\.structure.lock (The process cannot
   # access the file because it is being used by another process)".
-  start_module contract "compile test assembly publishLocal"
+  start_module contract "compile $TESTS assembly publishLocal"
   wait_module contract
-  start_module ir "compile test assembly publishLocal"
+  start_module ir "compile $TESTS assembly publishLocal"
   wait_module ir
-  start_module plugin "compile test assembly"
+  start_module plugin "compile $TESTS assembly"
   wait_module plugin
 else
-  start_module contract "compile test assembly publishLocal"
-  start_module ir       "compile test assembly publishLocal"
-  start_module plugin   "compile test assembly"
+  start_module contract "compile $TESTS assembly publishLocal"
+  start_module ir       "compile $TESTS assembly publishLocal"
+  start_module plugin   "compile $TESTS assembly"
   wait_module contract
   wait_module ir
   wait_module plugin
 fi
 
 echo ""
-start_module fingerprint "compile test assembly publishLocal"
+start_module fingerprint "compile $TESTS assembly publishLocal"
 wait_module fingerprint
 
 echo ""
-start_module verification-core "compile test assembly publishLocal"
+start_module verification-core "compile $TESTS assembly publishLocal"
 wait_module verification-core
 
 echo ""
-start_module adapter-testkit "compile test publishLocal"
+start_module adapter-testkit "compile $TESTS publishLocal"
 wait_module adapter-testkit
 
 echo ""
-start_module spark-adapter "compile test assembly publishLocal"
-start_module beam-adapter "compile test publishLocal"
+start_module spark-adapter "compile $TESTS assembly publishLocal"
+start_module beam-adapter "compile $TESTS publishLocal"
 wait_module spark-adapter
 wait_module beam-adapter
 
