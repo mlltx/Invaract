@@ -249,107 +249,107 @@ package has exactly 20 concrete procedure classes — enumerated from the
 jar directly, not guessed), grounded in each procedure’s own delegate
 action class (confirmed via <code dir="auto">javap</code>) and Iceberg’s own documentation for
 the ones whose semantics weren’t obvious from the class name alone:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Procedure</th><th>Disposition</th><th>Reasoning</th></tr></thead><tbody><tr><td><code dir="auto">rewrite_data_files</code></td><td>✅ Safe-listed</td><td>Storage compaction, preserves the same logical rows — same category as Delta’s <code dir="auto">OptimizeTableCommand</code>, already safe-listed</td></tr><tr><td><code dir="auto">rewrite_manifests</code></td><td>✅ Safe-listed</td><td>Metadata-file compaction, never touches data files</td></tr><tr><td><code dir="auto">rewrite_position_delete_files</code></td><td>✅ Safe-listed</td><td>Compacts delete files, preserves the same logical deletes</td></tr><tr><td><code dir="auto">remove_orphan_files</code></td><td>✅ Safe-listed</td><td>Deletes files unreferenced by any live metadata — same category as Delta’s <code dir="auto">VacuumTableCommand</code>, already safe-listed</td></tr><tr><td><code dir="auto">expire_snapshots</code></td><td>✅ Safe-listed</td><td>Removes old snapshots/unreachable files, doesn’t touch the <em>current</em> snapshot</td></tr><tr><td><code dir="auto">register_table</code></td><td>✅ Safe-listed</td><td>Catalog-pointer registration from an existing <code dir="auto">metadata.json</code> — no data touched</td></tr><tr><td><code dir="auto">ancestors_of</code></td><td>✅ Safe-listed</td><td>Read-only snapshot-lineage introspection</td></tr><tr><td><code dir="auto">compute_table_stats</code></td><td>✅ Safe-listed</td><td>Writes auxiliary CBO statistics only, same category as <code dir="auto">ANALYZE TABLE</code></td></tr><tr><td><code dir="auto">compute_partition_stats</code></td><td>✅ Safe-listed</td><td>Same reasoning, partition-scoped</td></tr><tr><td><code dir="auto">create_changelog_view</code></td><td>✅ Safe-listed</td><td>Creates a read-only temp view, mutates nothing</td></tr><tr><td><code dir="auto">rollback_to_snapshot</code></td><td>🔧 <strong>Genuinely verified — closed this pass</strong></td><td>See “Verifying <code dir="auto">rollback_to_snapshot</code>” below — no longer blanket-rejected; checked against the contract for real.</td></tr><tr><td><code dir="auto">rollback_to_timestamp</code> / <code dir="auto">set_current_snapshot</code></td><td>🚫 Left unmodeled</td><td>Same effect as <code dir="auto">rollback_to_snapshot</code> (changes which snapshot is “current”) but not yet wired to <code dir="auto">StateChangingCallSupport</code> — a small, mechanical extension of the same pattern, not attempted this pass</td></tr><tr><td><code dir="auto">cherrypick_snapshot</code> / <code dir="auto">publish_changes</code></td><td>🚫 Left unmodeled</td><td>Applies a staged (WAP) snapshot’s changes into the current table — content-affecting</td></tr><tr><td><code dir="auto">fast_forward</code></td><td>🚫 Left unmodeled</td><td>Advances a branch’s current snapshot — content-affecting for that branch’s readers</td></tr><tr><td><code dir="auto">add_files</code></td><td>🚫 Left unmodeled</td><td>Imports external files as new data — genuinely adds rows</td></tr><tr><td><code dir="auto">migrate</code></td><td>🚫 Left unmodeled</td><td>Converts an existing table’s format to Iceberg in place — structurally significant, one-time, not routine maintenance</td></tr><tr><td><code dir="auto">snapshot</code></td><td>🚫 Left unmodeled</td><td>Iceberg’s own docs confirm it never modifies the <em>source</em> table, but it creates an entirely new table from data — new persisted content the safe-list mechanism (a silent, unverified no-op) shouldn’t quietly wave through</td></tr><tr><td><code dir="auto">rewrite_table_path</code></td><td>🚫 Left unmodeled</td><td>Same reasoning as <code dir="auto">snapshot</code> — doesn’t touch the source table, but stages new metadata elsewhere; kept conservative rather than silently trusted</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Procedure</th>
+<th>Disposition</th>
+<th>Reasoning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">rewrite_data_files</code></td>
+<td>✅ Safe-listed</td>
+<td>Storage compaction, preserves the same logical rows — same category as Delta’s <code dir="auto">OptimizeTableCommand</code>, already safe-listed</td>
+</tr>
+<tr>
+<td><code dir="auto">rewrite_manifests</code></td>
+<td>✅ Safe-listed</td>
+<td>Metadata-file compaction, never touches data files</td>
+</tr>
+<tr>
+<td><code dir="auto">rewrite_position_delete_files</code></td>
+<td>✅ Safe-listed</td>
+<td>Compacts delete files, preserves the same logical deletes</td>
+</tr>
+<tr>
+<td><code dir="auto">remove_orphan_files</code></td>
+<td>✅ Safe-listed</td>
+<td>Deletes files unreferenced by any live metadata — same category as Delta’s <code dir="auto">VacuumTableCommand</code>, already safe-listed</td>
+</tr>
+<tr>
+<td><code dir="auto">expire_snapshots</code></td>
+<td>✅ Safe-listed</td>
+<td>Removes old snapshots/unreachable files, doesn’t touch the <em>current</em> snapshot</td>
+</tr>
+<tr>
+<td><code dir="auto">register_table</code></td>
+<td>✅ Safe-listed</td>
+<td>Catalog-pointer registration from an existing <code dir="auto">metadata.json</code> — no data touched</td>
+</tr>
+<tr>
+<td><code dir="auto">ancestors_of</code></td>
+<td>✅ Safe-listed</td>
+<td>Read-only snapshot-lineage introspection</td>
+</tr>
+<tr>
+<td><code dir="auto">compute_table_stats</code></td>
+<td>✅ Safe-listed</td>
+<td>Writes auxiliary CBO statistics only, same category as <code dir="auto">ANALYZE TABLE</code></td>
+</tr>
+<tr>
+<td><code dir="auto">compute_partition_stats</code></td>
+<td>✅ Safe-listed</td>
+<td>Same reasoning, partition-scoped</td>
+</tr>
+<tr>
+<td><code dir="auto">create_changelog_view</code></td>
+<td>✅ Safe-listed</td>
+<td>Creates a read-only temp view, mutates nothing</td>
+</tr>
+<tr>
+<td><code dir="auto">rollback_to_snapshot</code></td>
+<td>🔧 <strong>Genuinely verified — closed this pass</strong></td>
+<td>See “Verifying <code dir="auto">rollback_to_snapshot</code>” below — no longer blanket-rejected; checked against the contract for real.</td>
+</tr>
+<tr>
+<td><code dir="auto">rollback_to_timestamp</code> / <code dir="auto">set_current_snapshot</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Same effect as <code dir="auto">rollback_to_snapshot</code> (changes which snapshot is “current”) but not yet wired to <code dir="auto">StateChangingCallSupport</code> — a small, mechanical extension of the same pattern, not attempted this pass</td>
+</tr>
+<tr>
+<td><code dir="auto">cherrypick_snapshot</code> / <code dir="auto">publish_changes</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Applies a staged (WAP) snapshot’s changes into the current table — content-affecting</td>
+</tr>
+<tr>
+<td><code dir="auto">fast_forward</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Advances a branch’s current snapshot — content-affecting for that branch’s readers</td>
+</tr>
+<tr>
+<td><code dir="auto">add_files</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Imports external files as new data — genuinely adds rows</td>
+</tr>
+<tr>
+<td><code dir="auto">migrate</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Converts an existing table’s format to Iceberg in place — structurally significant, one-time, not routine maintenance</td>
+</tr>
+<tr>
+<td><code dir="auto">snapshot</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Iceberg’s own docs confirm it never modifies the <em>source</em> table, but it creates an entirely new table from data — new persisted content the safe-list mechanism (a silent, unverified no-op) shouldn’t quietly wave through</td>
+</tr>
+<tr>
+<td><code dir="auto">rewrite_table_path</code></td>
+<td>🚫 Left unmodeled</td>
+<td>Same reasoning as <code dir="auto">snapshot</code> — doesn’t touch the source table, but stages new metadata elsewhere; kept conservative rather than silently trusted</td>
+</tr>
+</tbody>
+</table>
 <p>Verified against real CALL statements, not asserted: <code dir="auto">IcebergConnectorSpec</code>’s
 <code dir="auto">cherrypick_snapshot</code> fail-closed test (proving a genuinely unsafe,
 still-unmodeled procedure is still rejected — <code dir="auto">rollback_to_snapshot</code> is no
@@ -628,172 +628,172 @@ equivalent, not gaps): <code dir="auto">StateChangingCallSupport.scala</code> <s
 <strong>100%</strong> (4/4 non-excluded). <code dir="auto">mimaReportBinaryIssues</code> clean. Full
 <code dir="auto">./dev/build</code>/<code dir="auto">./dev/test</code>/<code dir="auto">./dev/regression</code> pipeline passing.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="iceberg-operation-surface-coverage-ledger">Iceberg operation-surface coverage ledger</h2><a class="sl-anchor-link" href="#iceberg-operation-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Iceberg operation-surface coverage ledger”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Operation</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td><code dir="auto">.load(path)</code> (bare filesystem path, unqualified)</td><td>🚫 <strong>Not Iceberg’s supported access pattern</strong></td><td>Confirmed empirically: a bare <code dir="auto">.format("iceberg").save(path)</code>/<code dir="auto">.load(path)</code> with no catalog qualification fails hard (<code dir="auto">NoClassDefFoundError</code> reaching for a default <code dir="auto">HiveCatalog</code> no metastore client is on the classpath for), regardless of named-catalog config. Not a gap to close — Iceberg’s real path-based mechanism is a path identifier <em>under</em> a named Hadoop-type catalog (<code dir="auto">local.`/abs/path`</code>, confirmed working, covered by the <code dir="auto">AppendData</code>/<code dir="auto">DataSourceV2Relation</code> rows below).</td></tr><tr><td>Catalog table read (batch)</td><td>✅ <strong>Covered — closed this pass</strong></td><td>New <code dir="auto">DataSourceV2Relation</code> case in <code dir="auto">SparkPlanAdapter</code>, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s “translates a batch Iceberg catalog read” test, plus a direct-construction no-location fallback test in <code dir="auto">SparkPlanAdapterSpec</code>.</td></tr><tr><td>Time travel / snapshot reads (<code dir="auto">VERSION AS OF</code>, <code dir="auto">snapshot-id</code> option)</td><td>✅ Covered</td><td>Both resolve to the same <code dir="auto">DataSourceV2Relation</code> shape as an ordinary catalog read (confirmed via probe — the time-travel option doesn’t change the node type), so the new case covers them without separate handling. No dedicated permanent test beyond the plain catalog-read one — the shape is identical.</td></tr><tr><td>Streaming read (<code dir="auto">readStream</code>)</td><td>✅ Covered</td><td><code dir="auto">StreamingRelationV2</code>, already generic (closed during the Delta pass). Confirmed for Iceberg via <code dir="auto">IcebergConnectorSpec</code>’s streaming <code dir="auto">.toTable()</code> test (exercises both the read and write halves together).</td></tr><tr><td>Change-data-feed / incremental read (<code dir="auto">start-snapshot-id</code>)</td><td>✅ Covered</td><td>Same <code dir="auto">DataSourceV2Relation</code> shape as time travel — confirmed via probe, no separate case needed.</td></tr><tr><td><code dir="auto">.save(path)</code> (bare filesystem path)</td><td>🚫 <strong>N/A — see the <code dir="auto">.load(path)</code> row above</strong></td><td>Same finding, write side.</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, new table</td><td>✅ Covered</td><td><code dir="auto">ReplaceTableAsSelect</code>, already generic (closed during the Delta pass) — confirmed for Iceberg via probe (<code dir="auto">.saveAsTable()</code> on a new table maps to <code dir="auto">ReplaceTableAsSelect</code> under a V2 catalog, same as Delta).</td></tr><tr><td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td><td>✅ Covered</td><td><code dir="auto">AppendData</code>, already generic. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair.</td></tr><tr><td><code dir="auto">.insertInto(...)</code></td><td>✅ Covered</td><td>Same <code dir="auto">AppendData</code> shape, confirmed via probe.</td></tr><tr><td><code dir="auto">.writeTo(...).append()</code>/<code dir="auto">.overwrite(cond)</code></td><td>✅ Covered</td><td><code dir="auto">AppendData</code>/<code dir="auto">OverwriteByExpression</code>, already generic.</td></tr><tr><td><code dir="auto">.writeTo(...).overwritePartitions()</code></td><td>✅ <strong>Covered — closed this pass</strong></td><td>New <code dir="auto">OverwritePartitionsDynamic</code> case, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s PASS test.</td></tr><tr><td><code dir="auto">.writeTo(...).create()</code></td><td>✅ <strong>Covered — closed this pass</strong></td><td>New <code dir="auto">CreateTableAsSelect</code> case, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair plus a direct-inspection <code dir="auto">saveMode</code> test.</td></tr><tr><td><code dir="auto">.writeTo(...).createOrReplace()</code>/<code dir="auto">.replace()</code></td><td>✅ Covered</td><td><code dir="auto">ReplaceTableAsSelect</code>, already generic — confirmed via probe.</td></tr><tr><td>Format-specific DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</td><td>✅ <strong>Covered — structurally, closed this pass</strong></td><td>New <code dir="auto">dsv2RowLevelWrite</code> case (<code dir="auto">ReplaceData</code>/<code dir="auto">WriteDelta</code>, via the standard <code dir="auto">RowLevelWrite</code> trait — no reflection, unlike Delta’s <code dir="auto">deltaRowLevelDml</code>), connector-agnostic. Same structural-only scope as Delta’s row-level DML row. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair for MERGE, plus PASS tests for UPDATE/DELETE.</td></tr><tr><td>Streaming write (<code dir="auto">writeStream</code>)</td><td>✅ Covered</td><td><code dir="auto">WriteToStream</code>, already generic (closed during the Delta pass) — confirmed for Iceberg via <code dir="auto">IcebergConnectorSpec</code>’s streaming <code dir="auto">.toTable()</code> test, using the <code dir="auto">catalogTable</code>-populated fallback tier (Iceberg’s streaming sink didn’t need the reflective <code dir="auto">DeltaSink</code>-style fallback Delta’s did).</td></tr><tr><td>Maintenance operations that touch data (<code dir="auto">CALL system.*</code> procedures)</td><td>✅ <strong>Fully covered — closed this pass</strong></td><td>Procedure-name-aware classification (see “Iceberg CALL procedure classification” above): all 20 procedures now have a real, evidenced disposition, none left unmodeled. 11 (10 original storage/metadata compaction, GC, catalog registration, stats, read-only introspection, plus <code dir="auto">rewrite_table_path</code> — see “Verifying the remaining harder procedures” below) run as verified no-ops. 9 (<code dir="auto">rollback_to_snapshot</code>, <code dir="auto">rollback_to_timestamp</code>, <code dir="auto">cherrypick_snapshot</code>, <code dir="auto">publish_changes</code>, <code dir="auto">set_current_snapshot</code>, <code dir="auto">fast_forward</code>, <code dir="auto">add_files</code>, <code dir="auto">migrate</code>, <code dir="auto">snapshot</code> — see “Verifying <code dir="auto">rollback_to_snapshot</code>”, “Extending to the five procedures…”, and “Verifying the remaining harder procedures” below) are genuinely verified via a catalog-level schema-plus-location check — the table’s <em>current</em> schema and location for the first eight (none can change it, confirmed per-procedure), the <em>source</em> table’s current schema paired with the <em>destination</em>’s location for <code dir="auto">snapshot</code> (the one procedure with a genuinely different argument shape, needing new per-argument catalog resolution rather than fitting the shared mechanism unchanged). <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL/scoping tests for all nine genuinely-verified procedures, plus a safe-procedures regression test (5 of the 11 no-ops), prove both tiers.</td></tr><tr><td>Iceberg’s own metadata/ref DDL (branch/tag/partition-spec/identifier-fields/write-ordering/views)</td><td>✅ Covered by policy classification</td><td>13 classes added to <code dir="auto">FailClosedCommands</code>’ safe list, reasoning in that file’s own comment. <code dir="auto">IcebergConnectorSpec</code>’s regression test proves none are blocked under an active, otherwise-rejecting contract.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">.load(path)</code> (bare filesystem path, unqualified)</td>
+<td>🚫 <strong>Not Iceberg’s supported access pattern</strong></td>
+<td>Confirmed empirically: a bare <code dir="auto">.format("iceberg").save(path)</code>/<code dir="auto">.load(path)</code> with no catalog qualification fails hard (<code dir="auto">NoClassDefFoundError</code> reaching for a default <code dir="auto">HiveCatalog</code> no metastore client is on the classpath for), regardless of named-catalog config. Not a gap to close — Iceberg’s real path-based mechanism is a path identifier <em>under</em> a named Hadoop-type catalog (<code dir="auto">local.`/abs/path`</code>, confirmed working, covered by the <code dir="auto">AppendData</code>/<code dir="auto">DataSourceV2Relation</code> rows below).</td>
+</tr>
+<tr>
+<td>Catalog table read (batch)</td>
+<td>✅ <strong>Covered — closed this pass</strong></td>
+<td>New <code dir="auto">DataSourceV2Relation</code> case in <code dir="auto">SparkPlanAdapter</code>, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s “translates a batch Iceberg catalog read” test, plus a direct-construction no-location fallback test in <code dir="auto">SparkPlanAdapterSpec</code>.</td>
+</tr>
+<tr>
+<td>Time travel / snapshot reads (<code dir="auto">VERSION AS OF</code>, <code dir="auto">snapshot-id</code> option)</td>
+<td>✅ Covered</td>
+<td>Both resolve to the same <code dir="auto">DataSourceV2Relation</code> shape as an ordinary catalog read (confirmed via probe — the time-travel option doesn’t change the node type), so the new case covers them without separate handling. No dedicated permanent test beyond the plain catalog-read one — the shape is identical.</td>
+</tr>
+<tr>
+<td>Streaming read (<code dir="auto">readStream</code>)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">StreamingRelationV2</code>, already generic (closed during the Delta pass). Confirmed for Iceberg via <code dir="auto">IcebergConnectorSpec</code>’s streaming <code dir="auto">.toTable()</code> test (exercises both the read and write halves together).</td>
+</tr>
+<tr>
+<td>Change-data-feed / incremental read (<code dir="auto">start-snapshot-id</code>)</td>
+<td>✅ Covered</td>
+<td>Same <code dir="auto">DataSourceV2Relation</code> shape as time travel — confirmed via probe, no separate case needed.</td>
+</tr>
+<tr>
+<td><code dir="auto">.save(path)</code> (bare filesystem path)</td>
+<td>🚫 <strong>N/A — see the <code dir="auto">.load(path)</code> row above</strong></td>
+<td>Same finding, write side.</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, new table</td>
+<td>✅ Covered</td>
+<td><code dir="auto">ReplaceTableAsSelect</code>, already generic (closed during the Delta pass) — confirmed for Iceberg via probe (<code dir="auto">.saveAsTable()</code> on a new table maps to <code dir="auto">ReplaceTableAsSelect</code> under a V2 catalog, same as Delta).</td>
+</tr>
+<tr>
+<td><code dir="auto">.saveAsTable(...)</code>, existing table (append)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">AppendData</code>, already generic. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair.</td>
+</tr>
+<tr>
+<td><code dir="auto">.insertInto(...)</code></td>
+<td>✅ Covered</td>
+<td>Same <code dir="auto">AppendData</code> shape, confirmed via probe.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).append()</code>/<code dir="auto">.overwrite(cond)</code></td>
+<td>✅ Covered</td>
+<td><code dir="auto">AppendData</code>/<code dir="auto">OverwriteByExpression</code>, already generic.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).overwritePartitions()</code></td>
+<td>✅ <strong>Covered — closed this pass</strong></td>
+<td>New <code dir="auto">OverwritePartitionsDynamic</code> case, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s PASS test.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).create()</code></td>
+<td>✅ <strong>Covered — closed this pass</strong></td>
+<td>New <code dir="auto">CreateTableAsSelect</code> case, connector-agnostic. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair plus a direct-inspection <code dir="auto">saveMode</code> test.</td>
+</tr>
+<tr>
+<td><code dir="auto">.writeTo(...).createOrReplace()</code>/<code dir="auto">.replace()</code></td>
+<td>✅ Covered</td>
+<td><code dir="auto">ReplaceTableAsSelect</code>, already generic — confirmed via probe.</td>
+</tr>
+<tr>
+<td>Format-specific DML (<code dir="auto">MERGE</code>/<code dir="auto">UPDATE</code>/<code dir="auto">DELETE</code>)</td>
+<td>✅ <strong>Covered — structurally, closed this pass</strong></td>
+<td>New <code dir="auto">dsv2RowLevelWrite</code> case (<code dir="auto">ReplaceData</code>/<code dir="auto">WriteDelta</code>, via the standard <code dir="auto">RowLevelWrite</code> trait — no reflection, unlike Delta’s <code dir="auto">deltaRowLevelDml</code>), connector-agnostic. Same structural-only scope as Delta’s row-level DML row. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pair for MERGE, plus PASS tests for UPDATE/DELETE.</td>
+</tr>
+<tr>
+<td>Streaming write (<code dir="auto">writeStream</code>)</td>
+<td>✅ Covered</td>
+<td><code dir="auto">WriteToStream</code>, already generic (closed during the Delta pass) — confirmed for Iceberg via <code dir="auto">IcebergConnectorSpec</code>’s streaming <code dir="auto">.toTable()</code> test, using the <code dir="auto">catalogTable</code>-populated fallback tier (Iceberg’s streaming sink didn’t need the reflective <code dir="auto">DeltaSink</code>-style fallback Delta’s did).</td>
+</tr>
+<tr>
+<td>Maintenance operations that touch data (<code dir="auto">CALL system.*</code> procedures)</td>
+<td>✅ <strong>Fully covered — closed this pass</strong></td>
+<td>Procedure-name-aware classification (see “Iceberg CALL procedure classification” above): all 20 procedures now have a real, evidenced disposition, none left unmodeled. 11 (10 original storage/metadata compaction, GC, catalog registration, stats, read-only introspection, plus <code dir="auto">rewrite_table_path</code> — see “Verifying the remaining harder procedures” below) run as verified no-ops. 9 (<code dir="auto">rollback_to_snapshot</code>, <code dir="auto">rollback_to_timestamp</code>, <code dir="auto">cherrypick_snapshot</code>, <code dir="auto">publish_changes</code>, <code dir="auto">set_current_snapshot</code>, <code dir="auto">fast_forward</code>, <code dir="auto">add_files</code>, <code dir="auto">migrate</code>, <code dir="auto">snapshot</code> — see “Verifying <code dir="auto">rollback_to_snapshot</code>”, “Extending to the five procedures…”, and “Verifying the remaining harder procedures” below) are genuinely verified via a catalog-level schema-plus-location check — the table’s <em>current</em> schema and location for the first eight (none can change it, confirmed per-procedure), the <em>source</em> table’s current schema paired with the <em>destination</em>’s location for <code dir="auto">snapshot</code> (the one procedure with a genuinely different argument shape, needing new per-argument catalog resolution rather than fitting the shared mechanism unchanged). <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL/scoping tests for all nine genuinely-verified procedures, plus a safe-procedures regression test (5 of the 11 no-ops), prove both tiers.</td>
+</tr>
+<tr>
+<td>Iceberg’s own metadata/ref DDL (branch/tag/partition-spec/identifier-fields/write-ordering/views)</td>
+<td>✅ Covered by policy classification</td>
+<td>13 classes added to <code dir="auto">FailClosedCommands</code>’ safe list, reasoning in that file’s own comment. <code dir="auto">IcebergConnectorSpec</code>’s regression test proves none are blocked under an active, otherwise-rejecting contract.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="iceberg-feature-surface-coverage-ledger">Iceberg feature-surface coverage ledger</h2><a class="sl-anchor-link" href="#iceberg-feature-surface-coverage-ledger"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Iceberg feature-surface coverage ledger”</span></a></div>
 <p>Iceberg’s own distinguishing behaviors beyond its write-command shapes -
 per docs/ADDING_A_SPARK_CONNECTOR.md’s “The feature surface”, a
 connector-specific list, not the fixed operation-surface template above.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Feature</th><th>Status</th><th>Evidence / next step</th></tr></thead><tbody><tr><td>Copy-on-write vs. merge-on-read row-level operations</td><td>✅ Confirmed</td><td>Both modes rewrite to the same <code dir="auto">RowLevelWrite</code>-family shape (<code dir="auto">ReplaceData</code> for copy-on-write, <code dir="auto">WriteDelta</code> for merge-on-read) — <code dir="auto">dsv2RowLevelWrite</code> matches the shared trait, so either mode is recognized identically. <code dir="auto">IcebergConnectorSpec</code>’s MERGE/UPDATE/DELETE tests exercise Iceberg’s default mode; not separately tested per mode (the mechanism is provably mode-agnostic by construction — it matches the trait both extend, not either concrete class).</td></tr><tr><td>Contract DML rule verification (<code dir="auto">merge_condition</code>/<code dir="auto">forbid_unconditional_delete</code>/<code dir="auto">allowed_update_columns</code> — a separate feature from the structural DML row above, see docs/SPARK_ADAPTER.md’s “DML rule verification”)</td><td>🔧 <strong>Found and (mostly) fixed</strong></td><td><code dir="auto">merge_condition</code>/<code dir="auto">forbid_unconditional_delete</code> work identically to Delta’s for both write strategies — <code dir="auto">RowLevelWrite.condition</code>/<code dir="auto">.operation.command()</code> are real public fields, no reflection needed. <code dir="auto">allowed_update_columns</code> works for copy-on-write’s <code dir="auto">ReplaceData</code> (its rewritten <code dir="auto">Project</code> wraps every column in <code dir="auto">If(cond, assignedExpr, originalAttr)</code>, letting a changed column be detected) but is genuinely unextractable for merge-on-read’s <code dir="auto">WriteDelta</code> (an <code dir="auto">Expand</code>-based rewrite with no per-column pairing) — this fails closed (<code dir="auto">RULE_UNVERIFIABLE_DML</code>) rather than silently passing. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pairs per rule type, plus the merge-on-read <code dir="auto">RULE_UNVERIFIABLE_DML</code> case and its no-rule-declared counterpart.</td></tr><tr><td>Staged-table location reporting differs from Delta’s</td><td>🔧 <strong>Found and fixed</strong></td><td>See “A second staged-table trap” above. Fixed by keying the location-resolution fallback on the <code dir="auto">StagedTable</code> marker interface itself, not on whether a <code dir="auto">"location"</code> property happens to be absent.</td></tr><tr><td>Partition evolution (<code dir="auto">ADD</code>/<code dir="auto">DROP</code>/<code dir="auto">REPLACE PARTITION FIELD</code>)</td><td>✅ Confirmed</td><td>Metadata-only, safe-listed; <code dir="auto">IcebergConnectorSpec</code>’s regression test exercises <code dir="auto">ADD PARTITION FIELD</code> directly under an active contract.</td></tr><tr><td>Branching and tagging (named refs to a snapshot)</td><td>✅ Confirmed</td><td>Metadata/ref-only, safe-listed; <code dir="auto">IcebergConnectorSpec</code>’s regression test exercises create/drop of both directly.</td></tr><tr><td><code dir="auto">CALL</code> system procedures (maintenance)</td><td>✅ <strong>Found and fully fixed</strong></td><td>See “Iceberg CALL procedure classification”, “Verifying <code dir="auto">rollback_to_snapshot</code>”, “Extending to the five procedures…”, and “Verifying the remaining harder procedures” above, and the operation-surface row above — all 20 procedures reclassified from wrongly-rejected: 11 to correctly-allowed no-ops, 9 to genuinely verified. None left fail-closed for lack of a mechanism; the classification itself (not “still unmodeled”) is now the complete, permanent disposition for every procedure this connector version has.</td></tr><tr><td>Iceberg SQL views (<code dir="auto">CREATE</code>/<code dir="auto">DROP</code>/<code dir="auto">SHOW ICEBERG VIEWS</code>)</td><td>✅ Confirmed</td><td>Metadata-only (view definitions carry no data of their own, matching this file’s existing Spark/Delta view-command entries), safe-listed. Not separately tested beyond the safe-list regression test above — no distinguishing behavior beyond “doesn’t touch row content,” the same reasoning already applied to Spark’s own <code dir="auto">ShowViews</code>/<code dir="auto">CreateViewCommand</code> entries.</td></tr><tr><td><code dir="auto">iceberg-spark-runtime</code>’s missing <code dir="auto">scala-collection-compat</code> dependency</td><td>🔧 <strong>Found — a library gap, not an Invaract one</strong></td><td>See above; documented as a real, external finding, not a bug this module can fix (adding it as anything but a test dependency would be exactly the kind of unwanted runtime dependency this module’s whole design avoids).</td></tr><tr><td>Deletion vectors / merge-on-read positional deletes</td><td>✅ <strong>Confirmed — closed this pass</strong></td><td>Real probe (since deleted): a <code dir="auto">DELETE</code> against a real <code dir="auto">format-version = 3</code> table (Iceberg’s deletion-vector spec) still produces a plain <code dir="auto">ReplaceData</code> node — the same class <code dir="auto">dsv2RowLevelWrite</code> already matches via the shared <code dir="auto">RowLevelWrite</code> trait. The storage mechanism behind a merge-on-read delete (position-delete file vs. deletion vector) isn’t visible at the <code dir="auto">LogicalPlan</code> level this adapter operates on at all, so no code change was needed. <code dir="auto">IcebergConnectorSpec</code>’s new “PASS: a DELETE against a format-version=3 (deletion vector) Iceberg table…” test.</td></tr><tr><td>Schema evolution on write (<code dir="auto">write.spark.accept-any-schema</code> table property + <code dir="auto">mergeSchema</code> write option)</td><td>🔧 <strong>Found and fixed</strong></td><td>Real bug, but the <em>opposite</em> direction from the one predicted before investigating: adding a genuinely new column via <code dir="auto">mergeSchema</code> was already correct (<code dir="auto">cmd.query.schema</code> — the writer’s own DataFrame — already includes it, confirmed empirically; unlike Delta’s MERGE, <code dir="auto">AppendData</code>’s query <em>is</em> the writer-supplied data, not a re-derived plan that could go stale). The real bug is a <em>narrower</em> write: with <code dir="auto">accept-any-schema</code> enabled, Iceberg accepts an append missing a column the target already has, NULL-filling it — <code dir="auto">outputSchema</code> (from <code dir="auto">query.schema</code> alone) omitted that column entirely, so a contract requiring it was wrongly <code dir="auto">MISSING_OUTPUT_FIELD</code>-rejected. See “Generalizing the generated-columns fix” below — fixed by the same mechanism that now also covers Delta’s generated columns.</td></tr><tr><td>Identity/generated columns</td><td>✅ <strong>Confirmed — closed this pass</strong></td><td>Real probes (since deleted), not assumed from docs: both Spark’s <code dir="auto">GENERATED ALWAYS AS</code> syntax and column <code dir="auto">DEFAULT</code> values are rejected outright by this Iceberg catalog integration — <code dir="auto">AnalysisException</code> (<code dir="auto">UNSUPPORTED_FEATURE.TABLE_OPERATION</code>, “does not support generated columns”/“does not support column default value”), thrown by Spark’s own analyzer before any plan is ever produced, regardless of <code dir="auto">write.spark.accept-any-schema</code> (tried explicitly, made no difference). So unlike Delta, there’s no Iceberg analog to generated columns reachable through Spark SQL with this connector version — nothing for Invaract to translate, verify, or fix. <code dir="auto">IcebergConnectorSpec</code>’s new “GENERATED ALWAYS AS is rejected outright…” and “a column DEFAULT value is rejected outright…” tests.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Copy-on-write vs. merge-on-read row-level operations</td>
+<td>✅ Confirmed</td>
+<td>Both modes rewrite to the same <code dir="auto">RowLevelWrite</code>-family shape (<code dir="auto">ReplaceData</code> for copy-on-write, <code dir="auto">WriteDelta</code> for merge-on-read) — <code dir="auto">dsv2RowLevelWrite</code> matches the shared trait, so either mode is recognized identically. <code dir="auto">IcebergConnectorSpec</code>’s MERGE/UPDATE/DELETE tests exercise Iceberg’s default mode; not separately tested per mode (the mechanism is provably mode-agnostic by construction — it matches the trait both extend, not either concrete class).</td>
+</tr>
+<tr>
+<td>Contract DML rule verification (<code dir="auto">merge_condition</code>/<code dir="auto">forbid_unconditional_delete</code>/<code dir="auto">allowed_update_columns</code> — a separate feature from the structural DML row above, see docs/SPARK_ADAPTER.md’s “DML rule verification”)</td>
+<td>🔧 <strong>Found and (mostly) fixed</strong></td>
+<td><code dir="auto">merge_condition</code>/<code dir="auto">forbid_unconditional_delete</code> work identically to Delta’s for both write strategies — <code dir="auto">RowLevelWrite.condition</code>/<code dir="auto">.operation.command()</code> are real public fields, no reflection needed. <code dir="auto">allowed_update_columns</code> works for copy-on-write’s <code dir="auto">ReplaceData</code> (its rewritten <code dir="auto">Project</code> wraps every column in <code dir="auto">If(cond, assignedExpr, originalAttr)</code>, letting a changed column be detected) but is genuinely unextractable for merge-on-read’s <code dir="auto">WriteDelta</code> (an <code dir="auto">Expand</code>-based rewrite with no per-column pairing) — this fails closed (<code dir="auto">RULE_UNVERIFIABLE_DML</code>) rather than silently passing. <code dir="auto">IcebergConnectorSpec</code>’s PASS/FAIL pairs per rule type, plus the merge-on-read <code dir="auto">RULE_UNVERIFIABLE_DML</code> case and its no-rule-declared counterpart.</td>
+</tr>
+<tr>
+<td>Staged-table location reporting differs from Delta’s</td>
+<td>🔧 <strong>Found and fixed</strong></td>
+<td>See “A second staged-table trap” above. Fixed by keying the location-resolution fallback on the <code dir="auto">StagedTable</code> marker interface itself, not on whether a <code dir="auto">"location"</code> property happens to be absent.</td>
+</tr>
+<tr>
+<td>Partition evolution (<code dir="auto">ADD</code>/<code dir="auto">DROP</code>/<code dir="auto">REPLACE PARTITION FIELD</code>)</td>
+<td>✅ Confirmed</td>
+<td>Metadata-only, safe-listed; <code dir="auto">IcebergConnectorSpec</code>’s regression test exercises <code dir="auto">ADD PARTITION FIELD</code> directly under an active contract.</td>
+</tr>
+<tr>
+<td>Branching and tagging (named refs to a snapshot)</td>
+<td>✅ Confirmed</td>
+<td>Metadata/ref-only, safe-listed; <code dir="auto">IcebergConnectorSpec</code>’s regression test exercises create/drop of both directly.</td>
+</tr>
+<tr>
+<td><code dir="auto">CALL</code> system procedures (maintenance)</td>
+<td>✅ <strong>Found and fully fixed</strong></td>
+<td>See “Iceberg CALL procedure classification”, “Verifying <code dir="auto">rollback_to_snapshot</code>”, “Extending to the five procedures…”, and “Verifying the remaining harder procedures” above, and the operation-surface row above — all 20 procedures reclassified from wrongly-rejected: 11 to correctly-allowed no-ops, 9 to genuinely verified. None left fail-closed for lack of a mechanism; the classification itself (not “still unmodeled”) is now the complete, permanent disposition for every procedure this connector version has.</td>
+</tr>
+<tr>
+<td>Iceberg SQL views (<code dir="auto">CREATE</code>/<code dir="auto">DROP</code>/<code dir="auto">SHOW ICEBERG VIEWS</code>)</td>
+<td>✅ Confirmed</td>
+<td>Metadata-only (view definitions carry no data of their own, matching this file’s existing Spark/Delta view-command entries), safe-listed. Not separately tested beyond the safe-list regression test above — no distinguishing behavior beyond “doesn’t touch row content,” the same reasoning already applied to Spark’s own <code dir="auto">ShowViews</code>/<code dir="auto">CreateViewCommand</code> entries.</td>
+</tr>
+<tr>
+<td><code dir="auto">iceberg-spark-runtime</code>’s missing <code dir="auto">scala-collection-compat</code> dependency</td>
+<td>🔧 <strong>Found — a library gap, not an Invaract one</strong></td>
+<td>See above; documented as a real, external finding, not a bug this module can fix (adding it as anything but a test dependency would be exactly the kind of unwanted runtime dependency this module’s whole design avoids).</td>
+</tr>
+<tr>
+<td>Deletion vectors / merge-on-read positional deletes</td>
+<td>✅ <strong>Confirmed — closed this pass</strong></td>
+<td>Real probe (since deleted): a <code dir="auto">DELETE</code> against a real <code dir="auto">format-version = 3</code> table (Iceberg’s deletion-vector spec) still produces a plain <code dir="auto">ReplaceData</code> node — the same class <code dir="auto">dsv2RowLevelWrite</code> already matches via the shared <code dir="auto">RowLevelWrite</code> trait. The storage mechanism behind a merge-on-read delete (position-delete file vs. deletion vector) isn’t visible at the <code dir="auto">LogicalPlan</code> level this adapter operates on at all, so no code change was needed. <code dir="auto">IcebergConnectorSpec</code>’s new “PASS: a DELETE against a format-version=3 (deletion vector) Iceberg table…” test.</td>
+</tr>
+<tr>
+<td>Schema evolution on write (<code dir="auto">write.spark.accept-any-schema</code> table property + <code dir="auto">mergeSchema</code> write option)</td>
+<td>🔧 <strong>Found and fixed</strong></td>
+<td>Real bug, but the <em>opposite</em> direction from the one predicted before investigating: adding a genuinely new column via <code dir="auto">mergeSchema</code> was already correct (<code dir="auto">cmd.query.schema</code> — the writer’s own DataFrame — already includes it, confirmed empirically; unlike Delta’s MERGE, <code dir="auto">AppendData</code>’s query <em>is</em> the writer-supplied data, not a re-derived plan that could go stale). The real bug is a <em>narrower</em> write: with <code dir="auto">accept-any-schema</code> enabled, Iceberg accepts an append missing a column the target already has, NULL-filling it — <code dir="auto">outputSchema</code> (from <code dir="auto">query.schema</code> alone) omitted that column entirely, so a contract requiring it was wrongly <code dir="auto">MISSING_OUTPUT_FIELD</code>-rejected. See “Generalizing the generated-columns fix” below — fixed by the same mechanism that now also covers Delta’s generated columns.</td>
+</tr>
+<tr>
+<td>Identity/generated columns</td>
+<td>✅ <strong>Confirmed — closed this pass</strong></td>
+<td>Real probes (since deleted), not assumed from docs: both Spark’s <code dir="auto">GENERATED ALWAYS AS</code> syntax and column <code dir="auto">DEFAULT</code> values are rejected outright by this Iceberg catalog integration — <code dir="auto">AnalysisException</code> (<code dir="auto">UNSUPPORTED_FEATURE.TABLE_OPERATION</code>, “does not support generated columns”/“does not support column default value”), thrown by Spark’s own analyzer before any plan is ever produced, regardless of <code dir="auto">write.spark.accept-any-schema</code> (tried explicitly, made no difference). So unlike Delta, there’s no Iceberg analog to generated columns reachable through Spark SQL with this connector version — nothing for Invaract to translate, verify, or fix. <code dir="auto">IcebergConnectorSpec</code>’s new “GENERATED ALWAYS AS is rejected outright…” and “a column DEFAULT value is rejected outright…” tests.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="generalizing-the-generated-columns-fix-target-only-fields-not-just-generated-columns">Generalizing the generated-columns fix: target-only fields, not just generated columns</h2><a class="sl-anchor-link" href="#generalizing-the-generated-columns-fix-target-only-fields-not-just-generated-columns"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Generalizing the generated-columns fix: target-only fields, not just generated columns”</span></a></div>
 <p>Investigating the schema-evolution row above found that Delta’s
 generated-columns fix (<code dir="auto">outputSchemaWithGeneratedColumns</code>/

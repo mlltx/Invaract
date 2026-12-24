@@ -66,47 +66,47 @@ counterpart of the FOSS scan (docs/CVE_REMEDIATION.md, section 9), which asks th
 build uses. CI runs it (<code dir="auto">.github/workflows/sast-scan.yml</code>, called by <code dir="auto">test.yml</code>, so the <code dir="auto">summary</code> gate waits for it) on every
 pull request and push, and daily on <code dir="auto">main</code>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-it-scans-and-what-it-does-not-yet">What it scans, and what it does not yet</h2><a class="sl-anchor-link" href="#what-it-scans-and-what-it-does-not-yet"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What it scans, and what it does not yet”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Code</th><th align="right">Files</th><th>Scanned by</th></tr></thead><tbody><tr><td>Scala, main sources</td><td align="right">187</td><td>Semgrep (source), SpotBugs with Find Security Bugs (the compiled classes of 9 modules)</td></tr><tr><td>GitHub Actions workflows, composite actions, Dependabot’s configuration</td><td align="right">16</td><td>zizmor, CodeQL</td></tr><tr><td>Python</td><td align="right">107</td><td>CodeQL</td></tr><tr><td>TypeScript and JavaScript</td><td align="right">10</td><td>CodeQL</td></tr><tr><td>Scala, tests</td><td align="right">287</td><td>not scanned: test code</td></tr><tr><td>Shell</td><td align="right">20</td><td><strong>not yet</strong>: no shell scanner (phase 3)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th align="right">Files</th>
+<th>Scanned by</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scala, main sources</td>
+<td align="right">187</td>
+<td>Semgrep (source), SpotBugs with Find Security Bugs (the compiled classes of 9 modules)</td>
+</tr>
+<tr>
+<td>GitHub Actions workflows, composite actions, Dependabot’s configuration</td>
+<td align="right">16</td>
+<td>zizmor, CodeQL</td>
+</tr>
+<tr>
+<td>Python</td>
+<td align="right">107</td>
+<td>CodeQL</td>
+</tr>
+<tr>
+<td>TypeScript and JavaScript</td>
+<td align="right">10</td>
+<td>CodeQL</td>
+</tr>
+<tr>
+<td>Scala, tests</td>
+<td align="right">287</td>
+<td>not scanned: test code</td>
+</tr>
+<tr>
+<td>Shell</td>
+<td align="right">20</td>
+<td><strong>not yet</strong>: no shell scanner (phase 3)</td>
+</tr>
+</tbody>
+</table>
 <p>The report says this itself, from the tracked files and from which tools actually ran, so it cannot drift from the repository: a
 language whose tool did not run says “not scanned”. The Scala is the product, and CodeQL (which scans the rest) does not support
 Scala, so before this scan none of the 112,000 lines of it had any static analysis.</p>

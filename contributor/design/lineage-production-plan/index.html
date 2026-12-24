@@ -86,75 +86,75 @@ fails closed: a contract can declare the dataset, and a write Invaract cannot pl
 <code dir="auto">./dev/test</code>/<code dir="auto">./dev/regression</code>.</li>
 </ol>
 <div class="sl-heading-wrapper level-h2"><h2 id="order">Order</h2><a class="sl-anchor-link" href="#order"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Order”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>#</th><th>Item</th><th>Why this order</th><th>Size</th><th>Status</th></tr></thead><tbody><tr><td>1</td><td>Kafka (and other non-file streaming sources and sinks)</td><td>Wrong for enforcement as well as lineage: every topic is one dataset</td><td>M</td><td>Kafka done; Kinesis, Event Hubs, Pub/Sub Lite to do</td></tr><tr><td>2</td><td>PySpark in CI</td><td>Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI</td><td>M</td><td>Done; UDTF and Spark Connect to do</td></tr><tr><td>3</td><td>Schema-evolving MERGE</td><td>A column the MERGE adds has no lineage at all</td><td>S</td><td>Done (Delta)</td></tr><tr><td>4</td><td>Generated columns</td><td>A generated column has no lineage, though its expression is in the table’s metadata</td><td>S</td><td>Done</td></tr><tr><td>5</td><td>Connectors and catalogs beyond the tested set</td><td>Each one is a dataset naming question, and some are enforcement questions too</td><td>M per connector, S for naming</td><td>JDBC done (PostgreSQL, MySQL, SQL Server, Oracle); the rest to do</td></tr><tr><td>6</td><td>Tables a catalog places</td><td>Measured correct for a staging catalog; non-staging catalogs still to confirm</td><td>S</td><td>Done</td></tr><tr><td>7</td><td>Streaming: lineage per micro-batch</td><td>A stream’s run carries one write’s lineage, not one per batch</td><td>M</td><td>Done</td></tr><tr><td>8</td><td>Nested-field lineage</td><td>Needs a convention OpenLineage does not define yet</td><td>M, after a decision</td><td>Done, opt-in</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Why this order</th>
+<th>Size</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Kafka (and other non-file streaming sources and sinks)</td>
+<td>Wrong for enforcement as well as lineage: every topic is one dataset</td>
+<td>M</td>
+<td>Kafka done; Kinesis, Event Hubs, Pub/Sub Lite to do</td>
+</tr>
+<tr>
+<td>2</td>
+<td>PySpark in CI</td>
+<td>Most Spark jobs are written in Python. Its operators are translated, but no PySpark job runs in CI</td>
+<td>M</td>
+<td>Done; UDTF and Spark Connect to do</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Schema-evolving MERGE</td>
+<td>A column the MERGE adds has no lineage at all</td>
+<td>S</td>
+<td>Done (Delta)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Generated columns</td>
+<td>A generated column has no lineage, though its expression is in the table’s metadata</td>
+<td>S</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Connectors and catalogs beyond the tested set</td>
+<td>Each one is a dataset naming question, and some are enforcement questions too</td>
+<td>M per connector, S for naming</td>
+<td>JDBC done (PostgreSQL, MySQL, SQL Server, Oracle); the rest to do</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Tables a catalog places</td>
+<td>Measured correct for a staging catalog; non-staging catalogs still to confirm</td>
+<td>S</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Streaming: lineage per micro-batch</td>
+<td>A stream’s run carries one write’s lineage, not one per batch</td>
+<td>M</td>
+<td>Done</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Nested-field lineage</td>
+<td>Needs a convention OpenLineage does not define yet</td>
+<td>M, after a decision</td>
+<td>Done, opt-in</td>
+</tr>
+</tbody>
+</table>
 <p>Already closed by the third review, and no longer in this plan:</p>
 <ul>
 <li>PySpark’s pandas and Arrow operators, and pandas-on-Spark’s default index (<code dir="auto">AttachDistributedSequence</code>, which hid
@@ -301,42 +301,42 @@ the classpath of a PySpark driver;</li>
 </ul>
 <p><strong>The plan as written:</strong></p>
 <p><strong>Today (measured).</strong> <code dir="auto">pyspark_probe.py</code> ran real PySpark 3.5.9 jobs with Invaract and openlineage-spark both capturing:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Construct</th><th>Invaract</th><th>openlineage-spark</th></tr></thead><tbody><tr><td>a Python UDF (<code dir="auto">@udf</code>)</td><td>the UDF’s input columns, opaque <code dir="auto">TRANSFORMATION</code></td><td>none for the UDF’s column</td></tr><tr><td>a pandas scalar UDF</td><td>the same</td><td>none</td></tr><tr><td>a pandas grouped-aggregate UDF</td><td><code dir="auto">AGGREGATION</code></td><td>the same</td></tr><tr><td><code dir="auto">mapInPandas</code>, <code dir="auto">applyInPandas</code>, a cogroup’s <code dir="auto">applyInPandas</code>, <code dir="auto">mapInArrow</code></td><td>none (measured before the third review’s fix)</td><td>none</td></tr><tr><td>pandas-on-Spark (<code dir="auto">ps.read_parquet</code>, a computed column, <code dir="auto">to_parquet</code>)</td><td>none (measured before the fix)</td><td>every column</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Construct</th>
+<th>Invaract</th>
+<th>openlineage-spark</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a Python UDF (<code dir="auto">@udf</code>)</td>
+<td>the UDF’s input columns, opaque <code dir="auto">TRANSFORMATION</code></td>
+<td>none for the UDF’s column</td>
+</tr>
+<tr>
+<td>a pandas scalar UDF</td>
+<td>the same</td>
+<td>none</td>
+</tr>
+<tr>
+<td>a pandas grouped-aggregate UDF</td>
+<td><code dir="auto">AGGREGATION</code></td>
+<td>the same</td>
+</tr>
+<tr>
+<td><code dir="auto">mapInPandas</code>, <code dir="auto">applyInPandas</code>, a cogroup’s <code dir="auto">applyInPandas</code>, <code dir="auto">mapInArrow</code></td>
+<td>none (measured before the third review’s fix)</td>
+<td>none</td>
+</tr>
+<tr>
+<td>pandas-on-Spark (<code dir="auto">ps.read_parquet</code>, a computed column, <code dir="auto">to_parquet</code>)</td>
+<td>none (measured before the fix)</td>
+<td>every column</td>
+</tr>
+</tbody>
+</table>
 <p>The third review translated the plan nodes behind the last two rows: <code dir="auto">MapInPandas</code>, <code dir="auto">PythonMapInArrow</code>,
 <code dir="auto">FlatMapGroupsInPandas</code>, <code dir="auto">FlatMapCoGroupsInPandas</code>, <code dir="auto">FlatMapGroupsInPandasWithState</code> and pandas-on-Spark’s
 <code dir="auto">AttachDistributedSequence</code>. <code dir="auto">LineageEdgeCasesSpec</code> holds them, with each node built in Scala as PySpark builds it.</p>
@@ -487,42 +487,42 @@ dataset.</li>
 Oracle’s driver takes one with a <code dir="auto">-</code>, <code dir="auto">@</code> or <code dir="auto">/</code>) is stripped whole. docs/connectors/jdbc.md has the ledger.</p>
 <p><strong>Done: catalog symlinks (step 2).</strong> The cross-check now compares the <code dir="auto">symlinks</code> facet too, and its first run found
 Invaract naming a catalog table five ways where openlineage-spark names it one way, by its catalog:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The catalog</th><th>openlineage-spark</th><th>Invaract before</th></tr></thead><tbody><tr><td>AWS Glue Data Catalog</td><td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;id></code>, <code dir="auto">table/&#x3C;db>/&#x3C;table></code></td><td><code dir="auto">hive://spark_catalog</code>, <code dir="auto">&#x3C;db>.&#x3C;table></code></td></tr><tr><td>Hive metastore at <code dir="auto">thrift://h:9083,thrift://h2:9083</code></td><td><code dir="auto">hive://h:9083</code></td><td>a namespace made of the whole URI list</td></tr><tr><td>Spark’s session catalog, in memory</td><td><code dir="auto">file:&#x3C;warehouse></code></td><td><code dir="auto">in-memory://spark_catalog</code></td></tr><tr><td>Hive with an embedded metastore</td><td><code dir="auto">file:&#x3C;warehouse></code></td><td><code dir="auto">embedded</code>, from the metastore’s Derby URL</td></tr><tr><td>an Iceberg catalog</td><td><code dir="auto">file:&#x3C;its warehouse></code></td><td><code dir="auto">iceberg://&#x3C;catalog></code>, or <code dir="auto">file</code> from the table’s own location</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The catalog</th>
+<th>openlineage-spark</th>
+<th>Invaract before</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AWS Glue Data Catalog</td>
+<td><code dir="auto">arn:aws:glue:&#x3C;region>:&#x3C;id></code>, <code dir="auto">table/&#x3C;db>/&#x3C;table></code></td>
+<td><code dir="auto">hive://spark_catalog</code>, <code dir="auto">&#x3C;db>.&#x3C;table></code></td>
+</tr>
+<tr>
+<td>Hive metastore at <code dir="auto">thrift://h:9083,thrift://h2:9083</code></td>
+<td><code dir="auto">hive://h:9083</code></td>
+<td>a namespace made of the whole URI list</td>
+</tr>
+<tr>
+<td>Spark’s session catalog, in memory</td>
+<td><code dir="auto">file:&#x3C;warehouse></code></td>
+<td><code dir="auto">in-memory://spark_catalog</code></td>
+</tr>
+<tr>
+<td>Hive with an embedded metastore</td>
+<td><code dir="auto">file:&#x3C;warehouse></code></td>
+<td><code dir="auto">embedded</code>, from the metastore’s Derby URL</td>
+</tr>
+<tr>
+<td>an Iceberg catalog</td>
+<td><code dir="auto">file:&#x3C;its warehouse></code></td>
+<td><code dir="auto">iceberg://&#x3C;catalog></code>, or <code dir="auto">file</code> from the table’s own location</td>
+</tr>
+</tbody>
+</table>
 <p>A path table (Delta’s <code dir="auto">delta.`/data/t` </code>) also had a symlink naming its path as a table; openlineage-spark gives none.</p>
 <p>The fixes:</p>
 <ul>

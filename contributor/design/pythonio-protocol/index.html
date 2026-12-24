@@ -187,32 +187,32 @@ answered not-checked.</p>
 <p>A package interrupted before <code dir="auto">finish</code> or <code dir="auto">published</code> (killed, or a publish that crashed) never sends them: when its
 standard input closes, the checker ends the run itself, with its <code dir="auto">JOB_SUMMARY</code>, and delivers the events.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="replies">Replies</h2><a class="sl-anchor-link" href="#replies"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Replies”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Reply</th><th>Means</th><th>The package</th></tr></thead><tbody><tr><td><code dir="auto">{"ok": true, ...}</code></td><td>The request passed. <code dir="auto">open</code>’s reply carries the protocol version, the mode and the contract; <code dir="auto">scan</code>’s, the scan’s <code dir="auto">status</code>; <code dir="auto">finish</code>’s, <code dir="auto">publish</code>.</td><td>goes on</td></tr><tr><td><code dir="auto">{"ok": false, "status": "refused", "violations": [...], "explanation": "..."}</code></td><td>The contract refused it. <code dir="auto">violations</code> lists the kinds, <code dir="auto">explanation</code> is Invaract’s standard message.</td><td>raises <code dir="auto">ContractViolation</code> (exit status 1)</td></tr><tr><td><code dir="auto">{"ok": false, "status": "not-checked", "reason": "..."}</code></td><td>It could not be checked: a malformed request, one out of order (a <code dir="auto">write</code> before <code dir="auto">open</code>, a <code dir="auto">written</code> with no <code dir="auto">write</code>, a <code dir="auto">published</code> before <code dir="auto">finish</code>), a contract that cannot be read, an unknown setting, another protocol version.</td><td>raises <code dir="auto">CheckNotRun</code> (exit status 2)</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Reply</th>
+<th>Means</th>
+<th>The package</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">{"ok": true, ...}</code></td>
+<td>The request passed. <code dir="auto">open</code>’s reply carries the protocol version, the mode and the contract; <code dir="auto">scan</code>’s, the scan’s <code dir="auto">status</code>; <code dir="auto">finish</code>’s, <code dir="auto">publish</code>.</td>
+<td>goes on</td>
+</tr>
+<tr>
+<td><code dir="auto">{"ok": false, "status": "refused", "violations": [...], "explanation": "..."}</code></td>
+<td>The contract refused it. <code dir="auto">violations</code> lists the kinds, <code dir="auto">explanation</code> is Invaract’s standard message.</td>
+<td>raises <code dir="auto">ContractViolation</code> (exit status 1)</td>
+</tr>
+<tr>
+<td><code dir="auto">{"ok": false, "status": "not-checked", "reason": "..."}</code></td>
+<td>It could not be checked: a malformed request, one out of order (a <code dir="auto">write</code> before <code dir="auto">open</code>, a <code dir="auto">written</code> with no <code dir="auto">write</code>, a <code dir="auto">published</code> before <code dir="auto">finish</code>), a contract that cannot be read, an unknown setting, another protocol version.</td>
+<td>raises <code dir="auto">CheckNotRun</code> (exit status 2)</td>
+</tr>
+</tbody>
+</table>
 <p>A refusal or a not-checked reply ends the run: the package raises, discards everything staged, sends <code dir="auto">finish</code> with
 <code dir="auto">completed: false</code> so the checker delivers its events, and publishes nothing. (A not-checked reply to <code dir="auto">published</code> comes
 after the outputs are in place: the package raises, and the run is over.) A checker that stops, or answers with a
@@ -220,40 +220,40 @@ line that is not JSON, is a <code dir="auto">CheckNotRun</code> too. Nothing is 
 <div class="sl-heading-wrapper level-h2"><h2 id="events">Events</h2><a class="sl-anchor-link" href="#events"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Events”</span></a></div>
 <p>The checker, not the package, publishes every event, to the sink the <code dir="auto">notifyConfig</code> setting names (the package never
 sees a sink). Which event each request leads to:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Request</th><th>Events</th></tr></thead><tbody><tr><td><code dir="auto">open</code></td><td><code dir="auto">CONTRACT_VALIDATION FAILED</code> when the contract is refused when the run opens (an organisational policy it breaks, a check this adapter cannot make)</td></tr><tr><td><code dir="auto">read</code>, <code dir="auto">write</code></td><td><code dir="auto">CONTRACT_VALIDATION FAILED</code> when refused; nothing when they pass</td></tr><tr><td><code dir="auto">written</code></td><td><code dir="auto">CONTRACT_VALIDATION</code>, <code dir="auto">PASSED</code> or <code dir="auto">FAILED</code>; in a dry run, <code dir="auto">CONTRACT_INFERENCE</code></td></tr><tr><td><code dir="auto">scan</code></td><td><code dir="auto">CODE_SCAN</code>; and <code dir="auto">CONTRACT_VALIDATION FAILED</code> when an enforced scan refuses the run (<code dir="auto">UNGOVERNED_DATA_ACCESS</code>)</td></tr><tr><td><code dir="auto">finish</code></td><td><code dir="auto">CONTRACT_VALIDATION FAILED</code> for an output never written (<code dir="auto">MISSING_OUTPUT</code>); in a dry run, <code dir="auto">DRY_RUN_SUMMARY</code>; and, when the run ends here, <code dir="auto">JOB_SUMMARY</code></td></tr><tr><td><code dir="auto">published</code></td><td><code dir="auto">WRITE</code> for each output listed, then <code dir="auto">JOB_SUMMARY</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Request</th>
+<th>Events</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">open</code></td>
+<td><code dir="auto">CONTRACT_VALIDATION FAILED</code> when the contract is refused when the run opens (an organisational policy it breaks, a check this adapter cannot make)</td>
+</tr>
+<tr>
+<td><code dir="auto">read</code>, <code dir="auto">write</code></td>
+<td><code dir="auto">CONTRACT_VALIDATION FAILED</code> when refused; nothing when they pass</td>
+</tr>
+<tr>
+<td><code dir="auto">written</code></td>
+<td><code dir="auto">CONTRACT_VALIDATION</code>, <code dir="auto">PASSED</code> or <code dir="auto">FAILED</code>; in a dry run, <code dir="auto">CONTRACT_INFERENCE</code></td>
+</tr>
+<tr>
+<td><code dir="auto">scan</code></td>
+<td><code dir="auto">CODE_SCAN</code>; and <code dir="auto">CONTRACT_VALIDATION FAILED</code> when an enforced scan refuses the run (<code dir="auto">UNGOVERNED_DATA_ACCESS</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">finish</code></td>
+<td><code dir="auto">CONTRACT_VALIDATION FAILED</code> for an output never written (<code dir="auto">MISSING_OUTPUT</code>); in a dry run, <code dir="auto">DRY_RUN_SUMMARY</code>; and, when the run ends here, <code dir="auto">JOB_SUMMARY</code></td>
+</tr>
+<tr>
+<td><code dir="auto">published</code></td>
+<td><code dir="auto">WRITE</code> for each output listed, then <code dir="auto">JOB_SUMMARY</code></td>
+</tr>
+</tbody>
+</table>
 <p>Every event is a notification event as <code dir="auto">docs-site/public/schemas/notification/v1/event.schema.json</code> describes it, with
 <code dir="auto">job.engine</code> <code dir="auto">pythonio</code>; the package’s tests validate each one a test reads against that schema. What each field of a
 Python job’s events holds is in the user guide (docs-site, “Configure a Notification Sink”, “Events from a Python job”).</p>

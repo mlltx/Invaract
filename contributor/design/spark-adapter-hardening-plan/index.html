@@ -136,168 +136,168 @@ a real <code dir="auto">spark-sql</code> run, with <code dir="auto">LOAD DATA</c
 </ul>
 <div class="sl-heading-wrapper level-h2"><h2 id="how-to-read-an-item">How to read an item</h2><a class="sl-anchor-link" href="#how-to-read-an-item"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How to read an item”</span></a></div>
 <p>Each item has a severity:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Severity</th><th>Meaning</th></tr></thead><tbody><tr><td><strong>S1</strong></td><td>A check silently does not happen: something the contract or the platform forbids goes through, or a report states something false.</td></tr><tr><td><strong>S2</strong></td><td>A legitimate job cannot run under enforcement (a false rejection or a crash) and the user has no way round it.</td></tr><tr><td><strong>S3</strong></td><td>Misleading messages, friction, or an operational rough edge.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Severity</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>S1</strong></td>
+<td>A check silently does not happen: something the contract or the platform forbids goes through, or a report states something false.</td>
+</tr>
+<tr>
+<td><strong>S2</strong></td>
+<td>A legitimate job cannot run under enforcement (a false rejection or a crash) and the user has no way round it.</td>
+</tr>
+<tr>
+<td><strong>S3</strong></td>
+<td>Misleading messages, friction, or an operational rough edge.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="summary">Summary</h2><a class="sl-anchor-link" href="#summary"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Summary”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>ID</th><th>Sev</th><th>Who is hit</th><th>Gap</th><th>Size</th></tr></thead><tbody><tr><td><a href="#h-01-drop-database--cascade-passes">H-01</a></td><td>S1</td><td>expert, admin</td><td><code dir="auto">DROP DATABASE … CASCADE</code> passes and deletes declared outputs</td><td>small</td></tr><tr><td><a href="#h-02-reads-inside-subqueries-are-invisible">H-02</a></td><td>S1</td><td>expert, admin</td><td>Reads inside <code dir="auto">IN</code>/<code dir="auto">EXISTS</code>/scalar subqueries are invisible</td><td>medium</td></tr><tr><td><a href="#h-03-a-read-of-several-paths-shows-only-the-first-and-a-read-of-part-of-an-input-does-not-match-it">H-03</a></td><td>S1 + S2</td><td>everyone</td><td>A multi-path or glob read shows only its first path; a read of a partition folder or file of a declared input is <code dir="auto">MISSING_INPUT</code></td><td>large</td></tr><tr><td><a href="#h-04-an-rdd-backed-dataframe-passes-rejectundeclaredinputs">H-04</a></td><td>S1</td><td>admin</td><td><code dir="auto">createDataFrame(df.rdd)</code> passes <code dir="auto">rejectUndeclaredInputs</code></td><td>small</td></tr><tr><td><a href="#h-05-alter-table-on-a-declared-output-is-never-checked">H-05</a></td><td>S1</td><td>expert, admin</td><td><code dir="auto">ALTER TABLE</code> (add/drop/rename column, set location, rename) on a declared output is never checked</td><td>large</td></tr><tr><td><a href="#h-06-a-rejected-write-counts-as-the-output-having-been-written">H-06</a></td><td>S1</td><td>admin</td><td>A rejected write still counts as “the output was written”</td><td>small</td></tr><tr><td><a href="#h-07-the-job-can-detach-invaract-or-loosen-its-settings">H-07</a></td><td>S1</td><td>admin</td><td>A misspelt class name, or the job’s own <code dir="auto">SparkSession.builder.config(...)</code>, removes Invaract or loosens it, silently</td><td>large</td></tr><tr><td><a href="#h-08-a-misspelt-sparkinvaract-setting-is-ignored">H-08</a></td><td>S1</td><td>admin, newcomer</td><td>A misspelt <code dir="auto">spark.invaract.*</code> setting is ignored</td><td>small</td></tr><tr><td><a href="#h-09-a-deep-plan-crashes-the-job-with-stackoverflowerror">H-09</a></td><td>S2</td><td>expert</td><td>A deep plan crashes a plain <code dir="auto">count()</code> with <code dir="auto">StackOverflowError</code></td><td>medium</td></tr><tr><td><a href="#h-10-drop-table-truncate-and-drop-partition-cannot-be-used-at-all">H-10</a></td><td>S2</td><td>everyone</td><td><code dir="auto">DROP TABLE IF EXISTS</code>, <code dir="auto">TRUNCATE</code>, <code dir="auto">DROP PARTITION</code> cannot be used at all; <code dir="auto">DROP VIEW</code> and <code dir="auto">CLEAR CACHE</code> are rejected</td><td>large</td></tr><tr><td><a href="#h-11-every-foreachbatch-stream-is-rejected">H-11</a></td><td>S2</td><td>expert</td><td>Every <code dir="auto">foreachBatch</code> stream is rejected</td><td>medium</td></tr><tr><td><a href="#h-12-a-jdbc-write-can-never-match-its-declared-output">H-12</a></td><td>S2</td><td>expert</td><td>A JDBC write can never match a declared output</td><td>small</td></tr><tr><td><a href="#h-13-insert-overwrite-directory-is-rejected">H-13</a></td><td>S2</td><td>expert</td><td><code dir="auto">INSERT OVERWRITE DIRECTORY … USING</code> is rejected</td><td>small</td></tr><tr><td><a href="#h-14-lineage-is-lost-through-views-ctes-and-plain-copies">H-14</a></td><td>S1</td><td>admin</td><td>Column lineage and sensitivity tags are lost through temp views, views, CTEs and plain copies</td><td>medium</td></tr><tr><td><a href="#h-15-contract-and-policy-files-must-be-local-files">H-15</a></td><td>S2</td><td>admin</td><td>The contract, policy, location map and sink config must be local files</td><td>medium</td></tr><tr><td><a href="#h-16-one-write-publishes-two-or-three-validation-events">H-16</a></td><td>S3</td><td>admin</td><td>One write publishes two or three validation events</td><td>medium</td></tr><tr><td><a href="#h-17-messages-and-warnings-that-mislead-a-newcomer">H-17</a></td><td>S3</td><td>newcomer</td><td>Six messages and warnings that mislead</td><td>small each</td></tr><tr><td><a href="#h-18-documentation-gaps">H-18</a></td><td>S3</td><td>everyone</td><td>Documentation gaps, including the limits of what Invaract on Spark can see</td><td>medium</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Sev</th>
+<th>Who is hit</th>
+<th>Gap</th>
+<th>Size</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#h-01-drop-database--cascade-passes">H-01</a></td>
+<td>S1</td>
+<td>expert, admin</td>
+<td><code dir="auto">DROP DATABASE … CASCADE</code> passes and deletes declared outputs</td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-02-reads-inside-subqueries-are-invisible">H-02</a></td>
+<td>S1</td>
+<td>expert, admin</td>
+<td>Reads inside <code dir="auto">IN</code>/<code dir="auto">EXISTS</code>/scalar subqueries are invisible</td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-03-a-read-of-several-paths-shows-only-the-first-and-a-read-of-part-of-an-input-does-not-match-it">H-03</a></td>
+<td>S1 + S2</td>
+<td>everyone</td>
+<td>A multi-path or glob read shows only its first path; a read of a partition folder or file of a declared input is <code dir="auto">MISSING_INPUT</code></td>
+<td>large</td>
+</tr>
+<tr>
+<td><a href="#h-04-an-rdd-backed-dataframe-passes-rejectundeclaredinputs">H-04</a></td>
+<td>S1</td>
+<td>admin</td>
+<td><code dir="auto">createDataFrame(df.rdd)</code> passes <code dir="auto">rejectUndeclaredInputs</code></td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-05-alter-table-on-a-declared-output-is-never-checked">H-05</a></td>
+<td>S1</td>
+<td>expert, admin</td>
+<td><code dir="auto">ALTER TABLE</code> (add/drop/rename column, set location, rename) on a declared output is never checked</td>
+<td>large</td>
+</tr>
+<tr>
+<td><a href="#h-06-a-rejected-write-counts-as-the-output-having-been-written">H-06</a></td>
+<td>S1</td>
+<td>admin</td>
+<td>A rejected write still counts as “the output was written”</td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-07-the-job-can-detach-invaract-or-loosen-its-settings">H-07</a></td>
+<td>S1</td>
+<td>admin</td>
+<td>A misspelt class name, or the job’s own <code dir="auto">SparkSession.builder.config(...)</code>, removes Invaract or loosens it, silently</td>
+<td>large</td>
+</tr>
+<tr>
+<td><a href="#h-08-a-misspelt-sparkinvaract-setting-is-ignored">H-08</a></td>
+<td>S1</td>
+<td>admin, newcomer</td>
+<td>A misspelt <code dir="auto">spark.invaract.*</code> setting is ignored</td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-09-a-deep-plan-crashes-the-job-with-stackoverflowerror">H-09</a></td>
+<td>S2</td>
+<td>expert</td>
+<td>A deep plan crashes a plain <code dir="auto">count()</code> with <code dir="auto">StackOverflowError</code></td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-10-drop-table-truncate-and-drop-partition-cannot-be-used-at-all">H-10</a></td>
+<td>S2</td>
+<td>everyone</td>
+<td><code dir="auto">DROP TABLE IF EXISTS</code>, <code dir="auto">TRUNCATE</code>, <code dir="auto">DROP PARTITION</code> cannot be used at all; <code dir="auto">DROP VIEW</code> and <code dir="auto">CLEAR CACHE</code> are rejected</td>
+<td>large</td>
+</tr>
+<tr>
+<td><a href="#h-11-every-foreachbatch-stream-is-rejected">H-11</a></td>
+<td>S2</td>
+<td>expert</td>
+<td>Every <code dir="auto">foreachBatch</code> stream is rejected</td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-12-a-jdbc-write-can-never-match-its-declared-output">H-12</a></td>
+<td>S2</td>
+<td>expert</td>
+<td>A JDBC write can never match a declared output</td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-13-insert-overwrite-directory-is-rejected">H-13</a></td>
+<td>S2</td>
+<td>expert</td>
+<td><code dir="auto">INSERT OVERWRITE DIRECTORY … USING</code> is rejected</td>
+<td>small</td>
+</tr>
+<tr>
+<td><a href="#h-14-lineage-is-lost-through-views-ctes-and-plain-copies">H-14</a></td>
+<td>S1</td>
+<td>admin</td>
+<td>Column lineage and sensitivity tags are lost through temp views, views, CTEs and plain copies</td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-15-contract-and-policy-files-must-be-local-files">H-15</a></td>
+<td>S2</td>
+<td>admin</td>
+<td>The contract, policy, location map and sink config must be local files</td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-16-one-write-publishes-two-or-three-validation-events">H-16</a></td>
+<td>S3</td>
+<td>admin</td>
+<td>One write publishes two or three validation events</td>
+<td>medium</td>
+</tr>
+<tr>
+<td><a href="#h-17-messages-and-warnings-that-mislead-a-newcomer">H-17</a></td>
+<td>S3</td>
+<td>newcomer</td>
+<td>Six messages and warnings that mislead</td>
+<td>small each</td>
+</tr>
+<tr>
+<td><a href="#h-18-documentation-gaps">H-18</a></td>
+<td>S3</td>
+<td>everyone</td>
+<td>Documentation gaps, including the limits of what Invaract on Spark can see</td>
+<td>medium</td>
+</tr>
+</tbody>
+</table>
 <p><a href="#what-was-tested-and-held">What was tested and held</a> lists what the battle test did not break,
 and <a href="#not-fixed-by-decision">Not fixed, by decision</a> lists what it found that this plan
 deliberately leaves alone.</p>
@@ -380,97 +380,97 @@ turns out not to hold on the version you build against, stop and report it.</p>
 <p>The check rule sees the <strong>analyzed</strong> plan. Several statements are still catalyst commands at
 that point and become <code dir="auto">...execution.command...</code> classes only later, so a safe list or a
 match keyed on the execution class never fires for them. What the rule actually sees:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Statement</th><th>Class the rule sees</th><th>Fields, in order</th></tr></thead><tbody><tr><td><code dir="auto">DROP TABLE [IF EXISTS] t</code> (any table, existing or not)</td><td><code dir="auto">catalyst.plans.logical.DropTable</code></td><td><code dir="auto">child: ResolvedIdentifier(catalog, identifier)</code>, <code dir="auto">ifExists</code>, <code dir="auto">purge</code></td></tr><tr><td><code dir="auto">DROP VIEW v</code> (persistent)</td><td><code dir="auto">execution.command.DropTableCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">ifExists</code>, <code dir="auto">isView = true</code>, <code dir="auto">purge</code></td></tr><tr><td><code dir="auto">TRUNCATE TABLE t [PARTITION (...)]</code> (parquet/csv/hive table)</td><td><code dir="auto">execution.command.TruncateTableCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">partitionSpec: Option[Map]</code></td></tr><tr><td><code dir="auto">TRUNCATE TABLE t</code> (Delta, Iceberg)</td><td><code dir="auto">catalyst.plans.logical.TruncateTable</code></td><td><code dir="auto">table: ResolvedTable</code> (Delta then refuses it itself)</td></tr><tr><td><code dir="auto">ALTER TABLE t DROP PARTITION (...)</code></td><td><code dir="auto">execution.command.AlterTableDropPartitionCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">specs</code>, <code dir="auto">ifExists</code>, <code dir="auto">purge</code>, <code dir="auto">retainData</code></td></tr><tr><td><code dir="auto">ALTER TABLE t ADD PARTITION (...) [LOCATION p]</code></td><td><code dir="auto">execution.command.AlterTableAddPartitionCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">partitionSpecsAndLocs: Seq[(Map, Option[String])]</code>, <code dir="auto">ifNotExists</code></td></tr><tr><td><code dir="auto">ALTER TABLE t ADD COLUMNS</code> (parquet table)</td><td><code dir="auto">execution.command.AlterTableAddColumnsCommand</code></td><td><code dir="auto">table</code>, <code dir="auto">colsToAdd: Seq[StructField]</code></td></tr><tr><td><code dir="auto">ALTER TABLE t CHANGE COLUMN</code> (parquet table)</td><td><code dir="auto">execution.command.AlterTableChangeColumnCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">columnName</code>, <code dir="auto">newColumn: StructField</code></td></tr><tr><td><code dir="auto">ALTER TABLE t ADD COLUMNS / RENAME COLUMN / DROP COLUMN / ALTER COLUMN / REPLACE COLUMNS</code> (Delta, Iceberg)</td><td><code dir="auto">catalyst.plans.logical.AddColumns</code>, <code dir="auto">RenameColumn</code>, <code dir="auto">DropColumns</code>, <code dir="auto">AlterColumn</code>, <code dir="auto">ReplaceColumns</code></td><td>all extend <code dir="auto">AlterTableCommand</code>: <code dir="auto">table: ResolvedTable</code>, <code dir="auto">changes: Seq[TableChange]</code></td></tr><tr><td><code dir="auto">ALTER TABLE t SET LOCATION p</code> (parquet table)</td><td><code dir="auto">execution.command.AlterTableSetLocationCommand</code></td><td><code dir="auto">tableName</code>, <code dir="auto">partitionSpec</code>, <code dir="auto">location</code></td></tr><tr><td><code dir="auto">ALTER TABLE t RENAME TO u</code> (parquet table)</td><td><code dir="auto">execution.command.AlterTableRenameCommand</code></td><td><code dir="auto">oldName</code>, <code dir="auto">newName</code>, <code dir="auto">isView</code></td></tr><tr><td><code dir="auto">DROP DATABASE d [CASCADE]</code></td><td><code dir="auto">catalyst.plans.logical.DropNamespace</code></td><td><code dir="auto">namespace: ResolvedNamespace</code>, <code dir="auto">ifExists</code>, <code dir="auto">cascade</code></td></tr><tr><td><code dir="auto">CLEAR CACHE</code></td><td><code dir="auto">execution.command.ClearCacheCommand$</code> (an object; note the <code dir="auto">$</code>)</td><td>—</td></tr><tr><td><code dir="auto">INSERT OVERWRITE DIRECTORY p USING fmt SELECT …</code></td><td><code dir="auto">execution.command.InsertIntoDataSourceDirCommand</code> (<code dir="auto">storage</code>, <code dir="auto">provider</code>, <code dir="auto">query</code>, <code dir="auto">overwrite</code>), then a nested <code dir="auto">InsertIntoHadoopFsRelationCommand</code> for the same path</td><td></td></tr><tr><td><code dir="auto">df.write.jdbc(url, table, props)</code></td><td><code dir="auto">execution.datasources.SaveIntoDataSourceCommand</code></td><td><code dir="auto">query</code>, <code dir="auto">dataSource: JdbcRelationProvider</code>, <code dir="auto">options: Map(driver, url, dbtable)</code>, <code dir="auto">mode</code></td></tr><tr><td><code dir="auto">df.writeStream.foreachBatch(f).start()</code></td><td><code dir="auto">WriteToStream</code> whose <code dir="auto">sink</code> class is <code dir="auto">ForeachBatchSink</code>; then, per micro-batch, <code dir="auto">WriteToMicroBatchDataSourceV1</code>, then a bare <code dir="auto">LogicalRDD</code> (the batch DataFrame), then whatever <code dir="auto">f</code> writes</td><td></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Class the rule sees</th>
+<th>Fields, in order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">DROP TABLE [IF EXISTS] t</code> (any table, existing or not)</td>
+<td><code dir="auto">catalyst.plans.logical.DropTable</code></td>
+<td><code dir="auto">child: ResolvedIdentifier(catalog, identifier)</code>, <code dir="auto">ifExists</code>, <code dir="auto">purge</code></td>
+</tr>
+<tr>
+<td><code dir="auto">DROP VIEW v</code> (persistent)</td>
+<td><code dir="auto">execution.command.DropTableCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">ifExists</code>, <code dir="auto">isView = true</code>, <code dir="auto">purge</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TRUNCATE TABLE t [PARTITION (...)]</code> (parquet/csv/hive table)</td>
+<td><code dir="auto">execution.command.TruncateTableCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">partitionSpec: Option[Map]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">TRUNCATE TABLE t</code> (Delta, Iceberg)</td>
+<td><code dir="auto">catalyst.plans.logical.TruncateTable</code></td>
+<td><code dir="auto">table: ResolvedTable</code> (Delta then refuses it itself)</td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t DROP PARTITION (...)</code></td>
+<td><code dir="auto">execution.command.AlterTableDropPartitionCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">specs</code>, <code dir="auto">ifExists</code>, <code dir="auto">purge</code>, <code dir="auto">retainData</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t ADD PARTITION (...) [LOCATION p]</code></td>
+<td><code dir="auto">execution.command.AlterTableAddPartitionCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">partitionSpecsAndLocs: Seq[(Map, Option[String])]</code>, <code dir="auto">ifNotExists</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t ADD COLUMNS</code> (parquet table)</td>
+<td><code dir="auto">execution.command.AlterTableAddColumnsCommand</code></td>
+<td><code dir="auto">table</code>, <code dir="auto">colsToAdd: Seq[StructField]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t CHANGE COLUMN</code> (parquet table)</td>
+<td><code dir="auto">execution.command.AlterTableChangeColumnCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">columnName</code>, <code dir="auto">newColumn: StructField</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t ADD COLUMNS / RENAME COLUMN / DROP COLUMN / ALTER COLUMN / REPLACE COLUMNS</code> (Delta, Iceberg)</td>
+<td><code dir="auto">catalyst.plans.logical.AddColumns</code>, <code dir="auto">RenameColumn</code>, <code dir="auto">DropColumns</code>, <code dir="auto">AlterColumn</code>, <code dir="auto">ReplaceColumns</code></td>
+<td>all extend <code dir="auto">AlterTableCommand</code>: <code dir="auto">table: ResolvedTable</code>, <code dir="auto">changes: Seq[TableChange]</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t SET LOCATION p</code> (parquet table)</td>
+<td><code dir="auto">execution.command.AlterTableSetLocationCommand</code></td>
+<td><code dir="auto">tableName</code>, <code dir="auto">partitionSpec</code>, <code dir="auto">location</code></td>
+</tr>
+<tr>
+<td><code dir="auto">ALTER TABLE t RENAME TO u</code> (parquet table)</td>
+<td><code dir="auto">execution.command.AlterTableRenameCommand</code></td>
+<td><code dir="auto">oldName</code>, <code dir="auto">newName</code>, <code dir="auto">isView</code></td>
+</tr>
+<tr>
+<td><code dir="auto">DROP DATABASE d [CASCADE]</code></td>
+<td><code dir="auto">catalyst.plans.logical.DropNamespace</code></td>
+<td><code dir="auto">namespace: ResolvedNamespace</code>, <code dir="auto">ifExists</code>, <code dir="auto">cascade</code></td>
+</tr>
+<tr>
+<td><code dir="auto">CLEAR CACHE</code></td>
+<td><code dir="auto">execution.command.ClearCacheCommand$</code> (an object; note the <code dir="auto">$</code>)</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code dir="auto">INSERT OVERWRITE DIRECTORY p USING fmt SELECT …</code></td>
+<td><code dir="auto">execution.command.InsertIntoDataSourceDirCommand</code> (<code dir="auto">storage</code>, <code dir="auto">provider</code>, <code dir="auto">query</code>, <code dir="auto">overwrite</code>), then a nested <code dir="auto">InsertIntoHadoopFsRelationCommand</code> for the same path</td>
+<td></td>
+</tr>
+<tr>
+<td><code dir="auto">df.write.jdbc(url, table, props)</code></td>
+<td><code dir="auto">execution.datasources.SaveIntoDataSourceCommand</code></td>
+<td><code dir="auto">query</code>, <code dir="auto">dataSource: JdbcRelationProvider</code>, <code dir="auto">options: Map(driver, url, dbtable)</code>, <code dir="auto">mode</code></td>
+</tr>
+<tr>
+<td><code dir="auto">df.writeStream.foreachBatch(f).start()</code></td>
+<td><code dir="auto">WriteToStream</code> whose <code dir="auto">sink</code> class is <code dir="auto">ForeachBatchSink</code>; then, per micro-batch, <code dir="auto">WriteToMicroBatchDataSourceV1</code>, then a bare <code dir="auto">LogicalRDD</code> (the batch DataFrame), then whatever <code dir="auto">f</code> writes</td>
+<td></td>
+</tr>
+</tbody>
+</table>
 </li>
 <li>
 <p><code dir="auto">QueryPlan.subqueries</code> gives the plans of the subquery expressions in one node;
@@ -568,37 +568,37 @@ the class of the analyzed plan, name <code dir="auto">DropNamespace</code>, and 
 <div class="sl-heading-wrapper level-h3"><h3 id="observed-1">Observed</h3><a class="sl-anchor-link" href="#observed-1"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Observed”</span></a></div>
 <p>Contract: one input <code dir="auto">orders</code>, <code dir="auto">rejectUndeclaredInputs=true</code>. <code dir="auto">sec</code> is a table the contract does
 not declare.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Query written to the declared output</th><th>Result</th><th>Should be</th></tr></thead><tbody><tr><td><code dir="auto">SELECT id, (SELECT max(id) FROM sec) AS value FROM orders</code></td><td>passes</td><td><code dir="auto">UNDECLARED_INPUT</code></td></tr><tr><td><code dir="auto">SELECT id, value FROM orders WHERE id IN (SELECT id FROM sec)</code></td><td>passes</td><td><code dir="auto">UNDECLARED_INPUT</code></td></tr><tr><td><code dir="auto">SELECT id, value FROM orders o WHERE EXISTS (SELECT 1 FROM sec WHERE sec.id = o.id)</code></td><td>passes</td><td><code dir="auto">UNDECLARED_INPUT</code></td></tr><tr><td><code dir="auto">SELECT 1 AS id, (SELECT max(value) FROM orders) AS value</code> (default options)</td><td><code dir="auto">MISSING_INPUT</code> for <code dir="auto">orders</code></td><td>passes</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Query written to the declared output</th>
+<th>Result</th>
+<th>Should be</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">SELECT id, (SELECT max(id) FROM sec) AS value FROM orders</code></td>
+<td>passes</td>
+<td><code dir="auto">UNDECLARED_INPUT</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT id, value FROM orders WHERE id IN (SELECT id FROM sec)</code></td>
+<td>passes</td>
+<td><code dir="auto">UNDECLARED_INPUT</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT id, value FROM orders o WHERE EXISTS (SELECT 1 FROM sec WHERE sec.id = o.id)</code></td>
+<td>passes</td>
+<td><code dir="auto">UNDECLARED_INPUT</code></td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT 1 AS id, (SELECT max(value) FROM orders) AS value</code> (default options)</td>
+<td><code dir="auto">MISSING_INPUT</code> for <code dir="auto">orders</code></td>
+<td>passes</td>
+</tr>
+</tbody>
+</table>
 <p>The translated plan shows the subquery as a function with no arguments:
 <code dir="auto">Filter(INSUBQUERY(o.id, LISTQUERY()))</code>, <code dir="auto">value = SCALARSUBQUERY()</code>. So besides the input
 checks, the fingerprint does not change when the subquery changes, and no plan-shape rule
@@ -679,60 +679,60 @@ joins, filters and aggregations inside subqueries.</li>
 <p><strong>Severity S1</strong> (first half) and <strong>S2</strong> (second half). Large. Do after H-02.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="observed-2">Observed</h3><a class="sl-anchor-link" href="#observed-2"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Observed”</span></a></div>
 <p>Contract: input <code dir="auto">orders</code> at <code dir="auto">…/in/orders</code>. <code dir="auto">orders2</code> is another dataset with the same columns.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Read</th><th>Options</th><th>Result</th><th>Should be</th></tr></thead><tbody><tr><td><code dir="auto">spark.read.parquet(orders, orders2)</code></td><td>strict</td><td>passes</td><td><code dir="auto">UNDECLARED_INPUT</code> for <code dir="auto">orders2</code></td></tr><tr><td><code dir="auto">spark.read.parquet("…/in/orders*")</code> (matches both)</td><td>strict</td><td>passes</td><td><code dir="auto">UNDECLARED_INPUT</code> for <code dir="auto">orders2</code></td></tr><tr><td><code dir="auto">spark.read.parquet(orders2, orders)</code></td><td>strict</td><td><code dir="auto">MISSING_INPUT</code> + <code dir="auto">UNDECLARED_INPUT</code></td><td><code dir="auto">UNDECLARED_INPUT</code> only</td></tr><tr><td><code dir="auto">spark.read.parquet("…/in/part/dt=2024-01-01")</code>, contract declares <code dir="auto">…/in/part</code></td><td>default</td><td><code dir="auto">MISSING_INPUT</code></td><td>passes</td></tr><tr><td>the same with <code dir="auto">.option("basePath", "…/in/part")</code></td><td>default</td><td><code dir="auto">MISSING_INPUT</code></td><td>passes</td></tr><tr><td>one file inside the declared folder</td><td>default</td><td><code dir="auto">MISSING_INPUT</code></td><td>passes</td></tr><tr><td><code dir="auto">spark.read.parquet("…/in/orders/*.parquet")</code></td><td>default</td><td><code dir="auto">MISSING_INPUT</code></td><td>passes</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Read</th>
+<th>Options</th>
+<th>Result</th>
+<th>Should be</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">spark.read.parquet(orders, orders2)</code></td>
+<td>strict</td>
+<td>passes</td>
+<td><code dir="auto">UNDECLARED_INPUT</code> for <code dir="auto">orders2</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.read.parquet("…/in/orders*")</code> (matches both)</td>
+<td>strict</td>
+<td>passes</td>
+<td><code dir="auto">UNDECLARED_INPUT</code> for <code dir="auto">orders2</code></td>
+</tr>
+<tr>
+<td><code dir="auto">spark.read.parquet(orders2, orders)</code></td>
+<td>strict</td>
+<td><code dir="auto">MISSING_INPUT</code> + <code dir="auto">UNDECLARED_INPUT</code></td>
+<td><code dir="auto">UNDECLARED_INPUT</code> only</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.read.parquet("…/in/part/dt=2024-01-01")</code>, contract declares <code dir="auto">…/in/part</code></td>
+<td>default</td>
+<td><code dir="auto">MISSING_INPUT</code></td>
+<td>passes</td>
+</tr>
+<tr>
+<td>the same with <code dir="auto">.option("basePath", "…/in/part")</code></td>
+<td>default</td>
+<td><code dir="auto">MISSING_INPUT</code></td>
+<td>passes</td>
+</tr>
+<tr>
+<td>one file inside the declared folder</td>
+<td>default</td>
+<td><code dir="auto">MISSING_INPUT</code></td>
+<td>passes</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.read.parquet("…/in/orders/*.parquet")</code></td>
+<td>default</td>
+<td><code dir="auto">MISSING_INPUT</code></td>
+<td>passes</td>
+</tr>
+</tbody>
+</table>
 <p>The first two are silent passes. The last four make the commonest way to read a partitioned
 dataset (<code dir="auto">f"{base}/dt={ds}"</code>) impossible to put under a contract; the troubleshooting page says
 so (“A partition’s folder”) and offers no way round it.</p>
@@ -1043,40 +1043,40 @@ written”: one sentence, “A write that was blocked does not count.”</p>
 <p><strong>Severity S1.</strong> Large. This is the gap the platform admin cares about most.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="observed-6">Observed</h3><a class="sl-anchor-link" href="#observed-6"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Observed”</span></a></div>
 <p>A platform attaches Invaract with <code dir="auto">spark-submit --conf</code> to a PySpark job it does not own:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>What happened</th><th>Result</th></tr></thead><tbody><tr><td>the class name in <code dir="auto">spark.sql.extensions</code> was misspelt, or the jar was missing</td><td>one <code dir="auto">WARN</code> from Spark; every write passed</td></tr><tr><td>the job’s code has <code dir="auto">.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")</code>, as the Delta and Iceberg quick-starts tell people to write</td><td>Invaract was dropped, silently; every write passed</td></tr><tr><td>the job’s code has <code dir="auto">.config("spark.invaract.dryRun", "true")</code></td><td>nothing was enforced</td></tr><tr><td>the job’s code has <code dir="auto">.config("spark.invaract.contract", "&#x3C;its own file>")</code></td><td>the job’s own contract was enforced</td></tr><tr><td>the job’s code has <code dir="auto">.config("spark.invaract.orgPolicy", "&#x3C;an empty policy>")</code></td><td>the organizational policy was gone</td></tr><tr><td>the job calls <code dir="auto">spark.conf.set("spark.invaract.dryRun", "true")</code> before its first query</td><td>nothing was enforced</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the class name in <code dir="auto">spark.sql.extensions</code> was misspelt, or the jar was missing</td>
+<td>one <code dir="auto">WARN</code> from Spark; every write passed</td>
+</tr>
+<tr>
+<td>the job’s code has <code dir="auto">.config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")</code>, as the Delta and Iceberg quick-starts tell people to write</td>
+<td>Invaract was dropped, silently; every write passed</td>
+</tr>
+<tr>
+<td>the job’s code has <code dir="auto">.config("spark.invaract.dryRun", "true")</code></td>
+<td>nothing was enforced</td>
+</tr>
+<tr>
+<td>the job’s code has <code dir="auto">.config("spark.invaract.contract", "&#x3C;its own file>")</code></td>
+<td>the job’s own contract was enforced</td>
+</tr>
+<tr>
+<td>the job’s code has <code dir="auto">.config("spark.invaract.orgPolicy", "&#x3C;an empty policy>")</code></td>
+<td>the organizational policy was gone</td>
+</tr>
+<tr>
+<td>the job calls <code dir="auto">spark.conf.set("spark.invaract.dryRun", "true")</code> before its first query</td>
+<td>nothing was enforced</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">invaract-capabilities-spark.yaml</code> declares <code dir="auto">config.zeroCodeInstall: supported</code>; Beam declares
 the equivalent <code dir="auto">partial</code> for this very reason.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="what-can-and-cannot-be-promised">What can and cannot be promised</h3><a class="sl-anchor-link" href="#what-can-and-cannot-be-promised"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What can and cannot be promised”</span></a></div>
@@ -1327,52 +1327,52 @@ drops cached copies only);</li>
 <li>
 <p><strong>New file <code dir="auto">DestructiveDdlSupport.scala</code></strong>:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">final</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">case</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">class</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">DestructiveDdl</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">statement</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">String</span><span style="--1:#403F53"><span style="--0:#D6DEEB">, </span><span style="--0:#D7DBE0">location</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">String</span><span style="--1:#403F53"><span style="--0:#D6DEEB">, </span><span style="--0:#D7DBE0">tableNames</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">String</span><span style="--1:#403F53"><span style="--0:#D6DEEB">], </span><span style="--0:#D7DBE0">removesEverything</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">Boolean</span><span style="--0:#D6DEEB;--1:#403F53">)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">def</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">extract</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">plan</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">LogicalPlan</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#7FDBCA;--1:#096E72">:</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">Option</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">DestructiveDdl</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="final case class DestructiveDdl(statement: String, location: String, tableNames: List[String], removesEverything: Boolean)def extract(plan: LogicalPlan): Option[DestructiveDdl]"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Plan</th><th><code dir="auto">removesEverything</code></th><th>Location and names</th></tr></thead><tbody><tr><td><code dir="auto">DropTable(ResolvedIdentifier(catalog, ident), _, _)</code></td><td>true</td><td>names from <code dir="auto">CatalogIdentitySupport.fromV2(catalog, ident)</code>; location: the table’s, if it exists (load it as below), else <code dir="auto">sessionState.catalog.defaultTablePath</code> for a session-catalog table, else the name</td></tr><tr><td><code dir="auto">DropTableCommand(name, _, isView = false, _)</code></td><td>true</td><td>from the catalog table</td></tr><tr><td><code dir="auto">TruncateTableCommand(name, None)</code></td><td>true</td><td>from the catalog table</td></tr><tr><td><code dir="auto">TruncateTableCommand(name, Some(_))</code></td><td>false</td><td>from the catalog table</td></tr><tr><td><code dir="auto">TruncateTable(ResolvedTable)</code></td><td>true</td><td>as H-05 does for a <code dir="auto">ResolvedTable</code></td></tr><tr><td><code dir="auto">AlterTableDropPartitionCommand(name, …)</code></td><td>false</td><td>from the catalog table</td></tr><tr><td>catalyst <code dir="auto">DropPartitions(ResolvedTable, …)</code>, <code dir="auto">TruncatePartition(ResolvedTable, …)</code></td><td>false</td><td>as for a <code dir="auto">ResolvedTable</code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Plan</th>
+<th><code dir="auto">removesEverything</code></th>
+<th>Location and names</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">DropTable(ResolvedIdentifier(catalog, ident), _, _)</code></td>
+<td>true</td>
+<td>names from <code dir="auto">CatalogIdentitySupport.fromV2(catalog, ident)</code>; location: the table’s, if it exists (load it as below), else <code dir="auto">sessionState.catalog.defaultTablePath</code> for a session-catalog table, else the name</td>
+</tr>
+<tr>
+<td><code dir="auto">DropTableCommand(name, _, isView = false, _)</code></td>
+<td>true</td>
+<td>from the catalog table</td>
+</tr>
+<tr>
+<td><code dir="auto">TruncateTableCommand(name, None)</code></td>
+<td>true</td>
+<td>from the catalog table</td>
+</tr>
+<tr>
+<td><code dir="auto">TruncateTableCommand(name, Some(_))</code></td>
+<td>false</td>
+<td>from the catalog table</td>
+</tr>
+<tr>
+<td><code dir="auto">TruncateTable(ResolvedTable)</code></td>
+<td>true</td>
+<td>as H-05 does for a <code dir="auto">ResolvedTable</code></td>
+</tr>
+<tr>
+<td><code dir="auto">AlterTableDropPartitionCommand(name, …)</code></td>
+<td>false</td>
+<td>from the catalog table</td>
+</tr>
+<tr>
+<td>catalyst <code dir="auto">DropPartitions(ResolvedTable, …)</code>, <code dir="auto">TruncatePartition(ResolvedTable, …)</code></td>
+<td>false</td>
+<td>as for a <code dir="auto">ResolvedTable</code></td>
+</tr>
+</tbody>
+</table>
 <p>Put “names and location of a V1 table”, “of a <code dir="auto">ResolvedTable</code>” and “of a
 <code dir="auto">ResolvedIdentifier</code>” in one small helper object (<code dir="auto">TableTargets</code>) that H-05 then reuses.
 Every catalog lookup is inside a <code dir="auto">Try</code>; when one fails, use the table’s name as the location.</p>
@@ -1592,42 +1592,42 @@ the “Recognized Spark write commands” table in <code dir="auto">reference/co
 <div class="sl-heading-wrapper level-h3"><h3 id="observed-13">Observed</h3><a class="sl-anchor-link" href="#observed-13"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Observed”</span></a></div>
 <p><code dir="auto">orders.email</code> is tagged <code dir="auto">pii</code> in the contract. The lineage and tags reported for the same
 logic written five ways:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>How the job is written</th><th><code dir="auto">e2 = upper(email)</code> traced to</th><th>Tags</th></tr></thead><tbody><tr><td><code dir="auto">orders.select($"id", upper($"email").as("e2"))</code></td><td><code dir="auto">orders.email</code></td><td><code dir="auto">pii</code></td></tr><tr><td><code dir="auto">orders.createOrReplaceTempView("o")</code>; <code dir="auto">SELECT id, upper(email) AS e2 FROM o</code></td><td>nothing; derivation “Constant”</td><td>none</td></tr><tr><td><code dir="auto">SELECT a.id, b.email FROM o a JOIN o2 b ON …</code> (two temp views)</td><td>nothing</td><td>none</td></tr><tr><td><code dir="auto">WITH c AS (SELECT id, email FROM …) SELECT id, upper(email) AS e2 FROM c</code>, then <code dir="auto">.write</code></td><td>no lineage at all</td><td>none</td></tr><tr><td><code dir="auto">spark.read.parquet(orders).filter(…).write…</code> (a copy; no <code dir="auto">select</code>)</td><td>no lineage at all</td><td>none</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>How the job is written</th>
+<th><code dir="auto">e2 = upper(email)</code> traced to</th>
+<th>Tags</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">orders.select($"id", upper($"email").as("e2"))</code></td>
+<td><code dir="auto">orders.email</code></td>
+<td><code dir="auto">pii</code></td>
+</tr>
+<tr>
+<td><code dir="auto">orders.createOrReplaceTempView("o")</code>; <code dir="auto">SELECT id, upper(email) AS e2 FROM o</code></td>
+<td>nothing; derivation “Constant”</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code dir="auto">SELECT a.id, b.email FROM o a JOIN o2 b ON …</code> (two temp views)</td>
+<td>nothing</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code dir="auto">WITH c AS (SELECT id, email FROM …) SELECT id, upper(email) AS e2 FROM c</code>, then <code dir="auto">.write</code></td>
+<td>no lineage at all</td>
+<td>none</td>
+</tr>
+<tr>
+<td><code dir="auto">spark.read.parquet(orders).filter(…).write…</code> (a copy; no <code dir="auto">select</code>)</td>
+<td>no lineage at all</td>
+<td>none</td>
+</tr>
+</tbody>
+</table>
 <p>So the commonest SQL style in PySpark (<code dir="auto">createOrReplaceTempView</code> + <code dir="auto">spark.sql</code>) and the
 simplest way to move personal data (a copy) both report no sensitive columns. The contract
 format reference says tags propagate “through however many computation steps sit in between”.
@@ -1769,36 +1769,36 @@ fix the <code dir="auto">--master yarn</code> example.</li>
 <p><strong>Severity S3.</strong> Medium.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="observed-15">Observed</h3><a class="sl-anchor-link" href="#observed-15"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Observed”</span></a></div>
 <p><code dir="auto">ContractValidationEvent</code>s published for one statement, all <code dir="auto">PASSED</code>:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Statement</th><th>Events</th></tr></thead><tbody><tr><td><code dir="auto">df.write.parquet(path)</code></td><td>1</td></tr><tr><td><code dir="auto">df.write.saveAsTable(newTable)</code></td><td>2</td></tr><tr><td><code dir="auto">df.write.mode("append").saveAsTable(existingTable)</code></td><td>2</td></tr><tr><td><code dir="auto">CREATE TABLE t USING delta AS SELECT …</code></td><td>3</td></tr><tr><td><code dir="auto">INSERT INTO deltaTable SELECT …</code>, <code dir="auto">MERGE INTO …</code></td><td>1</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Events</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">df.write.parquet(path)</code></td>
+<td>1</td>
+</tr>
+<tr>
+<td><code dir="auto">df.write.saveAsTable(newTable)</code></td>
+<td>2</td>
+</tr>
+<tr>
+<td><code dir="auto">df.write.mode("append").saveAsTable(existingTable)</code></td>
+<td>2</td>
+</tr>
+<tr>
+<td><code dir="auto">CREATE TABLE t USING delta AS SELECT …</code></td>
+<td>3</td>
+</tr>
+<tr>
+<td><code dir="auto">INSERT INTO deltaTable SELECT …</code>, <code dir="auto">MERGE INTO …</code></td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
 <p>The two events of one <code dir="auto">saveAsTable</code> carry <strong>different</strong> <code dir="auto">eventId</code>s, so a consumer that follows
 the documented advice to deduplicate on <code dir="auto">eventId</code> still counts two. Counts of checks, and the
 <code dir="auto">checksPassed</code> of <code dir="auto">JobSummaryEvent</code>, are inflated by how the job happens to be written.</p>
@@ -1849,47 +1849,47 @@ regenerate them from a real run.</p>
 <hr>
 <div class="sl-heading-wrapper level-h2"><h2 id="h-17-messages-and-warnings-that-mislead-a-newcomer">H-17 Messages and warnings that mislead a newcomer</h2><a class="sl-anchor-link" href="#h-17-messages-and-warnings-that-mislead-a-newcomer"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “H-17 Messages and warnings that mislead a newcomer”</span></a></div>
 <p><strong>Severity S3.</strong> Six small changes; one pull request, or fold each into the item it touches.</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>#</th><th>Observed</th><th>Change</th></tr></thead><tbody><tr><td>a</td><td><code dir="auto">UNVERIFIABLE_WRITE</code>’s advice is for a contributor: “add its class to FailClosedCommands’ known-safe list … and open an issue/PR”. A user cannot do that.</td><td>In <code dir="auto">FailClosedCommands.unverifiable</code>, new remediation: <code dir="auto">Invaract cannot check '&#x3C;class>'. If the statement only reads or manages metadata, please report it: &#x3C;issue URL>. Otherwise write this output with a statement Invaract recognizes (see &#x3C;docs URL of reference/connector-support>).</code> Keep the contributor guidance in <code dir="auto">docs/SPARK_ADAPTER.md</code>, not in the message.</td></tr><tr><td>b</td><td><code dir="auto">OUTPUT_FIELD_NULLABILITY_MISMATCH</code> advises “Filter or coalesce nulls out of ‘id’”. <code dir="auto">df.filter($"id".isNotNull)</code> was tried and is still rejected: Spark does not mark a column non-null because of a filter until it optimizes the plan, and the check runs before that. <code dir="auto">coalesce($"id", lit(0))</code> passes.</td><td>In <code dir="auto">Violations</code> (<code dir="auto">verification-core</code>; permitted change), reword: <code dir="auto">Give '&#x3C;field>' a value that cannot be null, for example coalesce(&#x3C;field>, &#x3C;default>); filtering nulls out does not change the column's declared nullability. Or set nullable: true in the contract if nulls are expected.</code> Apply the same wording to the input-side variant only if it carries the same advice.</td></tr><tr><td>c</td><td>Enforcing a contract that dry-run itself drafted logs one warning per field: <code dir="auto">Field is marked required but also nullable; a required field should not be nullable</code> (14 lines for a 14-field draft). <code dir="auto">required</code> (the column exists) and <code dir="auto">nullable</code> (its values may be null) are different things, and dry-run always drafts <code dir="auto">required: true, nullable: true</code> for file data.</td><td>In <code dir="auto">ContractValidator</code> (<code dir="auto">contract</code>; permitted change), remove this warning. Update <code dir="auto">ContractValidatorTest</code>’s assertion for it to assert its absence. Check <code dir="auto">docs/CONTRACT_MODEL.md</code> and <code dir="auto">reference/contract-format.mdx</code> for a sentence describing the warning and remove it.</td></tr><tr><td>d</td><td>When an organizational policy rejects the contract, <strong>every</strong> query fails, including <code dir="auto">df.count()</code>, with “Contract violation: … rejected this transformation. Write aborted.”</td><td>In <code dir="auto">VerificationSetup.enforceOrgPolicy</code>’s rejection (<code dir="auto">verification-core</code>; permitted change), use a headline that fits: <code dir="auto">Contract '&#x3C;id>@&#x3C;version>' does not meet the organizational policy, so Invaract will not run this job's queries.</code> Find where <code dir="auto">VerificationPipeline.explain</code> builds the headline and give it an optional override rather than a second copy of the explanation.</td></tr><tr><td>e</td><td><code dir="auto">spark.invaract.notifyConfig</code> naming a file with <code dir="auto">sink.class</code> but no <code dir="auto">sink.enabled=true</code> publishes nothing, silently.</td><td>In <code dir="auto">AttachSetup.strictSink</code>/<code dir="auto">lenientSink</code>, when the file loads and the sink is disabled, log once at <code dir="auto">WARN</code>: <code dir="auto">'&#x3C;setting>' names '&#x3C;path>', but sink.enabled is not true in it, so no events are published.</code></td></tr><tr><td>f</td><td><code dir="auto">type: int</code> in a contract is a type mismatch against an <code dir="auto">integer</code> column (“declares type ‘int’ but … has type ‘integer’”), although <code dir="auto">array&#x3C;int></code> is accepted. The reference documents this; newcomers copy types from <code dir="auto">DESCRIBE TABLE</code>, which prints <code dir="auto">int</code> and <code dir="auto">bigint</code>.</td><td>In <code dir="auto">SchemaChecker.typeMismatch</code> (<code dir="auto">verification-core</code>; permitted change), after the exact comparison fails and the declared type has no <code dir="auto">&#x3C;</code>: if <code dir="auto">LogicalType.parse(written)</code> gives a scalar type whose <code dir="auto">typeName</code> equals <code dir="auto">actual.typeName</code>, it is a match. Do <strong>not</strong> apply this when the declared type is the bare word <code dir="auto">decimal</code>, <code dir="auto">dec</code> or <code dir="auto">numeric</code> (a bare decimal must keep not matching a column with a precision, as the reference says). In <code dir="auto">ContractValidator</code>, stop warning for the aliases the parser accepts.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Observed</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a</td>
+<td><code dir="auto">UNVERIFIABLE_WRITE</code>’s advice is for a contributor: “add its class to FailClosedCommands’ known-safe list … and open an issue/PR”. A user cannot do that.</td>
+<td>In <code dir="auto">FailClosedCommands.unverifiable</code>, new remediation: <code dir="auto">Invaract cannot check '&#x3C;class>'. If the statement only reads or manages metadata, please report it: &#x3C;issue URL>. Otherwise write this output with a statement Invaract recognizes (see &#x3C;docs URL of reference/connector-support>).</code> Keep the contributor guidance in <code dir="auto">docs/SPARK_ADAPTER.md</code>, not in the message.</td>
+</tr>
+<tr>
+<td>b</td>
+<td><code dir="auto">OUTPUT_FIELD_NULLABILITY_MISMATCH</code> advises “Filter or coalesce nulls out of ‘id’”. <code dir="auto">df.filter($"id".isNotNull)</code> was tried and is still rejected: Spark does not mark a column non-null because of a filter until it optimizes the plan, and the check runs before that. <code dir="auto">coalesce($"id", lit(0))</code> passes.</td>
+<td>In <code dir="auto">Violations</code> (<code dir="auto">verification-core</code>; permitted change), reword: <code dir="auto">Give '&#x3C;field>' a value that cannot be null, for example coalesce(&#x3C;field>, &#x3C;default>); filtering nulls out does not change the column's declared nullability. Or set nullable: true in the contract if nulls are expected.</code> Apply the same wording to the input-side variant only if it carries the same advice.</td>
+</tr>
+<tr>
+<td>c</td>
+<td>Enforcing a contract that dry-run itself drafted logs one warning per field: <code dir="auto">Field is marked required but also nullable; a required field should not be nullable</code> (14 lines for a 14-field draft). <code dir="auto">required</code> (the column exists) and <code dir="auto">nullable</code> (its values may be null) are different things, and dry-run always drafts <code dir="auto">required: true, nullable: true</code> for file data.</td>
+<td>In <code dir="auto">ContractValidator</code> (<code dir="auto">contract</code>; permitted change), remove this warning. Update <code dir="auto">ContractValidatorTest</code>’s assertion for it to assert its absence. Check <code dir="auto">docs/CONTRACT_MODEL.md</code> and <code dir="auto">reference/contract-format.mdx</code> for a sentence describing the warning and remove it.</td>
+</tr>
+<tr>
+<td>d</td>
+<td>When an organizational policy rejects the contract, <strong>every</strong> query fails, including <code dir="auto">df.count()</code>, with “Contract violation: … rejected this transformation. Write aborted.”</td>
+<td>In <code dir="auto">VerificationSetup.enforceOrgPolicy</code>’s rejection (<code dir="auto">verification-core</code>; permitted change), use a headline that fits: <code dir="auto">Contract '&#x3C;id>@&#x3C;version>' does not meet the organizational policy, so Invaract will not run this job's queries.</code> Find where <code dir="auto">VerificationPipeline.explain</code> builds the headline and give it an optional override rather than a second copy of the explanation.</td>
+</tr>
+<tr>
+<td>e</td>
+<td><code dir="auto">spark.invaract.notifyConfig</code> naming a file with <code dir="auto">sink.class</code> but no <code dir="auto">sink.enabled=true</code> publishes nothing, silently.</td>
+<td>In <code dir="auto">AttachSetup.strictSink</code>/<code dir="auto">lenientSink</code>, when the file loads and the sink is disabled, log once at <code dir="auto">WARN</code>: <code dir="auto">'&#x3C;setting>' names '&#x3C;path>', but sink.enabled is not true in it, so no events are published.</code></td>
+</tr>
+<tr>
+<td>f</td>
+<td><code dir="auto">type: int</code> in a contract is a type mismatch against an <code dir="auto">integer</code> column (“declares type ‘int’ but … has type ‘integer’”), although <code dir="auto">array&#x3C;int></code> is accepted. The reference documents this; newcomers copy types from <code dir="auto">DESCRIBE TABLE</code>, which prints <code dir="auto">int</code> and <code dir="auto">bigint</code>.</td>
+<td>In <code dir="auto">SchemaChecker.typeMismatch</code> (<code dir="auto">verification-core</code>; permitted change), after the exact comparison fails and the declared type has no <code dir="auto">&#x3C;</code>: if <code dir="auto">LogicalType.parse(written)</code> gives a scalar type whose <code dir="auto">typeName</code> equals <code dir="auto">actual.typeName</code>, it is a match. Do <strong>not</strong> apply this when the declared type is the bare word <code dir="auto">decimal</code>, <code dir="auto">dec</code> or <code dir="auto">numeric</code> (a bare decimal must keep not matching a column with a precision, as the reference says). In <code dir="auto">ContractValidator</code>, stop warning for the aliases the parser accepts.</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h3"><h3 id="tests-16">Tests</h3><a class="sl-anchor-link" href="#tests-16"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Tests”</span></a></div>
 <p>One per row: (a) the message contains the connector-support URL and not <code dir="auto">FailClosedCommands</code>;
 (b) message text, plus an enforcement test showing <code dir="auto">filter(isNotNull)</code> rejected and <code dir="auto">coalesce</code>
@@ -1928,52 +1928,52 @@ as the way not to depend on it.</p>
 <code dir="auto">docs-site/src/content/docs/concepts/what-invaract-cannot-see.mdx</code>. Each line below was
 observed passing under a contract that should have stopped it, and is a property of checking
 a query plan, not a defect to fix:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>The job does</th><th>Why it is invisible</th></tr></thead><tbody><tr><td><code dir="auto">df.rdd.saveAsTextFile(path)</code>, <code dir="auto">saveAsObjectFile</code></td><td>an RDD action has no query plan</td></tr><tr><td><code dir="auto">df.foreachPartition { … write files … }</code>, a <code dir="auto">ForeachWriter</code> body</td><td>arbitrary code on the executors</td></tr><tr><td><code dir="auto">df.collect()</code> then <code dir="auto">java.io</code>, or <code dir="auto">df.toPandas().to_csv(…)</code></td><td>the data has left Spark</td></tr><tr><td><code dir="auto">df.collect()</code> then <code dir="auto">toDF</code> again</td><td>Invaract sees literal rows, not where they came from</td></tr><tr><td><code dir="auto">FileSystem.rename</code> or <code dir="auto">hadoop fs -mv</code> onto a declared output</td><td>not a Spark query</td></tr><tr><td><code dir="auto">CREATE VIEW v AS SELECT * FROM &#x3C;input></code></td><td>a view stores no data; who may read it is the catalog’s access control</td></tr><tr><td>a relative declared location (<code dir="auto">out/result</code>) matched by <code dir="auto">/anywhere/out/result</code></td><td>by design; the <code dir="auto">absolute locations</code> organizational policy closes it</td></tr><tr><td>an output column the contract does not declare, with default options</td><td>by design; <code dir="auto">rejectUndeclaredFields</code>, which a policy can force on, closes it</td></tr><tr><td>a contract that names a <strong>view</strong> as an input</td><td>a read through a view is reported as a read of the tables under it; declare those</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>The job does</th>
+<th>Why it is invisible</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">df.rdd.saveAsTextFile(path)</code>, <code dir="auto">saveAsObjectFile</code></td>
+<td>an RDD action has no query plan</td>
+</tr>
+<tr>
+<td><code dir="auto">df.foreachPartition { … write files … }</code>, a <code dir="auto">ForeachWriter</code> body</td>
+<td>arbitrary code on the executors</td>
+</tr>
+<tr>
+<td><code dir="auto">df.collect()</code> then <code dir="auto">java.io</code>, or <code dir="auto">df.toPandas().to_csv(…)</code></td>
+<td>the data has left Spark</td>
+</tr>
+<tr>
+<td><code dir="auto">df.collect()</code> then <code dir="auto">toDF</code> again</td>
+<td>Invaract sees literal rows, not where they came from</td>
+</tr>
+<tr>
+<td><code dir="auto">FileSystem.rename</code> or <code dir="auto">hadoop fs -mv</code> onto a declared output</td>
+<td>not a Spark query</td>
+</tr>
+<tr>
+<td><code dir="auto">CREATE VIEW v AS SELECT * FROM &#x3C;input></code></td>
+<td>a view stores no data; who may read it is the catalog’s access control</td>
+</tr>
+<tr>
+<td>a relative declared location (<code dir="auto">out/result</code>) matched by <code dir="auto">/anywhere/out/result</code></td>
+<td>by design; the <code dir="auto">absolute locations</code> organizational policy closes it</td>
+</tr>
+<tr>
+<td>an output column the contract does not declare, with default options</td>
+<td>by design; <code dir="auto">rejectUndeclaredFields</code>, which a policy can force on, closes it</td>
+</tr>
+<tr>
+<td>a contract that names a <strong>view</strong> as an input</td>
+<td>a read through a view is reported as a read of the tables under it; declare those</td>
+</tr>
+</tbody>
+</table>
 <p>End the page with the settings a platform should pin (H-07) to close the ones that can be
 closed: <code dir="auto">rejectUndeclaredInputs</code>, <code dir="auto">rejectUndeclaredFields</code>, and a policy requiring absolute
 locations. Link the page from <code dir="auto">concepts/fail-closed.mdx</code>, the install guide and the FAQ’s
@@ -2054,27 +2054,27 @@ and record anything that differs in <code dir="auto">docs/connectors/iceberg.md<
 <p>The three changes of H-14 were applied as written above and the whole <code dir="auto">spark-adapter</code> suite
 was run (<code dir="auto">sbt test</code>, 871 tests). <strong>869 passed and 2 failed</strong>, both in <code dir="auto">SparkPlanAdapterSpec</code>,
 both for the expected reason:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Test</th><th>Why it fails</th><th>Change to make</th></tr></thead><tbody><tr><td><code dir="auto">translates a Delta write via SaveIntoDataSourceCommand, not falling through to Unsupported</code></td><td>it matches <code dir="auto">Write(DatasetRef(location), Read(_, None, _), …)</code>; the write’s query is now <code dir="auto">Project(Read(…), [id, value])</code></td><td>match <code dir="auto">Write(DatasetRef(location), Project(Read(_, None, _), columns), …)</code> and assert <code dir="auto">columns.map(_.name) == List("id", "value")</code></td></tr><tr><td><code dir="auto">translates a .saveAsTable() write via CreateDataSourceTableAsSelectCommand, not falling through to Unsupported</code></td><td>the same</td><td>the same</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Why it fails</th>
+<th>Change to make</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">translates a Delta write via SaveIntoDataSourceCommand, not falling through to Unsupported</code></td>
+<td>it matches <code dir="auto">Write(DatasetRef(location), Read(_, None, _), …)</code>; the write’s query is now <code dir="auto">Project(Read(…), [id, value])</code></td>
+<td>match <code dir="auto">Write(DatasetRef(location), Project(Read(_, None, _), columns), …)</code> and assert <code dir="auto">columns.map(_.name) == List("id", "value")</code></td>
+</tr>
+<tr>
+<td><code dir="auto">translates a .saveAsTable() write via CreateDataSourceTableAsSelectCommand, not falling through to Unsupported</code></td>
+<td>the same</td>
+<td>the same</td>
+</tr>
+</tbody>
+</table>
 <p>The rendering the two tests printed, for reference:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">Write(/tmp/…/delta_write_test, format=delta, saveMode=overwrite)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">└─ Project</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">   </span></span><span style="--0:#d6deeb;--1:#403f53">├─ Read(file:/tmp/…/sample.csv)</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">   </span></span><span style="--0:#d6deeb;--1:#403f53">├─ id = id</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">   </span></span><span style="--0:#d6deeb;--1:#403f53">└─ value = value</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="Write(/tmp/…/delta_write_test, format=delta, saveMode=overwrite)└─ Project   ├─ Read(file:/tmp/…/sample.csv)   ├─ id = id   └─ value = value"><div></div></button></div></figure></div>
 <p>No other suite failed: enforcement, connectors, dry-run, fingerprint and conformance tests all

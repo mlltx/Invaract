@@ -92,161 +92,161 @@ rest is opaque metadata Invaract carries but does not act on.</li>
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">rules</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">compatibility</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">mode</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">backward</span></div></div><div class="ec-line"><div class="code">
 </div></div><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">extensions</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">  </span><span style="--0:#7FDBCA;--1:#111111">owner</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">data-platform-team</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="id: customer_ordersversion: &#x22;1.0.0&#x22;status: activeinputs:  - name: orders    location: raw.orders    format: table    schema:      fields:        - name: order_id          type: string          required: true          nullable: false        - name: customer_id          type: string          required: true          nullable: false        - name: amount          type: decimal          required: true          nullable: falseoutputs:  - name: customer_orders    location: gold.customer_orders    format: table    saveMode: overwrite    schema:      fields:        - name: customer_id          type: string          required: true          nullable: false        - name: total_orders          type: integer          required: true          nullable: false        - name: total_amount          type: decimal          required: true          nullable: falserules:  - type: compatibility    mode: backwardextensions:  owner: data-platform-team"><div></div></button></div></figure></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="field-reference">Field Reference</h3><a class="sl-anchor-link" href="#field-reference"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Field Reference”</span></a></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">id</code></td><td>yes</td><td>Stable contract identifier.</td></tr><tr><td><code dir="auto">version</code></td><td>yes</td><td><code dir="auto">MAJOR.MINOR[.PATCH]</code>, e.g. <code dir="auto">"1.0.0"</code> or <code dir="auto">"1.0"</code>.</td></tr><tr><td><code dir="auto">status</code></td><td>no</td><td>Defaults to <code dir="auto">active</code>. Free-form (e.g. <code dir="auto">active</code>, <code dir="auto">deprecated</code>, <code dir="auto">draft</code>).</td></tr><tr><td><code dir="auto">inputs</code></td><td>no</td><td>List of datasets the transformation reads.</td></tr><tr><td><code dir="auto">outputs</code></td><td>yes</td><td>List of datasets the transformation produces. At least one required.</td></tr><tr><td><code dir="auto">rules</code></td><td>no</td><td>List of <code dir="auto">{type, ...properties}</code>. Most types are recorded, not yet interpreted (verification is future work) — three are interpreted and enforced today, see “Interpreted rules” below.</td></tr><tr><td><code dir="auto">extensions</code></td><td>no</td><td>Free-form map, merged with any unrecognized top-level keys.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">id</code></td>
+<td>yes</td>
+<td>Stable contract identifier.</td>
+</tr>
+<tr>
+<td><code dir="auto">version</code></td>
+<td>yes</td>
+<td><code dir="auto">MAJOR.MINOR[.PATCH]</code>, e.g. <code dir="auto">"1.0.0"</code> or <code dir="auto">"1.0"</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">status</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">active</code>. Free-form (e.g. <code dir="auto">active</code>, <code dir="auto">deprecated</code>, <code dir="auto">draft</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">inputs</code></td>
+<td>no</td>
+<td>List of datasets the transformation reads.</td>
+</tr>
+<tr>
+<td><code dir="auto">outputs</code></td>
+<td>yes</td>
+<td>List of datasets the transformation produces. At least one required.</td>
+</tr>
+<tr>
+<td><code dir="auto">rules</code></td>
+<td>no</td>
+<td>List of <code dir="auto">{type, ...properties}</code>. Most types are recorded, not yet interpreted (verification is future work) — three are interpreted and enforced today, see “Interpreted rules” below.</td>
+</tr>
+<tr>
+<td><code dir="auto">extensions</code></td>
+<td>no</td>
+<td>Free-form map, merged with any unrecognized top-level keys.</td>
+</tr>
+</tbody>
+</table>
 <p>Each dataset (<code dir="auto">inputs[]</code> / <code dir="auto">outputs[]</code>) has:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">name</code></td><td>yes</td><td>Logical name, referenced by <code dir="auto">Contract.input(name)</code> / <code dir="auto">.output(name)</code>.</td></tr><tr><td><code dir="auto">location</code></td><td>yes</td><td>Physical location (table name, path, topic).</td></tr><tr><td><code dir="auto">format</code></td><td>no</td><td>Storage/serialization format.</td></tr><tr><td><code dir="auto">saveMode</code></td><td>no</td><td>Expected write behavior toward existing data at <code dir="auto">location</code> (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>). Meaningful for outputs only; checked against the plan’s actual write mode.</td></tr><tr><td><code dir="auto">catalog</code></td><td>no</td><td>Expected data-catalog registration — see <code dir="auto">CatalogRequirement</code> below. Unlike <code dir="auto">saveMode</code>, meaningful for both inputs and outputs. Omitted entirely (the default) means no check at all.</td></tr><tr><td><code dir="auto">description</code></td><td>no</td><td>Free-form human-readable explanation of what this dataset is/contains. Purely documentary — never checked by <code dir="auto">RuleVerifier</code>/<code dir="auto">StructuralVerifier</code>. An organizational policy can require every dataset to declare one (<code dir="auto">require_dataset_description</code> — see “Organizational Policy” below).</td></tr><tr><td><code dir="auto">type</code></td><td>no</td><td>Declared semantic role — <code dir="auto">DATA_ASSET</code>, <code dir="auto">SOURCE</code>, or <code dir="auto">CONTROL</code>. Matched case-insensitively; any other value is a <code dir="auto">ContractParser</code> hard failure (a closed three-value set, unlike <code dir="auto">format</code>’s open vocabulary). Absent by default — see “Input and Output Types” below for the full model, including how an organizational policy can make it mandatory.</td></tr><tr><td><code dir="auto">derivedFrom</code></td><td>no</td><td>Outputs only: the <code dir="auto">name</code>s of the contract’s declared <code dir="auto">inputs</code> this output is built from — see “Output-to-input lineage” below. Absent (the default) means every declared input; <code dir="auto">[]</code> means none.</td></tr><tr><td><code dir="auto">partitionOverwriteMode</code></td><td>no</td><td>With partition keys: what an <code dir="auto">overwrite</code> replaces, <code dir="auto">static</code> (every partition; the default, <code dir="auto">Dataset.effectivePartitionOverwriteMode</code>) or <code dir="auto">dynamic</code> (only those written). <code dir="auto">PartitionOverwriteModes</code>; any other value is a validation error. Checked (<code dir="auto">check.partitioning</code>, <code dir="auto">OUTPUT_PARTITIONING_MISMATCH</code>) for an overwrite of an output.</td></tr><tr><td><code dir="auto">csv</code></td><td>no</td><td>How a CSV dataset’s text is laid out (<code dir="auto">CsvOptions</code>): <code dir="auto">delimiter</code> (or Spark’s <code dir="auto">sep</code>), <code dir="auto">header</code>, <code dir="auto">encoding</code>, <code dir="auto">quote</code>, <code dir="auto">escape</code>, <code dir="auto">nullValue</code>, <code dir="auto">dateFormat</code>, <code dir="auto">timestampFormat</code>, Spark’s own option names. An option the block does not know is a parse error. Checked (<code dir="auto">check.csvOptions</code>, <code dir="auto">INPUT_CSV_OPTIONS_MISMATCH</code>/<code dir="auto">OUTPUT_CSV_OPTIONS_MISMATCH</code>) against the options a read or write reports, by meaning (<code dir="auto">CsvText</code>: <code dir="auto">\t</code> is a tab, <code dir="auto">latin1</code> is <code dir="auto">ISO-8859-1</code>). Declaring or changing an option is BREAKING; dropping one is not.</td></tr><tr><td><code dir="auto">schema.fields</code></td><td>no</td><td>List of fields. A dataset with no <code dir="auto">schema</code> (or no fields) declares no columns: its content is not governed, schema checks skip it (<code dir="auto">SchemaChecker.check</code>), and <code dir="auto">ContractValidator</code> warns.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>yes</td>
+<td>Logical name, referenced by <code dir="auto">Contract.input(name)</code> / <code dir="auto">.output(name)</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code></td>
+<td>yes</td>
+<td>Physical location (table name, path, topic).</td>
+</tr>
+<tr>
+<td><code dir="auto">format</code></td>
+<td>no</td>
+<td>Storage/serialization format.</td>
+</tr>
+<tr>
+<td><code dir="auto">saveMode</code></td>
+<td>no</td>
+<td>Expected write behavior toward existing data at <code dir="auto">location</code> (<code dir="auto">append</code>/<code dir="auto">overwrite</code>/<code dir="auto">ignore</code>/<code dir="auto">error</code>). Meaningful for outputs only; checked against the plan’s actual write mode.</td>
+</tr>
+<tr>
+<td><code dir="auto">catalog</code></td>
+<td>no</td>
+<td>Expected data-catalog registration — see <code dir="auto">CatalogRequirement</code> below. Unlike <code dir="auto">saveMode</code>, meaningful for both inputs and outputs. Omitted entirely (the default) means no check at all.</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code></td>
+<td>no</td>
+<td>Free-form human-readable explanation of what this dataset is/contains. Purely documentary — never checked by <code dir="auto">RuleVerifier</code>/<code dir="auto">StructuralVerifier</code>. An organizational policy can require every dataset to declare one (<code dir="auto">require_dataset_description</code> — see “Organizational Policy” below).</td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td>no</td>
+<td>Declared semantic role — <code dir="auto">DATA_ASSET</code>, <code dir="auto">SOURCE</code>, or <code dir="auto">CONTROL</code>. Matched case-insensitively; any other value is a <code dir="auto">ContractParser</code> hard failure (a closed three-value set, unlike <code dir="auto">format</code>’s open vocabulary). Absent by default — see “Input and Output Types” below for the full model, including how an organizational policy can make it mandatory.</td>
+</tr>
+<tr>
+<td><code dir="auto">derivedFrom</code></td>
+<td>no</td>
+<td>Outputs only: the <code dir="auto">name</code>s of the contract’s declared <code dir="auto">inputs</code> this output is built from — see “Output-to-input lineage” below. Absent (the default) means every declared input; <code dir="auto">[]</code> means none.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitionOverwriteMode</code></td>
+<td>no</td>
+<td>With partition keys: what an <code dir="auto">overwrite</code> replaces, <code dir="auto">static</code> (every partition; the default, <code dir="auto">Dataset.effectivePartitionOverwriteMode</code>) or <code dir="auto">dynamic</code> (only those written). <code dir="auto">PartitionOverwriteModes</code>; any other value is a validation error. Checked (<code dir="auto">check.partitioning</code>, <code dir="auto">OUTPUT_PARTITIONING_MISMATCH</code>) for an overwrite of an output.</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code></td>
+<td>no</td>
+<td>How a CSV dataset’s text is laid out (<code dir="auto">CsvOptions</code>): <code dir="auto">delimiter</code> (or Spark’s <code dir="auto">sep</code>), <code dir="auto">header</code>, <code dir="auto">encoding</code>, <code dir="auto">quote</code>, <code dir="auto">escape</code>, <code dir="auto">nullValue</code>, <code dir="auto">dateFormat</code>, <code dir="auto">timestampFormat</code>, Spark’s own option names. An option the block does not know is a parse error. Checked (<code dir="auto">check.csvOptions</code>, <code dir="auto">INPUT_CSV_OPTIONS_MISMATCH</code>/<code dir="auto">OUTPUT_CSV_OPTIONS_MISMATCH</code>) against the options a read or write reports, by meaning (<code dir="auto">CsvText</code>: <code dir="auto">\t</code> is a tab, <code dir="auto">latin1</code> is <code dir="auto">ISO-8859-1</code>). Declaring or changing an option is BREAKING; dropping one is not.</td>
+</tr>
+<tr>
+<td><code dir="auto">schema.fields</code></td>
+<td>no</td>
+<td>List of fields. A dataset with no <code dir="auto">schema</code> (or no fields) declares no columns: its content is not governed, schema checks skip it (<code dir="auto">SchemaChecker.check</code>), and <code dir="auto">ContractValidator</code> warns.</td>
+</tr>
+</tbody>
+</table>
 <p>A dataset’s <code dir="auto">catalog</code> block, when present:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">required</code></td><td>yes (within a present <code dir="auto">catalog:</code> block)</td><td>Whether this dataset must be registered in a catalog at all. <code dir="auto">false</code> means the rest of the block is informational only — declared but not checked (<code dir="auto">ContractValidator</code> warns on this combination).</td></tr><tr><td><code dir="auto">technology</code></td><td>no</td><td>The catalog implementation, e.g. <code dir="auto">hive</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>. Open-vocabulary, not a closed enum.</td></tr><tr><td><code dir="auto">catalogName</code></td><td>no</td><td>The Spark-level catalog plugin/session-catalog name, e.g. <code dir="auto">spark_catalog</code> — a local alias, not necessarily unique across an organization.</td></tr><tr><td><code dir="auto">location</code></td><td>no</td><td>The catalog <em>service’s</em> own address (e.g. a Hive metastore’s <code dir="auto">thrift://host:port</code> URI) — the durable, technology-specific answer to “which Hive,” distinct from <code dir="auto">catalogName</code>’s local alias.</td></tr><tr><td><code dir="auto">namespace</code></td><td>no</td><td>The database/schema path within the catalog, as an ordered list (e.g. <code dir="auto">[default]</code>).</td></tr><tr><td><code dir="auto">table</code></td><td>no</td><td>The table name within <code dir="auto">namespace</code>.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">required</code></td>
+<td>yes (within a present <code dir="auto">catalog:</code> block)</td>
+<td>Whether this dataset must be registered in a catalog at all. <code dir="auto">false</code> means the rest of the block is informational only — declared but not checked (<code dir="auto">ContractValidator</code> warns on this combination).</td>
+</tr>
+<tr>
+<td><code dir="auto">technology</code></td>
+<td>no</td>
+<td>The catalog implementation, e.g. <code dir="auto">hive</code>, <code dir="auto">delta</code>, <code dir="auto">iceberg</code>. Open-vocabulary, not a closed enum.</td>
+</tr>
+<tr>
+<td><code dir="auto">catalogName</code></td>
+<td>no</td>
+<td>The Spark-level catalog plugin/session-catalog name, e.g. <code dir="auto">spark_catalog</code> — a local alias, not necessarily unique across an organization.</td>
+</tr>
+<tr>
+<td><code dir="auto">location</code></td>
+<td>no</td>
+<td>The catalog <em>service’s</em> own address (e.g. a Hive metastore’s <code dir="auto">thrift://host:port</code> URI) — the durable, technology-specific answer to “which Hive,” distinct from <code dir="auto">catalogName</code>’s local alias.</td>
+</tr>
+<tr>
+<td><code dir="auto">namespace</code></td>
+<td>no</td>
+<td>The database/schema path within the catalog, as an ordered list (e.g. <code dir="auto">[default]</code>).</td>
+</tr>
+<tr>
+<td><code dir="auto">table</code></td>
+<td>no</td>
+<td>The table name within <code dir="auto">namespace</code>.</td>
+</tr>
+</tbody>
+</table>
 <p>Every sub-field beyond <code dir="auto">required</code> is independently optional and checked
 only when declared — the same “both sides known” convention <code dir="auto">format</code>
 already uses. A dataset can declare <code dir="auto">format</code> with no <code dir="auto">catalog</code> block at
@@ -256,62 +256,62 @@ expected shape that gates nothing), or <code dir="auto">catalog: {required: true
 see <code dir="auto">spark-adapter</code>’s <code dir="auto">StructuralVerifier</code>):</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">sales</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">/data/sales</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">format</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">parquet</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">catalog</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">required</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#FF6A83;--1:#A24848">true</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">technology</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">hive</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">catalogName</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">spark_catalog</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#D9F5DD;--1:#111111">"</span><span style="--0:#ECC48D;--1:#984E4D">thrift://metastore1.example.com:9083</span><span style="--0:#D9F5DD;--1:#111111">"</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">namespace</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">default</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">table</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">sales</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">schema</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">fields</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#F78C6C;--1:#AA0982">...</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="outputs:  - name: sales    location: /data/sales    format: parquet    catalog:      required: true      technology: hive      catalogName: spark_catalog      location: &#x22;thrift://metastore1.example.com:9083&#x22;      namespace: [default]      table: sales    schema:      fields: [...]"><div></div></button></div></figure></div>
 <p>Each field has:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Key</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">name</code></td><td>yes</td><td>Field name.</td></tr><tr><td><code dir="auto">type</code></td><td>yes</td><td>Logical type. See known types below; unknown types produce a validation warning, not a parse failure.</td></tr><tr><td><code dir="auto">required</code></td><td>no</td><td>Defaults to <code dir="auto">false</code>. Whether the field must be present.</td></tr><tr><td><code dir="auto">nullable</code></td><td>no</td><td>Defaults to <code dir="auto">!required</code>. Whether the value may be null when present.</td></tr><tr><td><code dir="auto">properties</code></td><td>no</td><td>Nested <code dir="auto">Field</code> list, for struct/record types.</td></tr><tr><td><code dir="auto">partitioned</code></td><td>no</td><td>ODCS’s key: the dataset is partitioned by this field (<code dir="auto">Dataset.partitionKeys</code>, ordered by <code dir="auto">partitionKeyPosition</code>, then declaration order). Top-level scalar fields only. On an output it is checked against the write’s partitioning (<code dir="auto">check.partitioning</code>); on an input it says how the data is laid out, for the reader.</td></tr><tr><td><code dir="auto">partitionKeyPosition</code></td><td>no</td><td>ODCS’s key: the key’s position, 1 first; <code dir="auto">-1</code> (ODCS’s “not a key”) reads as absent.</td></tr><tr><td><code dir="auto">sensitivityTags</code></td><td>no</td><td>Open-vocabulary governance labels (e.g. <code dir="auto">pii</code>, <code dir="auto">financial</code>) — see <code dir="auto">spark-adapter</code>’s “Sensitivity lineage” section in docs/SPARK_ADAPTER.md. Reporting only; never checked here.</td></tr><tr><td><code dir="auto">constraints</code></td><td>no</td><td>List of <code dir="auto">{type, ...properties}</code> — statically-verifiable value-domain requirements (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>) <code dir="auto">spark-adapter</code>’s <code dir="auto">StaticDataQualityVerifier</code> attempts to <em>prove</em> the transformation satisfies, rather than merely predict — see “Static data-quality constraints” below. With <code dir="auto">runtimeDataQuality</code>, an output’s are also checked on the rows each write puts there, by an adapter that sees them (<code dir="auto">RuntimeDataQuality</code>).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Required</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">name</code></td>
+<td>yes</td>
+<td>Field name.</td>
+</tr>
+<tr>
+<td><code dir="auto">type</code></td>
+<td>yes</td>
+<td>Logical type. See known types below; unknown types produce a validation warning, not a parse failure.</td>
+</tr>
+<tr>
+<td><code dir="auto">required</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">false</code>. Whether the field must be present.</td>
+</tr>
+<tr>
+<td><code dir="auto">nullable</code></td>
+<td>no</td>
+<td>Defaults to <code dir="auto">!required</code>. Whether the value may be null when present.</td>
+</tr>
+<tr>
+<td><code dir="auto">properties</code></td>
+<td>no</td>
+<td>Nested <code dir="auto">Field</code> list, for struct/record types.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitioned</code></td>
+<td>no</td>
+<td>ODCS’s key: the dataset is partitioned by this field (<code dir="auto">Dataset.partitionKeys</code>, ordered by <code dir="auto">partitionKeyPosition</code>, then declaration order). Top-level scalar fields only. On an output it is checked against the write’s partitioning (<code dir="auto">check.partitioning</code>); on an input it says how the data is laid out, for the reader.</td>
+</tr>
+<tr>
+<td><code dir="auto">partitionKeyPosition</code></td>
+<td>no</td>
+<td>ODCS’s key: the key’s position, 1 first; <code dir="auto">-1</code> (ODCS’s “not a key”) reads as absent.</td>
+</tr>
+<tr>
+<td><code dir="auto">sensitivityTags</code></td>
+<td>no</td>
+<td>Open-vocabulary governance labels (e.g. <code dir="auto">pii</code>, <code dir="auto">financial</code>) — see <code dir="auto">spark-adapter</code>’s “Sensitivity lineage” section in docs/SPARK_ADAPTER.md. Reporting only; never checked here.</td>
+</tr>
+<tr>
+<td><code dir="auto">constraints</code></td>
+<td>no</td>
+<td>List of <code dir="auto">{type, ...properties}</code> — statically-verifiable value-domain requirements (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>) <code dir="auto">spark-adapter</code>’s <code dir="auto">StaticDataQualityVerifier</code> attempts to <em>prove</em> the transformation satisfies, rather than merely predict — see “Static data-quality constraints” below. With <code dir="auto">runtimeDataQuality</code>, an output’s are also checked on the rows each write puts there, by an adapter that sees them (<code dir="auto">RuntimeDataQuality</code>).</td>
+</tr>
+</tbody>
+</table>
 <p>Known types (validator warns, does not error, on anything else):
 <code dir="auto">string</code>, <code dir="auto">integer</code>, <code dir="auto">long</code>, <code dir="auto">short</code>, <code dir="auto">byte</code>, <code dir="auto">double</code>, <code dir="auto">float</code>, <code dir="auto">decimal</code>,
 <code dir="auto">boolean</code>, <code dir="auto">date</code>, <code dir="auto">timestamp</code>, <code dir="auto">timestamp_ntz</code>, <code dir="auto">binary</code>, <code dir="auto">time</code>, <code dir="auto">json</code>, <code dir="auto">geography</code>,
@@ -340,27 +340,27 @@ cannot parse returns <code dir="auto">None</code> and is reported by the checker
 never an exception.</p>
 <p>Two renderings, both identical to what Spark prints (asserted against Spark by
 <code dir="auto">spark-adapter</code>’s <code dir="auto">SparkSchemasSpec</code>, so no existing message changed):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th></th><th>Used for</th><th>Examples</th></tr></thead><tbody><tr><td><code dir="auto">typeName</code></td><td>a plain <code dir="auto">type:</code> is compared against it exactly; a container is the bare keyword (<code dir="auto">array</code>, <code dir="auto">map</code>, <code dir="auto">struct</code>)</td><td><code dir="auto">integer</code>, <code dir="auto">long</code>, <code dir="auto">decimal(10,2)</code>, <code dir="auto">array</code></td></tr><tr><td><code dir="auto">catalogString</code></td><td>inside a nested type, and in violation messages</td><td><code dir="auto">int</code>, <code dir="auto">bigint</code>, <code dir="auto">array&#x3C;int></code>, <code dir="auto">struct&#x3C;a:int,b:string></code></td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Used for</th>
+<th>Examples</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">typeName</code></td>
+<td>a plain <code dir="auto">type:</code> is compared against it exactly; a container is the bare keyword (<code dir="auto">array</code>, <code dir="auto">map</code>, <code dir="auto">struct</code>)</td>
+<td><code dir="auto">integer</code>, <code dir="auto">long</code>, <code dir="auto">decimal(10,2)</code>, <code dir="auto">array</code></td>
+</tr>
+<tr>
+<td><code dir="auto">catalogString</code></td>
+<td>inside a nested type, and in violation messages</td>
+<td><code dir="auto">int</code>, <code dir="auto">bigint</code>, <code dir="auto">array&#x3C;int></code>, <code dir="auto">struct&#x3C;a:int,b:string></code></td>
+</tr>
+</tbody>
+</table>
 <p>A plain <code dir="auto">type:</code> is compared against <code dir="auto">typeName</code>, written as the keyword above or as an alias
 the type parser maps to it: a bare top-level <code dir="auto">type: int</code> is <code dir="auto">integer</code>, as inside a nested type
 (<code dir="auto">SchemaChecker</code>; a bare <code dir="auto">decimal</code>, <code dir="auto">dec</code> or <code dir="auto">numeric</code> names no precision and matches no
@@ -383,32 +383,32 @@ transformation (<code dir="auto">staticDataQuality</code>, below), or checked on
 actually puts there (<code dir="auto">runtimeDataQuality</code>, <code dir="auto">verification-core</code>’s
 <code dir="auto">RuntimeDataQuality</code>, on an adapter that sees the data before it is published -
 docs/STATIC_DATA_QUALITY_VERIFICATION.md §12):</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th><code dir="auto">type</code></th><th>Properties</th><th>Meaning</th></tr></thead><tbody><tr><td><code dir="auto">equals</code></td><td><code dir="auto">value</code></td><td>The field must always equal this exact value.</td></tr><tr><td><code dir="auto">oneOf</code></td><td><code dir="auto">values</code> (non-empty list)</td><td>The field’s value must always be one of these.</td></tr><tr><td><code dir="auto">range</code></td><td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (numeric; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td><td>The field’s numeric value must always fall within these bounds.</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th><code dir="auto">type</code></th>
+<th>Properties</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">equals</code></td>
+<td><code dir="auto">value</code></td>
+<td>The field must always equal this exact value.</td>
+</tr>
+<tr>
+<td><code dir="auto">oneOf</code></td>
+<td><code dir="auto">values</code> (non-empty list)</td>
+<td>The field’s value must always be one of these.</td>
+</tr>
+<tr>
+<td><code dir="auto">range</code></td>
+<td>any of <code dir="auto">gte</code>/<code dir="auto">gt</code>/<code dir="auto">lte</code>/<code dir="auto">lt</code> (numeric; at least one required; <code dir="auto">gte</code>+<code dir="auto">gt</code> or <code dir="auto">lte</code>+<code dir="auto">lt</code> together is malformed)</td>
+<td>The field’s numeric value must always fall within these bounds.</td>
+</tr>
+</tbody>
+</table>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="yaml"><code><div class="ec-line"><div class="code"><span style="--0:#7FDBCA;--1:#111111">outputs</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">  </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">payments</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">location</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">gold.payments</span></div></div><div class="ec-line"><div class="code"><span class="indent">    </span><span style="--0:#7FDBCA;--1:#111111">schema</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent">      </span><span style="--0:#7FDBCA;--1:#111111">fields</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">currency</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">string</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">equals</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">value</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">GBP</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">status</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">string</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">oneOf</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">values</span><span style="--0:#D6DEEB;--1:#403F53">: [</span><span style="--0:#ECC48D;--1:#3B61B0">ACTIVE</span><span style="--0:#D6DEEB;--1:#403F53">, </span><span style="--0:#ECC48D;--1:#3B61B0">INACTIVE</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">        </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">name</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">amount</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">double</span></div></div><div class="ec-line"><div class="code"><span class="indent">          </span><span style="--0:#7FDBCA;--1:#111111">constraints</span><span style="--0:#D6DEEB;--1:#403F53">:</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#D6DEEB;--1:#403F53">            </span></span><span style="--0:#D6DEEB;--1:#403F53">- </span><span style="--0:#7FDBCA;--1:#111111">type</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#ECC48D;--1:#3B61B0">range</span></div></div><div class="ec-line"><div class="code"><span class="indent">              </span><span style="--0:#7FDBCA;--1:#111111">gte</span><span style="--0:#D6DEEB;--1:#403F53">: </span><span style="--0:#F78C6C;--1:#AA0982">0</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="outputs:  - name: payments    location: gold.payments    schema:      fields:        - name: currency          type: string          constraints:            - type: equals              value: GBP        - name: status          type: string          constraints:            - type: oneOf              values: [ACTIVE, INACTIVE]        - name: amount          type: double          constraints:            - type: range              gte: 0"><div></div></button></div></figure></div>
 <p>A constraint whose <code dir="auto">type</code> is recognized but whose properties don’t match
 the shape above (<code dir="auto">interpret</code> returns <code dir="auto">None</code>) is a <code dir="auto">ContractValidator</code>
@@ -448,88 +448,88 @@ does not mean the contract is <em>well-formed</em>. <code dir="auto">ContractVal
 second pass over an already-parsed <code dir="auto">Contract</code> and collects every issue in one
 call, rather than stopping at the first:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">val</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C5E478;--1:#3B61B0">result</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">ContractValidator</span><span style="--0:#D6DEEB;--1:#403F53">.validate(contract)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">result.isValid    </span><span style="--0:#919F9F;--1:#5D6376">// true iff no Errors (warnings are still allowed)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">result.errors     </span><span style="--0:#919F9F;--1:#5D6376">// Duplicate names, empty outputs, ...</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">result.warnings   </span><span style="--0:#919F9F;--1:#5D6376">// Unrecognized types, ...</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="val result = ContractValidator.validate(contract)result.isValid    // true iff no Errors (warnings are still allowed)result.errors     // Duplicate names, empty outputs, ...result.warnings   // Unrecognized types, ..."><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Check</th><th>Severity</th></tr></thead><tbody><tr><td>Empty/missing <code dir="auto">id</code></td><td>Error</td></tr><tr><td><code dir="auto">id</code> doesn’t match <code dir="auto">^[a-zA-Z][a-zA-Z0-9_.-]*$</code></td><td>Warning</td></tr><tr><td>No <code dir="auto">outputs</code> declared</td><td>Error</td></tr><tr><td>Empty/missing dataset <code dir="auto">name</code> or <code dir="auto">location</code></td><td>Error</td></tr><tr><td>Duplicate dataset name within <code dir="auto">inputs</code> or <code dir="auto">outputs</code></td><td>Error</td></tr><tr><td>Dataset with no <code dir="auto">schema</code>, or a schema with zero fields (its columns are not checked)</td><td>Warning</td></tr><tr><td>Duplicate field name within a schema (including nested <code dir="auto">properties</code>)</td><td>Error</td></tr><tr><td>Empty field <code dir="auto">name</code> or <code dir="auto">type</code></td><td>Error</td></tr><tr><td>Field <code dir="auto">type</code> not in the known-types set (and not a struct)</td><td>Warning</td></tr><tr><td><code dir="auto">catalog.required: false</code> with an identity sub-field still declared</td><td>Warning</td></tr><tr><td>Field constraint (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>) with malformed/missing properties for its shape</td><td>Error</td></tr><tr><td>Field constraint’s value type disagrees with the field’s own declared <code dir="auto">type</code> (e.g. an <code dir="auto">equals</code> string value on a numeric field)</td><td>Warning</td></tr><tr><td><code dir="auto">derivedFrom</code> on an output naming an input the contract doesn’t declare</td><td>Error</td></tr><tr><td>A nested or non-scalar partition key; a key position below 1 or used twice; every field a key; an unknown <code dir="auto">partitionOverwriteMode</code></td><td>Error</td></tr><tr><td>A <code dir="auto">partitionKeyPosition</code> without <code dir="auto">partitioned: true</code>; a <code dir="auto">partitionOverwriteMode</code> with no keys</td><td>Warning</td></tr><tr><td>A <code dir="auto">csv</code> quote or escape not one character, an empty delimiter, an unknown encoding, a <code dir="auto">dateFormat</code>/<code dir="auto">timestampFormat</code> <code dir="auto">DateTimeFormatter</code> rejects</td><td>Error</td></tr><tr><td><code dir="auto">csv</code> options on a dataset of another format; a delimiter of more than one character</td><td>Warning</td></tr><tr><td>Rule with empty <code dir="auto">type</code></td><td>Error</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Severity</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Empty/missing <code dir="auto">id</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td><code dir="auto">id</code> doesn’t match <code dir="auto">^[a-zA-Z][a-zA-Z0-9_.-]*$</code></td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>No <code dir="auto">outputs</code> declared</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Empty/missing dataset <code dir="auto">name</code> or <code dir="auto">location</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Duplicate dataset name within <code dir="auto">inputs</code> or <code dir="auto">outputs</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Dataset with no <code dir="auto">schema</code>, or a schema with zero fields (its columns are not checked)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Duplicate field name within a schema (including nested <code dir="auto">properties</code>)</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Empty field <code dir="auto">name</code> or <code dir="auto">type</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Field <code dir="auto">type</code> not in the known-types set (and not a struct)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td><code dir="auto">catalog.required: false</code> with an identity sub-field still declared</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Field constraint (<code dir="auto">equals</code>/<code dir="auto">oneOf</code>/<code dir="auto">range</code>) with malformed/missing properties for its shape</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>Field constraint’s value type disagrees with the field’s own declared <code dir="auto">type</code> (e.g. an <code dir="auto">equals</code> string value on a numeric field)</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td><code dir="auto">derivedFrom</code> on an output naming an input the contract doesn’t declare</td>
+<td>Error</td>
+</tr>
+<tr>
+<td>A nested or non-scalar partition key; a key position below 1 or used twice; every field a key; an unknown <code dir="auto">partitionOverwriteMode</code></td>
+<td>Error</td>
+</tr>
+<tr>
+<td>A <code dir="auto">partitionKeyPosition</code> without <code dir="auto">partitioned: true</code>; a <code dir="auto">partitionOverwriteMode</code> with no keys</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>A <code dir="auto">csv</code> quote or escape not one character, an empty delimiter, an unknown encoding, a <code dir="auto">dateFormat</code>/<code dir="auto">timestampFormat</code> <code dir="auto">DateTimeFormatter</code> rejects</td>
+<td>Error</td>
+</tr>
+<tr>
+<td><code dir="auto">csv</code> options on a dataset of another format; a delimiter of more than one character</td>
+<td>Warning</td>
+</tr>
+<tr>
+<td>Rule with empty <code dir="auto">type</code></td>
+<td>Error</td>
+</tr>
+</tbody>
+</table>
 <p>Validation recurses into nested struct fields (<code dir="auto">properties</code>), so a warning on
 a deeply nested field reports its full dotted path (e.g.
 <code dir="auto">outputs[0].schema.address.zip</code>).</p>
@@ -538,96 +538,96 @@ a deeply nested field reports its full dotted path (e.g.
 classifies the difference, following the same MAJOR/MINOR/PATCH semantics as
 <a href="/Invaract/contributor/process/versioning/">docs/VERSIONING.md</a>:</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">val</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C5E478;--1:#3B61B0">report</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#C792EA;--1:#8844AE">=</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">ContractCompatibility</span><span style="--0:#D6DEEB;--1:#403F53">.diff(previousContract, nextContract)</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.requiredLevel   </span><span style="--0:#919F9F;--1:#5D6376">// Patch | Minor | Breaking</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.isBreaking       </span><span style="--0:#919F9F;--1:#5D6376">// true iff any Breaking change present</span></div></div><div class="ec-line"><div class="code"><span style="--0:#D6DEEB;--1:#403F53">report.changes          </span><span style="--0:#919F9F;--1:#5D6376">// every detected change, each tagged with a level and path</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="val report = ContractCompatibility.diff(previousContract, nextContract)report.requiredLevel   // Patch | Minor | Breakingreport.isBreaking       // true iff any Breaking change presentreport.changes          // every detected change, each tagged with a level and path"><div></div></button></div></figure></div>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Change</th><th>Level</th></tr></thead><tbody><tr><td>Dataset removed</td><td>Breaking</td></tr><tr><td>Dataset added</td><td>Minor</td></tr><tr><td>Dataset <code dir="auto">location</code> changed</td><td>Breaking</td></tr><tr><td>Field removed</td><td>Breaking</td></tr><tr><td>Optional field added</td><td>Minor</td></tr><tr><td>Required field added (no default)</td><td>Breaking</td></tr><tr><td>Field <code dir="auto">type</code> changed</td><td>Breaking</td></tr><tr><td>Field changed optional → required</td><td>Breaking</td></tr><tr><td>Field changed nullable → non-nullable</td><td>Breaking</td></tr><tr><td>Contract <code dir="auto">id</code> changed</td><td>Breaking</td></tr><tr><td><code dir="auto">format</code> newly declared, or changed to a different value</td><td>Breaking</td></tr><tr><td><code dir="auto">format</code> declaration removed</td><td>Not flagged (loosening)</td></tr><tr><td><code dir="auto">saveMode</code> newly declared, or changed to a different value</td><td>Breaking</td></tr><tr><td><code dir="auto">saveMode</code> declaration removed</td><td>Not flagged (loosening)</td></tr><tr><td>Catalog registration newly made <code dir="auto">required: true</code></td><td>Breaking</td></tr><tr><td>An already-<code dir="auto">required: true</code> catalog block’s <code dir="auto">technology</code>/<code dir="auto">catalogName</code>/<code dir="auto">location</code>/<code dir="auto">namespace</code>/<code dir="auto">table</code> changed</td><td>Breaking</td></tr><tr><td>Catalog block removed, or relaxed to <code dir="auto">required: false</code></td><td>Not flagged (loosening)</td></tr><tr><td>Catalog block added with <code dir="auto">required: false</code> (informational only)</td><td>Not flagged</td></tr><tr><td><code dir="auto">description</code> added, changed, or removed</td><td>Not flagged (never a constraint)</td></tr><tr><td>An output’s effective input set (<code dir="auto">derivedFrom</code>, or every declared input when unset) changed</td><td>Breaking</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Level</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dataset removed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Dataset added</td>
+<td>Minor</td>
+</tr>
+<tr>
+<td>Dataset <code dir="auto">location</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field removed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Optional field added</td>
+<td>Minor</td>
+</tr>
+<tr>
+<td>Required field added (no default)</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field <code dir="auto">type</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field changed optional → required</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Field changed nullable → non-nullable</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Contract <code dir="auto">id</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td><code dir="auto">format</code> newly declared, or changed to a different value</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td><code dir="auto">format</code> declaration removed</td>
+<td>Not flagged (loosening)</td>
+</tr>
+<tr>
+<td><code dir="auto">saveMode</code> newly declared, or changed to a different value</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td><code dir="auto">saveMode</code> declaration removed</td>
+<td>Not flagged (loosening)</td>
+</tr>
+<tr>
+<td>Catalog registration newly made <code dir="auto">required: true</code></td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>An already-<code dir="auto">required: true</code> catalog block’s <code dir="auto">technology</code>/<code dir="auto">catalogName</code>/<code dir="auto">location</code>/<code dir="auto">namespace</code>/<code dir="auto">table</code> changed</td>
+<td>Breaking</td>
+</tr>
+<tr>
+<td>Catalog block removed, or relaxed to <code dir="auto">required: false</code></td>
+<td>Not flagged (loosening)</td>
+</tr>
+<tr>
+<td>Catalog block added with <code dir="auto">required: false</code> (informational only)</td>
+<td>Not flagged</td>
+</tr>
+<tr>
+<td><code dir="auto">description</code> added, changed, or removed</td>
+<td>Not flagged (never a constraint)</td>
+</tr>
+<tr>
+<td>An output’s effective input set (<code dir="auto">derivedFrom</code>, or every declared input when unset) changed</td>
+<td>Breaking</td>
+</tr>
+</tbody>
+</table>
 <p><code dir="auto">format</code>/<code dir="auto">saveMode</code>/<code dir="auto">catalog</code> all follow the same asymmetric philosophy the
 schema checks above already use: <code dir="auto">StructuralVerifier</code> only ever compares one
 of these against a real write when <em>both</em> the contract and the actual write
@@ -654,40 +654,40 @@ request that modifies a contract file.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="fixtures">Fixtures</h2><a class="sl-anchor-link" href="#fixtures"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Fixtures”</span></a></div>
 <p><code dir="auto">contract/src/test/resources/fixtures/</code> contains worked examples exercised by
 the test suite:</p>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<table><thead><tr><th>Fixture</th><th>Purpose</th></tr></thead><tbody><tr><td><code dir="auto">customer_orders_v1.yaml</code></td><td>Baseline valid contract.</td></tr><tr><td><code dir="auto">customer_orders_v1_1_compatible.yaml</code></td><td>Adds an optional output field — MINOR change.</td></tr><tr><td><code dir="auto">customer_orders_v2_breaking.yaml</code></td><td>Removes a field and changes another’s type — BREAKING change.</td></tr><tr><td><code dir="auto">invalid_missing_id.yaml</code></td><td>Missing <code dir="auto">id</code> — parser raises <code dir="auto">ContractParseException</code>.</td></tr><tr><td><code dir="auto">invalid_no_outputs.yaml</code></td><td>Parses fine, but validator errors on zero outputs.</td></tr><tr><td><code dir="auto">warnings_field_issues.yaml</code></td><td>Parses fine, but validator reports a duplicate field name and an unrecognized type (its field that is both required and nullable is not reported: the two are independent).</td></tr></tbody></table>
+<table>
+<thead>
+<tr>
+<th>Fixture</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code dir="auto">customer_orders_v1.yaml</code></td>
+<td>Baseline valid contract.</td>
+</tr>
+<tr>
+<td><code dir="auto">customer_orders_v1_1_compatible.yaml</code></td>
+<td>Adds an optional output field — MINOR change.</td>
+</tr>
+<tr>
+<td><code dir="auto">customer_orders_v2_breaking.yaml</code></td>
+<td>Removes a field and changes another’s type — BREAKING change.</td>
+</tr>
+<tr>
+<td><code dir="auto">invalid_missing_id.yaml</code></td>
+<td>Missing <code dir="auto">id</code> — parser raises <code dir="auto">ContractParseException</code>.</td>
+</tr>
+<tr>
+<td><code dir="auto">invalid_no_outputs.yaml</code></td>
+<td>Parses fine, but validator errors on zero outputs.</td>
+</tr>
+<tr>
+<td><code dir="auto">warnings_field_issues.yaml</code></td>
+<td>Parses fine, but validator reports a duplicate field name and an unrecognized type (its field that is both required and nullable is not reported: the two are independent).</td>
+</tr>
+</tbody>
+</table>
 <div class="sl-heading-wrapper level-h2"><h2 id="json-schema">JSON Schema</h2><a class="sl-anchor-link" href="#json-schema"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “JSON Schema”</span></a></div>
 <p><code dir="auto">contract/schema/invaract-contract.schema.json</code> (Draft 2020-12) is a
 standalone, language-agnostic description of the same document shape
