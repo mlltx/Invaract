@@ -8,10 +8,10 @@ sidebar:
 ### Is there a published library I can add as a dependency?
 
 Not on Maven Central yet. You can build the modules from source
-([Installation](/getting-started/installation/)), or download prebuilt Spark jars from the
+([Installation](/getting-started/installation/)), or download prebuilt jars from the
 project's GitHub releases and use them from Maven, Gradle or plain `spark-submit`
-([Use Prebuilt Jars Without sbt](/guides/using-prebuilt-jars-without-sbt/)). There are no Beam jars
-in those releases yet: you build them once, for Java and Python pipelines alike
+([Use Prebuilt Jars Without sbt](/guides/using-prebuilt-jars-without-sbt/)). The Beam jars are
+in the same releases, for Java and Python pipelines alike
 ([Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/)).
 
 ### Does Invaract replace Great Expectations, Soda, dbt contracts or a schema registry?

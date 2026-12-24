@@ -84,5 +84,4 @@ real pipelines for the Java and Python SDK releases listed in
 [Engine Version Support](/reference/spark-version-support/). Plain Python jobs install the `invaract`
 package with pip ([Use Invaract with Python Jobs](/guides/using-invaract-with-python/)). There is no Maven Central release
 yet: build from source ([Installation](/getting-started/installation/)) or use the
-[prebuilt jars](/guides/using-prebuilt-jars-without-sbt/) for Spark. Beam jars are
-[built once from source](/getting-started/run-on-beam/).
+[prebuilt jars](/guides/using-prebuilt-jars-without-sbt/) for Spark or [for Beam](/getting-started/run-on-beam/).

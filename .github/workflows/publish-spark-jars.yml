@@ -1,13 +1,16 @@
-name: Publish Spark Engine Jars
+name: Publish Engine Jars
 
-# Builds the three verification-engine modules (contract/ir/spark-adapter —
+# Builds the verification-engine modules (contract/ir/spark-adapter/... —
 # see CLAUDE.md's "What's the product, and what's the test harness") into
 # their sbt-assembly fat jars and republishes them as assets on a single
 # rolling GitHub Release. This exists for a Spark job built with a
 # different toolchain (Maven, Gradle, plain javac) that wants to install
 # Invaract's verification engine without a Maven Central release to depend
 # on and without needing sbt at all — see
-# docs-site's "Use Prebuilt Jars Without sbt" guide.
+# docs-site's "Use Prebuilt Jars Without sbt" guide. The same release carries the
+# jars an Apache Beam pipeline needs (docs-site's "Run Invaract on Your Beam
+# Pipelines"); its tag keeps its first name, `spark-jars-latest`, because users'
+# download URLs contain it.
 #
 # Called by "Test and Build" (test.yml) once its summary job has passed on a push
 # to main, not by the push directly: publishing must never happen from a commit
@@ -90,6 +93,19 @@ jobs:
       - name: Check the spark-adapter jar
         run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
 
+      # Two jars: `package` makes the adapter a Java pipeline puts beside its own Beam and verification-core, `assembly` the
+      # checker a Python pipeline runs. The commit's own CI has run the tests, in jobs that have the Python they need.
+      - name: Build beam-adapter
+        run: cd beam-adapter && sbt -batch clean package assembly
+
+      - name: Check the Beam jars
+        run: >-
+          python3 .github/scripts/check_beam_jars.py
+          beam-adapter/target/scala-2.12/invaract-beam-adapter_2.12-*.jar
+          verification-core/target/scala-2.12/invaract-verification-core-*.jar
+          beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
+          beam-adapter/src/test/resources/portable/example_job.pb
+
       # The tag is a fixed, non-version one on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running
       # against the same tag updates the existing release in place and
@@ -120,6 +136,11 @@ jobs:
           See the "Use Prebuilt Jars Without sbt" guide in the docs site for how to
           wire these into a Maven build and `spark-submit`.
 
+          For Apache Beam, before a pipeline is submitted: a Java pipeline needs
+          `invaract-beam-adapter` and `invaract-verification-core` on its launch classpath; a
+          Python pipeline needs `invaract-beam-checker`. See "Run Invaract on Your Beam
+          Pipelines" in the docs site.
+
           Built from commit `@JAR_SHA@`, after that commit's full CI suite
           (`Test and Build`, including `docker-regression` and mutation testing) passed.
 
@@ -130,16 +151,18 @@ jobs:
           EOF
           sed -i "s/@JAR_SHA@/$JAR_SHA/" "$notes"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --title "Spark engine jars (latest)" --notes-file "$notes"
+            gh release edit "$TAG" --title "Engine jars for Spark and Beam (latest)" --notes-file "$notes"
           else
-            gh release create "$TAG" --target "$JAR_SHA" --title "Spark engine jars (latest)" --notes-file "$notes"
+            gh release create "$TAG" --target "$JAR_SHA" --title "Engine jars for Spark and Beam (latest)" --notes-file "$notes"
           fi
           gh release upload "$TAG" --clobber \
             contract/target/scala-2.12/invaract-contract-*.jar \
             ir/target/scala-2.12/invaract-ir-*.jar \
             fingerprint/target/scala-2.12/invaract-fingerprint-*.jar \
             verification-core/target/scala-2.12/invaract-verification-core-*.jar \
-            spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
+            spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar \
+            beam-adapter/target/scala-2.12/invaract-beam-adapter_2.12-*.jar \
+            beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
 
       # The release a user runs in production: one per Spark-adapter version, created the first time a tested commit on
       # `main` carries that version, and never changed afterwards (spark-release.sh).

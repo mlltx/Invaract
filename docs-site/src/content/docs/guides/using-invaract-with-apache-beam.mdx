@@ -40,9 +40,8 @@ with `--invaractRequireVerifiedVersions=true` it is refused instead.
 
 Two jars go on the classpath of the command that launches the job, and nowhere else (workers
 don't need them): `invaract-beam-adapter`, and `invaract-verification-core`, which holds the
-engine-neutral checks and the Scala 2.12 library both are written in. Neither is published for Beam
-yet, so [build them once](/getting-started/run-on-beam/#build-the-jars-once). Then name the runner
-and the contract:
+engine-neutral checks and the Scala 2.12 library both are written in. [Download them](/getting-started/run-on-beam/#download-the-jars), then name
+the runner and the contract:
 
 ```bash
 CP="job.jar:invaract-beam-adapter_2.12-0.1.0.jar:invaract-verification-core-0.4.0.jar"

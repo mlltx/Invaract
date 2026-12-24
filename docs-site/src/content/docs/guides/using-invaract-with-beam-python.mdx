@@ -49,16 +49,11 @@ submitted**. If the checker refuses the pipeline, or cannot run at all, the job 
    it from the repository:
 
    ```bash
-   pip install 'apache-beam[dataframe]' \
-     "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
+   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
    ```
 
-   The `[dataframe]` extra brings pandas, which the package needs to import even when your job
-   doesn't use Beam DataFrames.
-
-2. [Build the checker jar](/getting-started/run-on-beam/#build-the-jars-once), once, on any
-   machine with JDK 21 and sbt. Copy it to where jobs are submitted, and tell the package where
-   it is:
+2. [Download the checker jar](/getting-started/run-on-beam/#download-the-jars) to where jobs
+   are submitted, and tell the package where it is:
 
    ```bash
    export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar

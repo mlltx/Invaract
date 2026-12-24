@@ -19,7 +19,6 @@ other runner. Your workers need nothing installed.
 | You need | Why |
 |---|---|
 | Java 11 or later on the machine that launches the pipeline | The check is a Java program, for Python pipelines too |
-| JDK 21, [sbt](https://www.scala-sbt.org/download/) and git on any one machine | To build the jars once. There is no published Beam package yet |
 | A pipeline that builds its options from its command line and doesn't choose its runner in code | Otherwise the flags never reach it. See [When the command line cannot reach the job](/guides/using-invaract-with-apache-beam/#when-the-command-line-cannot-reach-the-job) |
 
 The examples use a small pipeline that reads Parquet files from `in/orders` and writes a report
@@ -29,25 +28,36 @@ to `out/report`. Use your own pipeline's command in its place.
 
 <Steps>
 
-1. ### Build the jars, once
+1. ### Download the jars
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   A Java pipeline needs two:
 
    ```bash
-   git clone https://github.com/mlltx/Invaract.git
-   cd Invaract
-   for module in contract ir fingerprint verification-core adapter-testkit; do
-     (cd $module && sbt publishLocal) || break
-   done
-   (cd verification-core && sbt assembly)
-   (cd beam-adapter && sbt package assembly)
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/spark-jars-latest
+   curl -fLO "$RELEASE/invaract-beam-adapter_2.12-0.1.0.jar"
+   curl -fLO "$RELEASE/invaract-verification-core-0.4.0.jar"
    ```
 
-   Which files you need depends on the language of your pipelines:
+   </TabItem>
+   <TabItem label="Python">
 
-   - **Java**, two files: `beam-adapter/target/scala-2.12/invaract-beam-adapter_2.12-0.1.0.jar`
-     and `verification-core/target/scala-2.12/invaract-verification-core-0.4.0.jar`.
-   - **Python**, one file: `beam-adapter/target/scala-2.12/invaract-beam-checker-0.1.0.jar`.
+   A Python pipeline needs one, the checker:
 
-   Copy them to your artifact store, and use those copies from now on.
+   ```bash
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/spark-jars-latest
+   curl -fLO "$RELEASE/invaract-beam-checker-0.1.0.jar"
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   Copy them into your own artifact store and use those copies from now on: this release is
+   replaced on every tested build. If a file name has moved on, the
+   [release page](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest) has the
+   current one. You can also [build them yourself](#build-the-jars-yourself).
 
 2. ### Put Invaract where the pipeline is launched
 
@@ -67,13 +77,9 @@ to `out/report`. Use your own pipeline's command in its place.
    <TabItem label="Python">
 
    ```bash
-   pip install 'apache-beam[dataframe]' \
-     "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
+   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
    export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar
    ```
-
-   Keep the `[dataframe]` extra even if your pipeline doesn't use Beam DataFrames: without the
-   pandas it installs, the package fails to import.
 
    </TabItem>
    </Tabs>
@@ -119,7 +125,9 @@ to `out/report`. Use your own pipeline's command in its place.
    </Tabs>
 
    Dry run drafts a contract instead of enforcing one. Check-only stops before the pipeline is
-   handed to a runner, so this creates no output.
+   handed to a runner, so this creates no output. One thing still has to exist in Python: Beam itself
+   checks that a file read's pattern matches at least one file, so point the pipeline at real or
+   sample input.
 
 4. ### Take the drafted contract
 
@@ -284,6 +292,24 @@ The log names each problem in square brackets, and says how to correct it.
 | `ORG_POLICY_VIOLATION` | The contract breaks a rule of your organization | Follow the correction in the message, or ask the policy's owner |
 | `NoClassDefFoundError: scala/...` (Java) | The verification-core jar is not on the classpath | Add it, as in step 2 |
 | `CheckNotRun` (Python) | The check could not be made | [What each message means](/troubleshooting/common-problems/#beam-python-checknotrun) |
+
+## Build the jars yourself
+
+To pin the jars to a commit, or to avoid downloading them, build them with JDK 21 and
+[sbt](https://www.scala-sbt.org/download/):
+
+```bash
+git clone https://github.com/mlltx/Invaract.git
+cd Invaract
+for module in contract ir fingerprint verification-core adapter-testkit; do
+  (cd $module && sbt publishLocal) || break
+done
+(cd verification-core && sbt assembly)
+(cd beam-adapter && sbt package assembly)
+```
+
+The two Beam jars are then in `beam-adapter/target/scala-2.12/`, and
+`invaract-verification-core-0.4.0.jar` is in `verification-core/target/scala-2.12/`.
 
 ## What's next
 

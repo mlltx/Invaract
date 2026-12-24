@@ -33,7 +33,7 @@ inside a module's directory (`contract`, `ir`, `fingerprint`, `verification-core
 | Command | Purpose |
 |---|---|
 | `sbt test` | Run that module's test suite in isolation. |
-| `sbt assembly` | Build the module's jar. In `beam-adapter`, this builds the checker jar Beam Python pipelines need, `target/scala-2.12/invaract-beam-checker-0.1.0.jar`; the jar Java pipelines need comes from `sbt package`. Both need the modules they depend on published locally first: see [Build the jars, once](/getting-started/run-on-beam/#build-the-jars-once). |
+| `sbt assembly` | Build the module's jar. In `beam-adapter`, this builds the checker jar Beam Python pipelines need, `target/scala-2.12/invaract-beam-checker-0.1.0.jar`; the jar Java pipelines need comes from `sbt package`. Both need the modules they depend on published locally first: see [Build the jars yourself](/getting-started/run-on-beam/#build-the-jars-yourself). |
 
 ## Contract command-line tools
 
