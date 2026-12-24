@@ -1,0 +1,276 @@
+---
+title: Roll Out Across Your Platform
+description: For data platform teams. Attach Invaract to every Spark job without blocking anything, find out which jobs are ready, set organization-wide rules, then enforce job by job.
+sidebar:
+  order: 0.5
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+This page is for the team that runs Spark for other teams. It takes you from one trial job to
+Invaract on every job, in an order where **nothing is blocked until you choose to block it**.
+
+First [run Invaract on one job](/getting-started/run-on-your-platform/), including the step
+that proves it stops a bad write. That shows that it works on your version of Spark.
+
+## Who does what
+
+| | Platform team | Team that owns the job |
+|---|---|---|
+| Invaract's jar and settings | Installs and locks them | Nothing to do |
+| The [contract](/guides/writing-a-contract/): what one job may read and write | Hands over a draft | Reviews, owns and changes it |
+| The [organizational policy](/guides/enforcing-organizational-policy/): what every contract must say | Writes and owns it, grants exemptions | Makes its contracts comply |
+| A refused write | Checks that Invaract is set up properly | Fixes the job or the contract |
+
+## What you need
+
+A shared folder that every job's driver can reach: `s3a://`, `abfss://`, `gs://`, `hdfs://` or a
+mounted path. This page calls it `/invaract`:
+
+| Path | Holds | Jobs need |
+|---|---|---|
+| `/invaract/contracts/` | one contract per job | read only |
+| `/invaract/policy/` | your organizational policy | read only |
+| `/invaract/notify.properties` | where findings are sent | read only |
+| `/invaract/events/` | what Invaract finds | write |
+
+Job teams shouldn't be able to change the first three. Keep contracts and
+policy in a Git repository, and copy them there when a change is merged.
+
+## Phase 1: watch everything, block nothing
+
+<Steps>
+
+1. ### Put the jar in your Spark image
+
+   [Download and check the released jar](/getting-started/run-on-your-platform/#get-it-running),
+   then copy it into the `jars/` folder of the Spark installation your jobs use:
+
+   ```bash
+   cp invaract-spark-adapter-0.12.1.jar "$SPARK_HOME/jars/"
+   ```
+
+   <Aside type="caution" title="Don't use spark.jars in shared defaults">
+   A job that passes its own `--jars` replaces a `spark.jars` set in `spark-defaults.conf`.
+   Invaract's jar is then missing, and the job stops at start-up with
+   `ClassNotFoundException: com.invaract.sparkadapter.InvaractSparkPlugin`. A jar in Spark's
+   own `jars/` folder is always there.
+   </Aside>
+
+2. ### Turn on dry run for every job
+
+   Create `/invaract/notify.properties`, which says where findings go:
+
+   ```properties
+   sink.enabled=true
+   sink.class=com.invaract.sparkadapter.notification.HadoopFsNotificationSink
+   sink.property.path=/invaract/events
+   ```
+
+   Then add three lines to the cluster's `spark-defaults.conf`:
+
+   ```properties
+   spark.plugins.defaultList      com.invaract.sparkadapter.InvaractSparkPlugin
+   spark.invaract.dryRun          true
+   spark.invaract.notifyConfig    /invaract/notify.properties
+   ```
+
+   Dry run never blocks a write, and a problem in Invaract's own reporting costs a log line,
+   not the job. Try it on a test cluster first all the same: a missing jar does stop jobs.
+
+3. ### Give each job a stable name
+
+   Have your scheduler add one setting per job. Without it, jobs are grouped by Spark's
+   application name, which often changes from run to run:
+
+   ```bash
+   --conf spark.invaract.jobId=orders_daily
+   ```
+
+</Steps>
+
+Leave it running until every job has run at least once, including the monthly ones.
+
+## Phase 2: see which jobs are ready
+
+Save this as `readiness.py`. It reads the events, says which jobs are ready to enforce, and
+saves a draft contract for each:
+
+```python
+import json, pathlib, sys
+
+events, drafts = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+drafts.mkdir(parents=True, exist_ok=True)
+jobs = {}
+for f in sorted(events.glob("*.json")):  # names start with the time, so the latest run wins
+    e = json.loads(f.read_text())
+    job = jobs.setdefault(e["job"].get("jobId") or e["job"]["name"], {"checks": {}})
+    if e["eventType"] == "CONTRACT_INFERENCE":
+        job["checks"].setdefault(e["job"]["runId"], []).append(e)
+    elif e["eventType"] == "DRY_RUN_SUMMARY":
+        job["summary"] = e
+for name, job in sorted(jobs.items()):
+    s = job.get("summary")
+    checks = job["checks"].get(s["job"]["runId"], []) if s else []
+    ready = bool(checks) and s["mergeStatus"] == "MERGED" and all((c["status"], c["selfCheck"]) == ("INFERRED", "PASSED") for c in checks)
+    print("READY " if ready else "REVIEW", name, dict(s["statusCounts"]) if s else "no summary: the run did not end normally")
+    for c in checks:
+        for why in [c["reason"]] + [v["message"] for v in c["selfCheckViolations"]]:
+            if why:
+                print("       ", why)
+    if s and s.get("mergedContractYaml"):
+        (drafts / f"{name}.yaml").write_text(s["mergedContractYaml"])
+```
+
+Run it on a copy of the events folder:
+
+```bash
+python3 readiness.py events/ drafts/
+```
+
+```
+REVIEW legacy_export {'NO_WRITES_OBSERVED': 1}
+READY  orders_daily {'INFERRED': 1}
+REVIEW ref_rates {'INFERRED': 1}
+        This write reads a DataFrame built from an RDD (createDataFrame(rdd), rdd.toDF), and Invaract cannot see what the RDD was computed from. It was never checked against contract 'inferred_contract@0.1.0'.
+```
+
+`READY` means the draft would have let that run's writes through. For a `REVIEW` job, the
+status says why: see [what each status means](/guides/dry-run-mode/#the-statuses). Here
+`legacy_export` writes with `saveAsTextFile`, which
+[Invaract can't see](/concepts/what-invaract-cannot-see/).
+
+<Aside type="caution" title="READY isn't a promise">
+Dry run saw one run, and a job can do something else on another day. Enforce each job in a test
+environment before production.
+</Aside>
+
+## Phase 3: write your organization's rules
+
+Contracts say what one job does. A policy says what **every** contract must say. Start small,
+with rules nobody will argue with, and `mode: warn` so none of them blocks yet:
+
+```yaml
+# /invaract/policy/org-policy.yaml
+version: "1.0"
+policies:
+  - id: owner-required
+    type: require_extension
+    key: owner
+    mode: warn
+    description: "Every contract must name the team that owns it."
+  - id: absolute-locations
+    type: require_absolute_location
+    catalogs: [spark_catalog]
+    mode: warn
+    description: "Name each dataset by its full URL, path or catalog table name."
+```
+
+Check it against the drafts from Phase 2 to see how much work it asks of your teams. The
+command is in the jar you already have, and takes under a second:
+
+```bash
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
+  com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml drafts/
+```
+
+```
+[WARN] drafts/orders_daily.yaml: [owner-required] organizational policy 'owner-required' (Every contract must name the team that owns it.) requires contract 'orders_daily' to declare extensions.owner, but it does not.
+[ OK ] drafts/orders_daily.yaml
+```
+
+Run the same command in the CI of your contracts repository. It exits `1` when a contract
+breaks a rule that isn't `warn`, so a bad contract can't be merged.
+[Enforce an Organizational Policy](/guides/enforcing-organizational-policy/) has more rules,
+exemptions, and stricter rules for one business unit.
+
+## Phase 4: enforce, one job at a time
+
+Start with a job whose owner wants it. For each job:
+
+<Steps>
+
+1. ### Have the owner review the draft
+
+   They check it against [these questions](/getting-started/run-on-your-platform/#get-it-running)
+   (step 4), add an owner, and merge it into the contracts repository:
+
+   ```yaml
+   extensions:
+     owner: orders-team
+   ```
+
+2. ### Write the job's locked settings
+
+   One file per job, for example `/etc/invaract/orders_daily.properties` on the driver, where
+   the job's user can't write:
+
+   ```properties
+   spark.invaract.contract=/invaract/contracts/orders_daily.yaml
+   spark.invaract.orgPolicy=/invaract/policy/org-policy.yaml
+   spark.invaract.notifyConfig=/invaract/notify.properties
+   spark.invaract.jobId=orders_daily
+   spark.invaract.failOnMissingOutput=true
+   ```
+
+   Put everything in it. While it is in force Invaract reads **no other** settings, so the
+   dry-run line in `spark-defaults.conf` no longer applies to this job.
+
+3. ### Point the job at it
+
+   Have the scheduler set the driver's environment variable:
+
+   ```bash
+   INVARACT_PINNED_CONF=/etc/invaract/orders_daily.properties
+   ```
+
+   [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/) shows how on YARN,
+   Kubernetes and managed clusters, and what a lock can and can't promise.
+
+4. ### Prove it
+
+   In a test environment, run the job with a contract that names the wrong output location. It
+   must fail. Then run it with the right one.
+
+</Steps>
+
+Not ready to lock settings? Pass them on the command line instead. Both are needed, because
+dry run wins over a contract while it is on:
+
+```bash
+--conf spark.invaract.dryRun=false \
+--conf spark.invaract.contract=/invaract/contracts/orders_daily.yaml
+```
+
+## Phase 5: make the policy binding
+
+A `warn` rule shows up in each job's events: a `CONTRACT_VALIDATION` event with status
+`PASSED` and the finding under `violations`. When a rule has stopped appearing, remove its
+`mode: warn`. From then on a contract that breaks it stops the job **when it starts**:
+
+```
+[ORG_POLICY_VIOLATION] organizational policy 'owner-required' (Every contract must name the team that owns it.) requires contract 'orders_daily' to declare extensions.owner, but it does not.
+```
+
+For a team that needs longer, add an
+[exemption with an end date](/guides/enforcing-organizational-policy/#grant-an-exemption)
+rather than leaving the rule at `warn` for everyone.
+
+## Keeping it running
+
+| When | Do this |
+|---|---|
+| A job is refused | The driver log names the problem and the fix: [When a job is refused](/getting-started/run-on-your-platform/#when-a-job-is-refused) |
+| A job must run now, whatever its contract says | Remove `INVARACT_PINNED_CONF` from that job. It goes back to dry run. Decide beforehand who may do this |
+| A new version of Invaract | Try it in dry run on a test cluster, then replace the jar in the image |
+| A new version of Spark | Check [the tested versions](/reference/spark-version-support/) first |
+| A new job | It starts in dry run by default. Give it a contract before it reaches production |
+| Contracts should move out of files | [Use a contract registry](/guides/using-a-contract-registry/) |
+| Locations differ between test and production | [Resolve dataset locations at run time](/guides/resolving-dataset-locations/) |
+
+## Next
+
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/)
+- [Configure a Notification Sink](/guides/notification-sinks/), to send events to an endpoint
+  or Kafka rather than a folder
+- [Publish Lineage to OpenLineage](/guides/openlineage/), from the same installation

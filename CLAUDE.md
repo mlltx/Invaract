@@ -876,7 +876,7 @@ If `./dev/test` fails:
   the engine-neutral verification code; `spark-adapter`'s fat jar bundles it
   (same `sbt-assembly` dependency bundling as `fingerprint`), so a consumer
   installing only the spark-adapter jar needs nothing extra
-- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar` — via
+- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar` — via
   `sbt-assembly`'s ordinary dependency-bundling (not `unmanagedJars`, the
   same as `contract`/`ir`), this fat jar already contains
   `com.invaract.fingerprint`'s compiled classes too (confirmed directly:
@@ -895,7 +895,7 @@ Release assets on the rolling `spark-jars-latest` tag by
 `.github/workflows/publish-spark-jars.yml`, triggered once a push to `main` passes the
 full `Test and Build` suite. This exists for a Spark job built with a non-sbt toolchain
 (Maven, Gradle, ...) to install the engine without a Maven Central release — see the
-"Use Prebuilt Jars Without sbt" docs-site guide. It is a distribution convenience, not a
+"Use the Jar from Maven or Gradle" docs-site guide. It is a distribution convenience, not a
 new build artifact: the jars are the same `sbt assembly` output described above, just
 handed to CI to publish instead of a person copying them by hand. `fingerprint` does have
 its own `compile test assembly publishLocal` step in that workflow now (`spark-adapter`'s
@@ -1223,7 +1223,7 @@ Edit `demo/input/sample.csv` and run `./dev/test`.
 
 ```bash
 # Start Spark shell with the engine + plugin JARs
-spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar
+spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar
 
 # Then in shell:
 // scala> val df = spark.read.csv("demo/input/sample.csv", header=true, inferSchema=true)
@@ -1292,7 +1292,7 @@ per-module build breakdown. Headline numbers:
 - [Scala 2.12](https://docs.scala-lang.org/2.12/)
 - [sbt](https://www.scala-sbt.org/)
 - [GitHub Codespaces](https://github.com/features/codespaces)
-- [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
+- [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
 
 ---
 

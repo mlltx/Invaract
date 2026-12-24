@@ -7,25 +7,15 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-A contract's `location:` is normally a literal path or table name — but a literal is
-fragile if the real location changes between environments, or moves over time (a
-partition scheme change, a table rename) and every contract that references it has to be
-edited by hand. `ref://<id>` lets a dataset's location be resolved at job startup instead
-— from a mapping file, or by asking your platform's location service over HTTP — so the
-contract itself never needs to change when the underlying location does.
+Test and production keep their data in different places, but should share one contract. Write
+`ref://<id>` as a dataset's location, and Invaract looks the real one up when the job starts, in a
+file or from a service your platform runs. The contract stays the same everywhere.
 
 <Aside type="note" title="Every engine">
 `ref://` locations work the same on Spark, on Beam and in a plain Python job, resolved by the same code. This page shows
 Spark's settings; on Beam they are `--invaractLocationMap` and `--invaractLocationUrl` (Java), or
 `--invaract_location_map` and `--invaract_location_url` (Python), and in a Python job using the `invaract` package
 `INVARACT_LOCATION_MAP` and `INVARACT_LOCATION_URL`. See [Configuration Settings](/reference/configuration/).
-</Aside>
-
-<Aside type="note" title="No changes to contract or ContractParser">
-`ref://<id>` is just an ordinary, valid `location` string as far as `ContractParser` and
-the JSON Schema are concerned — parsing and validation are unaffected. Resolution happens
-afterward, when the job starts, and replaces it with a real literal location before
-anything downstream ever checks a read or write against it.
 </Aside>
 
 ## Write a location map
@@ -68,46 +58,22 @@ resolved literal can never be mistaken for an unresolved reference.
 
 ## Attach it via `spark-submit --conf`
 
-`ContractEnforcementRule.forContract` resolves `ref://` locations **automatically**,
-reading a `spark.invaract.locationMap` Spark configuration key at the moment it's
-installed. This is deliberate: it's what lets a platform team, orchestration framework,
-or CI pipeline attach location resolution to *any* job that already installs Invaract —
-without touching that job's source at all:
+Add `spark.invaract.locationMap` to a job that already runs Invaract. The job's code doesn't
+change, so a platform team can set it for jobs it doesn't own:
 
 ```bash
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.locationMap=/path/to/location-map.properties \
   my-real-job.jar
 ```
 
-Nothing in `com.example.MyRealJob` needs to know this flag exists. As long as it installs
-Invaract the ordinary way —
-
-```scala
-import com.invaract.contract.ContractParser
-import com.invaract.sparkadapter.ContractEnforcementRule
-
-val contract = ContractParser.parseFile("contract.yaml") // location: ref://orders-input, unresolved
-val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
-  .getOrCreate()
-```
-
-— the `--conf` above is enough on its own. `forContract`'s own outer closure runs once,
-with the real `SparkSession` already in hand, before any plan is checked; that's exactly
-where it reads `spark.invaract.locationMap` and resolves `ref://orders-input` to a literal
-before the first check ever runs. See
-[Install the Enforcement Rule](/guides/installing-the-enforcement-rule/) for the rest of
-that one-time setup.
-
-<Aside type="tip" title="No extra --jars entry either">
-Location resolution is part of `invaract-spark-adapter-0.12.0.jar`, so it needs no extra
-`--jars` entry. (`unzip -l` on that jar lists
-`com/invaract/verification/location/*.class`.)
-</Aside>
+Invaract replaces each `ref://` location before it checks anything. A job that calls
+`ContractEnforcementRule.forContract` in its own code reads the same setting.
 
 ## Or ask a location service
 
@@ -117,7 +83,9 @@ small internal service — point Invaract at it instead of maintaining a mapping
 ```bash
 spark-submit \
   --class com.example.MyRealJob \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.locationUrl=https://locations.corp.internal/v1 \
   --conf spark.invaract.locationTokenEnv=LOCATIONS_TOKEN \
   my-real-job.jar

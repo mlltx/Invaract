@@ -119,7 +119,7 @@ even though the harness itself is not the thing being changed.
    └─> fingerprint/target/scala-2.12/invaract-fingerprint-0.4.0.jar
 
 3. Build spark-adapter (needs contract, ir, fingerprint published locally)
-   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar
+   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar
        (already bundles fingerprint's compiled classes via sbt-assembly —
        a consumer installing only this jar gets fingerprinting for free)
 
@@ -661,7 +661,7 @@ this contract," "assess the blast radius of a contract change,"
 - [Apache Spark Documentation](https://spark.apache.org/docs/3.5.1/)
 - [Scala Language Documentation](https://docs.scala-lang.org/2.12/)
 - [sbt Documentation](https://www.scala-sbt.org/)
-- [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
+- [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
 - [OpenLineage Specification](https://openlineage.io/docs/)
 
 ---

@@ -63,6 +63,8 @@ failing. The signature covers:
    ```bash
    export INVARACT_SIGNING_KEY="$(cat signing.pem)"   # from your secret store
    spark-submit \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=/path/to/contract.yaml \
      --conf spark.invaract.fingerprintManifest=true \
      --conf spark.invaract.fingerprintSigningKeyEnv=INVARACT_SIGNING_KEY \
      ...

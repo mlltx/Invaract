@@ -600,13 +600,9 @@ object ContractEnforcementRule {
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
           VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
         }
-        // With rejectUndeclaredInputs the platform asked for every input to be visible. A Dataset built from an RDD hides
-        // what it was computed from (it is not a lineage boundary to see through, like a checkpoint: it is a source of its
-        // own), so the write cannot be shown to read only declared inputs, and is refused rather than passed.
-        if (options.rejectUndeclaredInputs &&
-            StructuralVerifier.collectUnknownPlans(translated.plan).exists(_.sourceType == SparkPlanAdapter.RddRelationSourceType)) {
+        hiddenSource(translated.plan, options).foreach { operation =>
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
-          VerificationPipeline.rejectUnverifiableWrite(contract, RddBackedSource, translated.plan, sink, applicationId, job)
+          VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
         }
         // One statement can be checked more than once (a saveAsTable, then the insert it runs): every check of it
         // publishes the same key (`WriteKeys`).
@@ -769,6 +765,21 @@ object ContractEnforcementRule {
   // Once per JVM. Package-visible so a test can reset them and see each message logged exactly once.
   private[sparkadapter] val warnedTooDeep = new java.util.concurrent.atomic.AtomicBoolean(false)
   private[sparkadapter] val loggedForeachBatch = new java.util.concurrent.atomic.AtomicBoolean(false)
+
+  /** Why a write with this translated plan is refused whatever its contract says, if it is. With `rejectUndeclaredInputs`
+    * the platform asked for every input to be visible. A Dataset built from an RDD hides what it was computed from (it is
+    * not a lineage boundary to see through, like a checkpoint: it is a source of its own), so the write cannot be shown to
+    * read only declared inputs, and is refused rather than passed. Enforcement and dry run's self-check both ask this, so
+    * a dry run cannot call a write ready that enforcement refuses.
+    */
+  private[sparkadapter] def hiddenSource(
+      translated: com.invaract.ir.Plan,
+      options: VerificationOptions
+  ): Option[com.invaract.verification.UnverifiableOperation] =
+    if (options.rejectUndeclaredInputs &&
+        StructuralVerifier.collectUnknownPlans(translated).exists(_.sourceType == SparkPlanAdapter.RddRelationSourceType))
+      Some(RddBackedSource)
+    else None
 
   /** The refusal, under `rejectUndeclaredInputs`, of a write that reads a Dataset built from an RDD. */
   private[sparkadapter] val RddBackedSource = com.invaract.verification.UnverifiableOperation(
