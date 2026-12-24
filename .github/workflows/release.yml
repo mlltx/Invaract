@@ -34,8 +34,31 @@ on:
   workflow_dispatch: {}
 
 jobs:
+  # Whole-module mutation testing runs nightly, not on every push (mutation.yml), and what is published can never be replaced:
+  # the code released must be code a nightly run passed on.
+  mutation-passed:
+    name: Mutation testing passed for this code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Compare with the commits mutation testing passed on
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci_scope.py mutation-passed
+
   release:
     name: Publish to Maven Central
+    needs: mutation-passed
     runs-on: ubuntu-latest
     # packages: write is needed only for the GitHub Packages publish step
     # below (contract's Sonatype/Maven Central publish needs no GitHub

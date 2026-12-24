@@ -147,11 +147,13 @@ opposed to a harness run merely completing.
 Every module `modules.json` marks `mutation: true` (`ir`, `fingerprint`, `verification-core`,
 `adapter-testkit`, `spark-adapter`, and each future adapter) is mutation-tested with Stryker4s (see
 docs/TRANSFORMATION_IR.md and docs/SPARK_ADAPTER.md's "Mutation testing"
-sections). CI blocks on each module's *whole-module* score staying above
-its `break` threshold (see `strykerThresholdsBreak` in each module's
+sections). `.github/workflows/mutation.yml` runs it: nightly on `main`, whole modules (those whose
+code, tests or build changed since the last nightly run that passed) are held to their
+`break` threshold (see `strykerThresholdsBreak` in each module's
 `build.sbt` — currently 50% for `ir`, 70% for `spark-adapter`, the latter
 after `strykerExcludedMutations` was set to disclose-and-exclude the
-`StringLiteral` mutator category there; see docs/SPARK_ADAPTER.md), but
+`StringLiteral` mutator category there; see docs/SPARK_ADAPTER.md), and a release needs that run to have
+passed on its code (`.github/scripts/ci_scope.py mutation-passed`). But
 that only catches an aggregate regression. It does not prove new code is
 well-tested — a large, well-tested module can absorb a weakly-tested new
 file and still clear its module's break threshold.
@@ -160,7 +162,7 @@ file and still clear its module's break threshold.
 Stryker4s settings in its own `build.sbt` (`strykerThresholdsBreak := 50`,
 matching `ir`'s), and its code is held to the same developer-responsibility
 bar this section describes below. It now has the same automatic backing
-`ir`/`spark-adapter` do: `.github/workflows/test.yml`'s
+`ir`/`spark-adapter` do: `.github/workflows/mutation.yml`'s
 `mutation-testing-fingerprint` job runs both a whole-module Stryker4s pass
 and its own PR-scoped incremental check, and `api-compatibility` covers it
 too. Nothing is left open for this module: mutation testing, API compatibility and
@@ -214,13 +216,13 @@ runner's 6-hour limit — see docs/SPARK_ADAPTER.md's "Incremental checking
 in CI.")
 
 **Adding a new file under `spark-adapter/src/main/scala` also means updating
-`.github/workflows/test.yml`.** `spark-adapter`'s whole-module mutation run is
+`.github/workflows/mutation.yml`.** `spark-adapter`'s whole-module mutation run is
 sharded across a matrix job (`mutation-testing-spark-adapter`), and each
 shard's file list is hand-written (`strategy.matrix.include`, one
 comma-separated `files:` string per shard) — see docs/SPARK_ADAPTER.md's
 "Sharding `spark-adapter`'s whole-module run." A new source file isn't
 automatically picked up by any shard, and a separate `mutation-shard-drift-check`
-job fails the build specifically to catch that: it parses the workflow file's
+job (`test.yml`) fails the build specifically to catch that: it parses the workflow file's
 own shard lists and fails if any real file under `spark-adapter/src/main/scala`
 isn't claimed by exactly one shard. So when adding a new file there, add it to
 one shard's `files:` list in the same PR — pick whichever shard is currently
@@ -740,6 +742,8 @@ would be.
 ├── .github/workflows/
 │   ├── test.yml                 # CI: OS/JDK test matrix, docker-regression,
 │   │                             # mutation-testing, summary gate
+│   ├── mutation.yml             # Mutation testing: a PR's changed files (called by test.yml),
+│   │                             # whole modules nightly on main
 │   ├── deploy-docs.yml          # Builds and deploys docs-site/ to GitHub Pages
 │   └── deploy-contributor-docs.yml # Builds and deploys contributor-docs/ to the same
 │                                    # deployment's /contributor/ subfolder
@@ -893,7 +897,8 @@ All created by `sbt assembly` (via `./dev/build`); used by Spark through
 The `contract`/`ir`/`spark-adapter` jars specifically are also republished as GitHub
 Release assets on the rolling `spark-jars-latest` tag by
 `.github/workflows/publish-spark-jars.yml`, triggered once a push to `main` passes the
-full `Test and Build` suite. This exists for a Spark job built with a non-sbt toolchain
+full `Test and Build` suite (a new version's own `spark-v` release also waits for a nightly mutation run to have passed on its
+code). This exists for a Spark job built with a non-sbt toolchain
 (Maven, Gradle, ...) to install the engine without a Maven Central release — see the
 "Use Prebuilt Jars Without sbt" docs-site guide. It is a distribution convenience, not a
 new build artifact: the jars are the same `sbt assembly` output described above, just
@@ -1027,7 +1032,8 @@ To modify it:
 
 ## CI/CD Pipeline
 
-GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
+GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR. On `main` one run goes at a time and only the
+newest commit waits, so a commit pushed in between is tested with the next one:
 
 - **`test`**: OS × Java matrix (ubuntu/windows × 11/17/21, with
   exclusions; macOS is paused while GitHub's hosted macOS runners are not being acquired, see the matrix in
@@ -1038,20 +1044,19 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   the Docker image `docker/Dockerfile` builds, proving
   `ContractEnforcementRule` actually blocks a bad write, not just that a
   harness run completes
-- **`mutation-testing`**: whole-module Stryker4s for `ir`/`spark-adapter`
-  (blocking at each module's `break` threshold), plus the incremental
-  changed-files check on PRs (70% bar) — see "Mutation Testing
-  Requirement" above
-  The whole-module runs (every `ir`/`fingerprint`/`verification-core`
-  file, and every file of every `spark-adapter` shard) execute on pushes to
-  `main`/`develop`/`feature/**` only; a PR push runs just the incremental
-  changed-files check (for `spark-adapter`, each shard on its own changed
-  files, skipping a shard the PR does not touch), so a whole-module
-  regression is caught on the merge commit's run, not before it
-- **`changes`**: decides whether the Spark/Delta/Iceberg version-matrix jobs
+- **`mutation-testing`**: on a PR, calls `.github/workflows/mutation.yml` for the incremental
+  changed-files check (70% bar; for `spark-adapter`, each shard on its own changed
+  files, skipping a shard the PR does not touch) — see "Mutation Testing
+  Requirement" above. Whole modules run in that workflow's own nightly run on `main`, not on
+  pushes, so a whole-module regression is caught the night after a merge, and before a release
+- **`changes`**: `code` is false when only documentation no test reads changed (`.github/scripts/ci_scope.py`), and then every
+  job that builds or tests the engine is skipped; on `main` it compares with the last commit whose run passed, so nothing a
+  failed or replaced run left untested is skipped. A test that starts reading a page under `docs-site/` or `docs/` needs that page
+  in `NOT_DOCS` there (`test_ci_scope.py` fails until it is). It also decides whether the Spark/Delta/Iceberg version-matrix jobs
   run on a PR — only when an engine module (`contract/`, `ir/`, `fingerprint/`,
   `verification-core/`, `adapter-testkit/`, `spark-adapter/`), `.github/workflows/test.yml`
-  or a `.github/actions/` composite changed; pushes always run them. It also gates the Beam matrix,
+  or a `.github/actions/` composite changed; a push of code always runs them. A matrix leaves out the primary version, which the
+  `test` job covers. It also gates the Beam matrix,
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
@@ -1059,7 +1064,7 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   open-source component a module uses (every configuration, the copies bundled inside jars, the sbt plugins) for
   known vulnerabilities and holds the result to `<module>/foss-baseline.txt`. It covers every sbt module in `modules.json`
   (a `plan` job picks the ones a change can affect; `check_modules.py` fails a module with no baseline); the report (by severity, with how to
-  fix each finding) is the job's summary, and on a pull request a comment laid out for a phone, updated in place. A dependency change that adds a finding fails it until the finding is fixed or
+  fix each finding) is the job's summary. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9.
   `./dev/foss-scan packages` does the same for what is not an sbt module, the documentation sites' npm packages and the Python
   packages (`package_scan.py`'s `MANIFESTS`, held to `.github/foss/packages-baseline.txt`); a new package list is added there first
@@ -1067,8 +1072,10 @@ GitHub Actions workflow (`.github/workflows/test.yml`) runs on every push/PR:
   Scala sources with Semgrep (GitLab's rules and `.github/sast/semgrep/invaract.yml`), every module's compiled classes with
   SpotBugs and Find Security Bugs, and the workflows with zizmor; CodeQL (its own job, for Python, TypeScript and the workflows)
   feeds the same report and uploads to code scanning. The result is held to `.github/sast/baseline.txt`; it fails on a new finding at High or above or
-  on a coverage problem (a canary not detected, a main Scala file no tool analysed); the report is the job's summary and, on a pull
-  request, one comment laid out for a phone. A `uses:` by tag fails it (zizmor): `./dev/pin-actions` pins it to a commit. docs/SAST_SCAN.md
+  on a coverage problem (a canary not detected, a main Scala file no tool analysed); the report is the job's summary.
+  A `uses:` by tag fails it (zizmor): `./dev/pin-actions` pins it to a commit. docs/SAST_SCAN.md
+- **`scan-comment`**: on a pull request, one comment for both scans, laid out for a phone and updated in place, only when a scan
+  found something new (`.github/scripts/scan_comment.py`)
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six
   modules with a throwaway key; see docs/RELEASING.md
 - **`release-python.yml`** (separate workflow): builds the `invaract` wheels (one per platform carrying its native

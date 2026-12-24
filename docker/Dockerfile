@@ -52,7 +52,9 @@ COPY . .
 # Fetch dependencies and build every module jar at image-build time, in the
 # dependency order dev/build encodes, so `docker run` only has to execute
 # the regression pack rather than rebuild Scala on every invocation.
-RUN ./dev/build
+# Without the unit tests: this image proves the regression pack, and CI and
+# ./dev/build run those tests outside it.
+RUN SKIP_TESTS=1 ./dev/build
 
 ENV SKIP_BUILD=1
 ENTRYPOINT ["./dev/regression"]

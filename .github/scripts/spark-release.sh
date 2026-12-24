@@ -4,9 +4,11 @@
 # Run after the jar has been built and checked. The version is the built jar's own name, so it is whatever
 # spark-adapter/build.sbt says. A release that already exists is left exactly as it is: a published version never
 # changes, so a change that should reach users needs a new version. The release's notes come from
-# docs/releases/spark-<version>.md, and a version without them is not released.
+# docs/releases/spark-<version>.md, and a version without them is not released. Nor is one whose code the nightly mutation
+# tests have not passed on: it is held, without failing the run, and the next push to main, or a manual run of the workflow,
+# releases it once they have.
 #
-# Environment: JAR_SHA (the tested commit the release is cut from), and `gh`'s GH_TOKEN and GH_REPO.
+# Environment: JAR_SHA (the tested commit the release is cut from), `gh`'s GH_TOKEN and GH_REPO, and GITHUB_REPOSITORY.
 set -euo pipefail
 
 jars=(spark-adapter/target/scala-2.12/invaract-spark-adapter-[0-9]*.jar)
@@ -29,6 +31,11 @@ notes="docs/releases/spark-$version.md"
 if [ ! -f "$notes" ]; then
   echo "$notes is missing: write what this version changes before it can be released" >&2
   exit 1
+fi
+
+if ! mutation="$("$(dirname "$0")/ci_scope.py" mutation-passed)"; then
+  echo "::warning title=$tag is held::$mutation"
+  exit 0
 fi
 
 out="$(mktemp -d)"

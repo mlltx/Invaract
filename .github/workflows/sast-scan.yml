@@ -5,9 +5,8 @@ name: SAST scan
 # classes, zizmor on the workflows, and CodeQL (its own job below, for Python, TypeScript and the workflows) whose SARIF the scan
 # reads into the same report. CodeQL's results are also uploaded to GitHub's code scanning (the Security tab). The result is held to .github/sast/baseline.txt: a new finding at High or above, or a coverage problem (a
 # canary not detected, a main file no tool analysed), fails the job. The report (findings by severity, each with the code, what it
-# means and how to fix it) is the job's summary on the run page, its log, and the `sast-report` artifact. On a pull request it is
-# also one comment, laid out to read on a phone and linking to the run for the whole report, updated in place on every run.
-# docs/SAST_SCAN.md.
+# means and how to fix it) is the job's summary on the run page, its log, and the `sast-report` artifact. On a pull request,
+# test.yml's `scan-comment` job puts what is new in one comment for all the scans. docs/SAST_SCAN.md.
 #
 # Called by test.yml on pushes and pull requests, so the `summary` gate waits for it, with the tools pinned in
 # .github/sast/tools.json so that a new tool or rule release cannot fail an unrelated pull request. The daily run on main scans
@@ -104,10 +103,6 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      # the comment on the pull request (test.yml's sast-scan job grants it too: a called workflow gets no more)
-      pull-requests: write
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -167,33 +162,6 @@ jobs:
           path: |
             target/sast/report.md
             target/sast/report.json
+            target/sast/comment.md
             target/sast/spotbugs-*.sarif
           if-no-files-found: ignore
-
-      # One comment, found by the marker sast_scan.py writes on its first line and updated in place, so the pull request carries
-      # the latest result and no pile of old ones. It runs when the scan failed too, or could not run at all. Not on a fork's pull
-      # request, whose token cannot write; never fails the job.
-      - name: Comment on the pull request
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          marker="<!-- invaract-sast-scan -->"
-          body="target/sast/comment.md"
-          if [ ! -f "$body" ]; then
-            body="$RUNNER_TEMP/sast-comment.md"
-            printf '%s\n## ❌ SAST scan\n\nThe scan could not run. **[The run](%s)** says why.\n' "$marker" "$RUN_URL" > "$body"
-          fi
-          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
-                  --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)"
-          if [ -n "$id" ]; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body" > /dev/null
-            echo "Updated the pull request's SAST scan comment."
-          else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body" > /dev/null
-            echo "Commented on the pull request."
-          fi
