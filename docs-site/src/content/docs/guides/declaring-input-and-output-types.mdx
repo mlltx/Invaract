@@ -184,7 +184,7 @@ already use:
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.roleConsistency=true \
@@ -277,7 +277,7 @@ input instead, even though a governed contract already establishes what it reall
 or more paths, no Spark involved:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.CrossContractLintCli contracts/
 ```
 
@@ -303,7 +303,7 @@ typeGuarantees:
 ```
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.CrossContractLintCli --org-policy org-policy.yaml contracts/
 ```
 

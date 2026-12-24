@@ -95,7 +95,7 @@ controlTables:
 Every other key is a property of that rule's type, such as `key` or `formats`. Write it at the
 same level as `type`: a nested `properties:` block is not read, and the rule then runs with its
 defaults. A property a built-in type doesn't read has no effect, and draws a warning from the lint
-and in the log of each job the policy governs (in versions after 0.12.0):
+and in the log of each job the policy governs:
 
 ```
 [Warning] org-policy.yaml: policies[0]: 'properties' is not a property forbid_control_sensitivity_tags reads, so it has no effect on policy 'control-no-restricted-fields' (it reads 'tags'). Write a rule's properties next to 'type', not under a key of their own.
@@ -431,7 +431,7 @@ purpose of an organization-wide rule. Only whoever owns the policy document can.
 | Mechanism | How |
 |---|---|
 | A job | `--conf spark.invaract.orgPolicy=/path/to/org-policy.yaml`, on a job that already runs Invaract with a contract (`spark.plugins` and `spark.invaract.contract`). On its own the setting does nothing. Not checked in dry-run mode. |
-| Standalone lint | `java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/`: checks contract files without a Spark job, for a contracts repository's CI. |
+| Standalone lint | `java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/`: checks contract files without a Spark job, for a contracts repository's CI. |
 
 ### Standalone lint: exit codes and flags
 
@@ -501,7 +501,7 @@ rather than relying on `id` alone to distinguish them.
 ### Linting a layered stack
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli \
   --overlays bu-finance.yaml,team-payments.yaml org-policy.yaml contracts/
 ```

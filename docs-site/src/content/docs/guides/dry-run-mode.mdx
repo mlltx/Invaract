@@ -29,7 +29,7 @@ Attach Invaract as usual, with `spark.invaract.dryRun=true` in place of a contra
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.dryRun=true \
   my-job.jar
@@ -68,7 +68,7 @@ spark-submit \
   --conf spark.invaract.jobId=orders_nightly \
   --conf spark.invaract.job.metadata.team=orders \
   --files /etc/invaract/dry-run.properties \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   my-job.jar
 ```
 
@@ -105,8 +105,7 @@ that doesn't pass its own write isn't something to promote.
 
 A write of a DataFrame built from an RDD (`createDataFrame(rdd)`, `rdd.toDF`) is `FAILED` with an
 `UNVERIFIABLE_WRITE`: Invaract can't see what the RDD was computed from, so enforcement refuses it
-unless `spark.invaract.rejectUndeclaredInputs=false`. Invaract 0.12.0 reported such a write as
-`PASSED`.
+unless `spark.invaract.rejectUndeclaredInputs=false`.
 
 ### What's in an event
 
@@ -481,7 +480,7 @@ A job with several writes prints one draft per write. Save each draft to its own
 from the Invaract jar. No Spark job is run:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.MergeDraftsCli \
   --id customer_pipeline --version 1.0.0 drafts/
 ```

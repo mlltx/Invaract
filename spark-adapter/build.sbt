@@ -77,7 +77,8 @@ name := "invaract-spark-adapter"
 // strict by default (unproven value constraints, undeclared reads and written columns), the jar no longer bundles
 // Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
 // is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
-ThisBuild / version := "0.12.0"
+// 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
+ThisBuild / version := "0.12.1"
 scalaVersion := "2.12.18"
 organization := "com.invaract"
 
@@ -1090,7 +1091,7 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.12.0.jar"
+assembly / assemblyJarName := "invaract-spark-adapter-0.12.1.jar"
 
 // The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
 // Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,

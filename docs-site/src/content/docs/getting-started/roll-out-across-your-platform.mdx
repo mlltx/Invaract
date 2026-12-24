@@ -47,7 +47,7 @@ policy in a Git repository, and copy them there when a change is merged.
    then copy it into the `jars/` folder of the Spark installation your jobs use:
 
    ```bash
-   cp invaract-spark-adapter-0.12.0.jar "$SPARK_HOME/jars/"
+   cp invaract-spark-adapter-0.12.1.jar "$SPARK_HOME/jars/"
    ```
 
    <Aside type="caution" title="Don't use spark.jars in shared defaults">
@@ -142,8 +142,7 @@ status says why: see [what each status means](/guides/dry-run-mode/#the-statuses
 
 <Aside type="caution" title="READY isn't a promise">
 Dry run saw one run, and a job can do something else on another day. Enforce each job in a test
-environment before production. Invaract 0.12.0 also calls a write of a DataFrame built from an RDD
-(`ref_rates` above) ready, though enforcement refuses it; later versions don't.
+environment before production.
 </Aside>
 
 ## Phase 3: write your organization's rules
@@ -171,7 +170,7 @@ Check it against the drafts from Phase 2 to see how much work it asks of your te
 command is in the jar you already have, and takes under a second:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml drafts/
 ```
 

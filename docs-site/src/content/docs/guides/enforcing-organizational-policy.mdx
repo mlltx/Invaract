@@ -58,7 +58,7 @@ jobs, start with [Roll Out Across Your Platform](/getting-started/roll-out-acros
    ([download it](/getting-started/run-on-your-platform/#get-it-running)):
 
    ```bash
-   java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+   java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
      com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/
    ```
 
@@ -87,7 +87,7 @@ jobs, start with [Roll Out Across Your Platform](/getting-started/roll-out-acros
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.12.0.jar \
+     --jars invaract-spark-adapter-0.12.1.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.contract=/invaract/contracts/orders.yaml \
      --conf spark.invaract.orgPolicy=/invaract/policy/org-policy.yaml \
@@ -160,8 +160,8 @@ given [sensitivity tag](/reference/contract-format/#sensitivity-tags):
 
 <Aside type="caution" title="Properties go next to type, not under a key of their own">
 Write `key: owner` at the same level as `type:`. Invaract doesn't read a nested `properties:`
-block: the rule runs with its defaults, or is refused if the property is required. Versions after
-0.12.0 warn about any property a rule doesn't read, in the check above and in the job's log. For `require_field`, the column's type is `fieldType`, because `type` is already the
+block: the rule runs with its defaults, or is refused if the property is required. A property a
+rule doesn't read draws a warning, in the check above and in the job's log. For `require_field`, the column's type is `fieldType`, because `type` is already the
 kind of rule.
 </Aside>
 
@@ -479,7 +479,7 @@ customPolicyTypes:
 Build it as its own small jar and put it next to Invaract's:
 
 ```bash
-  --jars invaract-spark-adapter-0.12.0.jar,my-governance-policies.jar
+  --jars invaract-spark-adapter-0.12.1.jar,my-governance-policies.jar
 ```
 
 `evaluate` gets the whole contract and the rule, and decides what to check: `scope` and `when`
