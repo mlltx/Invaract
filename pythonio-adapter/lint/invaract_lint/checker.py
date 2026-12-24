@@ -226,7 +226,7 @@ class _Scan:
     def _module_table(self, table, name):
         """``sys.modules[...]``, ``.get(...)`` and ``.pop(...)`` naming one of the invaract package's modules: the way to its
         own parts that no import shows."""
-        if "sys.modules" in self.names.qualify(table) and self.names.text(name)[0].startswith(("invaract.", "invaract_lint.")):
+        if "sys.modules" in self.names.qualify(table) and self.names.text(name)[0].startswith(("invaract.", "invaract_lint.", "_invaract_attach")):
             return DYNAMIC, "tampering", INTERNALS
         return None
 

@@ -130,7 +130,8 @@ pandas reads and one `to_parquet`, the findings name `data/in/orders`, `data/in/
 
 <Aside type="note" title="Two things to know before you try it">
 Files under the system's temporary folder are treated as scratch files and never reported, so don't try this on a job that
-works in `/tmp`. The watch also makes a job slower to start: see [What the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
+works in `/tmp`. The watch also adds a little to
+a job's start: see [What the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
 </Aside>
 
 ## Next steps

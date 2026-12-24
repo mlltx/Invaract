@@ -43,10 +43,17 @@ Invaract does not read 'spark.invaract.rejectUndeclaredInput'. Did you mean 'spa
 
 In dry-run mode the same message is a warning and the job carries on.
 
-**A Python job is the exception:** an `INVARACT_*` variable that is not on this page is ignored without a message. Check the
-spelling, and [prove the settings are on](/guides/python-platform-setup/#prove-it-is-on) with a job that must fail. A job's
-own code can also change these variables before they are read; [what that means for a
-platform](/guides/python-platform-setup/#what-this-setup-cant-stop).
+A Python job refuses a variable whose name is almost a setting's, with exit status 2 (a dry run only says so):
+
+```
+INVARACT_ORG_POLCY is not a setting Invaract reads (did you mean INVARACT_ORG_POLICY?)
+```
+
+An `INVARACT_*` variable that looks like no setting is left alone, as it may be your own (`INVARACT_TOKEN`).
+
+**A Python job's settings are the ones it was started with.** When any variable on this page is set as the job starts, what
+the job's own code does to them afterwards has no effect, and Invaract says so on standard error. A job started with none of
+them can set them itself. A notebook or a test runner isn't a job, so there they can change at any time.
 
 ## Choosing what to enforce
 

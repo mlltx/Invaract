@@ -330,7 +330,7 @@ owner uses:
 | `INVARACT_RUNTIME_DATA_QUALITY=true` | Check every row against the contract's value constraints ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)). |
 | `INVARACT_REJECT_UNDECLARED_FIELDS=true` | Refuse a column the contract does not declare. Without it, an extra column passes. |
 
-A variable whose name Invaract doesn't know is ignored without a message, so check the spelling. The rest, including
+A misspelt setting ends the job with exit status 2 and the name you meant. The rest, including
 organizational policy, lineage and the platform's switches, are in [Configuration Settings](/reference/configuration/).
 
 A read of an input the contract does not declare is always refused, since every read names the input it reads.

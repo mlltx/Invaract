@@ -789,3 +789,103 @@ def test_duckdb_still_finds_the_frames_its_sql_names_among_the_callers_variables
     assert con.sql("select region from orders order by region").fetchall() == [("north",), ("south",)]
     assert duckdb.query("select max(total) from orders").fetchall() == [(20,)]
     con.close()
+
+
+# --- what an import costs --------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def looked_into(monkeypatch):
+    """The names of the modules looked into for something to wrap, as they are."""
+    names = []
+    wrapping.wrap_loaded()
+    monkeypatch.setattr(wrapping, "wrap_module", lambda module: names.append(module.__name__))
+    return names
+
+
+def test_what_changed_is_looked_into_again_and_a_run_looks_into_everything(looked_into, monkeypatch):
+    wrapping.wrap_loaded(every=False)
+    assert looked_into == []
+    monkeypatch.setattr(pyarrow.orc, "a_new_name", 1, raising=False)
+    wrapping.wrap_loaded(every=False)
+    assert looked_into == ["pyarrow.orc"]
+    looked_into.clear()
+    wrapping.wrap_loaded(every=False)
+    assert looked_into == []
+    wrapping.wrap_loaded()
+    assert {"pyarrow.orc", "pyarrow.csv", "pyarrow.parquet", "sqlite3"} <= set(looked_into)
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    """A watched library of three modules, each importing the next, and how often all that is loaded was gone through."""
+    package = tmp_path / "made_up_library"
+    package.mkdir()
+    (package / "__init__.py").write_text("from .outer import write_thing\n")
+    (package / "outer.py").write_text("from .inner import write_thing\n")
+    (package / "inner.py").write_text("import made_up_library\ndef write_thing(table, where):\n    return where\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    watched, planned, sweep, sweeps = wrapping._holds_something_to_wrap, wrapping.plan, wrapping.wrap_loaded, []
+    ours = ("made_up_library", "made_up_library.outer", "made_up_library.inner")
+    monkeypatch.setattr(wrapping, "_holds_something_to_wrap", lambda name: name in ours or watched(name))
+    watch = wrapping.Watch("made_up_library.write_thing", "IVR002", "library-write", judges.destination)
+    monkeypatch.setattr(wrapping, "plan", lambda module: [(module, "write_thing", watch)] if module.__name__ in ours else planned(module))
+    monkeypatch.setattr(wrapping, "wrap_loaded", lambda every=True: (sweeps.append(every), sweep(every)))
+    yield package, sweeps
+    for name in ours:
+        sys.modules.pop(name, None)
+    kept = [place for place in wrapping._places if not getattr(place[0], "__name__", "").startswith("made_up_library")]
+    for place in wrapping._places:
+        if place not in kept:
+            wrapping._replaced.pop(id(place[2]), None)
+    wrapping._places[:] = kept
+
+
+def test_a_library_is_gone_through_once_however_many_modules_its_import_loads(library):
+    """Going through everything after each module made a pandas job, which loads over three hundred, take half a minute."""
+    import importlib
+    loaded = importlib.import_module("made_up_library")
+    assert is_wrapped(loaded.write_thing) and loaded.write_thing is loaded.outer.write_thing is loaded.inner.write_thing
+    assert library[1] == [False]
+    assert not getattr(wrapping._importing, "library", False), "the next import is an outermost one again"
+
+
+def test_a_library_that_fails_to_import_leaves_what_it_loaded_wrapped(library):
+    import importlib
+    package, sweeps = library
+    (package / "__init__.py").write_text("from .outer import write_thing\nraise ImportError('no licence')\n")
+    with pytest.raises(ImportError, match="no licence"):
+        importlib.import_module("made_up_library")
+    assert is_wrapped(sys.modules["made_up_library.inner"].write_thing) and sweeps == [False]
+    assert not getattr(wrapping._importing, "library", False)
+
+
+def test_a_watch_that_fails_never_breaks_the_import(library, monkeypatch):
+    import importlib
+
+    def broken(module):
+        raise KeyError("x")
+    monkeypatch.setattr(wrapping, "plan", broken)
+    assert importlib.import_module("made_up_library").write_thing(None, "a") == "a"
+    assert wrapping.UNWATCHED.pop("made_up_library.inner") == "KeyError: 'x'"
+    for name in ("made_up_library", "made_up_library.outer"):
+        wrapping.UNWATCHED.pop(name)
+
+
+def test_a_module_holding_a_wrapped_original_gets_the_wrapper_once_it_changes_or_more_is_wrapped(monkeypatch):
+    import types
+    wrapper, original = pq.write_table, wrapping.original_of(pq.write_table)
+    holder = types.ModuleType("made_up_holder")
+    monkeypatch.setitem(sys.modules, "made_up_holder", holder)
+    wrapping._rebind_modules(every=False)
+    holder.write = original
+    wrapping._rebind_modules(every=False)
+    assert holder.write is wrapper, "it gained a name"
+    holder.write = original
+    wrapping._rebind_modules(every=False)
+    assert holder.write is original, "nothing to notice until a run opens, which searches every module"
+    monkeypatch.setattr(wrapping, "_searched_for", wrapping._searched_for - 1)
+    wrapping._rebind_modules(every=False)
+    assert holder.write is wrapper, "more was wrapped since"
+    holder.write = original
+    wrapping._rebind_modules()
+    assert holder.write is wrapper

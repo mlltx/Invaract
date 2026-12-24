@@ -230,3 +230,76 @@ def test_with_every_monitoring_slot_taken_how_a_job_ended_is_told_as_before(monk
     finally:
         for tool in taken:
             sys.monitoring.free_tool_id(tool)
+
+
+# --- the settings, as the process was started ---------------------------------------------------------------------------------------
+
+@pytest.fixture
+def started(monkeypatch):
+    """This process as if it had been started with ``at_start``, as the program ``main``, and its environment changed since."""
+    def as_if(at_start, main=("command", None), now=None):
+        monkeypatch.setattr(first_stage, "_at_start", at_start)
+        monkeypatch.setattr(first_stage, "_job", None)
+        monkeypatch.setattr(first_stage, "program", None)
+        monkeypatch.setattr(first_stage, "main_program", lambda: main)
+        for name in [n for n in os.environ if n.startswith("INVARACT_")]:
+            monkeypatch.delenv(name)
+        for name, value in (now or {}).items():
+            monkeypatch.setenv(name, value)
+    return as_if
+
+
+def test_a_jobs_settings_are_the_ones_it_was_started_with(started):
+    started({"INVARACT_ORG_POLICY": "p", "INVARACT_LINT": "report"},
+            now={"INVARACT_LINT": "off", "INVARACT_DRY_RUN": "true", "INVARACT_STRICT_SPILL": "s", "INVARACT_ATTACH_FAILED": "f", "OTHER": "o"})
+    settings = first_stage.settings()
+    assert {n: v for n, v in settings.items() if n.startswith("INVARACT_")} == {
+        "INVARACT_ORG_POLICY": "p", "INVARACT_LINT": "report", "INVARACT_STRICT_SPILL": "s", "INVARACT_ATTACH_FAILED": "f"}
+    assert settings["OTHER"] == "o", "the rest of the environment is the job's"
+    assert first_stage.changed() == ["INVARACT_DRY_RUN", "INVARACT_LINT", "INVARACT_ORG_POLICY"]
+
+
+@pytest.mark.parametrize("at_start,main", [
+    ({}, ("command", None)), ({"INVARACT_LINT": ""}, ("command", None)), ({"INVARACT_TOKEN": "x"}, ("command", None)),
+    ({"INVARACT_LINT": "report"}, ("module", "pytest")), ({"INVARACT_LINT": "report"}, ("interactive", None)),
+    ({"INVARACT_LINT": "report"}, None), ({"INVARACT_LINT": "report", "INVARACT_ATTACH_EXCLUDE": "-c"}, ("command", None)),
+])
+def test_what_was_started_with_no_setting_or_is_no_job_reads_its_environment_as_it_is(started, at_start, main):
+    started(at_start, main, now={"INVARACT_DRY_RUN": "true"})
+    assert not first_stage.fixed() and first_stage.settings() is os.environ and first_stage.changed() == []
+
+
+def test_whether_the_main_program_is_a_job_is_asked_again_until_it_is_known(started, monkeypatch):
+    started({"INVARACT_LINT": "report"}, None)
+    assert not first_stage.fixed()
+    monkeypatch.setattr(first_stage, "main_program", lambda: ("command", None))
+    assert first_stage.fixed()
+
+
+def test_the_first_stage_knows_every_setting_the_package_reads():
+    own = {value for name, value in vars(_settings).items() if name.isupper() and isinstance(value, str) and value.startswith("INVARACT_")}
+    assert first_stage.KNOWN == ({_settings.variable(name) for name in _settings.SETTINGS} | own
+                                 | {first_stage.INCLUDE, first_stage.EXCLUDE}) - {_settings.FAILED}
+
+
+@pytest.mark.parametrize("name,meant", [
+    ("INVARACT_ORG_POLCY", "INVARACT_ORG_POLICY"), ("INVARACT_STRCIT", "INVARACT_STRICT"), ("INVARACT_REQUIRERUN", "INVARACT_REQUIRE_RUN"),
+    ("INVARACT_LINTS", "INVARACT_LINT"), ("INVARACT_LIN", "INVARACT_LINT"), ("INVARACT_JOBID", "INVARACT_JOB_ID"),
+    ("INVARACT_LINTER", None), ("INVARACT_HINTS", None), ("INVARACT_TOKEN", None), ("INVARACT_ORG_PO", None),
+    ("INVARACT_STRICT", None), ("INVARACT_PINNED_CONF", None), ("INVARACT_STRICT_SPILL", None), ("INVARACT_ATTACH_FAILED", None),
+    ("OTHER_ORG_POLCY", None),
+])
+def test_a_name_almost_a_settings_is_misspelt_and_any_other_is_the_platforms_own(name, meant):
+    assert first_stage.misspelt({name: "x"}) == ([(name, meant)] if meant else [])
+    assert first_stage.misspelt({name: ""}) == []
+
+
+def test_a_name_a_setting_gives_is_not_misspelt():
+    assert first_stage.misspelt({"INVARACT_LINTS": "x", "INVARACT_LOCATION_TOKEN_ENV": " INVARACT_LINTS "}) == []
+
+
+def test_a_misspelt_setting_is_not_checked_unless_nothing_is_refused_anyway():
+    assert first_stage.wanted({"INVARACT_ORG_POLCY": "x"}) and not first_stage.wanted({"INVARACT_TOKEN": "x"})
+    with pytest.raises(ValueError, match=r"INVARACT_ORG_POLCY is not a setting .*did you mean INVARACT_ORG_POLICY\?"):
+        _attach.asked({"INVARACT_ORG_POLCY": "x"})
+    assert _attach.asked({"INVARACT_ORG_POLCY": "x", "INVARACT_DRY_RUN": " True"}) == ("off", "off", False)

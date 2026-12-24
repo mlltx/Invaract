@@ -18,8 +18,7 @@ Invaract checks the reads and writes that go through the `invaract` package. Thi
 
 Start with the lint: it costs a job nothing.
 
-These catch mistakes. A job's own code can unset the variables, so they don't stop an author who means to get
-around them: see [What this setup can't stop](/guides/python-platform-setup/#what-this-setup-cant-stop).
+These catch mistakes. They don't stop an author who means to get around them: see [What this setup can't stop](/guides/python-platform-setup/#what-this-setup-cant-stop).
 
 ## Find reads and writes around the package
 
@@ -255,11 +254,10 @@ program by its name and never by its arguments.
 
 ### What the watch costs
 
-Strict mode looks through each data library as it is imported, which makes a job slower to **start**. A
-job that reads two small files and writes one with pandas took about 0.5 seconds without it and about 30 seconds with
-`INVARACT_STRICT=report` (Python 3.13, pandas 3.1, pyarrow 27, on Linux; `invaract` 0.1.0). `INVARACT_REQUIRE_RUN` and
-`INVARACT_AUTO_RUN` turn the watch on too. Measure it on your own jobs before you turn it on for all of them. A job that
-runs for an hour won't notice; one that runs every minute will.
+Strict mode looks through each data library as it is imported, which adds to a job's **start**. A job that writes and reads
+one small file with pandas took about 0.4 seconds without it and about 0.6 seconds with `INVARACT_STRICT=report` (Python
+3.13, pandas 3.1, pyarrow 27, on Linux). `INVARACT_REQUIRE_RUN` and `INVARACT_AUTO_RUN` turn the watch on too. A script that
+loads no data library starts about 0.1 seconds later.
 
 The lint and the start-up scan don't have this cost.
 

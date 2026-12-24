@@ -18,6 +18,7 @@ Adding to it (the steps, with the tests each needs, are in docs/PYTHONIO_LINT_AN
 - a library that writes from compiled code, for strict mode to wrap: its top-level name in ``COMPILED``;
 - what is certainly not data at rest, to stop a false alarm: ``IN_MEMORY``, ``CONSOLE``, ``TEMPORARY``.
 """
+import functools
 import re
 from dataclasses import dataclass
 
@@ -203,7 +204,7 @@ SQL_CONNECTIONS = {"duckdb.connect": "duckdb", "sqlite3.connect": "sqlite"}
 #: The builtins the scan gives a meaning to; a name the file does not bind resolves to itself when it is one of these.
 #: The parts of the invaract package and of invaract-lint that are their own, not a job's to use (``invaract._strict``):
 #: reaching into them is how the checks could be switched off. ``invaract.__version__`` is no such part.
-INTERNALS = re.compile(r"invaract(?:_lint)?\._(?!_)\w+(?:\.\w+)*")
+INTERNALS = re.compile(r"invaract(?:_lint)?\._(?!_)\w+(?:\.\w+)*|_invaract_attach(?:\.\w+)*")
 #: The attributes of a reader, writer or connection that say what it is and do nothing. Any other attribute of one
 #: (``__closure__``, ``__func__``, a class's ``__mro__``, a method taken from the class) is a use of it.
 DESCRIBES = frozenset({"__doc__", "__name__", "__qualname__", "__module__", "__annotations__", "__signature__", "__text_signature__"})
@@ -253,12 +254,11 @@ SOURCES = frozenset({
 
 def watched_library(module):
     """Whether strict mode looks into ``module`` (by its full name) for something to wrap."""
-    root = module.split(".")[0]
-    return root in COMPILED | COMPILED_STANDARD | READERS | _DRIVER_ROOTS or bool(_DRIVER_MODULE.fullmatch(module))
+    return module.split(".", 1)[0] in _WATCHED_ROOTS or _DRIVER_MODULE.fullmatch(module) is not None
 
 
 _DRIVER_MODULE = re.compile(_DRIVERS)
-_DRIVER_ROOTS = frozenset(driver.split(".")[0] for driver in DRIVERS)
+_WATCHED_ROOTS = COMPILED | COMPILED_STANDARD | READERS | {driver.split(".")[0] for driver in DRIVERS}
 
 
 def watched_names(module, names):
@@ -266,12 +266,22 @@ def watched_names(module, names):
     writer when the library is compiled (any other writes through Python's ``open``, which is seen by itself); and a database
     driver's ``connect``."""
     compiled = module.split(".")[0] in COMPILED
+    may_match = _any_wrapped_rule()
     found = {}
     for name in names:
-        rule = module_rule(f"{module}.{name}")
+        qualified = f"{module}.{name}"
+        # nearly every name of a library matches nothing, and this is asked of all of them as a job starts
+        rule = module_rule(qualified) if may_match(qualified) else None
         if rule is not None and (rule.code == READ or (rule.code == WRITE and compiled) or rule.name == "database-connect"):
             found[name] = rule
     return found
+
+
+@functools.lru_cache(maxsize=None)
+def _any_wrapped_rule():
+    """Whether a name matches any of the rules ``watched_names`` keeps, asked of all of them at once."""
+    kept = [rule.pattern.pattern for rule in MODULE_RULES if rule.code in (READ, WRITE) or rule.name == "database-connect"]
+    return re.compile("|".join(f"(?:{pattern})" for pattern in kept)).fullmatch
 
 
 def opener_names(module, names):

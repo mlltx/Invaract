@@ -12,8 +12,8 @@ source. Every switch below is an environment variable the platform sets.
 This page is the detail behind [Set Up Invaract for a Python Platform](/guides/python-platform-setup/), which gives the order to
 turn things on in. Read that first.
 
-A job's own code can change its environment, so these switches catch jobs that forgot Invaract, not jobs written to avoid
-it: see [What this setup can't stop](/guides/python-platform-setup/#what-this-setup-cant-stop).
+A job's own code can't unset these variables: Invaract uses them as they were when the job started. Code written to defeat
+Invaract still can: see [What this setup can't stop](/guides/python-platform-setup/#what-this-setup-cant-stop).
 
 ## Choose a setup
 

@@ -96,11 +96,8 @@ daily_revenue {'read outside invaract': 2, 'write outside invaract': 1}
 
 You now have the list of jobs to move, and the paths each one uses.
 
-<Aside type="caution" title="Try it on a few jobs first">
-The watch makes each job slower to start, by many seconds for a job that imports pandas. See [What the watch
-costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs), and measure it on a few of your jobs before you
-turn it on for all of them.
-</Aside>
+The watch adds a fraction of a second to a job's start (about 0.2 seconds for one that imports pandas): see [What the watch
+costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
 
 ## Stage 2: publish the policy, and warn
 
@@ -182,8 +179,9 @@ exits 0 and says nothing. Set it with `INVARACT_REQUIRE_RUN=enforce` or `INVARAC
 
 ## Prove it is on
 
-A job that passes doesn't show that anything checked it, and a misspelt variable (`INVARACT_ORG_POLCY`) is **ignored without
-a message**. So after every change to the settings, run a job that must fail, with exactly the environment real jobs get:
+A misspelt variable (`INVARACT_ORG_POLCY`) ends a job with exit status 2 and the name you meant. But a variable you forgot, or
+a package missing from one image, says nothing: a job that passes doesn't show that anything checked it. So after every
+change to the settings, run a job that must fail, with exactly the environment real jobs get:
 
 ```bash
 echo 'open("not-governed.txt", "w").write("x")' > must_fail.py
@@ -228,14 +226,21 @@ A good second step is `rejectUndeclaredFields`. Without it, a job can add a colu
 
 ## What this setup can't stop
 
-Invaract runs with the job's own permissions and reads its settings from the job's environment. **A job's code can change
-that environment**: one that deletes the `INVARACT_*` variables on its first line runs unwatched, with no policy, and
-exits 0. The Python package has no equivalent of Spark's [pinned settings file](/guides/locking-settings-for-a-platform/).
+**A job's code can't change the settings.** Invaract uses the `INVARACT_*` variables as they were when Python started. A job
+that deletes them, or sets `INVARACT_DRY_RUN` for itself, is held to the ones you set, and says so:
 
-So this setup catches mistakes, drift and forgotten reads and writes. It doesn't stop an author who sets out to avoid it. For that:
+```text
+Invaract: this job's code changed INVARACT_NOTIFY_CONFIG, INVARACT_REQUIRE_RUN after it started, which has no effect: the settings are the ones the job was started with.
+```
+
+But Invaract runs inside the job's own process, with the job's permissions. Code written to defeat it can reach into the
+package, or start another Python with a clean environment. The [lint](/guides/python-unchecked-reads-and-writes/) reports
+the first, and the watch reports the second as a program started. What starts a job can also leave the variables out, or run
+`python -S`, which skips the package's start-up hook. So this setup catches mistakes, drift and forgotten reads and writes. It
+doesn't stop an author who sets out to avoid it. For that:
 
 - give the job credentials that can write only where its contract says;
-- review `os.environ` changes that touch `INVARACT_` like any other security-relevant code;
+- run `invaract-lint` in CI, and review what it reports as `IVR006`;
 - look for jobs that stop reporting. A scheduled job with no events for a run is worth a question.
 
 ## Turn it off

@@ -379,8 +379,8 @@ run](/guides/attaching-invaract-to-python-jobs/#let-invaract-open-the-run).
 
 The job ran and exited 0, and nothing was checked, reported or refused. In the order to check:
 
-1. **The variable is misspelt.** `INVARACT_ORG_POLCY` is ignored without a message. Compare it with [Configuration
-   Settings](/reference/configuration/).
+1. **The variable isn't set where the job runs**, or its name is nothing like a setting's (a near miss is refused by name).
+   Compare it with [Configuration Settings](/reference/configuration/).
 2. **`INVARACT_STRICT` is set alone and the job opens no run.** Add `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN`.
 3. **The job works in the temporary folder** (`/tmp`). Files there are scratch files, never reported.
 4. **The program doesn't count as a job**, such as one installed as a package and run with `python -m`. See [What counts as a
@@ -393,11 +393,19 @@ The contract's output has value `constraints`, and nothing on Python checks them
 `INVARACT_RUNTIME_DATA_QUALITY=true` to check every row ([Check Data Values at Run
 Time](/guides/checking-data-values-at-run-time/)).
 
-## Python jobs: starting takes much longer with strict mode on
+## Python jobs: "is not a setting Invaract reads"
 
-Expected in this release for a job that imports pandas: see [What the watch
-costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs). `INVARACT_REQUIRE_RUN` and `INVARACT_AUTO_RUN` turn the
-watch on as well.
+```text
+INVARACT_ORG_POLCY is not a setting Invaract reads (did you mean INVARACT_ORG_POLICY?)
+```
+
+A variable is almost, but not exactly, one of Invaract's [settings](/reference/configuration/), so the job ends with exit
+status 2 rather than run with a check you think is on. Correct the name. If the variable is your own, rename it.
+
+## Python jobs: "this job's code changed ... which has no effect"
+
+The job was started with Invaract settings, and its code set, changed or removed some afterwards. Invaract keeps the ones it was
+started with. Set them where the job is started, or start it with none and let its code set them all.
 
 ## Python jobs: strict mode reports a file the job is meant to write
 
