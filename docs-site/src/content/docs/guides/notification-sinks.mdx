@@ -50,7 +50,7 @@ If your job is installed with [`InvaractSparkSessionExtension`](/guides/installi
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.12.0.jar \
   --conf spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.notifyConfig=/path/to/notify.properties \
@@ -974,6 +974,9 @@ every user's classpath whether they use it or not (the same reasoning behind Del
 Iceberg, Hive, Avro, and ClickHouse all being handled without spark-adapter itself
 depending on their client libraries — see
 [Connector Support](/reference/connector-support/)).
+
+It needs **Java 11 or newer** where the job runs, and Kafka brokers 2.1 or newer, because it uses Kafka's 4.x
+client. The rest of Invaract has no such requirement.
 
 To use it, build the module's own jar and add it alongside `spark-adapter`'s:
 

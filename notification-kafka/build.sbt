@@ -13,61 +13,26 @@ organization := "com.invaract"
 // spark-adapter's own build.sbt declares no dependency on it whatsoever -
 // a stronger guarantee than even the test-scoped connector dependencies
 // get (those still get resolved to build/test spark-adapter itself).
+// 3.9.2 -> 4.2.2: GHSA-7xcv-9qfj-9q57 (CVE-2026-111115) and GHSA-ppj6-m59w-vr92 (CVE-2026-111108), oversized
+// allocations in Kafka's protocol readers, fixed only from 4.2.2. This jar is shipped to users, so upgraded rather than
+// accepted. kafka-clients 4.x needs Java 11 or newer at runtime (the sink's users do; this module's own classes still
+// target 1.8) and brokers 2.1 or newer (docs/CVE_REMEDIATION.md, section 7an).
 libraryDependencies ++= Seq(
-  "org.apache.kafka" % "kafka-clients" % "3.9.2",
+  "org.apache.kafka" % "kafka-clients" % "4.2.2",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test"
 )
 
-// at.yawk.lz4:lz4-java: kafka-clients declares it as a runtime-scope
-// dependency (3.9.2 -> 1.10.1), and an advisory affects <= 1.11.0 (fixed in
-// 1.11.1): insufficient validation of the array/offset/length arguments of the
-// JNI-based XXHash methods lets a caller that controls those arguments crash
-// the JVM. Dependency route, in the order docs/CVE_REMEDIATION.md §1 gives:
-//   1. Remove - not possible: it is kafka-clients' own transitive dependency,
-//      and the sink passes producer properties straight through, so a user who
-//      sets compression.type=lz4 needs it at runtime. Excluding it would turn
-//      that setting into a NoClassDefFoundError.
-//   2. Bump the direct dependency - no kafka-clients release helps: 3.9.2 is
-//      the last 3.x, 4.0.2 and 4.1.2 still declare 1.10.1, and the newest
-//      (4.3.1) declares 1.10.2, all <= 1.11.0 (checked against each release's
-//      POM on Maven Central). 4.x is also a major-version move for a sink that
-//      only needs the producer.
-//   3. Pin - this. The same coordinate and version spark-adapter already pins
-//      (test scope) for its own lz4 alert. Same net.jpountz.* classes
-//      (LZ4Factory, LZ4Compressor, LZ4SafeDecompressor, XXHashFactory,
-//      XXHash32 all present, Java 7 class files, checked in the jar), so
-//      kafka-clients' LZ4 codec is unaffected.
-// A dependencyOverrides entry rather than a direct dependency: lz4-java must
-// stay a runtime-only transitive, not become a compile dependency of this
-// module's own code.
-//
-// 1.11.1 -> 1.11.4: four more advisories against this same jar since -
-// see spark-adapter/build.sbt's comment for the full detail, including
-// why 1.11.4 (every fix, verified drop-in) rather than 1.12.0 (the
-// maintainer's own notes flag extra validation tightening that "could
-// in theory break some users").
+// at.yawk.lz4:lz4-java: kafka-clients declares it as a runtime-scope dependency (4.2.2 -> 1.11.2), and advisories
+// affect releases before 1.11.4 (see spark-adapter/build.sbt's comment for the detail, including why 1.11.4 and not
+// 1.12.0). Removing it is not possible: the sink passes producer properties straight through, so a user who sets
+// compression.type=lz4 needs it at runtime. A dependencyOverrides entry rather than a direct dependency, so lz4-java
+// stays a runtime-only transitive.
 dependencyOverrides += "at.yawk.lz4" % "lz4-java" % "1.11.4"
 
-// org.xerial.snappy:snappy-java: kafka-clients 3.9.2's own POM declares this at
-// 1.1.10.5, runtime scope (confirmed directly against the POM on Maven Central),
-// the same compression-codec role lz4-java plays above - and, unlike every other
-// module's own snappy-java finding so far (spark-adapter/plugin/runner/
-// beam-adapter, all test scope only, see those modules' build.sbt comments), this
-// one is real at runtime here: this module has no Spark/test-only Parquet reader
-// pulling it in - kafka-clients is this module's one, real, unscoped dependency
-// (see this file's own libraryDependencies comment above), and the sink passes a
-// caller's producer properties straight through, so a user who sets
-// compression.type=snappy on their notification sink actually loads this jar.
-// CVE-2026-90559/CVE-2026-93451 (see spark-adapter/build.sbt's identical comment
-// for the full technical detail of both): affected <= 1.1.10.8, fixed 1.1.10.9.
-// Pinned to 1.1.10.12, the same coordinate and version every other module in this
-// repo already carries for the identical CVE pair, reused rather than re-derived -
-// 1.1.10.9's own artifact hit the same Maven Central CDN 429 pattern CLAUDE.md
-// documents for `scalac-scoverage-plugin` (confirmed directly: the first
-// `dependencyTree` run against kafka-clients' own declared 1.1.10.5 node 429'd on
-// a snappy-java jar fetch, cleared on retry), and .10-.12 are a pure
-// Hadoop-compatibility superset with no new CVEs, per every sibling module's own
-// investigation.
+// org.xerial.snappy:snappy-java: kafka-clients 4.2.2 declares 1.1.10.7 at runtime scope, for compression.type=snappy,
+// which a user of the sink can set, so this one is real at runtime. CVE-2026-90559/CVE-2026-93451 affect <= 1.1.10.8,
+// fixed 1.1.10.9 (see spark-adapter/build.sbt's comment). Pinned to 1.1.10.12, the version every other module in this
+// repo carries for the same pair.
 dependencyOverrides += "org.xerial.snappy" % "snappy-java" % "1.1.10.12"
 
 scalacOptions ++= Seq(
@@ -96,7 +61,7 @@ scalacOptions ++= Seq(
 // com.invaract.verification.notification" (the jar unmanagedJars pointed
 // at simply didn't exist on disk under the old name), caught by this
 // module's own CI job, not assumed fixed.
-unmanagedJars in Compile += file("../spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar")
+unmanagedJars in Compile += file("../spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar")
 
 assembly / assemblyJarName := "invaract-notification-kafka-0.2.0.jar"
 assembly / assemblyMergeStrategy := {
@@ -112,12 +77,3 @@ assembly / assemblyMergeStrategy := {
 // for the same reason they aren't for plugin/runner - real example-based
 // tests against Kafka's own MockProducer are the bar instead (see
 // KafkaNotificationSinkSpec).
-
-// com.github.luben:zstd-jni: kafka-clients 3.9.2 declares 1.5.6-4 (runtime scope, for compression.type=zstd), and
-// Maven Central's CDN answers HTTP 429 for that one jar to every client, for hours (checked from CI and from a
-// separate network on 2026-12-05; 1.5.6-6 and 1.5.6-10 too, while 1.5.6-5, 1.5.6-8 and 1.5.7-x download), so this
-// module could not be built at all. 1.5.6-5 is the same zstd release (1.5.6) in the next build of its JNI binding:
-// the same com.github.luben.zstd classes kafka-clients' ZstdFactory uses. If 1.5.6-5 ever stops resolving, pick
-// another build that does rather than assuming this one is special (the same rule CLAUDE.md gives for the
-// scoverage plugin's pin).
-dependencyOverrides += "com.github.luben" % "zstd-jni" % "1.5.6-5"

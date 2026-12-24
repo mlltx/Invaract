@@ -2532,6 +2532,20 @@ The demo results viewer (`web/`, a Next.js app) is gone, and its npm dependencie
 (`minimatch`, High, through its ESLint tooling) and the regular upkeep §7r and §7ac describe. Those sections stay as the record of
 what was done. `./dev/report` now prints the same report as text, in plain Python with no dependencies.
 
+## 7an. Two Kafka protocol advisories: the sink upgraded to 4.2.2, the test copies accepted
+
+GHSA-7xcv-9qfj-9q57 (CVE-2026-111115) and GHSA-ppj6-m59w-vr92 (CVE-2026-111108): oversized allocations in Kafka's
+protocol readers, rated critical, fixed from 4.2.2. Four modules' FOSS scans reported them.
+
+- **`notification-kafka`: upgraded**, `kafka-clients` 3.9.2 → 4.2.2, because this one is shipped to users. What it costs:
+  the sink needs **Java 11 or newer** at runtime (Kafka 4 dropped Java 8 for clients) and brokers 2.1 or newer.
+  `MockProducer`'s constructor gained a partitioner argument, the only source change (in the tests). The `zstd-jni`
+  pin went: the new client asks for 1.5.6-10, which downloads again. The `lz4-java` and `snappy-java` pins stay, both
+  still above what the client asks for.
+- **`spark-adapter`, `lineage-crosscheck`, `beam-adapter`: accepted**, test scope only, each with its reason in the
+  module's `foss-baseline.txt`. The first two run a broker from `kafka_2.12`, which has no release after 3.9.2 for Scala
+  2.12, so the broker's own finding cannot be fixed while Spark is on Scala 2.12. Accepted by the repository owner.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2884,7 +2898,7 @@ Working through it:
 ```bash
 ./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
 ./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
-./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar
+./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar
 ```
 
 It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with

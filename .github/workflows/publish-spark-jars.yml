@@ -140,3 +140,12 @@ jobs:
             fingerprint/target/scala-2.12/invaract-fingerprint-*.jar \
             verification-core/target/scala-2.12/invaract-verification-core-*.jar \
             spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
+
+      # The release a user runs in production: one per Spark-adapter version, created the first time a tested commit on
+      # `main` carries that version, and never changed afterwards (spark-release.sh).
+      - name: Publish the versioned release, once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: .github/scripts/spark-release.sh

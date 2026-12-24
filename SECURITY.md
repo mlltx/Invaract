@@ -1,241 +1,72 @@
 # Security Policy
 
-## Reporting Security Vulnerabilities
-
-**Do not open public GitHub issues for security vulnerabilities.**
-
-If you discover a security vulnerability in Invaract, please report it responsibly to the project maintainers.
-
-### How to Report
-
-1. **Email**: Contact maintainers directly
-   - Subject: `SECURITY: [Brief description]`
-   - Include: Vulnerability details, affected versions, reproduction steps, proposed fix (if any)
-
-2. **GitHub Security Advisory** (Preferred for GitHub-hosted projects):
-   - Go to repository → Security tab → Advisories
-   - Click "Report a vulnerability"
-   - Fill in vulnerability details privately
-
-### What Happens Next
-
-- Maintainers acknowledge receipt within 48 hours
-- Initial assessment within 5 business days
-- Timeline for fix depends on severity
-- Coordinated disclosure: fix released before public announcement
-- Credit offered to reporter (unless confidentiality requested)
-
-## Supported Versions
-
-| Version | Status | Security Updates |
-|---------|--------|------------------|
-| 0.1.x   | Active | Yes (current) |
-| < 0.1   | N/A    | N/A |
-
-- **Active**: Receives security updates and bug fixes
-- **LTS** (planned in future): Extended support for 2+ years
-- **End-of-life**: No further updates
-
-See [ROADMAP.md](ROADMAP.md) for release schedule.
-
-## Security Best Practices
-
-### For Developers
-
-#### Code Review
-
-- All changes reviewed before merge
-- Security-sensitive areas (cryptography, auth, data handling) reviewed by multiple maintainers
-- No single-person approval for security-related changes
-
-#### Dependency Management
-
-- Lock all dependencies to known versions (see `build.sbt`, `package.json`)
-- Regular dependency audits via:
-  - `sbt dependencyUpdates` (Scala)
-  - `npm audit` (Node.js)
-- Prefer security updates over feature delays
-- Monitor for CVEs in dependencies
-
-#### Code Quality
-
-- No hardcoded secrets (passwords, API keys, tokens)
-- No eval() or dynamic code execution
-- Input validation at system boundaries (CLI args, file paths)
-- Safe defaults (prefer fail-safe over fail-open)
-
-#### Testing
-
-- Unit tests for security-sensitive functions
-- Integration tests exercise error paths
-- Fuzz testing for parser inputs (future phase)
-
-### For Users/Operators
-
-#### Deployment Security
-
-- Run plugin in trusted Spark cluster only
-- Use latest Spark version (security patches)
-- Keep JDK 21 updated for latest security patches
-- Run with minimal required JVM permissions (if using Java security manager)
-
-#### Data Handling
-
-- Contracts may contain sensitive business logic or schema details
-- Restrict contract repository access as needed
-- Verified lineage reports may reveal data flows (handle with appropriate confidentiality)
-
-#### Dependency Audit
-
-Check for known vulnerabilities:
-
-```bash
-# For Scala dependencies
-cd plugin && sbt dependencyUpdates && cd ..
-cd runner && sbt dependencyUpdates && cd ..
-
-# For Node.js dependencies
-cd web && npm audit && npm audit fix && cd ..
-```
-
-## Vulnerability Disclosure Timeline
-
-### Critical Severity (CVSS 9.0-10.0)
-
-- Example: Remote code execution, complete data breach
-- **Patch released:** Within 1 week
-- **Public disclosure:** Immediately after patch release
-- **Deprecation:** Affected version marked as security-critical
-
-### High Severity (CVSS 7.0-8.9)
-
-- Example: Unauthorized data access, denial of service
-- **Patch released:** Within 2 weeks
-- **Public disclosure:** With patch release
-- **Deprecation:** Users encouraged to upgrade
-
-### Medium Severity (CVSS 4.0-6.9)
-
-- Example: Limited data exposure, privilege escalation
-- **Patch released:** Within 4 weeks
-- **Public disclosure:** With patch release
-- **Deprecation:** Standard maintenance cycle
-
-### Low Severity (CVSS 0.1-3.9)
-
-- Example: Information disclosure, minor logic flaw
-- **Patch released:** Next scheduled release
-- **Public disclosure:** With release notes
-- **Deprecation:** No special action required
-
-## Secure Coding Guidelines
-
-### Input Validation
-
-```scala
-// ✓ Good: Validate input before processing
-def processInput(path: String): DataFrame = {
-  require(path.nonEmpty, "Path cannot be empty")
-  require(!path.contains(".."), "Path traversal not allowed")
-  spark.read.csv(path)
-}
-
-// ✗ Bad: No validation
-def processInput(path: String): DataFrame = {
-  spark.read.csv(path)  // Could read any file
-}
-```
-
-### Error Handling
-
-```scala
-// ✓ Good: Specific error messages (don't leak internals)
-catch {
-  case e: IllegalArgumentException =>
-    logEvent(s"Validation failed: ${e.getMessage}")
-    throw new RuntimeException("Input validation failed", e)
-}
-
-// ✗ Bad: Expose stack traces or debug info to users
-catch {
-  case e: Exception =>
-    e.printStackTrace()  // Don't expose internals
-    throw e
-}
-```
-
-### Dependency Versions
-
-```scala
-// ✓ Good: Explicit versions, security patches included
-"org.apache.spark" %% "spark-sql" % "3.5.1"  // Latest patch
-
-// ✗ Bad: Open-ended versions
-"org.apache.spark" %% "spark-sql" % "3.5+"  // Could pull insecure patch
-```
-
-## Known Limitations
-
-### Phase 0 (Current)
-
-- **No encryption** for data at rest or in transit
-- **No audit logging** of who accessed what
-- **Local Spark only** (no remote cluster security)
-
-### Phase 1+ (Future)
-
-- Will add role-based access control (RBAC) for contract registry
-- Will support TLS/HTTPS for data in transit
-- Will implement audit logging for compliance
-- Will support Kerberos/LDAP for cluster authentication
-
-## Security Incident Response
-
-If a security incident is discovered:
-
-1. **Notification**: Maintainers notified immediately
-2. **Assessment**: Determine scope and impact
-3. **Triage**: Assign severity level
-4. **Response**: Develop and test fix
-5. **Release**: Push patch release with fix
-6. **Communication**: Public disclosure (CVE if applicable)
-7. **Post-mortem**: Review how incident happened, prevent recurrence
-
-## Compliance and Standards
-
-### Planned Compliance (Future Phases)
-
-- **Open Source**: Apache 2.0 licensed, code publicly reviewed
-- **Dependency Transparency**: Build manifest includes all dependencies
-- **Vulnerability Reporting**: Public CVE tracking
-- **Security Updates**: Timely patch releases for critical issues
-
-### Related Standards
-
-- [OWASP Top 10](https://owasp.org/www-project-top-ten/) – Web application security
-- [CWE Top 25](https://cwe.mitre.org/top25/) – Most dangerous software weaknesses
-- [CVSS v3.1](https://www.first.org/cvss/v3.1/specification-document) – Vulnerability scoring
-
-## Security Audit
-
-Invaract has not undergone formal third-party security audit. Security audit is planned for later phases (Phase 1 or 2) as the codebase matures.
-
-To request security review:
-- Open issue on GitHub: "Security Review Request"
-- Provide context (integration points, threat model, compliance needs)
-
-## Further Reading
-
-- [OWASP Secure Coding Practices](https://owasp.org/www-community/attacks/)
-- [Scala Security Guidelines](https://docs.scala-lang.org/)
-- [Spark Security Documentation](https://spark.apache.org/docs/latest/security.html)
-- [NIST Cybersecurity Framework](https://www.nist.gov/cyberframework)
-
-## Questions?
-
-For security questions (non-disclosure), open a GitHub Discussion with tag "security".
-
----
-
-**Last Updated:** 2024-08-20
-**Policy Version:** 1.0
+## Reporting a vulnerability
+
+**Do not describe a vulnerability in a public issue or pull request.**
+
+Report it privately through GitHub: the repository's **Security** tab, then **Report a
+vulnerability**. If that button is not there, open a public issue that only asks for a private
+way to reach the maintainers, with no details of the problem.
+
+Please include what you found, the version (or commit), how to reproduce it and, if you have
+one, a suggested fix.
+
+### What happens next
+
+- We acknowledge a report within 48 hours and give an initial assessment within 5 business days.
+- We agree disclosure with you: the fix is released before the details are published.
+- We credit the reporter unless you ask us not to.
+
+| Severity (CVSS) | Target for a fixed release |
+|---|---|
+| Critical (9.0–10.0) | 1 week |
+| High (7.0–8.9) | 2 weeks |
+| Medium (4.0–6.9) | 4 weeks |
+| Low (0.1–3.9) | The next release |
+
+## Supported versions
+
+Invaract is before 1.0. Security fixes go into `main` and into the next release; there is no
+long-term support line, and a published release is never changed.
+
+| Version | Security fixes |
+|---|---|
+| The latest release (`spark-v0.12.x`) and `main` | Yes |
+| Anything earlier, including older `spark-jars-latest` downloads | No: upgrade |
+
+## What is and is not a vulnerability
+
+Invaract checks a job's query plans against its contract. It is a guard against mistakes and
+drift, **not a sandbox**: code in a Spark driver runs with every permission the driver has.
+
+**In scope:** a write that Invaract's documentation says it refuses but that gets through; a way
+for a job's configuration to loosen settings a platform has pinned; secrets or data values
+appearing in logs, refusal messages or published events; a vulnerability in the released jar.
+
+**Not a vulnerability, by design:** the gaps listed in
+[What Invaract on Spark Cannot See](https://mlltx.github.io/Invaract/concepts/what-invaract-cannot-see/)
+(RDD actions, code on the executors, data collected to the driver), and code that deliberately
+tampers with Invaract inside the driver. Use storage permissions as the real access control.
+
+## Running it safely
+
+- Use a `spark-v<version>` release, check its `.sha256`, and keep your own copy of the jar.
+- On a platform, attach with `spark.plugins.defaultList` and pin the settings in a file the job
+  cannot write:
+  [Lock Settings for a Platform](https://mlltx.github.io/Invaract/guides/locking-settings-for-a-platform/).
+- Contracts, events and lineage name your datasets and columns. Restrict who can read them as
+  you would a schema catalog. Before publishing fingerprints, read
+  [Fingerprint security](https://mlltx.github.io/Invaract/concepts/fingerprint-security/).
+- Give a notification sink its credentials through the environment or your platform's secret
+  store, not in a file that is checked in.
+- Keep Spark and the JDK patched: they are yours, not part of the jar.
+
+## How the project checks itself
+
+- **Code:** every pull request is reviewed by static analysis, and fails on a new finding at
+  High or above ([docs/SAST_SCAN.md](docs/SAST_SCAN.md)).
+- **Dependencies:** each module's open-source components are scanned for known vulnerabilities,
+  daily and when they change, against a checked-in baseline that records why each accepted
+  finding is accepted ([docs/CVE_REMEDIATION.md](docs/CVE_REMEDIATION.md)). Some findings are in
+  libraries bundled inside Spark itself, which only a Spark release can fix.
+- Invaract has **not** had an independent security audit.

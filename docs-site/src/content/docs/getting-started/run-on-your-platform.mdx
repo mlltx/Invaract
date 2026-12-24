@@ -1,0 +1,257 @@
+---
+title: Run Invaract on Your Spark Platform
+description: Step by step, from downloading the jar to enforcing a contract on your own job, on your own platform.
+sidebar:
+  order: 0
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+
+Follow this page top to bottom to put Invaract on one of your own Spark jobs. You don't
+need this repository, sbt or any change to the job's code. Do it in a **test
+environment** first: by the end you will have seen Invaract let a good write through and
+stop a bad one.
+
+## Before you start
+
+Check these four things.
+
+| You need | How to check |
+|---|---|
+| Spark **3.5.6, 3.5.7 or 3.5.9**, built for **Scala 2.12** | `spark-submit --version` shows both. Other releases [may work but are not tested](/reference/spark-version-support/); Spark 4 does not work. |
+| A way to add a jar and Spark settings to a job | `--jars` and `--conf`, or your platform's equivalent ([where to put them](#where-to-put-the-settings-on-your-platform)) |
+| A storage folder for contracts and events that the job can read and write | A local path, or any URI your job already uses (`s3a://`, `abfss://`, `gs://`, `hdfs://`) |
+| One job to try, that writes with the DataFrame API or SQL | A job that writes through `rdd.saveAsTextFile` or its own file code [cannot be checked](/concepts/what-invaract-cannot-see/) |
+
+The examples use this small job, `orders_job.py`. Use your own job in its place; a Scala or
+Java jar works the same way.
+
+```python
+import sys
+from pyspark.sql import SparkSession, functions as F
+
+data = sys.argv[1]
+spark = SparkSession.builder.appName("orders_daily").getOrCreate()
+orders = spark.read.option("header", "true").schema("order_id long, customer string, amount double, status string").csv(data + "/orders")
+paid = orders.filter(F.col("status") == "paid").select("order_id", "customer", "amount")
+paid.write.mode("overwrite").parquet(data + "/paid_orders")
+```
+
+In the commands below, replace `/invaract` with your storage folder and `/data` with your
+job's test data.
+
+## Get it running
+
+<Steps>
+
+1. ### Download the jar and check it
+
+   ```bash
+   VERSION=0.12.0
+   curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/invaract-spark-adapter-$VERSION.jar"
+   curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/invaract-spark-adapter-$VERSION.jar.sha256"
+   sha256sum -c "invaract-spark-adapter-$VERSION.jar.sha256"
+   ```
+
+   It must print `invaract-spark-adapter-0.12.0.jar: OK`. Then copy the jar into your own
+   artifact store and use that copy from now on. A `spark-v` release is never changed once
+   published. (The `spark-jars-latest` release is, on every build: don't run production on it.)
+
+2. ### Run your job in dry-run mode
+
+   Dry run blocks nothing. It watches what the job reads and writes and drafts the contract
+   for you.
+
+   First create `/invaract/dry-run.properties`, which says where to put what it finds:
+
+   ```properties
+   sink.enabled=true
+   sink.class=com.invaract.sparkadapter.notification.HadoopFsNotificationSink
+   sink.property.path=/invaract/events
+   ```
+
+   Then run your job as you normally do, with these lines added:
+
+   ```bash
+   spark-submit \
+     --jars /invaract/jars/invaract-spark-adapter-0.12.0.jar \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.dryRun=true \
+     --conf spark.invaract.notifyConfig=/invaract/dry-run.properties \
+     --conf spark.invaract.jobId=orders_daily \
+     orders_job.py /data
+   ```
+
+   The job behaves as before. Use a new events folder for each job.
+
+3. ### Take the drafted contract
+
+   When the job ends, the events folder holds a `DRY_RUN_SUMMARY` file with one contract
+   for everything the job did. If the folder is in object storage, copy it to your machine
+   first. Then:
+
+   ```bash
+   python3 - /invaract/events > orders-contract.yaml <<'EOF'
+   import json, pathlib, sys
+   for f in sorted(pathlib.Path(sys.argv[1]).glob("*DRY_RUN_SUMMARY*.json")):
+       print(json.loads(f.read_text())["mergedContractYaml"], end="")
+   EOF
+   ```
+
+   For the example job, it looks like this (your paths will differ):
+
+   ```yaml
+   id: orders_daily
+   version: 0.1.0
+   status: draft
+   inputs:
+   - name: orders
+     location: /data/orders
+     format: csv
+     schema:
+       fields:
+       - name: order_id
+         type: long
+         required: true
+         nullable: true
+       # customer, amount and status follow
+     csv:
+       header: true
+   outputs:
+   - name: paid_orders
+     location: /data/paid_orders
+     format: parquet
+     schema:
+       fields:
+       - name: order_id
+         type: long
+         required: true
+         nullable: true
+       # customer and amount follow
+     saveMode: overwrite
+     derivedFrom:
+     - orders
+   ```
+
+4. ### Review the draft
+
+   The draft says what the job **did**, not what it **should** do. Have someone who owns the
+   data check it:
+
+   - Is every input one the job is meant to read? Is every output one it is meant to write?
+   - Are the columns and types right? Should any output column not be there, such as personal
+     data?
+   - Do the locations hold in production? A test path won't match a production one. See
+     [Resolve Dataset Locations at Runtime](/guides/resolving-dataset-locations/) to keep
+     one contract across environments.
+
+   Give it a real `id` and `version`, set `status: active`, and save it to
+   `/invaract/contracts/orders.yaml`.
+
+5. ### Enforce it
+
+   Replace the two dry-run settings with the contract. Keep everything else.
+
+   ```bash
+   spark-submit \
+     --jars /invaract/jars/invaract-spark-adapter-0.12.0.jar \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=/invaract/contracts/orders.yaml \
+     orders_job.py /data
+   ```
+
+   The job should succeed and write its output as usual.
+
+6. ### Prove it blocks a bad write
+
+   A job that passes tells you nothing about whether Invaract is checking it. Make a copy of
+   the contract, change the output's `location` to a path the job does not write (add
+   `_wrong` to the end), and run the job again with the copy. It must **fail**, with this in
+   the driver log:
+
+   ```
+   ContractViolationException: Contract violation: 'orders_daily@0.1.0' rejected this transformation. Write aborted.
+   ...
+     1. [OUTPUT_LOCATION_MISMATCH] contract declares output location '/data/paid_orders_wrong' but the plan writes to 'file:/data/paid_orders'
+   ```
+
+   Nothing is written: whatever was at the output stays as it was. **If the job succeeds
+   instead, Invaract is not attached.** Check that the jar and the `spark.plugins` setting
+   reached the job.
+
+</Steps>
+
+<Aside type="tip" title="You're running">
+You have now seen both outcomes on your own platform. Do steps 2 to 6 for each job you want
+to cover.
+</Aside>
+
+## When a job is refused
+
+Enforcement is strict. The driver log names each problem in square brackets.
+
+| You see | It means | Fix the job or the contract, or |
+|---|---|---|
+| `UNDECLARED_INPUT` | The job reads a dataset the contract doesn't list | `spark.invaract.rejectUndeclaredInputs=false` |
+| `UNDECLARED_OUTPUT_COLUMN` | The job writes a column the contract doesn't list | `spark.invaract.rejectUndeclaredFields=false` |
+| `DATA_QUALITY_UNPROVEN` | A value rule (`constraints`) can't be shown to hold from the job's code. Data read straight from a file usually can't be | `spark.invaract.requireProvenConstraints=false`, and check values with a data quality tool |
+| `OUTPUT_FIELD_NULLABILITY_MISMATCH` | The contract says `nullable: false` and Spark says the column may be null. Columns read from files always may, even after filtering nulls out | `coalesce(column, default)` in the job, or `nullable: true` |
+| `UNVERIFIABLE_WRITE` | Invaract can't see where the data came from or what the write does, for example a DataFrame built with `createDataFrame(rdd)` | Write it through the DataFrame API or SQL |
+| `OUTPUT_..._MISMATCH`, `MISSING_...` | The job and the contract disagree | Whichever is wrong |
+
+[Violation Types](/reference/violation-types/) lists every code. A setting that relaxes a
+check should be temporary: it relaxes it for the whole job.
+
+## Before production
+
+<Steps>
+
+1. ### Lock the settings
+
+   A job's own code can change Spark settings. Put Invaract's settings in a file the job
+   cannot write, `/etc/invaract/pins.properties`:
+
+   ```properties
+   spark.invaract.contract=/invaract/contracts/orders.yaml
+   spark.invaract.failOnMissingOutput=true
+   spark.invaract.requireVerifiedVersions=true
+   ```
+
+   Set the driver's environment variable `INVARACT_PINNED_CONF` to that file's path, and
+   attach with `spark.plugins.defaultList` instead of `spark.plugins`. See
+   [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/) for how to set
+   the variable on your scheduler. Then repeat step 6: it must still fail.
+
+2. ### See the results
+
+   Without a notification sink, a refusal shows only in the driver log. Point
+   `spark.invaract.notifyConfig` at somewhere your team looks:
+   [Configure a Notification Sink](/guides/notification-sinks/) or
+   [Publish Lineage to OpenLineage](/guides/openlineage/). Put it in the pinned file.
+
+3. ### Know how to turn it off
+
+   Remove the `--jars` and `--conf spark.plugins...` lines and the job runs as it did before.
+   Agree beforehand who may do that.
+
+</Steps>
+
+## Where to put the settings on your platform
+
+Every platform needs the same three things: the jar on the **driver's** classpath when it
+starts, the `spark.*` settings in the job's Spark configuration, and, for locked settings, one
+environment variable on the driver.
+
+| Platform | Jar | Spark settings | Environment variable |
+|---|---|---|---|
+| `spark-submit` on YARN, Kubernetes or standalone | `--jars` | `--conf` | [per scheduler](/guides/locking-settings-for-a-platform/) |
+| Amazon EMR | `--jars s3://...` | `--conf`, or the `spark-defaults` configuration | the `spark-env` / `yarn-env` configuration |
+| AWS Glue | the `--extra-jars` job parameter | the `--conf` job parameter | the job's environment settings |
+| Databricks | copied to `/databricks/jars` by a cluster init script, so it is there when the driver starts | the cluster's Spark config | the cluster's environment variables |
+
+<Aside type="caution" title="Only spark-submit is tested by this project">
+Invaract's own tests run on open-source Spark. The EMR, Glue and Databricks rows say where
+those platforms normally take these things, but they have not been run by this project, and a
+platform's own Spark build can differ from open-source Spark. Step 6 is how you find out:
+do it on your platform before relying on anything.
+</Aside>
