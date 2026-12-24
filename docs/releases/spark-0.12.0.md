@@ -18,4 +18,6 @@ Also:
 
 - An application launched with a contract now holds its settings: `spark.conf.set` and `newSession()` can no longer
   switch to dry run or name another contract.
+- The optional Kafka notification sink (built from source) now uses Kafka client 4.2.2, for two security
+  advisories, and so needs Java 11 or newer and Kafka brokers 2.1 or newer.
 - The jar no longer bundles Scala's library, and its SnakeYAML is renamed, so neither can clash with your cluster's.

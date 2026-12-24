@@ -30,7 +30,7 @@ class KafkaNotificationSinkSpec extends AnyFunSuite {
   )
 
   private def newMockProducer(): MockProducer[String, String] =
-    new MockProducer[String, String](true, new StringSerializer, new StringSerializer)
+    new MockProducer[String, String](true, null, new StringSerializer, new StringSerializer)
 
   test("configure throws without a 'topic' property") {
     val sink = new KafkaNotificationSink(Some(newMockProducer()))
@@ -76,7 +76,7 @@ class KafkaNotificationSinkSpec extends AnyFunSuite {
     sink.deliver(sampleEvent)
     assert(acknowledging.history().asScala.map(_.key()) == List("CONTRACT_VALIDATION"))
 
-    val failing = new MockProducer[String, String](false, new StringSerializer, new StringSerializer)
+    val failing = new MockProducer[String, String](false, null, new StringSerializer, new StringSerializer)
     val refused = new KafkaNotificationSink(Some(failing))
     refused.configure(Map("topic" -> "invaract-events"))
     val broker = new Thread(() => {
@@ -89,7 +89,7 @@ class KafkaNotificationSinkSpec extends AnyFunSuite {
     broker.join()
     assert(failed.getMessage == "KafkaNotificationSink could not deliver a CONTRACT_VALIDATION event to topic 'invaract-events': java.lang.RuntimeException: broker down")
 
-    val silent = new KafkaNotificationSink(Some(new MockProducer[String, String](false, new StringSerializer, new StringSerializer)))
+    val silent = new KafkaNotificationSink(Some(new MockProducer[String, String](false, null, new StringSerializer, new StringSerializer)))
     silent.configure(Map("topic" -> "invaract-events", "delivery.timeout.ms" -> " 50 "))
     val timedOut = intercept[IllegalStateException](silent.deliver(sampleEvent))
     assert(timedOut.getMessage == "KafkaNotificationSink could not deliver a CONTRACT_VALIDATION event to topic 'invaract-events' in 50ms")

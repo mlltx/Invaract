@@ -53,7 +53,7 @@ libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
   // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and the ZooKeeper mode KafkaTestBroker
   // runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over spark-sql-kafka's 3.4.1,
-  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and beam-adapter already use). The
+  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version beam-adapter already uses). The
   // connector's own test broker (KafkaTestUtils, its "tests" jar) cannot run on 3.9, so KafkaTestBroker replaces it, as
   // in spark-adapter. The corpus's four Kafka jobs run against this broker and client.
   "org.apache.kafka" %% "kafka" % "3.9.2" % "test",

@@ -975,6 +975,9 @@ Iceberg, Hive, Avro, and ClickHouse all being handled without spark-adapter itse
 depending on their client libraries — see
 [Connector Support](/reference/connector-support/)).
 
+It needs **Java 11 or newer** where the job runs, and Kafka brokers 2.1 or newer, because it uses Kafka's 4.x
+client. The rest of Invaract has no such requirement.
+
 To use it, build the module's own jar and add it alongside `spark-adapter`'s:
 
 ```bash
