@@ -33,6 +33,10 @@ On Spark, a setting that names a file (`contract`, `orgPolicy`, `orgPolicyOverla
 read (`s3a://`, `hdfs://`, `abfss://`, `gs://`, `dbfs:/`, `file:/`); see
 [Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
 
+On Beam, such a setting takes a path on the machine that launches the pipeline, not a `gs://` or
+`s3://` one. A flag given twice is an error in Java, and in Python the last one wins, so a platform puts its flags at
+the end of the command ([Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#attach-it-in-one-place)).
+
 A setting Invaract does not read is refused too, so a typo can't leave a check switched off
 without anyone noticing. On Spark, a `spark.invaract.*` key that is not on this page stops the
 job at its first query, naming the setting it was probably meant to be:

@@ -12,13 +12,17 @@ SDK** against a data contract **before the pipeline is submitted**, and shows ho
 turns that on for a job whose source it does not own. The contract is the same YAML you
 [write for Spark](/guides/writing-a-contract/) or for a [Java Beam pipeline](/guides/using-invaract-with-apache-beam/).
 
+- **New to Invaract?** Start with [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/),
+  which goes from installing to blocking a bad write, and drafts the contract for you.
+- **Setting this up for other teams?** See [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/).
+
 <Aside type="caution" title="What this does and does not check">
 Invaract reads the *shape* of a Python pipeline: where it reads, where it writes, which columns
 and types come out, and in which format. It cannot read what your own Python functions do, so the
 transformation-shape rules (`required_filter_columns`, `required_join_columns`,
 `required_group_by`, `forbid_cross_join`) are refused with `UNSUPPORTED_CONTRACT_FEATURE` rather
-than checked. It recognises reads and writes of **Parquet, Avro, text and TFRecord files, BigQuery
-tables and Pub/Sub topics**. Static data-quality proofs and role consistency are refused the same
+than checked. It recognises reads and writes of **Parquet, Avro, text, CSV and TFRecord files,
+BigQuery tables and Pub/Sub topics**. Static data-quality proofs and role consistency are refused the same
 way if you turn them on; fingerprints are not produced. The full list, in plain words, is in
 [What Each Engine Checks](/reference/what-each-engine-checks/).
 </Aside>
@@ -45,14 +49,19 @@ submitted**. If the checker refuses the pipeline, or cannot run at all, the job 
    it from the repository:
 
    ```bash
-   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
+   pip install 'apache-beam[dataframe]' \
+     "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
    ```
 
-2. Build the checker jar, and tell the package where it is:
+   The `[dataframe]` extra brings pandas, which the package needs to import even when your job
+   doesn't use Beam DataFrames.
+
+2. [Build the checker jar](/getting-started/run-on-beam/#build-the-jars-once), once, on any
+   machine with JDK 21 and sbt. Copy it to where jobs are submitted, and tell the package where
+   it is:
 
    ```bash
-   cd beam-adapter && sbt assembly
-   export INVARACT_BEAM_CHECKER_JAR=$PWD/target/scala-2.12/invaract-beam-checker-0.1.0.jar
+   export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar
    ```
 
    `--invaract_checker_jar=<path>` on the job's command line does the same.
@@ -147,7 +156,8 @@ own is one line, so it is simply repeated.
 ## The settings
 
 Every Invaract setting is a flag of the job, spelled `--invaract_<setting>` (all values are text,
-so a switch is `--invaract_dry_run=true`):
+so a switch is `--invaract_dry_run=true`). A setting that names a file takes a path on the machine
+that submits the job, not a `gs://` or `s3://` one.
 
 | Flag | What it does |
 |---|---|
@@ -322,10 +332,14 @@ it is Beam's own: they check that their pattern matches some file when the pipel
 A job that sets its runner in code (`PipelineOptions(argv, runner="DirectRunner")`) or does not pass
 its command line to Beam is not checked: the flags never reach it. A job submitted from a machine
 without the package does not start (`ModuleNotFoundError: No module named 'invaract_beam'`), and one
-submitted without Java stops with `CheckNotRun`.
+submitted without Java stops with `CheckNotRun`. When a flag is given twice, the last one wins, so a platform
+puts its own flags at the end of the command: see
+[Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#attach-it-in-one-place).
 
 ## Related
 
+- [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/): the step-by-step start.
+- [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/): for platform teams.
 - [Configuration Settings](/reference/configuration/): every `--invaract_...` flag, with its Spark and Java spelling.
 - [What Each Engine Checks](/reference/what-each-engine-checks/): what each engine checks and what it cannot, in plain words.
 - [Engine Capabilities](/reference/engine-capabilities/): the same, per capability, with the adapters' own notes.

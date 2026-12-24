@@ -11,6 +11,10 @@ A platform team that attaches Invaract to other teams' Spark jobs needs two thin
 that Invaract is never missing from a job by accident, and that a job's own configuration
 cannot loosen what the platform set. This guide sets up both.
 
+This is for Spark. Beam has no equivalent: see
+[Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#know-which-pipelines-are-covered) for how to find
+pipelines that were not checked.
+
 ## What can and cannot be promised
 
 Without any of this, an application launched with `spark.invaract.contract` already holds its

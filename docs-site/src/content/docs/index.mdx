@@ -4,19 +4,23 @@ description: Verify Spark and Apache Beam data transformations against machine-r
 template: splash
 hero:
   tagline: Stop hoping your Spark job or Beam pipeline matches its contract. Prove it, before the write happens.
-  # These two links are frontmatter data consumed directly by Starlight's
+  # These links are frontmatter data consumed directly by Starlight's
   # Hero component, which passes them straight through as a literal href —
   # unlike the rest of this site's content links, they are NOT rewritten by
   # remark-base-links.mjs (that plugin only sees markdown link syntax in
   # page bodies, not YAML frontmatter). So they always point at production,
   # even when this page is built for a PR preview. Left as-is rather than
-  # hand-rolling a preview-aware hero: the CardGrid below duplicates both
+  # hand-rolling a preview-aware hero: the CardGrid below duplicates the
   # destinations with links that DO stay inside the preview.
   actions:
-    - text: Run it on your platform
+    - text: Run it on Spark
       link: /Invaract/getting-started/run-on-your-platform/
       icon: right-arrow
       variant: primary
+    - text: Run it on Apache Beam
+      link: /Invaract/getting-started/run-on-beam/
+      icon: right-arrow
+      variant: secondary
     - text: What is Invaract?
       link: /Invaract/introduction/what-is-this/
       icon: rocket
@@ -57,7 +61,7 @@ job. No output is created.
 ## Where to go next
 
 <CardGrid>
-	<Card title="Run it on your platform" icon="rocket">
+	<Card title="Run it on Spark" icon="rocket">
 		From downloading the jar to enforcing a contract on your own Spark job, step by step.
 		[Start here →](/getting-started/run-on-your-platform/)
 	</Card>
@@ -65,9 +69,18 @@ job. No output is created.
 		Clone the repository and watch a real Spark write verified in one command. [Quick
 		Start →](/getting-started/quick-start/)
 	</Card>
-	<Card title="Apache Beam" icon="puzzle">
-		Check a Java or Python pipeline before it runs, or in CI without running it. [Java
-		→](/guides/using-invaract-with-apache-beam/) · [Python →](/guides/using-invaract-with-beam-python/)
+	<Card title="Run it on Apache Beam" icon="puzzle">
+		Draft a contract from your Java or Python pipeline, then block a bad write, step by step.
+		[Start here →](/getting-started/run-on-beam/)
+	</Card>
+	<Card title="For platform teams" icon="setting">
+		Attach Invaract to pipelines you don't own, under one policy: [Beam
+		→](/guides/rolling-out-on-beam/) · [Spark →](/guides/locking-settings-for-a-platform/) ·
+		[Policies →](/guides/enforcing-organizational-policy/)
+	</Card>
+	<Card title="Using other tools already?" icon="list-format">
+		How Invaract fits next to Great Expectations, Soda, dbt contracts, a schema registry or
+		lineage. [Compare →](/introduction/compare-with-other-tools/)
 	</Card>
 	<Card title="Python Jobs" icon="seti:python">
 		Check a pandas, Polars or DuckDB job as it reads and writes, and publish its outputs only if

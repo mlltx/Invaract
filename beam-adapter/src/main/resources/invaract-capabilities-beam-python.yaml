@@ -24,8 +24,8 @@ capabilities:
     status: supported
     note: >-
       Every read the Python SDK states a source for: the file reads (ReadFromParquet, ReadFromText, ReadFromAvro,
-      ReadFromTFRecord), BigQuery tables (both read methods), Pub/Sub topics and subscriptions. A read that states no
-      location (a BigQuery query, a CSV read through pandas, a source class it does not know, files matched by fileio, a
+      ReadFromTFRecord, and a CSV read through pandas), BigQuery tables (both read methods), Pub/Sub topics and subscriptions. A read that states no
+      location (a BigQuery query, a source class it does not know, files matched by fileio, a
       template parameter, a Java transform used from Python) is still seen: a declared input it may hide is reported
       unverifiable rather than missing, and with rejectUndeclaredInputs the write is refused.
   read.streaming:
@@ -38,8 +38,8 @@ capabilities:
   write.batch:
     status: supported
     note: >-
-      File writes (WriteToParquet, WriteToText, WriteToAvro, WriteToTFRecord), BigQuery tables, Pub/Sub topics. A step that
-      ends the pipeline without being one of these (a CSV write through pandas, fileio.WriteToFiles, a function with side
+      File writes (WriteToParquet, WriteToText, WriteToAvro, WriteToTFRecord, and a CSV write through pandas), BigQuery tables, Pub/Sub topics. A step that
+      ends the pipeline without being one of these (fileio.WriteToFiles, a function with side
       effects), or a BigQuery write whose table the job computes, is refused as unverifiable (failClosed.unverifiableWrites).
   write.streaming:
     status: supported

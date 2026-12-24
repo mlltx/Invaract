@@ -427,7 +427,7 @@ purpose of an organization-wide rule. Only whoever owns the policy document can.
 | Mechanism | How |
 |---|---|
 | `spark-submit --conf` | `--conf spark.invaract.orgPolicy=/path/to/org-policy.yaml` — attachable to any job that already installs `ContractEnforcementRule.forContract`, with no change to that job's source. |
-| Standalone lint | `cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/"` — no Spark involved, for a contracts repository's own CI/pre-commit gate. |
+| Standalone lint | `java -cp invaract-verification-core-0.4.0.jar com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/` — no Spark involved, for a contracts repository's own CI/pre-commit gate. |
 
 ### Standalone lint: exit codes and flags
 
@@ -495,8 +495,8 @@ rather than relying on `id` alone to distinguish them.
 ### Linting a layered stack
 
 ```
-# run from the repository root; file paths are relative to contract/, or absolute
-cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli --overlays bu-finance.yaml,team-payments.yaml org-policy.yaml contracts/"
+java -cp invaract-verification-core-0.4.0.jar \
+  com.invaract.contract.cli.OrgPolicyLintCli --overlays bu-finance.yaml,team-payments.yaml org-policy.yaml contracts/
 ```
 
 The same base-first, comma-separated convention as the conf key — useful for a business

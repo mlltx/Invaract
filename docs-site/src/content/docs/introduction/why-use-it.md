@@ -23,6 +23,9 @@ observe "this job read `orders` and wrote `customer_orders`." Neither one proves
 transformation's actual output — schema, location, save mode — matches what the contract
 requires. Usually nobody finds out until a downstream consumer breaks.
 
+You don't have to give any of them up: [Using Other Tools Already?](/introduction/compare-with-other-tools/)
+shows where Invaract fits next to each.
+
 ## Why check *before* the write, not after
 
 Post-hoc data quality checks (run a validation query after the table is written) catch

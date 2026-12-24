@@ -39,12 +39,14 @@ export default defineConfig({
 					items: [
 						{ label: 'What is Invaract?', slug: 'introduction/what-is-this' },
 						{ label: 'Why use it?', slug: 'introduction/why-use-it' },
+						{ label: 'Using Other Tools Already?', slug: 'introduction/compare-with-other-tools' },
 					],
 				},
 				{
 					label: 'Getting Started',
 					items: [
 						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
+						{ label: 'Run on Your Beam Pipelines', slug: 'getting-started/run-on-beam' },
 						{ label: 'Build from Source', slug: 'getting-started/installation' },
 						{ label: 'Try the Demo', slug: 'getting-started/quick-start' },
 						{ label: 'Demo: Block a Bad Write', slug: 'getting-started/first-contract' },
@@ -82,6 +84,7 @@ export default defineConfig({
 						{
 							label: 'Run at Scale',
 							items: [
+								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
 								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },

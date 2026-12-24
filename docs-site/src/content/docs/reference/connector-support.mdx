@@ -114,7 +114,7 @@ transform the pipeline uses.
 | Parquet | ✅ `ParquetIO` | ✅ `ReadFromParquet`, `WriteToParquet` | `parquet` |
 | Avro | ✅ `AvroIO` | ✅ `ReadFromAvro`, `WriteToAvro` | `avro` |
 | Text | ✅ `TextIO` | ✅ `ReadFromText`, `WriteToText` | `text`, `csv` or `json` (a text write can't tell them apart) |
-| CSV | ✅ `CsvIO.writeRows`; a read is `TextIO` then `CsvIO.parseRows` | `ReadFromCsv` is seen but has no location; `WriteToCsv` is refused | `csv` |
+| CSV | ✅ `CsvIO.writeRows`; a read is `TextIO` then `CsvIO.parseRows` | ✅ `ReadFromCsv`, `WriteToCsv` (Beam's pandas CSV) | `csv` |
 | TFRecord | ✅ `TFRecordIO` | ✅ `ReadFromTFRecord`, `WriteToTFRecord` | `tfrecord` |
 | Files | ✅ `FileIO.match`, `FileIO.write`, `FileIO.writeDynamic` | Reads without a location (`MatchFiles`); `fileio.WriteToFiles` is refused | the sink's format |
 | BigQuery | ✅ tables (a query has no location) | ✅ tables (a query has no location) | `bigquery`, with its save mode |

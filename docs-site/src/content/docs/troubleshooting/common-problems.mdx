@@ -315,7 +315,7 @@ The pipeline was not submitted because the check could not be made. The message 
 | Message starts | Fix |
 |---|---|
 | `Invaract could not start its checker (java: ...)` | Install Java 11 or later where the job is submitted, or point `--invaract_java` at it. |
-| `Invaract has no checker to run` | Build the checker jar (`cd beam-adapter && sbt assembly`) and set `INVARACT_BEAM_CHECKER_JAR` or `--invaract_checker_jar`. |
+| `Invaract has no checker to run` | [Build the checker jar](/getting-started/run-on-beam/#build-the-jars-once) and set `INVARACT_BEAM_CHECKER_JAR` or `--invaract_checker_jar`. |
 | `--invaract_check_only=... must be true or false` | Use `true` or `false`. |
 | `--invaract_delegate names InvaractRunner itself` | Name the runner the job should really run on, for example `DataflowRunner`. |
 | `Invaract could not check the pipeline, ...` | The checker's own reason follows, for example a contract file it can't read or a setting it doesn't know. |
@@ -323,6 +323,31 @@ The pipeline was not submitted because the check could not be made. The message 
 A job submitted from a machine without the package stops earlier, with
 `ModuleNotFoundError: No module named 'invaract_beam'`: install it there
 ([What a job needs](/guides/using-invaract-with-beam-python/#what-a-job-needs)).
+
+## Beam Python: `No module named 'pandas'`
+
+The `invaract_beam` package imports Beam's DataFrame support, which needs pandas, even for a
+pipeline that doesn't use it. A plain `pip install apache-beam` doesn't install pandas. Add it
+where the pipeline is launched:
+
+```bash
+pip install 'apache-beam[dataframe]'
+```
+
+## Beam Java: `NoClassDefFoundError: scala/...`
+
+The pipeline stops with `NoClassDefFoundError: scala/MatchError`, or another class under `scala/`
+or `com/invaract/verification/`. The adapter jar is on the classpath but
+`invaract-verification-core-0.4.0.jar` isn't. That jar carries the Scala library and the checks
+themselves: add it next to the adapter
+([What a job needs](/guides/using-invaract-with-apache-beam/#what-a-job-needs)).
+
+## Beam: building a jar fails with `not found`
+
+`sbt assembly` or `sbt package` in `beam-adapter` stops with an error like
+`invaract-contract_2.12:0.13.0 not found`. The adapter uses Invaract's other modules, which must
+be published on your machine first. Run the whole block in
+[Build the jars, once](/getting-started/run-on-beam/#build-the-jars-once).
 
 ## Python jobs: `CheckNotRun`
 

@@ -19,6 +19,12 @@ data. No finding out from a downstream dashboard.
 ▶ **[Run it on your own Spark platform →](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**
 — download a released jar and follow it step by step; no build needed.
 
+▶ **[Run it on your Apache Beam pipelines →](https://mlltx.github.io/Invaract/getting-started/run-on-beam/)**
+— the same check for Java and Python pipelines, before they reach Dataflow, Flink or any other
+runner.
+
+🔍 **[Already using Great Expectations, Soda, dbt or a schema registry? →](https://mlltx.github.io/Invaract/introduction/compare-with-other-tools/)**
+
 📖 **[Full documentation →](https://mlltx.github.io/Invaract/)** — install,
 write your first contract, guides, reference.
 

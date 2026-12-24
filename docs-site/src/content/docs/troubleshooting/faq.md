@@ -10,9 +10,14 @@ sidebar:
 Not on Maven Central yet. You can build the modules from source
 ([Installation](/getting-started/installation/)), or download prebuilt Spark jars from the
 project's GitHub releases and use them from Maven, Gradle or plain `spark-submit`
-([Use Prebuilt Jars Without sbt](/guides/using-prebuilt-jars-without-sbt/)). The Beam Python
-package installs with `pip` straight from the repository
-([Beam Python pipelines](/guides/using-invaract-with-beam-python/#what-a-job-needs)).
+([Use Prebuilt Jars Without sbt](/guides/using-prebuilt-jars-without-sbt/)). There are no Beam jars
+in those releases yet: you build them once, for Java and Python pipelines alike
+([Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/)).
+
+### Does Invaract replace Great Expectations, Soda, dbt contracts or a schema registry?
+
+No. It checks a job before it writes, and most teams keep the tool they have.
+[Using Other Tools Already?](/introduction/compare-with-other-tools/) goes through each one, including when you don't need Invaract.
 
 ### Which engines does Invaract work with?
 

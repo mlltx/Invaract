@@ -33,7 +33,7 @@ from the session, as `spark.invaract.locationMap` is.
 </TabItem>
 <TabItem label="Beam Java">
 ```bash
-java -jar orders-pipeline.jar \
+java -cp "orders-pipeline.jar:invaract-beam-adapter_2.12-0.1.0.jar:invaract-verification-core-0.4.0.jar" com.example.OrdersPipeline \
   --runner=Invaract --invaractDelegate=DataflowRunner \
   --invaractContract=/contracts/orders_daily.yaml \
   --invaractOpenLineageUrl=http://marquez:5000

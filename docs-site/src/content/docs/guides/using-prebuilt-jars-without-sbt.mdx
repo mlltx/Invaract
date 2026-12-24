@@ -139,6 +139,6 @@ whatever `main` most recently passed CI with. There's no version bump to track u
 
 ## Apache Beam
 
-The release holds Spark jars only. For Beam, build the adapter from source
-(`cd beam-adapter && sbt assembly`), as the [Java](/guides/using-invaract-with-apache-beam/#what-a-job-needs)
-and [Python](/guides/using-invaract-with-beam-python/#what-a-job-needs) guides show.
+The release has no Beam jars yet, so you [build them once from source](/getting-started/run-on-beam/#build-the-jars-once).
+A Java pipeline also needs `invaract-verification-core`, which the release does have. Take both
+from the same place, so that their versions match.

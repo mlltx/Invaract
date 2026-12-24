@@ -72,7 +72,9 @@ Invaract is for teams running **Apache Spark** jobs (batch or streaming) or **Ap
 Beam** pipelines who want a guarantee — not a convention — that a job's output matches
 what downstream consumers were promised. If your organization already writes data
 contracts (ODCS or otherwise) but has no automated way to enforce them against real job
-code, this is that missing layer. A platform team can attach it to jobs it doesn't own.
+code, this is that missing layer. A platform team can attach it to jobs it doesn't own. If you already use a data
+quality tool, dbt contracts, a schema registry or a lineage tool, see
+[Using Other Tools Already?](/introduction/compare-with-other-tools/) for how they fit together.
 
 ## Project status
 
@@ -82,4 +84,5 @@ real pipelines for the Java and Python SDK releases listed in
 [Engine Version Support](/reference/spark-version-support/). Plain Python jobs install the `invaract`
 package with pip ([Use Invaract with Python Jobs](/guides/using-invaract-with-python/)). There is no Maven Central release
 yet: build from source ([Installation](/getting-started/installation/)) or use the
-[prebuilt jars](/guides/using-prebuilt-jars-without-sbt/).
+[prebuilt jars](/guides/using-prebuilt-jars-without-sbt/) for Spark. Beam jars are
+[built once from source](/getting-started/run-on-beam/).

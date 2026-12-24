@@ -312,7 +312,7 @@ So a location that starts from a root, such as `/data/orders` or `s3://bucket/or
 that one place. A relative one, such as `orders` or `sales/orders`, matches any location that
 ends in it: a contract needn't know where a deployment keeps its data, but `orders` can't tell
 two teams' `.../orders` apart. An organization that wants every location pinned can require
-it with the [`require_absolute_location`](/reference/org-policy-format/#require_absolute_location)
+it with the [`require_absolute_location`](/reference/org-policy-format/#allow-only-absolute-locations)
 policy.
 
 | Contract says | The job reads or writes | Matches? |
