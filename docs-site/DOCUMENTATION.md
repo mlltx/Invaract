@@ -12,7 +12,8 @@ write it well once you've decided to.
 
 **Users of Invaract** — people writing Spark jobs or Apache Beam pipelines (Java or Python)
 who want to install and use the verification engine, platform teams attaching it to jobs they
-don't own, and people authoring data contracts against it. Not contributors to Invaract's own
+don't own, and people authoring data contracts against it. Many arrive already using another tool
+(Great Expectations, Soda, dbt contracts, OpenLineage). Not contributors to Invaract's own
 codebase.
 
 Where behavior differs by engine, say so on the page (a short "On Apache Beam" section, or a
@@ -41,6 +42,16 @@ Concepts         — the mental model needed to use the product well
 Reference        — exhaustive, stable facts (format, types, commands)
 Troubleshooting  — known problems and their fixes
 ```
+
+Each kind of reader has one starting page, and other pages send them there rather than repeating
+it:
+
+| Reader | Starting page |
+|---|---|
+| Has one Spark job | `getting-started/run-on-your-platform` |
+| Runs Spark for other teams | `getting-started/roll-out-across-your-platform` |
+| Uses another tool today | `introduction/how-it-compares`, then `guides/bring-existing-contracts` |
+| Wants to see it first | `getting-started/quick-start` (needs a clone) |
 
 A new page's placement should be obvious from this list. If it isn't, that's a sign the
 page is trying to do two things — split it, don't force a bad fit.
@@ -163,6 +174,17 @@ When adding a new example:
 3. If you can run it (e.g. via `./dev/test`, `./dev/regression`, or a `spark-submit`
    invocation), do so and paste the actual output rather than reconstructing it from
    memory.
+
+**A `spark-submit` example must work when copied.** Show `--jars`, `spark.plugins` and
+`spark.invaract.contract` (or `dryRun`) along with the setting the page is about. Without
+`spark.plugins`, Spark ignores every `spark.invaract.*` setting and the job passes unchecked, so an
+example that leaves it out looks as if it worked. Use `spark.plugins`, not `spark.sql.extensions`,
+unless the page is about the difference. Run contract tools from the released jar
+(`java -cp ... com.invaract.contract.cli.<command>`), not with `sbt` from a clone.
+
+**Claims about other products** (`introduction/how-it-compares`, `guides/bring-existing-contracts`,
+`guides/move-from-openlineage-spark-or-spline`) link to that product's own documentation, say what
+it does better, and are checked again when the page is edited.
 
 ## What belongs in user documentation vs. elsewhere
 

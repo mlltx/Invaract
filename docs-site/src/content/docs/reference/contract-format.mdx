@@ -59,8 +59,8 @@ extensions:
 | `status` | no | Defaults to `active`. Free-form (e.g. `active`, `deprecated`, `draft`). |
 | `inputs` | no | List of datasets the transformation reads. |
 | `outputs` | yes | List of datasets the transformation produces. At least one required. |
-| `rules` | no | List of `{type, ...properties}`. Most types are recorded, not yet interpreted — three are interpreted and enforced today, see [Enforce Row-Level DML Rules](/guides/enforcing-dml-rules/). |
-| `customRuleTypes` | no | Map of `type:` name → fully-qualified `CustomRuleVerifier` class name, for a rule type outside the three built-in ones. See [Write your own rule type](/guides/enforcing-dml-rules/#write-your-own-rule-type). |
+| `rules` | no | List of `{type, ...properties}`. Seven types are enforced: three [row-level DML rules](/guides/enforcing-dml-rules/) and four [transformation shape rules](/guides/enforcing-transformation-rules/). Any other type is kept and not checked. |
+| `customRuleTypes` | no | Map of `type:` name → fully-qualified `CustomRuleVerifier` class name, for a rule type outside the built-in ones. See [Write your own rule type](/guides/enforcing-dml-rules/#write-your-own-rule-type). |
 | `extensions` | no | Free-form map, merged with any unrecognized top-level keys. |
 
 ## Dataset fields (`inputs[]` / `outputs[]`)

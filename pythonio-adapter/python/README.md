@@ -14,7 +14,7 @@ Not on PyPI yet? [Build the wheel from the repository](https://mlltx.github.io/I
 | See it pass and refuse a job | [Quick Start for Python](https://mlltx.github.io/Invaract/getting-started/python-quick-start/) |
 | Move a job of yours | [Use Invaract with Python Jobs](https://mlltx.github.io/Invaract/guides/using-invaract-with-python/) |
 | Set it up for a platform, with an organizational policy | [Set Up Invaract for a Python Platform](https://mlltx.github.io/Invaract/guides/python-platform-setup/) |
-| Compare it with Pandera, Great Expectations or Soda | [Invaract and Other Tools](https://mlltx.github.io/Invaract/introduction/invaract-and-other-tools/) |
+| Compare it with Pandera, Great Expectations or Soda | [How Invaract Compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/) |
 | Look up a function or an argument | [Python Package API](https://mlltx.github.io/Invaract/reference/python-api/) |
 
 ```python

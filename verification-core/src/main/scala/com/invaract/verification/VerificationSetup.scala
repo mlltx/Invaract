@@ -9,6 +9,7 @@ import com.invaract.verification.location.{
   ContractLocationResolution, HttpLocationResolver, LocationRef, LocationResolutionException, LocationResolver, StaticMapLocationResolver
 }
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
+import org.slf4j.LoggerFactory
 
 /** Everything an engine adapter does once, at session/job start, to turn
   * configuration into the contract and `VerificationOptions` it will enforce -
@@ -33,6 +34,7 @@ import com.invaract.verification.notification.{JobInfo, NotificationSink}
   * thin caller of exactly these.
   */
 object VerificationSetup {
+  private val logger = LoggerFactory.getLogger(VerificationSetup.getClass)
 
   /** The steps `config` says the platform trusts (`InvaractConf.TrustedSteps`): what an adapter does not refuse as an
     * unverifiable step that ends the job. */
@@ -228,6 +230,9 @@ object VerificationSetup {
         if (!layersValidation.isValid) {
           throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${layersValidation.errors.mkString("; ")}")
         }
+        // a rule that is not doing what it looks as if it does (a misplaced property, a type nothing evaluates) says so
+        // where the job runs too, not only in the lint
+        layersValidation.warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
         layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
 
         val policies = layers.map(_._2)

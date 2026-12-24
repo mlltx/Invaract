@@ -1,23 +1,21 @@
 ---
 title: Install the Enforcement Rule on Spark
-description: Wire Invaract's contract enforcement into your own Spark job.
+description: Every way to attach Invaract to a Spark job, where its files can live, what it refuses by default, and how to handle a refusal.
 sidebar:
   order: 3
 ---
 
-import { Aside, Steps } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
-This guide wires Invaract into a Spark job of your own. (For Apache Beam, see
-[Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/) or
-[Beam Python pipelines](/guides/using-invaract-with-beam-python/).) `ContractEnforcementRule` is a
-`SparkSessionExtensions` check rule: it runs on the analyzed logical plan of every query
-your session executes, and throws before Spark runs a query that violates the active
-contract.
+This page is the full detail on attaching Invaract to a Spark job. If this is your first time,
+follow [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) instead: it
+gets you there step by step. For other engines, see
+[Beam in Java](/guides/using-invaract-with-apache-beam/),
+[Beam in Python](/guides/using-invaract-with-beam-python/) and
+[Python jobs](/guides/using-invaract-with-python/).
 
-<Aside type="caution" title="Install it at session construction">
-`SparkSessionExtensions` are configured when a `SparkSession` is built and can't be
-changed afterward. Load your contract *before* building the session.
-</Aside>
+Once attached, Invaract checks each write while Spark analyzes the query, before it runs, and
+throws an exception if the write breaks the contract.
 
 ## Attach it via `spark-submit --conf`
 
@@ -27,16 +25,15 @@ changed afterward. Load your contract *before* building the session.
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn --deploy-mode client \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my-real-job.jar
 ```
 
-`MyRealJob`'s source never imports anything from `com.invaract.contract`/
-`com.invaract.sparkadapter` — a platform team, an orchestration framework, or a CI
-pipeline can attach contract enforcement to a job whose source they don't own at all. The
-same works for a PySpark job (`my-job.py` in place of the jar).
+The job's source never mentions Invaract, so a platform team, a scheduler or a CI pipeline can
+attach it to a job it doesn't own. The same works for a PySpark job (`my-job.py` in place of the
+jar).
 
 The plugin installs `InvaractSparkSessionExtension`, the session extension that does the
 checking. You can also name that extension directly, the same way Delta Lake's
@@ -91,7 +88,7 @@ ship it with the job and name it by its file name:
 ```bash
 spark-submit \
   --master yarn --deploy-mode cluster \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   --files /path/to/contract.yaml \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=contract.yaml \
@@ -109,28 +106,17 @@ Every other `spark.invaract.*` setting works with this too — the location map,
 checks, a notification sink. [Configuration Settings](/reference/configuration/) lists them
 all.
 
-<Steps>
+### Dry run, without a contract
 
-1. ### Dry-run mode, without a contract at all
+Set `spark.invaract.dryRun=true` instead of `spark.invaract.contract` to run
+[dry-run mode](/guides/dry-run-mode/): nothing is blocked, and a draft contract is written to
+the driver's log.
 
-   Set `spark.invaract.dryRun=true` instead of `spark.invaract.contract` to run
-   [dry-run mode](/guides/dry-run-mode/) — no contract needed, nothing ever blocked. With
-   no job code to hand an inferred contract to, it's logged at `WARN` instead:
+### Publish what happened
 
-   ```bash
-   spark-submit \
-     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
-     --conf spark.invaract.dryRun=true \
-     ...
-   ```
-
-2. ### Publishing notification events too
-
-   Add `spark.invaract.notifyConfig=<path>` — see
-   [Configure a Notification Sink](/guides/notification-sinks/#attach-it-via-spark-submit---conf)
-   for the full mechanism.
-
-</Steps>
+Add `spark.invaract.notifyConfig=<path>` to send an event for each check and each write
+somewhere your team looks: see
+[Configure a Notification Sink](/guides/notification-sinks/#attach-it-via-spark-submit---conf).
 
 ## What Spark refuses by default
 
@@ -155,7 +141,7 @@ a custom `LocationResolver`, or any other programmatic control. See [Install and
 Invaract Explicitly in Code](/guides/calling-invaract-explicitly/#install-the-enforcement-rule).
 
 The demo job `./dev/test` runs installs its contract the same way, through `spark-submit
---conf` (["Your First Contract"](/getting-started/first-contract/) walks through it). It uses
+--conf` ([Demo: Block a Bad Write](/getting-started/first-contract/) walks through it). It uses
 code only to put a dry-run draft and a job summary into its own report, which no setting
 can do.
 
@@ -190,7 +176,7 @@ in the job imports Invaract:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my_job.py

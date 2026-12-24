@@ -5,28 +5,20 @@
 
 **Your Spark job says it writes X. Does it actually write X?**
 
-Invaract checks a Spark job's real write — the actual Catalyst plan, not
-what the code claims — against a machine-readable data contract, and
-aborts the write before it happens if they don't match. No silent bad
-data. No finding out from a downstream dashboard.
+Invaract checks what a Spark job is about to read and write against a data
+contract, and refuses the write if they don't match. Nothing lands, and the
+error says what to fix. No change to the job's code. It works for Apache Beam
+pipelines and plain Python jobs too.
 
-1. **Add a contract** — declare the schema a write is supposed to produce.
-2. **Run the check** — Invaract's enforcement rule verifies the job's real
-   Spark plan against it, before Spark executes the write.
-3. **Get a useful failure** — a violating write is aborted, nothing is
-   written, and you get an exact diagnosis: which field, why, how to fix it.
+| You | Start here |
+|---|---|
+| have a Spark job | **[Run it on your own Spark platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**: download a jar, dry-run your job to get a draft contract, then enforce it. No build needed |
+| run Spark for other teams | **[Roll out across your platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/)**: watch every job without blocking any, then set organization-wide rules and enforce job by job |
+| already use Pandera, Great Expectations, Soda, dbt contracts or OpenLineage | **[How Invaract compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/)**: what overlaps, and what to keep |
 
-▶ **[Run it on your own Spark platform →](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**
-— download a released jar and follow it step by step; no build needed.
+🐍 **[Quick start for pandas, Polars, DuckDB and pyarrow jobs](https://mlltx.github.io/Invaract/getting-started/python-quick-start/)**
 
-🐍 **[Using pandas, Polars or DuckDB instead of Spark? →](https://mlltx.github.io/Invaract/getting-started/python-quick-start/)**
-— the same contracts for plain Python jobs. Apache Beam works too
-([Java](https://mlltx.github.io/Invaract/guides/using-invaract-with-apache-beam/), [Python](https://mlltx.github.io/Invaract/guides/using-invaract-with-beam-python/)).
-
-🔍 **[Already using Pandera, Great Expectations, Soda or dbt? →](https://mlltx.github.io/Invaract/introduction/invaract-and-other-tools/)**
-
-📖 **[Full documentation →](https://mlltx.github.io/Invaract/)** — install,
-write your first contract, guides, reference.
+📖 **[Full documentation](https://mlltx.github.io/Invaract/)**
 
 ## See it fail, for real
 
@@ -208,4 +200,4 @@ Apache License 2.0 — see [LICENSE](LICENSE).
 
 **Status**: Phase 1 (verification engine) complete; example harness
 stable. See [ROADMAP.md](ROADMAP.md) for what's next.
-**Last Updated**: 2026-08-29
+**Last Updated**: 2026-12-24

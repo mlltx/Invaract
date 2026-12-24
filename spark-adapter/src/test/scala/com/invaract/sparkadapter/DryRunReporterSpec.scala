@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.{ContractInference, VerificationOptions, ViolationType}
+import com.invaract.verification.{ContractInference, ContractViolationException, VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractInferenceEvent, ContractValidationEvent, DryRunSummaryEvent, InferenceStatus, JobInfo, NotificationEvent, NotificationSink}
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.ir
@@ -421,6 +421,53 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val strictEvent = inferenceEvents(strictSink).head
     assert(strictEvent.selfCheck.contains("FAILED"))
     assert(strictEvent.selfCheckViolations.exists(_.violationType == ViolationType.UndeclaredOutputColumn))
+  }
+
+  /** A write of a DataFrame built from an RDD, which enforcement refuses under `rejectUndeclaredInputs` (`RddBackedReadsSpec`). */
+  private def writeRddBacked(name: String, options: VerificationOptions): ContractInferenceEvent = {
+    val sink = new TestNotificationSink
+    val rows = spark.range(3).toDF("id")
+    withReporter(reporterFor(sink, options = options))(writeTo(name, spark.createDataFrame(rows.rdd, rows.schema)))
+    inferenceEvents(sink).head
+  }
+
+  test("a write built from an RDD fails its self-check, with the refusal enforcement gives it") {
+    val event = writeRddBacked("rdd_strict.parquet", ContractEnforcementRule.DefaultOptions)
+    assert(event.status == InferenceStatus.Inferred)
+    assert(event.selfCheck.contains("FAILED"))
+
+    val draft = ContractParser.parse(event.contractYaml.get)
+    val plan = capturedPlans.synchronized(capturedPlans.toList).reverse
+      .find(p => ContractEnforcementRule.inferOutcome(p, None).exists {
+        case i: InferenceOutcome.Inferred => i.contract.outputs.head.location == draft.outputs.head.location
+        case _ => false
+      }).getOrElse(fail("the write was not captured"))
+    val refused = intercept[ContractViolationException](ContractEnforcementRule.verifyOrThrow(draft, plan, ContractEnforcementRule.DefaultOptions))
+    assert(refused.result.violations.map(_.violationType) == List(ViolationType.UnverifiableWrite))
+    assert(event.selfCheckViolations == refused.result.violations)
+  }
+
+  test("a write built from an RDD passes its self-check where enforcement lets it through: rejectUndeclaredInputs off") {
+    val event = writeRddBacked("rdd_lenient.parquet", ContractEnforcementRule.DefaultOptions.copy(rejectUndeclaredInputs = false))
+    assert(event.selfCheck.contains("PASSED"))
+    assert(event.selfCheckViolations.isEmpty)
+  }
+
+  test("a write built from an RDD: the refusal replaces a draft's own violations, but an invalid draft or a check that threw is still that") {
+    writeRddBacked("rdd_altered.parquet", ContractEnforcementRule.DefaultOptions)
+    val real = capturedPlans.synchronized(capturedPlans.toList).reverse.flatMap(ContractEnforcementRule.inferOutcome(_, None)).collectFirst {
+      case i: InferenceOutcome.Inferred if i.contract.outputs.head.location.endsWith("rdd_altered.parquet") => i
+    }.getOrElse(fail("the write was not captured"))
+    def selfCheckOf(outcome: InferenceOutcome.Inferred): (Option[String], List[String]) = {
+      val sink = new TestNotificationSink
+      reporterFor(sink, options = ContractEnforcementRule.DefaultOptions, infer = (_, _) => Some(outcome)).check(spark.range(1).queryExecution.analyzed)
+      val event = inferenceEvents(sink).head
+      (event.selfCheck, event.selfCheckViolations.map(_.violationType))
+    }
+    val moved = real.contract.copy(outputs = real.contract.outputs.map(_.copy(location = "/somewhere/else")))
+    assert(selfCheckOf(real.copy(contract = moved)) == (Some("FAILED"), List(ViolationType.UnverifiableWrite)))
+    assert(selfCheckOf(real.copy(contract = real.contract.copy(outputs = Nil))) == (Some("INVALID"), List(ViolationType.InvalidContract)))
+    assert(selfCheckOf(real.copy(writeInfo = real.writeInfo.copy(outputSchema = null))) == (Some("ERROR"), Nil))
   }
 
   test("the merged contract's id is the job id, else the app name, made safe; else the placeholder") {

@@ -11,18 +11,21 @@ physical locations, and per-dataset schemas made of typed, nullable fields.
 
 ## Relationship to ODCS
 
-Invaract doesn't invent a new contract syntax. The shape mirrors the
-[Open Data Contract Standard (ODCS)](https://github.com/opendatadiscovery/open-data-contracts-standard).
-Two decisions follow from building on an existing standard rather than a bespoke one:
+Invaract borrows field names and ideas from the
+[Open Data Contract Standard (ODCS)](https://github.com/bitol-io/open-data-contract-standard),
+but the documents aren't interchangeable. An ODCS document describes a **dataset**. An Invaract
+contract describes a **job**: the datasets it reads and the ones it writes. An ODCS document has
+no `outputs`, so Invaract refuses it as a contract.
 
-1. **Unrecognized top-level keys are preserved, not rejected.** A contract authored with
-   additional ODCS fields Invaract doesn't yet interpret (owners, SLAs, quality rules,
-   and so on) still parses successfully — those keys land in the contract's `extensions`
-   verbatim. Invaract is additive to the ecosystem, not a competing, incompatible
-   format.
-2. **Only the fields needed for verification are strongly typed.** `id`, `version`,
-   dataset locations, and schema fields are structured; the rest is opaque metadata
-   Invaract carries but does not act on.
+What carries over:
+
+- **The vocabulary.** `id`, `version`, `status`, `partitioned` and others mean the same.
+- **Your extra fields.** Top-level keys Invaract doesn't read (owners, SLAs, support channels)
+  are kept in the contract's `extensions`, not rejected. An
+  [organizational policy](/guides/enforcing-organizational-policy/) can require them.
+
+[Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/) shows
+how to turn one into the other.
 
 An ODCS file is not itself an Invaract contract, though: Invaract lists a job's datasets under `inputs` and `outputs`
 ([what to change](/troubleshooting/faq/#can-i-use-my-existing-odcs-contracts-as-is)).

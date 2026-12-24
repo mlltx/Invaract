@@ -446,6 +446,26 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(ex.getMessage.startsWith("Organizational policy layers are invalid:"))
   }
 
+  test("enforceOrgPolicy: a policy's own warnings are logged, naming its file, and block nothing; a clean policy logs none") {
+    /** What `body` writes to standard error, where the tests' slf4j-simple logs. */
+    def logged(body: => Unit): String = {
+      val captured = new java.io.ByteArrayOutputStream()
+      val original = System.err
+      System.setErr(new java.io.PrintStream(captured, true, "UTF-8"))
+      try body
+      finally System.setErr(original)
+      captured.toString("UTF-8")
+    }
+    def enforce(policy: String): Unit =
+      VerificationSetup.enforceOrgPolicy(plainContract, VerificationOptions(), config(InvaractConf.OrgPolicy -> policy), None, None)
+    val rule = "version: \"1.0\"\npolicies:\n  - id: no-restricted\n    type: forbid_control_sensitivity_tags\n"
+    val nested = file("nested.yaml", rule + "    properties:\n      tags: [restricted]\n")
+    val lines = logged(enforce(nested)).split("\n").filter(_.contains("Invaract: organizational policy"))
+    assert(lines.length == 1, lines.mkString("\n"))
+    assert(lines.head.contains(nested) && lines.head.contains("'properties' is not a property forbid_control_sensitivity_tags reads"))
+    assert(!logged(enforce(file("flat.yaml", rule + "    tags: [restricted]\n"))).contains("organizational policy"))
+  }
+
   test("enforceOrgPolicy: a typo'd minVerificationOptions key is rejected, naming the file and the known keys") {
     val bad = file("typo.yaml", "version: \"1.0\"\ninject:\n  minVerificationOptions:\n    rejectUndeclredFields: true\n")
     val ex = intercept[OrgPolicyParseException] {

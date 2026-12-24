@@ -292,6 +292,25 @@ object PolicyType {
     * new branch for every future contract-level type.
     */
   val ContractLevelTypes: Set[String] = Set(RequireExtension, RequireExtensionIf)
+
+  /** The properties `PolicyRule.interpret` reads for each built-in type. Any other key on a rule of that type is kept
+    * and has no effect, which `OrgPolicyValidator` warns about: a rule whose optional property is misspelt, or nested
+    * under a `properties:` block, otherwise runs with its default and looks as if it were working.
+    */
+  private[contract] val PropertiesOf: Map[String, Set[String]] = Map(
+    RequireCatalog -> Set("technology"),
+    RequireField -> Set("name", "fieldType"),
+    FieldNamingConvention -> Set("pattern"),
+    RequireExtension -> Set("key", "value"),
+    RequireFormat -> Set("formats"),
+    RequireDatasetDescription -> Set.empty,
+    RequireExtensionIf -> Set("ifKey", "ifValue", "thenKey", "thenValue"),
+    RequireDatasetType -> Set("types"),
+    ForbidControlSensitivityTags -> Set("tags"),
+    RequireControlRegistration -> Set("requireRegistration"),
+    RequireRegisteredControlType -> Set.empty,
+    RequireAbsoluteLocation -> Set("catalogs")
+  )
 }
 
 /** A `PolicyRule`, decoded into one of the shapes Invaract currently knows
@@ -503,6 +522,10 @@ case class PolicyRule(
 }
 
 object PolicyRule {
+
+  /** The keys every policy rule takes, whatever its type; every other key is one of `PolicyRule.properties`. */
+  private[contract] val CommonKeys: Set[String] = Set("id", "type", "description", "scope", "when", "mode")
+
   private[contract] def isValidRegex(pattern: String): Boolean =
     try {
       java.util.regex.Pattern.compile(pattern)

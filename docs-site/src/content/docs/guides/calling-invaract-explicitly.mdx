@@ -47,7 +47,7 @@ val spark = SparkSession
 From this point on, every write your job attempts is checked against `contract` before it
 executes. A violation throws `ContractViolationException` — before any output is created —
 with a human-readable explanation of what the contract expected, what the plan contained,
-and how to fix it (see [Your First Contract](/getting-started/first-contract/) for a real
+and how to fix it (see [Demo: Block a Bad Write](/getting-started/first-contract/) for a real
 example of that message). Reach for this over `spark.invaract.contract` when your contract
 comes from somewhere a plain file path can't name — built at runtime, fetched from a
 registry, assembled from more than one document.

@@ -54,6 +54,7 @@ object OrgPolicyValidator {
             "CustomPolicyEvaluator for it - this rule will never be evaluated"
         )
       }
+      issues ++= unreadProperties(rule, path)
       // A ContractPolicy type (PolicyType.ContractLevelTypes) checks the
       // contract as a whole, not one dataset at a time - scope/when only
       // ever narrow *which datasets* a DatasetPolicy rule applies to, so
@@ -256,6 +257,24 @@ object OrgPolicyValidator {
     }
     ValidationResult(perLayer ++ crossLayerWarnings)
   }
+
+  /** A Warning for each key on a built-in rule that its type does not read. A custom type gets the whole rule and reads
+    * what it likes, and an unknown type is never evaluated, so neither is checked.
+    */
+  private def unreadProperties(rule: PolicyRule, path: String): List[ValidationIssue] =
+    PolicyType.PropertiesOf.get(rule.ruleType).toList.flatMap { read =>
+      val reads = if (read.isEmpty) "it takes none" else s"it reads ${read.toList.sorted.map(p => s"'$p'").mkString(", ")}"
+      (rule.properties.keySet -- read).toList.sorted.map { key =>
+        val advice =
+          if (key == "properties") " Write a rule's properties next to 'type', not under a key of their own."
+          else Suggestions.didYouMean(key, read ++ PolicyRule.CommonKeys)
+        ValidationIssue(
+          ValidationSeverity.Warning,
+          path,
+          s"'$key' is not a property ${rule.ruleType} reads, so it has no effect on policy '${rule.id}' ($reads).$advice"
+        )
+      }
+    }
 
   private def ruleHint(ruleType: String): String = ruleType match {
     case PolicyType.RequireField           => " (expected a non-empty 'name' property)"

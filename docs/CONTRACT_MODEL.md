@@ -13,7 +13,7 @@ SQL, dbt) can be verified against.
 ## Relationship to ODCS
 
 Invaract does not invent a new contract syntax. The shape mirrors the [Open
-Data Contract Standard (ODCS)](https://github.com/opendatadiscovery/open-data-contracts-standard):
+Data Contract Standard (ODCS)](https://github.com/bitol-io/open-data-contract-standard):
 an identity, a version, one or more input/output datasets with physical
 locations, and per-dataset schemas made of typed, nullable fields.
 
@@ -1350,6 +1350,12 @@ asymmetric:
   Error — a genuinely-unrecognized type still just no-ops, the same as
   before this field existed), since this is exactly the shape a forgotten
   or misspelled registration takes.
+- **A property a built-in type does not read** (misspelt, or nested under a
+  `properties:` block) is a Warning too: the rule still runs, with the
+  property's default, so it would otherwise look as if it worked.
+  `PolicyType.PropertiesOf` lists what each type reads; a new built-in type
+  needs an entry there. `VerificationSetup.enforceOrgPolicy` logs every
+  policy Warning when a job starts, as the lint prints them.
 - **An exception from a custom evaluator's own `evaluate()` call**
   (a bug in the implementation itself, not a configuration problem)
   propagates, on purpose — fail-closed, the same principle behind every
