@@ -7,10 +7,12 @@ sidebar:
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-Follow this page top to bottom to put Invaract on one of your own Spark jobs. You don't
-need this repository, sbt or any change to the job's code. Do it in a **test
-environment** first: by the end you will have seen Invaract let a good write through and
-stop a bad one.
+Put Invaract on one of your own Spark jobs. You need a jar and a few `spark-submit` settings:
+no build, and no change to the job's code. Work in a **test environment**. By the end you will
+have seen Invaract let a good write through and stop a bad one.
+
+The order is: run the job once in **dry run**, which blocks nothing and drafts a **contract** (a
+YAML file saying what the job may read and write); review the draft; then **enforce** it.
 
 ## Before you start
 
@@ -182,8 +184,9 @@ job's test data.
 </Steps>
 
 <Aside type="tip" title="You're running">
-You have now seen both outcomes on your own platform. Do steps 2 to 6 for each job you want
-to cover.
+You have now seen both outcomes on your own platform. For another job, repeat steps 2 to 6. For
+many jobs, or jobs other teams own, follow
+[Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/) instead.
 </Aside>
 
 ## When a job is refused
@@ -255,3 +258,12 @@ those platforms normally take these things, but they have not been run by this p
 platform's own Spark build can differ from open-source Spark. Step 6 is how you find out:
 do it on your platform before relying on anything.
 </Aside>
+
+## Next
+
+- [Write a Contract](/guides/writing-a-contract/): add what the draft couldn't know, such as
+  rules on joins and deletes
+- [Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/)
+- [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/): the same for
+  every job, with organization-wide rules
+- [Common Problems](/troubleshooting/common-problems/), if something didn't go as described

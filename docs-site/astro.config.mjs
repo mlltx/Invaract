@@ -18,7 +18,7 @@ export default defineConfig({
 		starlight({
 			title: 'Invaract',
 			description:
-				'Verify Spark and Apache Beam data transformations against machine-readable data contracts — and stop the write before a violation ever lands.',
+				'Check Spark, Apache Beam and Python jobs against data contracts, and stop a bad write before it happens.',
 			logo: {
 				light: './src/assets/invaract-mark-light.svg',
 				dark: './src/assets/invaract-mark-dark.svg',
@@ -39,12 +39,14 @@ export default defineConfig({
 					items: [
 						{ label: 'What is Invaract?', slug: 'introduction/what-is-this' },
 						{ label: 'Why use it?', slug: 'introduction/why-use-it' },
+						{ label: 'How It Compares', slug: 'introduction/how-it-compares' },
 					],
 				},
 				{
 					label: 'Getting Started',
 					items: [
 						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
+						{ label: 'Roll Out Across Your Platform', slug: 'getting-started/roll-out-across-your-platform' },
 						{ label: 'Build from Source', slug: 'getting-started/installation' },
 						{ label: 'Try the Demo', slug: 'getting-started/quick-start' },
 						{ label: 'Demo: Block a Bad Write', slug: 'getting-started/first-contract' },
@@ -57,9 +59,8 @@ export default defineConfig({
 							label: 'Install',
 							items: [
 								{ label: 'Install on Spark', slug: 'guides/installing-the-enforcement-rule' },
-								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
-								{ label: 'Use Prebuilt Jars Without sbt', slug: 'guides/using-prebuilt-jars-without-sbt' },
 								{ label: 'Install and Configure in Code', slug: 'guides/calling-invaract-explicitly' },
+								{ label: 'Use the Jar from Maven or Gradle', slug: 'guides/using-prebuilt-jars-without-sbt' },
 								{ label: 'Use with Apache Beam (Java)', slug: 'guides/using-invaract-with-apache-beam' },
 								{ label: 'Use with Beam Python Pipelines', slug: 'guides/using-invaract-with-beam-python' },
 								{ label: 'Use with Python Jobs', slug: 'guides/using-invaract-with-python' },
@@ -70,6 +71,7 @@ export default defineConfig({
 							items: [
 								{ label: 'Infer a Starting Contract (Dry Run)', slug: 'guides/dry-run-mode' },
 								{ label: 'Write a Contract', slug: 'guides/writing-a-contract' },
+								{ label: 'Bring Contracts from Other Tools', slug: 'guides/bring-existing-contracts' },
 								{ label: 'Declare Input and Output Types', slug: 'guides/declaring-input-and-output-types' },
 								{ label: 'Map Outputs to Their Inputs', slug: 'guides/mapping-outputs-to-inputs' },
 								{ label: 'Enforce Transformation Shape Rules', slug: 'guides/enforcing-transformation-rules' },
@@ -80,11 +82,17 @@ export default defineConfig({
 							],
 						},
 						{
-							label: 'Run at Scale',
+							label: 'Run a Platform',
 							items: [
+								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
+								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
 								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
-								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
+							],
+						},
+						{
+							label: 'Report and Trace',
+							items: [
 								{ label: 'Configure a Notification Sink', slug: 'guides/notification-sinks' },
 								{ label: 'Publish Lineage to OpenLineage', slug: 'guides/openlineage' },
 								{ label: 'Move from openlineage-spark or Spline', slug: 'guides/move-from-openlineage-spark-or-spline' },

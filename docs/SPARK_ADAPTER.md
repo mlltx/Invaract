@@ -1,5 +1,9 @@
 # Spark Adapter
 
+This is a design document for people changing the adapter. To install or use it, see the user guides:
+[Run Invaract on Your Spark Platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/) for one job, or
+[Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/) for many.
+
 This document describes the Spark adapter: the bridge from Spark's Catalyst
 logical plan into the Invaract [transformation IR](TRANSFORMATION_IR.md).
 It's the first concrete front-end for the IR, and the first piece of

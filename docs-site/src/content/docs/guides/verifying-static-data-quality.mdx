@@ -93,15 +93,19 @@ spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
   --jars invaract-spark-adapter-0.12.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=/path/to/contract.yaml \
+  --conf spark.invaract.requireProvenConstraints=false \
   --conf spark.invaract.staticDataQuality=true \
   my-real-job.jar
 ```
 
-As long as the job already installs Invaract the ordinary way, that `--conf` is enough —
-`ContractEnforcementRule.resolveVerificationOptions` reads `spark.invaract.staticDataQuality`
-off the real `SparkSession`, the identical mechanism
-[`spark.invaract.computeFingerprint`](/guides/fingerprinting-transformations/#turn-it-on)
-already uses. A platform team can turn this on for a job whose source they don't control.
+<Aside type="caution" title="nullable: false is also checked against Spark's schema">
+Spark marks every column read from a file as nullable, and keeps it so after a
+`WHERE customer_id IS NOT NULL`. A `nullable: false` output column is then refused with
+`OUTPUT_FIELD_NULLABILITY_MISMATCH`, even though the filter rules nulls out. Give the column a
+value the schema can rely on, such as `coalesce(customer_id, 0)`, or declare it `nullable: true`.
+</Aside>
 
 Setting it explicitly in code works the same way too:
 

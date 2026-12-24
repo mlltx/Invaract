@@ -661,7 +661,7 @@ this contract," "assess the blast radius of a contract change,"
 - [Apache Spark Documentation](https://spark.apache.org/docs/3.5.1/)
 - [Scala Language Documentation](https://docs.scala-lang.org/2.12/)
 - [sbt Documentation](https://www.scala-sbt.org/)
-- [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
+- [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
 - [OpenLineage Specification](https://openlineage.io/docs/)
 
 ---

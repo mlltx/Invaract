@@ -7,24 +7,87 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-## `./dev/test` exits non-zero
+Search this page for the code in square brackets, or for the first words of the message. For what
+a violation means, see [Violation Types](/reference/violation-types/). For the quickest answers on
+a new installation, see
+[When a job is refused](/getting-started/run-on-your-platform/#when-a-job-is-refused).
 
-Work through this in order:
+## Spark: the job runs, but nothing is checked
 
-1. **Check the console output** — the script names which of its 7 steps failed.
-2. **Read the summary** it prints in step 7 (`./dev/report` prints it again). A `Contract:`
-   line that says `FAILED` is an engine rejection, with each violation and its fix below it;
-   a failed `Job:` with no violation is something else, and `Error:` says what.
-3. **Look at the whole report** if that is not enough: `demo/output/report.json` also has
-   the transformation's own event log, under `plugin.events`.
-4. **Narrow down where the problem is**:
-   - Verification/translation issue → run `cd spark-adapter && sbt test` before assuming
-     it's the demo transformation.
-   - A `MISSING_OUTPUT_FIELD`/`OUTPUT_FIELD_TYPE_MISMATCH`/similar violation → your
-     contract and your job's actual output disagree; see
-     [Reference → Violation Types](/reference/violation-types/).
-   - `UNVERIFIABLE_WRITE` → your job writes via a shape Invaract doesn't recognize; see
-     below.
+No `CONTRACT_VALIDATION` events, no `Invaract` lines in the driver log, and writes to places
+the contract does not declare go through. Invaract was never installed in the session. With
+`spark.sql.extensions` alone, Spark only logs one warning when it cannot load a class:
+
+```
+WARN SparkSession: Cannot use com.invaract.sparkadapter.InvaractSparkSessionExtension to configure session extensions.
+```
+
+That happens when the class name is misspelt or the jar is not on `--jars`. It also happens
+with no warning at all when the job's own code sets `spark.sql.extensions` (for Delta Lake or
+Iceberg), which replaces the list `spark-submit` gave. Attach Invaract with
+`--conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin` instead: a plugin Spark
+cannot load stops the job, and the plugin adds Invaract to whatever extensions the job sets.
+See [Install the Enforcement Rule on Spark](/guides/installing-the-enforcement-rule/).
+
+A job's own code can replace `spark.plugins` too (GPU jobs set it for the RAPIDS plugin), and
+Invaract goes with it, silently. A platform attaching Invaract to jobs it does not own uses
+`--conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin`, which the
+job's `spark.plugins` does not replace.
+
+If Invaract is installed but only reports (`CONTRACT_INFERENCE` events, no blocking), the job's
+configuration has turned on `spark.invaract.dryRun`. A platform can stop that by giving
+Invaract its settings in a file the job cannot change: see
+[Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
+
+## Spark: `Contract file not found` in cluster mode
+
+```
+Contract file not found: /path/to/contract.yaml. If a Spark job runs in cluster mode, ship the file with --files and name it by its file name.
+```
+
+With `--deploy-mode cluster` the driver runs on a machine of the cluster, where the path you
+gave does not exist. Name the file by a URI the cluster can read
+(`--conf spark.invaract.contract=s3a://bucket/contracts/orders.yaml`), or ship it with
+`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. See
+[Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
+
+## A location doesn't match even though it "looks right"
+
+A declared location matches the place the job reads or writes when it is that place, or the
+end of it starting at a `/`; slashes, a `file:` prefix and `s3a://`/`s3://` don't matter. See
+[Reference → Contract Format](/reference/contract-format/#location-matching) for the rule and
+examples. The usual reasons it still doesn't match:
+
+- **Case.** `Orders` doesn't match `/data/orders`.
+- **A full path against a cluster URL.** `/data/orders` doesn't match
+  `hdfs://nn:8020/data/orders`: write `data/orders`, or the whole URL.
+- **A dotted table name.** `gold.orders` is one segment and never matches the table. Write
+  `gold/orders` (see [Tables](/reference/contract-format/#tables)).
+- **A partition's folder of an output.** A read of `/data/orders/date=2024-01-01` counts as a
+  read of a declared input `orders` ([Reading part of an input](/reference/contract-format/#reading-part-of-an-input)),
+  but a write into it is a write somewhere other than a declared output `orders`.
+
+The violation names the location the job actually used, so compare the two from there.
+
+## `OUTPUT_FIELD_NULLABILITY_MISMATCH` on a column that is never null
+
+```
+[OUTPUT_FIELD_NULLABILITY_MISMATCH] field 'customer' is declared non-nullable but the actual OUTPUT schema permits nulls
+```
+
+Spark marks every column it reads from a file as nullable, and a filter such as
+`customer IS NOT NULL` doesn't change that. Either give the column a value that can't be null in
+the job (`coalesce(customer, 'unknown')`), or declare it `nullable: true`. A field with
+`required: true` and no `nullable` counts as `nullable: false`.
+
+## An organizational policy has no effect
+
+`spark.invaract.orgPolicy` only works on a job that runs Invaract **with a contract**. Check that
+the job also has `spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin` and
+`spark.invaract.contract`, that it isn't in dry-run mode (which doesn't check policies), and that
+the rule isn't `mode: warn`. If `INVARACT_PINNED_CONF` is set, the policy has to be named in that
+file. A rule that runs but ignores its properties may have them under a nested `properties:` key:
+write them next to `type`.
 
 ## A write is rejected with `UNVERIFIABLE_WRITE`
 
@@ -80,21 +143,6 @@ Iceberg's merge-on-read `UPDATE`. See
 [Enforce Row-Level DML Rules](/guides/enforcing-dml-rules/) for exactly which
 combinations are covered per connector.
 
-## `InaccessibleObjectException` running `sbt test` directly on JDK 17+
-
-<Aside type="caution">
-Spark reflectively accesses JDK-internal classes (`sun.nio.ch.DirectBuffer`, via
-`org.apache.spark.storage.StorageUtils`) that JDK 17+'s module system closes by default.
-</Aside>
-
-`spark-submit`'s own launch scripts inject the required `--add-opens` flags
-automatically, which is why `./dev/test`'s primary path needs no changes. If you invoke a
-module's tests directly (`sbt test` inside `spark-adapter` or `plugin`) or use `dev/test`'s
-`java -cp` fallback path (used when `spark-submit` isn't on `PATH`), those flags are
-already set in `spark-adapter/build.sbt`/`plugin/build.sbt`/`dev/lib.sh` — if you're
-invoking Spark some other way and hit this error, add the same flag set yourself (see
-`dev/lib.sh` for the full list).
-
 ## Contract parses but is rejected as invalid
 
 A document can be syntactically valid YAML and still fail `ContractValidator` — missing
@@ -147,24 +195,6 @@ Fix the spelling where the job is launched. The names are case-sensitive, as all
 are: `spark.invaract.dryrun` is refused, `spark.invaract.dryRun` is read. Every setting is listed
 in [Configuration Settings](/reference/configuration/). In dry-run mode the same message is only
 a warning, and the misspelt setting has no effect.
-
-## A location doesn't match even though it "looks right"
-
-A declared location matches the place the job reads or writes when it is that place, or the
-end of it starting at a `/`; slashes, a `file:` prefix and `s3a://`/`s3://` don't matter. See
-[Reference → Contract Format](/reference/contract-format/#location-matching) for the rule and
-examples. The usual reasons it still doesn't match:
-
-- **Case.** `Orders` doesn't match `/data/orders`.
-- **A full path against a cluster URL.** `/data/orders` doesn't match
-  `hdfs://nn:8020/data/orders`: write `data/orders`, or the whole URL.
-- **A dotted table name.** `gold.orders` is one segment and never matches the table. Write
-  `gold/orders` (see [Tables](/reference/contract-format/#tables)).
-- **A partition's folder of an output.** A read of `/data/orders/date=2024-01-01` counts as a
-  read of a declared input `orders` ([Reading part of an input](/reference/contract-format/#reading-part-of-an-input)),
-  but a write into it is a write somewhere other than a declared output `orders`.
-
-The violation names the location the job actually used, so compare the two from there.
 
 ## `ClassNotFoundException: ...SupportsNonDeterministicExpression` installing the enforcement rule
 
@@ -238,45 +268,6 @@ file is shipped there (for example with `--files`). A `sink.class` that doesn't 
 sink whose own required property is missing, is reported the same way. When Invaract is
 enforcing a contract rather than in dry-run mode, each of these stops the job at start-up
 instead, with the same message.
-
-## Spark: `Contract file not found` in cluster mode
-
-```
-Contract file not found: /path/to/contract.yaml. If a Spark job runs in cluster mode, ship the file with --files and name it by its file name.
-```
-
-With `--deploy-mode cluster` the driver runs on a machine of the cluster, where the path you
-gave does not exist. Name the file by a URI the cluster can read
-(`--conf spark.invaract.contract=s3a://bucket/contracts/orders.yaml`), or ship it with
-`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. See
-[Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
-
-## Spark: the job runs, but nothing is checked
-
-No `CONTRACT_VALIDATION` events, no `Invaract` lines in the driver log, and writes to places
-the contract does not declare go through. Invaract was never installed in the session. With
-`spark.sql.extensions` alone, Spark only logs one warning when it cannot load a class:
-
-```
-WARN SparkSession: Cannot use com.invaract.sparkadapter.InvaractSparkSessionExtension to configure session extensions.
-```
-
-That happens when the class name is misspelt or the jar is not on `--jars`. It also happens
-with no warning at all when the job's own code sets `spark.sql.extensions` (for Delta Lake or
-Iceberg), which replaces the list `spark-submit` gave. Attach Invaract with
-`--conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin` instead: a plugin Spark
-cannot load stops the job, and the plugin adds Invaract to whatever extensions the job sets.
-See [Install the Enforcement Rule on Spark](/guides/installing-the-enforcement-rule/).
-
-A job's own code can replace `spark.plugins` too (GPU jobs set it for the RAPIDS plugin), and
-Invaract goes with it, silently. A platform attaching Invaract to jobs it does not own uses
-`--conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin`, which the
-job's `spark.plugins` does not replace.
-
-If Invaract is installed but only reports (`CONTRACT_INFERENCE` events, no blocking), the job's
-configuration has turned on `spark.invaract.dryRun`. A platform can stop that by giving
-Invaract its settings in a file the job cannot change: see
-[Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
 
 ## Spark: "INVARACT_PINNED_CONF is in force … ignores spark.invaract.…"
 
@@ -604,6 +595,40 @@ with, stops the job the same way when the variable isn't set, or doesn't hold a 
 
 A public key given by mistake gives this message too. See
 [Sign your fingerprints](/concepts/fingerprint-security/#sign-your-fingerprints).
+
+## `./dev/test` exits non-zero
+
+Work through this in order:
+
+1. **Check the console output** — the script names which of its 7 steps failed.
+2. **Read the summary** it prints in step 7 (`./dev/report` prints it again). A `Contract:`
+   line that says `FAILED` is an engine rejection, with each violation and its fix below it;
+   a failed `Job:` with no violation is something else, and `Error:` says what.
+3. **Look at the whole report** if that is not enough: `demo/output/report.json` also has
+   the transformation's own event log, under `plugin.events`.
+4. **Narrow down where the problem is**:
+   - Verification/translation issue → run `cd spark-adapter && sbt test` before assuming
+     it's the demo transformation.
+   - A `MISSING_OUTPUT_FIELD`/`OUTPUT_FIELD_TYPE_MISMATCH`/similar violation → your
+     contract and your job's actual output disagree; see
+     [Reference → Violation Types](/reference/violation-types/).
+   - `UNVERIFIABLE_WRITE` → your job writes via a shape Invaract doesn't recognize; see
+     below.
+
+## `InaccessibleObjectException` running `sbt test` directly on JDK 17+
+
+<Aside type="caution">
+Spark reflectively accesses JDK-internal classes (`sun.nio.ch.DirectBuffer`, via
+`org.apache.spark.storage.StorageUtils`) that JDK 17+'s module system closes by default.
+</Aside>
+
+`spark-submit`'s own launch scripts inject the required `--add-opens` flags
+automatically, which is why `./dev/test`'s primary path needs no changes. If you invoke a
+module's tests directly (`sbt test` inside `spark-adapter` or `plugin`) or use `dev/test`'s
+`java -cp` fallback path (used when `spark-submit` isn't on `PATH`), those flags are
+already set in `spark-adapter/build.sbt`/`plugin/build.sbt`/`dev/lib.sh` — if you're
+invoking Spark some other way and hit this error, add the same flag set yourself (see
+`dev/lib.sh` for the full list).
 
 ## Still stuck
 

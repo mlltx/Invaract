@@ -6,7 +6,7 @@ sidebar:
 ---
 
 These scripts, under `dev/`, are how you build, exercise, and demonstrate Invaract from
-a cloned repository (see [Installation](/getting-started/installation/)).
+a cloned repository (see [Build from Source](/getting-started/installation/)).
 
 | Command | Purpose |
 |---|---|
@@ -38,16 +38,22 @@ inside a module's directory (`contract`, `ir`, `fingerprint`, `verification-core
 ## Contract command-line tools
 
 These check contracts without running any job, which makes them useful in a contracts
-repository's own CI. Run them from the repository root; file paths are relative to
-`contract/`, or absolute.
+repository's own CI. They are in the released Spark jar, so you don't need a clone of this
+repository. Put this before each command below:
+
+```bash
+java -cp "invaract-spark-adapter-0.12.0.jar:$SPARK_HOME/jars/*" \
+  com.invaract.contract.cli.<command>
+```
 
 | Command | Purpose | Guide |
 |---|---|---|
-| `cd contract && sbt "runMain com.invaract.contract.cli.MergeDraftsCli --id <id> --version <version> <drafts-dir>"` | Merge the dry-run drafts of a job with several writes into one contract. | [Dry-run mode](/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes) |
-| `cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli <org-policy.yaml> <contracts-dir>"` | Check every contract in a directory against an organizational policy. | [Enforce an organizational policy](/guides/enforcing-organizational-policy/) |
-| `cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli <contracts-dir>"` | Check that contracts which feed each other agree on the dataset types between them. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
+| `MergeDraftsCli --id <id> --version <version> <drafts-dir>` | Merge the dry-run drafts of a job with several writes into one contract. | [Dry-run mode](/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes) |
+| `OrgPolicyLintCli <org-policy.yaml> <contracts-dir>` | Check every contract in a directory against an organizational policy. | [Enforce an organizational policy](/guides/enforcing-organizational-policy/) |
+| `CrossContractLintCli <contracts-dir>` | Check that contracts which feed each other agree on the dataset types between them. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
 
-For example, from a real run against the demo's own contracts:
+In a clone, `sbt` runs them from source instead (paths are relative to `contract/`). For example,
+from a real run against the demo's own contracts:
 
 ```text
 $ cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli ../demo/contracts/"
@@ -58,7 +64,7 @@ $ cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli ../
 
 `./dev/test` and `./dev/regression` wrap this; running it directly is useful for trying a
 contract against the demo job without the full harness (as in
-[Your First Contract](/getting-started/first-contract/)):
+[Demo: Block a Bad Write](/getting-started/first-contract/)):
 
 ```bash
 spark-submit \

@@ -13,7 +13,7 @@ SQL, dbt) can be verified against.
 ## Relationship to ODCS
 
 Invaract does not invent a new contract syntax. The shape mirrors the [Open
-Data Contract Standard (ODCS)](https://github.com/opendatadiscovery/open-data-contracts-standard):
+Data Contract Standard (ODCS)](https://github.com/bitol-io/open-data-contract-standard):
 an identity, a version, one or more input/output datasets with physical
 locations, and per-dataset schemas made of typed, nullable fields.
 

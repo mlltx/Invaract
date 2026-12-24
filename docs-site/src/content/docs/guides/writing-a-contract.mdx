@@ -7,11 +7,12 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-An Invaract contract is a YAML document describing a transformation's inputs and
-outputs — shaped after the
-[Open Data Contract Standard (ODCS)](https://github.com/opendatadiscovery/open-data-contracts-standard),
-not a new format invented from scratch. This guide builds one up using the real contract
-this repository ships, `demo/contracts/invaract_output.yaml`.
+An Invaract contract is a YAML file that says what one job may read (`inputs`) and write
+(`outputs`). It borrows its vocabulary from the
+[Open Data Contract Standard (ODCS)](https://github.com/bitol-io/open-data-contract-standard),
+but isn't interchangeable with it: see
+[Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/). This
+guide builds one up from a contract in the repository, `demo/contracts/invaract_output.yaml`.
 
 <Aside type="tip">
 Don't want to start from a blank file? [Dry-run mode](/guides/dry-run-mode/) runs your
@@ -116,8 +117,10 @@ Inputs](/guides/mapping-outputs-to-inputs/).
 | `constraints` | none | Static data-quality requirements (`equals`/`oneOf`/`range`) — see [Verify Static Data Quality](/guides/verifying-static-data-quality/). Unlike `sensitivityTags`, this *is* enforced, by default: a write is refused unless each constraint is proven from the transformation's logic or checked on the data ([`requireProvenConstraints`](/reference/configuration/#making-the-checks-stricter)). With `runtimeDataQuality`, a Python job's written rows are checked against them too ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)). |
 
 <Aside type="caution">
-Marking a field both `required: true` and `nullable: true` is legal — Invaract warns
-about it (it's an unusual combination) but doesn't reject the contract.
+`required` is about the column, `nullable` about its values. `required: true` on its own also means
+`nullable: false`, and Spark treats every column read from a file as nullable, so such a field is
+often refused with `OUTPUT_FIELD_NULLABILITY_MISMATCH`. Write `required: true, nullable: true`
+unless the job itself rules nulls out.
 </Aside>
 
 ## Add rules (optional)

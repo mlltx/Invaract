@@ -1292,7 +1292,7 @@ per-module build breakdown. Headline numbers:
 - [Scala 2.12](https://docs.scala-lang.org/2.12/)
 - [sbt](https://www.scala-sbt.org/)
 - [GitHub Codespaces](https://github.com/features/codespaces)
-- [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
+- [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
 
 ---
 

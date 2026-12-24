@@ -309,6 +309,8 @@ fingerprint against one they compute themselves. Changes are found exactly as be
    ```bash
    export INVARACT_FINGERPRINT_KEY=...   # from your secret store
    spark-submit \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=/path/to/contract.yaml \
      --conf spark.invaract.fingerprintManifest=true \
      --conf spark.invaract.fingerprintKeyEnv=INVARACT_FINGERPRINT_KEY \
      ...

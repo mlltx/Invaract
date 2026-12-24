@@ -1,6 +1,8 @@
 ---
 title: Move from openlineage-spark or Spline
 description: Run Invaract beside openlineage-spark or Spline, compare what each publishes, then move to Invaract's lineage and contracts without losing a lineage node.
+sidebar:
+  order: 9.5
 ---
 
 import { Steps } from '@astrojs/starlight/components';
@@ -37,11 +39,12 @@ lineage, so you can check that a construct you rely on is covered before you mov
 <Steps>
 
 1. **Add Invaract in dry-run mode, beside the tool you have.** Dry-run mode checks nothing and never stops a job. It infers
-   a draft contract for each write, and publishes the same lineage that enforcement would. Install the
-   Invaract jar ([Install Invaract on a Spark job](/getting-started/installation/)) and add:
+   a draft contract for each write, and publishes the same lineage that enforcement would. [Download the
+   jar](/getting-started/run-on-your-platform/#get-it-running) and add:
 
    ```bash
    spark-submit \
+     --jars invaract-spark-adapter-0.12.0.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.dryRun=true \
      --conf spark.invaract.openLineageUrl=http://marquez:5000 \
