@@ -3199,7 +3199,7 @@ verifies that logic); every test still passing means it <em>survived</em>, which
 <p><code dir="auto">build.sbt</code>’s <code dir="auto">strykerMutate</code> setting scopes this to the whole module
 (<code dir="auto">src/main/scala/**/*.scala</code>); <code dir="auto">strykerThresholdsBreak</code> gates it at 70% —
 <code dir="auto">sbt stryker</code> exits non-zero below that, which is what makes CI’s
-<code dir="auto">mutation-testing</code> job (<code dir="auto">.github/workflows/test.yml</code>) fail the build. Both
+mutation jobs (<code dir="auto">.github/workflows/mutation.yml</code>) fail. Both
 settings live in <code dir="auto">build.sbt</code>, not <code dir="auto">stryker4s.conf</code>: that config file’s
 equivalent <code dir="auto">mutate</code>/<code dir="auto">thresholds</code> keys were observed not to take effect
 with this sbt/plugin version combination. Run it locally with:</p>
@@ -3294,8 +3294,9 @@ verdict.</p>
 <p>This module’s whole-module score (91.94%) now clears the same 70% bar
 CLAUDE.md’s “Mutation Testing Requirement” sets for new/changed code —
 the two are no longer at different levels, though the whole-module number
-stays the CI-blocking gate and the per-PR incremental check (below) stays
-the mechanism that actually enforces the new-code bar on every push.</p>
+is what the nightly run and a release are held to, and the per-PR
+incremental check (below) is the mechanism that actually enforces the
+new-code bar.</p>
 <div class="sl-heading-wrapper level-h4"><h4 id="mutation-testing-the-parquet-streaming-sink-fix">Mutation testing: the Parquet streaming-sink fix</h4><a class="sl-anchor-link" href="#mutation-testing-the-parquet-streaming-sink-fix"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Mutation testing: the Parquet streaming-sink fix”</span></a></div>
 <p><code dir="auto">WriteCommandSupport.scala</code> rescoped after the Parquet connector pass’s
 <code dir="auto">FileStreamSink</code> fix (see “Parquet support” above): <strong>80.0%</strong> (24/30
@@ -3510,7 +3511,7 @@ Hive-metastore-unavailable <code dir="auto">NoCoverage</code> gap, and <code dir
 <code dir="auto">usedFallback</code> branch.</p>
 <div class="sl-heading-wrapper level-h4"><h4 id="incremental-checking-in-ci">Incremental checking in CI</h4><a class="sl-anchor-link" href="#incremental-checking-in-ci"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Incremental checking in CI”</span></a></div>
 <p>That 70%-on-new-code bar was originally a manual step (run a scoped
-<code dir="auto">sbt stryker</code> locally, read the report). <code dir="auto">.github/workflows/test.yml</code>’s
+<code dir="auto">sbt stryker</code> locally, read the report). <code dir="auto">.github/workflows/mutation.yml</code>’s
 <code dir="auto">mutation-testing-ir</code>/<code dir="auto">mutation-testing-spark-adapter</code> jobs (see “CI
 mutation-testing wall-clock” below for why there are two, not one) now
 automate it for every PR: a “Mutation test changed files” step diffs
@@ -3574,19 +3575,26 @@ overhead. The two levers above reduced wasted time around that core cost
 (serialization, under-utilized cores), not the cost itself.</p>
 <div class="sl-heading-wrapper level-h4"><h4 id="sharding-spark-adapters-whole-module-run">Sharding <code dir="auto">spark-adapter</code>’s whole-module run</h4><a class="sl-anchor-link" href="#sharding-spark-adapters-whole-module-run"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Sharding spark-adapter’s whole-module run”</span></a></div>
 <blockquote>
-<p><strong>When the shards run.</strong> On a push to <code dir="auto">main</code>/<code dir="auto">develop</code>/<code dir="auto">feature/**</code> each
+<p><strong>When the shards run.</strong> On <code dir="auto">mutation.yml</code>’s nightly run on <code dir="auto">main</code> each
 shard mutates every file in its list: the whole-module run. On a pull
 request each shard mutates only the files in its list that the PR changed
 (diffed against the PR’s base commit) and skips its remaining steps when
 there are none, so a PR is held to the 70% bar on exactly the files it
-changed, and the merge commit’s push run re-checks the whole module
-against its <code dir="auto">break</code> threshold. (<code dir="auto">ir</code>, <code dir="auto">fingerprint</code> and
-<code dir="auto">verification-core</code> follow the same rule with a single job each — their
-whole-module step is skipped on PRs; their incremental step still runs.)</p>
+changed, and the next nightly run re-checks the whole module against its
+<code dir="auto">break</code> threshold. (Every other mutation-tested module follows the same
+rule with a single job.)</p>
+<p>The nightly run takes only the modules whose code, tests or build changed,
+or those of a module they are built from, since the last nightly run that
+<em>passed</em> (<code dir="auto">.github/scripts/ci_scope.py</code>), so a failure is run again until
+it is fixed. Whole modules ran on every push to <code dir="auto">main</code> until December 2026:
+over two weeks that was 1,033 machine-hours, 681 of them on pushes that
+changed no engine source, and the published jars waited five hours or more
+for it. A release still needs it: <code dir="auto">release.yml</code> and the versioned
+<code dir="auto">spark-v</code> release refuse code no nightly run has passed on.</p>
 </blockquote>
 <p>The bottleneck named above was addressed directly by splitting
 <code dir="auto">mutation-testing-spark-adapter</code> itself into a matrix job (5 legs when this was first written, 10 until the engine-neutral code moved to <code dir="auto">verification-core</code>, 8 now — see “Runner memory and runner loss” below)
-(<code dir="auto">.github/workflows/test.yml</code>), each leg running <code dir="auto">sbt stryker --mutate</code>
+(<code dir="auto">.github/workflows/mutation.yml</code>), each leg running <code dir="auto">sbt stryker --mutate</code>
 scoped to a fixed subset of the module’s source files (30 as of
 <code dir="auto">RoleConsistencyVerifier</code>, added to shard-4 — the shard smallest by line
 count at the time, per this section’s own “pick whichever shard is
@@ -4058,7 +4066,8 @@ still-outstanding future scope until now.</p>
 for the currently-supported floor, Spark 3.5.x: it runs this module’s
 <strong>full</strong> <code dir="auto">sbt test</code> suite — the same suite <code dir="auto">sbt test</code> runs locally, no
 subset — against every 3.5.x patch this repo claims to support (currently
-3.5.6, 3.5.7, 3.5.9), one job per patch. <code dir="auto">spark-adapter/build.sbt</code>’s
+3.5.6, 3.5.7, 3.5.9), one job per patch; 3.5.9, the primary one, is what
+every other job runs on, so the <code dir="auto">test</code> job is its leg. <code dir="auto">spark-adapter/build.sbt</code>’s
 <code dir="auto">sparkVersion</code> val reads an <code dir="auto">INVARACT_TEST_SPARK_VERSION</code> environment
 variable (falling back to <code dir="auto">supported-versions.properties</code>’ <code dir="auto">spark.primary</code>,
 <code dir="auto">3.5.9</code> today’s real pin, when unset — so a plain local <code dir="auto">sbt test</code> is

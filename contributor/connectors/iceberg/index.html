@@ -882,7 +882,8 @@ passing tests against one version proves nothing about any other, and this
 module’s own history includes a real example of a version-specific bug
 (1.10.0’s Avro API mismatch, below). CI’s <code dir="auto">iceberg-version-matrix</code> job
 (<code dir="auto">.github/workflows/test.yml</code>) closes that gap for the versions this repo
-claims to support.</p>
+claims to support; the pinned one is tested by the <code dir="auto">test</code> job, with
+everything else.</p>
 <p><strong>Scope</strong>: the two specs that actually reference Iceberg —
 <code dir="auto">IcebergConnectorSpec</code> and <code dir="auto">SparkAdapterListenerIcebergSpec</code> — confirmed via
 <code dir="auto">spark-adapter/build.sbt</code>’s own JDK17+ exclusion-filter comment as the

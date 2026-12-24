@@ -213,7 +213,8 @@
 <div class="sl-heading-wrapper level-h3"><h3 id="supported-versions-2">Supported Versions</h3><a class="sl-anchor-link" href="#supported-versions-2"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Supported Versions”</span></a></div>
 <p>This is now a real, CI-enforced matrix, not a projection — CI’s <code dir="auto">spark-version-matrix</code> job
 (<code dir="auto">.github/workflows/test.yml</code>) runs <code dir="auto">spark-adapter</code>’s full test suite against every row
-marked “Verified” on every push, not a one-time spot check. See
+marked “Verified” (the primary version’s in the <code dir="auto">test</code> job, which every other job shares) whenever
+engine code changes, not a one-time spot check. See
 <code dir="auto">docs/SPARK_ADAPTER.md</code>’s “Spark version compatibility” section for how the job works, and
 <code dir="auto">docs-site</code>’s <a href="https://github.com/mlltx/invaract/blob/main/docs-site/src/content/docs/reference/spark-version-support.mdx">Spark Version Support</a> page for the user-facing version.</p>
 <table>

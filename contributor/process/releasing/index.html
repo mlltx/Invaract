@@ -164,7 +164,14 @@ in the PR that’s about to merge.</li>
 enforcement), plus scoped mutation testing for any touched <code dir="auto">ir</code>/
 <code dir="auto">spark-adapter</code> file, per CLAUDE.md’s own requirements — a version bump
 is not exempt from any of this.</li>
-<li>Merge to <code dir="auto">main</code>.</li>
+<li>Merge to <code dir="auto">main</code>, and wait for a nightly mutation run to pass on it
+(<code dir="auto">.github/workflows/mutation.yml</code>; to have it sooner, Actions, “Mutation
+testing”, Run workflow). <code dir="auto">release.yml</code> stops before publishing anything
+when the code it would release differs, in anything that affects a
+mutation score, from every commit such a run has passed on. The versioned
+<code dir="auto">spark-v</code> release on GitHub is held the same way: the run that would have
+made it says so in a warning, and the next push to <code dir="auto">main</code>, or “Publish
+Spark Engine Jars” run by hand, makes it once the mutation run has passed.</li>
 <li>Tag the merged commit and push the tag:
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">git tag v2026.09.0   # any tag matching v* — the tag name itself isn't</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                      </span></span><span style="--0:#d6deeb;--1:#403f53"># read by release.yml; each module's own</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#d6deeb;--1:#403f53">                      </span></span><span style="--0:#d6deeb;--1:#403f53"># ThisBuild/version is authoritative</span></div></div><div class="ec-line"><div class="code"><span style="--0:#d6deeb;--1:#403f53">git push origin v2026.09.0</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="git tag v2026.09.0   # any tag matching v* — the tag name itself isn&#x27;t                      # read by release.yml; each module&#x27;s own                      # ThisBuild/version is authoritativegit push origin v2026.09.0"><div></div></button></div></figure></div>
 This triggers <code dir="auto">.github/workflows/release.yml</code>, which builds, signs, and

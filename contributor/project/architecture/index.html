@@ -484,7 +484,8 @@ whether the job itself ran successfully, not whether a contract was enforced.)</
 Testing Requirement.” Summary:</p>
 <ul>
 <li><strong><code dir="auto">contract</code>/<code dir="auto">ir</code></strong>: pure Scala unit tests (<code dir="auto">sbt test</code> in each module),
-plus whole-module mutation testing (Stryker4s) blocking CI.</li>
+plus mutation testing (Stryker4s): the files a pull request changes block
+it, and whole modules are run nightly, which a release needs to have passed.</li>
 <li><strong><code dir="auto">spark-adapter</code></strong>: unit tests against real Spark (<code dir="auto">local[*]</code>,
 including a real H2 JDBC read — no Spark behavior is mocked), a
 property-based fuzz suite (<code dir="auto">SparkPlanAdapterFuzzSpec</code>, random chains of
@@ -569,8 +570,8 @@ one, coverage gating, is covered above.</p>
 </tr>
 <tr>
 <td>Mutation testing <code dir="auto">spark-adapter</code> (CI)</td>
-<td>~30-40 min</td>
-<td>Separate parallel CI job, not part of <code dir="auto">./dev/test</code> — the actual bottleneck, not the ~1-5 min this table previously (and wrongly) estimated. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md’s mutation-testing-speed investigation for what was and wasn’t a real lever here</td>
+<td>~2 h</td>
+<td>12 parallel jobs, nightly on <code dir="auto">main</code> when the module changed (<code dir="auto">.github/workflows/mutation.yml</code>), not part of <code dir="auto">./dev/test</code>; a pull request runs only the files it changes. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md’s mutation-testing-speed investigation for what was and wasn’t a real lever here</td>
 </tr>
 </tbody>
 </table>
