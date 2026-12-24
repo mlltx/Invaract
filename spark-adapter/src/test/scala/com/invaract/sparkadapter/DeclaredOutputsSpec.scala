@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.verification.{VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractValidationEvent, JobInfo, NotificationEvent, NotificationSink}
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.scalatest.funsuite.AnyFunSuite
@@ -239,6 +240,49 @@ class DeclaredOutputsSpec extends AnyFunSuite {
       assert(DeclaredOutputs.finishAll(spark.sparkContext).isEmpty)
     } finally spark.stop()
     assert(sink.validations.map(_.status).count(_ == "FAILED") == 1, "nothing is reported for the forgotten records at the end")
+  }
+
+  test("an application that has ended is forgotten, reported once: nothing keeps its stopped context in memory") {
+    val out = Files.createTempDirectory("declared-outputs-forgotten")
+    val sink = new Capture
+    val c = contract(out)
+    // the application runs in a method of its own, so no local of this test holds it afterwards
+    def ended(): java.lang.ref.WeakReference[SparkContext] = {
+      val spark = session(c, sink)
+      val sc = spark.sparkContext
+      spark.range(3).write.parquet(s"$out/report")
+      spark.stop()
+      assert(sink.validations.count(_.status == "FAILED") == 1, "the output never written is reported at the end")
+      assert(DeclaredOutputs.trackedApplications.forall(_ ne sc), "forgotten when it ends")
+      // a session first used after its application stopped still builds its check rule: that must not bring the record back
+      ContractEnforcementRule.forContract(c, VerificationOptions(), sink)(spark)
+      assert(DeclaredOutputs.trackedApplications.forall(_ ne sc), "not tracked again once it has stopped")
+      SparkSession.clearActiveSession()
+      SparkSession.clearDefaultSession()
+      new java.lang.ref.WeakReference(sc)
+    }
+    val ref = ended()
+    (1 to 20).takeWhile(_ => ref.get != null).foreach { _ => System.gc(); Thread.sleep(100) }
+    assert(ref.get == null, "the stopped application's context is still held")
+    assert(sink.validations.count(_.status == "FAILED") == 1, "reported once")
+  }
+
+  test("an application enforcing two contracts is judged on both when it ends, and both are forgotten") {
+    val out = Files.createTempDirectory("declared-outputs-two-contracts")
+    val (first, second) = (new Capture, new Capture)
+    val c = contract(out)
+    val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false")
+      .withExtensions { e =>
+        e.injectCheckRule(s => ContractEnforcementRule.forContract(c, VerificationOptions(), first)(s))
+        e.injectCheckRule(s => ContractEnforcementRule.forContract(c.copy(id = "another"), VerificationOptions(), second)(s))
+      }.getOrCreate()
+    val sc = spark.sparkContext
+    try {
+      spark.range(3).write.parquet(s"$out/report")
+      assert(DeclaredOutputs.trackedApplications.count(_ eq sc) == 2, "one record per contract while it runs")
+    } finally spark.stop()
+    assert(first.validations.count(_.status == "FAILED") == 1 && second.validations.count(_.status == "FAILED") == 1)
+    assert(DeclaredOutputs.trackedApplications.forall(_ ne sc))
   }
 
   // --- the exit status of a real job, in a JVM of its own ---

@@ -57,7 +57,10 @@ trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {
       )
     }
 
-  override def afterAll(): Unit = spark.stop()
+  override def afterAll(): Unit = {
+    spark.stop()
+    capturedPlans.clear() // the runner holds every suite until the last has run: a plan kept here keeps its session's data too
+  }
 
   protected def parseContract(yaml: String) = ContractParser.parse(yaml)
 

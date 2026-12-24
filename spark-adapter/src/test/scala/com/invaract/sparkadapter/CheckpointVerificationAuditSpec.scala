@@ -76,7 +76,10 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     dataPath = write("data.csv", "id\n1\n2\n3\n")
   }
 
-  override def afterAll(): Unit = spark.stop()
+  override def afterAll(): Unit = {
+    spark.stop()
+    capturedPlans.clear() // held until the last suite has run otherwise (ConnectorSpecBase)
+  }
 
   private def write(name: String, content: String): String = {
     val p = dir.resolve(name)

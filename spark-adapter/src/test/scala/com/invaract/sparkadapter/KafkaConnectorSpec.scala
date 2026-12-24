@@ -48,6 +48,7 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
   override def afterAll(): Unit = {
     if (spark != null) spark.stop()
     if (broker != null) broker.teardown()
+    captured.clear() // held until the last suite has run otherwise (ConnectorSpecBase)
   }
 
   private def read(options: (String, String)*): DataFrame =

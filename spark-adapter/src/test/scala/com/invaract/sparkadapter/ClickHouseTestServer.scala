@@ -3,7 +3,7 @@
 
 package com.invaract.sparkadapter
 
-import java.io.File
+import java.io.{File, FileNotFoundException, IOException}
 import java.net.{HttpURLConnection, URI}
 import java.nio.file.{Files, Path, Paths, StandardCopyOption}
 
@@ -98,7 +98,29 @@ private[sparkadapter] object ClickHouseTestServer {
     binPath
   }
 
-  private def downloadTo(url: String, dest: Path): Unit = {
+  /** Waits between attempts at the download, in milliseconds. Every CI job that runs these tests downloads the server, and
+    * GitHub now and then answers one of them 502 or 503 for a minute or so: tried once, that failed the whole suite. */
+  private val DownloadWaitsMs = List(5000L, 15000L, 30000L, 60000L, 60000L)
+
+  /** Downloads `url` to `dest`, again after each of `waitsMs` when the server or the network fails (a missing file is not
+    * tried again). `dest` appears only once it is complete, so an interrupted download is never taken for the server. */
+  private[sparkadapter] def downloadTo(url: String, dest: Path, waitsMs: List[Long] = DownloadWaitsMs): Unit = {
+    val part = dest.resolveSibling(s"${dest.getFileName}.part")
+    def attempt(waits: List[Long]): Unit =
+      try fetch(url, part)
+      catch {
+        case e: IOException if waits.nonEmpty && !e.isInstanceOf[FileNotFoundException] =>
+          System.err.println(s"Downloading $url failed ($e): trying again in ${waits.head / 1000} s")
+          Thread.sleep(waits.head)
+          attempt(waits.tail)
+      }
+    try {
+      attempt(waitsMs)
+      Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING)
+    } finally Files.deleteIfExists(part)
+  }
+
+  private def fetch(url: String, dest: Path): Unit = {
     val conn = new URI(url).toURL.openConnection().asInstanceOf[HttpURLConnection]
     conn.setInstanceFollowRedirects(true)
     conn.setConnectTimeout(30000)

@@ -65,6 +65,7 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
   override def afterAll(): Unit = {
     if (spark != null) spark.stop()
     if (server != null) server.stop()
+    capturedPlans.clear()
   }
 
   private def createTable(name: String): Unit =
