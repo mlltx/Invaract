@@ -7,8 +7,8 @@ sidebar:
 
 On Spark, Invaract ships two distinct mechanisms that are easy to conflate, since both end
 up checking a write against a contract. They run at different moments, for different
-purposes, and a real job typically uses both together. (Beam works differently: see
-[On Apache Beam](#on-apache-beam) below.)
+purposes, and a real job typically uses both together. (Beam and plain Python work differently: see
+[On Apache Beam](#on-apache-beam) and [In a plain Python job](#in-a-plain-python-job) below.)
 
 ## `SparkAdapterListener` — observe, after the fact
 
@@ -79,3 +79,18 @@ Beam pipeline → InvaractRunner → PASS → hand to the real runner
 There is no after-the-fact listener on Beam, so it publishes a `ContractValidationEvent` for
 each check but no `WriteEvent`. See
 [Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/).
+
+## In a plain Python job
+
+There is no plan to check beforehand, so Invaract gates the moment data becomes visible instead. Each read is checked as it is
+made. Each write is checked, then written to a staging area no reader sees. When the job returns, every output is published, or
+none.
+
+```
+read → check → job's own code → write → check → stage → end of run → PASS → publish all
+                                                                    └─→ FAIL → publish nothing
+```
+
+So the job's code does run, and may have worked for an hour before a refusal, but nobody sees output that broke the
+contract. A Python job publishes a `WriteEvent` for each output it put in place, as Spark does. See [Use Invaract with
+Python Jobs](/guides/using-invaract-with-python/).

@@ -24,6 +24,9 @@ Two decisions follow from building on an existing standard rather than a bespoke
    dataset locations, and schema fields are structured; the rest is opaque metadata
    Invaract carries but does not act on.
 
+An ODCS file is not itself an Invaract contract, though: Invaract lists a job's datasets under `inputs` and `outputs`
+([what to change](/troubleshooting/faq/#can-i-use-my-existing-odcs-contracts-as-is)).
+
 ## Parsing is not validation
 
 A contract can be *structurally interpretable* (it parses) without being *well-formed*.

@@ -7,27 +7,43 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-This guide makes a plain Python job (one that reads and writes files with pandas, Polars, DuckDB or pyarrow, with no
-Spark or Beam underneath) keep to a data contract. The job reads and writes through the `invaract` package by the names
-its contract gives; every read and write is checked as it happens, and the job's outputs are published together, only
-if the whole run passed. The contract is the same YAML you [write for Spark](/guides/writing-a-contract/).
+This guide moves a plain Python job (one that reads and writes with pandas, Polars, DuckDB or pyarrow, with no Spark or Beam
+underneath) to Invaract. The job then reads and writes by the names its contract gives, every read and write is checked as it
+happens, and the outputs are published together, only if the whole run passed. The contract is the same YAML you [write for
+Spark](/guides/writing-a-contract/).
 
-<Aside type="caution" title="What this does and does not check">
-Invaract checks what a Python job reads and writes: which datasets, where, in which format and save mode, and with which
-columns and types (including that a required column holds no empty value). It cannot read what your own Python code
-does between a read and a write, so the transformation-shape rules (`required_filter_columns`, `required_join_columns`,
-`required_group_by`, `forbid_cross_join`), custom rules, static data-quality proofs and role consistency are refused
-with `UNSUPPORTED_CONTRACT_FEATURE` rather than checked. It reads and writes **files** (Parquet, CSV, JSON lines, ORC,
-Avro, Feather and Excel) on local and mounted file systems, HDFS and object storage, **Delta Lake and Iceberg tables**, and **PostgreSQL and SQLite tables** (see
-[Files, tables and object storage](#files-tables-and-object-storage)). The full
-list, in plain words, is in [What Each Engine Checks](/reference/what-each-engine-checks/).
+**Is this the right page?**
+
+| You want to | Go to |
+|---|---|
+| See it work in a few minutes | [Quick Start for Python](/getting-started/python-quick-start/) |
+| Move a job you own | This page |
+| Set Invaract up for every job on a platform, with an organizational policy | [Set Up Invaract for a Python Platform](/guides/python-platform-setup/) |
+| Compare it with Pandera, Great Expectations or Soda | [Invaract and Other Tools](/introduction/invaract-and-other-tools/) |
+
+## What it checks
+
+| Checked | Not checked |
+|---|---|
+| Which datasets the job reads and writes, and where they are | What your code does between a read and a write |
+| Format and save mode | That a total is the *right* total |
+| Column names and types, and that a required column has no empty value | Reads and writes made around the package, unless you [turn that on](/guides/python-unchecked-reads-and-writes/) |
+| Every row's values against the contract's constraints, [when turned on](/guides/checking-data-values-at-run-time/) | |
+
+It works with files (Parquet, CSV, JSON lines, ORC, Avro, Feather, Excel), Delta Lake and Iceberg tables, and PostgreSQL and
+SQLite tables, on local disks, HDFS and object storage: see [Python Formats and Storage](/reference/python-storage/).
+
+<Aside type="caution" title="Contract features a Python job refuses">
+A contract that relies on something Invaract can't check on Python is refused with `UNSUPPORTED_CONTRACT_FEATURE`, never passed
+unchecked: the transformation-shape rules (`required_filter_columns`, `required_join_columns`, `required_group_by`,
+`forbid_cross_join`), custom rules, static data-quality proofs and role consistency. Value `constraints` need
+`INVARACT_RUNTIME_DATA_QUALITY=true`. The full list is in [What Each Engine Checks](/reference/what-each-engine-checks/).
 </Aside>
 
 ## How it works
 
-Unlike Spark and Beam, where Invaract is attached from the command line, a Python job adopts Invaract once, in its code:
-each read and write that named a path names the dataset instead, and the contract says where it is. The change is the
-same for every job, and small:
+On Spark and Beam, Invaract is attached from the command line. A Python job changes once, in its code: each read and write
+that named a path names the dataset instead, and the contract says where it is.
 
 ```python
 orders = pd.read_parquet("data/in/orders")          # before
@@ -39,7 +55,9 @@ invaract.write(report, "report")                     # after
 
 When the job starts, the package starts Invaract's checker, the same verification code the other engines use, and
 describes each read and write to it: the dataset's name, its columns, their types and how many empty values each holds.
-It never sends the data itself. Each write is checked before it is written, and written to a staging folder beside its
+It doesn't send the data itself, with one exception: with [run-time data
+quality](/guides/checking-data-values-at-run-time/) on, a violation carries up to five of the values that broke a constraint, and
+so do its events. Each write is checked before it is written, and written to a staging folder beside its
 location. When the job returns, every staged output is published (moved into place); if anything was refused, nothing
 is. So a run that breaks its contract leaves the outputs exactly as they were before it started.
 
@@ -47,6 +65,12 @@ After that one change, a platform configures the job from outside it, with `INVA
 contract, where events go, which policy applies (see [The settings](#the-settings)).
 
 ## Install the package
+
+<Aside type="caution" title="Not on PyPI yet">
+There is no release on PyPI yet, so `pip install invaract` does not work today. [Build the wheels from the
+repository](/getting-started/python-quick-start/#get-the-package) once and install the file. Where these pages say
+`pip install "invaract[delta]"`, put the wheel's path in place of the name: `pip install "./dist/invaract-0.1.0-py3-none-any.whl[delta]"`.
+</Aside>
 
 ```bash
 pip install "invaract[pandas]"      # or invaract[polars], or plain invaract for pyarrow alone
@@ -58,10 +82,12 @@ or Excel workbooks: `pip install "invaract[pandas,delta]"`.
 It needs Python 3.10 or later and pyarrow 15 or later (installed with it); for pandas, 2.2 or later, and for Polars, 1.0
 or later.
 
-The checker comes with the package. On **Linux** (x86_64 and aarch64) with glibc 2.34 or later (Ubuntu 22.04, Debian 12,
+The checker comes with the package. A wheel you build from the repository carries it as a Java program, so the machine that
+runs the job needs **Java 11 or later** (`JAVA_HOME`, or `java` on the `PATH`).
+
+The released wheels will need no Java on most machines. On **Linux** (x86_64 and aarch64) with glibc 2.34 or later (Ubuntu 22.04, Debian 12,
 RHEL 9 and later) and on **macOS 11 or later** (Apple silicon and Intel), pip installs a wheel that carries the checker as
-a native program: nothing else is needed. On any other platform it installs a wheel that carries the checker as a Java
-program, so **Java 11 or later** must be installed there (`JAVA_HOME`, or `java` on the `PATH`). Set `INVARACT_CHECKER` to run a checker of your own instead (see
+a native program: nothing else is needed. On any other platform it installs the wheel that needs Java. Set `INVARACT_CHECKER` to run a checker of your own instead (see
 [Python-only settings](/reference/configuration/#python-only-settings)).
 
 ## Adopt it in a job
@@ -136,7 +162,7 @@ program, so **Java 11 or later** must be installed there (`JAVA_HOME`, or `java`
    `as_="polars"`, `"polars-lazy"` or `"arrow"` for another kind. Only the columns the contract lists are read, and a CSV
    input's columns are read as the contract's types. `invaract.write(frame, name)` takes a pandas, Polars or DuckDB
    frame, a Polars LazyFrame, or a pyarrow Table or RecordBatchReader. A pandas frame is written as the contract declares
-   it wherever that changes no value (see [pandas frames](#pandas-frames)). The
+   it wherever that changes no value (see [Write pandas Frames](/guides/python-pandas-frames/)). The
    decorators `@invaract.reads(...)` and `@invaract.writes(...)` do the same for a function's arguments and its result:
 
    ```python
@@ -155,7 +181,7 @@ program, so **Java 11 or later** must be installed there (`JAVA_HOME`, or `java`
 
    Nothing else in the job changes: the transformations between the reads and the writes stay as they are.
 
-4. Check that nothing still reads or writes around the package, with [`invaract-lint`](#find-reads-and-writes-around-the-package).
+4. Check that nothing still reads or writes around the package, with [`invaract-lint`](/guides/python-unchecked-reads-and-writes/#find-reads-and-writes-around-the-package).
 
 </Steps>
 
@@ -192,121 +218,26 @@ How to correct it:
 ```
 
 "The job's own Python code" stands for everything between the reads and the write, which Invaract does not look into.
-The exception is `invaract.ContractViolation`, and the exit status 1 lets a scheduler tell a refused run from a crash.
-If the check could not be made at all (no checker for the platform, a contract that cannot be read, a format the package
-cannot write), the exception is `invaract.CheckNotRun`, the exit status is 2, and nothing is published either.
 
-## pandas frames
+| The run | Exception | Exit status | Outputs |
+|---|---|---|---|
+| Passed | none | 0 | All published |
+| Refused by its contract | `invaract.ContractViolation` | 1 | None published |
+| Could not be checked (no checker for the platform, a contract that cannot be read, a format the package cannot write) | `invaract.CheckNotRun` | 2 | None published |
+| Failed with an error of its own | the job's | 1, as for any Python program | None published |
 
-pandas cannot hold some of the types a contract declares: an integer column with a missing value is `float64`, a date is
-a `datetime64` at midnight, a decimal is an `object` column of `Decimal` values of whatever precision they happen to have,
-and a column with no values has no type. So Invaract writes each column of a pandas frame as the type the contract
-declares for it, **when no value changes**:
+Exit status 1 alone doesn't tell a refusal from a crash. The exception's name does, and so do the run's
+[events](/guides/notification-sinks/#events-from-a-python-job).
 
-| pandas holds | the contract declares | written as declared when |
-|---|---|---|
-| `float64` (integers with a missing value) | `long`, `integer`, `short`, `byte` | every value is a whole number that fits |
-| `int64` | `integer`, `short`, `byte` | every value fits |
-| `int64`, `float32` | `double`, `float` | every value is exact in it |
-| `datetime64` | `date` | every value is at midnight |
-| a time zone other than UTC | `timestamp` | always: the same moments, in UTC |
-| `Decimal` values, `float64`, `int64` | `decimal(p,s)` | every value fits `p` and `s` exactly (a float, as the nearest float to a decimal: `19.99`, not `0.1 + 0.2`) |
-| `category` | the type of its values | as for those values |
-| lists, dicts (`object`) | `array<...>`, `map<...>`, `struct<...>` | every value converts back unchanged (a list of whole numbers held as floats beside a missing one, `[1.0, NaN]`, is written as `array<long>`) |
-| no values at all (a column of `None`, an empty frame) | any type | always |
-| a sparse column | its values' type | always: it is written as its values |
+## Test it before you ship it
 
-Otherwise the column is written as pandas holds it, and the write is refused as a type mismatch, as it would be anyway.
-Values of another kind are never converted (numbers and text, true/false and numbers), and a time zone is never added or
-dropped: datetimes without a zone are not a moment in UTC until the job says so.
-
-**Index keys are columns.** A named index level the contract declares as a column is written as that column, so a
-`groupby` result is written with its keys, without `reset_index()`. Any other index is pandas' bookkeeping and is not
-written. In a [dry run](#start-from-a-job-with-no-contract), with no contract yet, every named index level is written, as
-pandas' own `to_parquet` writes it, so the draft declares the keys the job wrote before.
-
-This job counts orders a day per region; `day` is a `datetime64`, `revenue` a `float64` sum, and both keys are in the
-index:
-
-```python
-orders["day"] = orders["ordered_at"].dt.normalize()
-daily = orders.groupby(["day", "region"]).agg(
-    orders=("amount", "size"), revenue=("amount", "sum"), first_at=("ordered_at", "min"))
-invaract.write(daily, "daily")
-```
-
-Against a contract declaring `day: date`, `region: string`, `orders: long`, `revenue: decimal(12,2)` and
-`first_at: timestamp`, the write is refused, and the explanation ends with what pandas has to do with it:
-
-```
-Why it violates the contract (1 violation):
-  1. [OUTPUT_FIELD_TYPE_MISMATCH] field 'first_at' declares type 'timestamp' but the actual OUTPUT schema has type 'timestamp_ntz'
-
-How to correct it:
-  1. Cast 'first_at' to 'timestamp' in the transformation, or update the contract to declare 'timestamp_ntz' if the new type is intentional.
-
-In pandas:
-  - 'first_at' (datetime64[us] in pandas) is not written as timestamp: its datetimes have no time zone, and the contract's type is a moment in UTC: say which zone they are in, for example df['first_at'].dt.tz_localize('UTC'), or declare the field timestamp_ntz
-```
-
-With `daily["first_at"] = daily["first_at"].dt.tz_localize("UTC")` before the write, it passes, and the file written has
-the contract's types: `day: date32`, `region: string`, `orders: int64`, `revenue: decimal128(12, 2)`,
-`first_at: timestamp[us, tz=UTC]`.
-
-Some frames cannot be a table at all, and the write raises a `TypeError` saying which column and why, before anything is
-checked or staged: a column pandas holds as `object` with values of more than one kind (text and numbers), two columns
-with one name, and columns with more than one level of names (a `MultiIndex`; flatten them first).
-
-Other notes a refusal can carry: a required column holding missing values (pandas' `NaN`, `None`, `NaT` and `pd.NA` all
-count) says how to fill or drop them; a `period` column says to convert it with `.dt.to_timestamp()`; a `timedelta`
-column, which no contract type holds (`interval` is a calendar interval of months, days and time), says to store it as a
-number, for example `.dt.total_seconds()`.
-
-**Checking a frame without writing it.** `invaract.check(frame, name)` judges a frame exactly as `invaract.write` would,
-against the contract's output `name`, and writes nothing: for a notebook, or the job's own tests. It raises the same
-`ContractViolation`, with the same pandas notes, and returns `None` when the frame would pass. It is a question about one
-frame, not a run: the job's reads do not matter, it publishes no events, and inside a run it uses the run's contract
-without counting as one of its writes. Outside a run, name the contract with `contract=` or `INVARACT_CONTRACT`.
+`invaract.check` judges a frame as `invaract.write` would and writes nothing, so the job's own tests can hold its output to the
+contract:
 
 ```python
 def test_the_report_keeps_its_contract():
     invaract.check(build_report(sample_orders()), "report", contract="contract.yaml")
 ```
-
-For a frame with a missing `region` and a `total` of `20.5`, against `region: string` (required) and `total: long`
-(required), it raises (real output, the end of the explanation):
-
-```
-Why it violates the contract (1 violation):
-  1. [OUTPUT_FIELD_TYPE_MISMATCH] field 'total' declares type 'long' but the actual OUTPUT schema has type 'double'
-
-How to correct it:
-  1. Cast 'total' to 'long' in the transformation, or update the contract to declare 'double' if the new type is intentional.
-
-In pandas:
-  - 'region' holds 1 missing value(s) (NaN, None, NaT or pd.NA in pandas), and the contract requires a value in every row: fill them (df['region'].fillna(...)) or drop those rows (df.dropna(subset=['region']))
-  - 'total' (float64 in pandas) is not written as long: 20.5 is not a whole number, or is out of range (a whole-number column with missing values is float64 in pandas, and is written as an integer as it is); round it in the job if that is intended
-```
-
-**Reading.** `invaract.read(name)` returns pandas' default dtypes, in which an integer column with a missing value is
-`float64`; written back, it is written as the integer the contract declares. To keep it an integer in the job, pass
-`dtype_backend`, as pandas' own readers take it: `"numpy_nullable"` gives `Int64`, `boolean` and `string` columns,
-`"pyarrow"` gives `ArrowDtype` columns. `@invaract.reads(..., dtype_backend=...)` takes it too.
-
-**Reading in chunks.** For an input larger than memory, `invaract.read(name, chunksize=100_000)` returns the input as
-frames of that many rows each, one at a time, as pandas' `read_csv(chunksize=...)` does (the last one shorter), for any
-input: files, Delta, Iceberg, PostgreSQL and SQLite tables. The checker is told the input's missing values before any chunk is
-handed over, so the input is read twice: once to count them, once for the chunks; neither holds it whole. Writing in
-chunks needs nothing new: each `invaract.write` of the same output in one run adds to what is staged.
-
-```python
-with invaract.run("contract.yaml"):
-    for chunk in invaract.read("orders", chunksize=100_000):
-        invaract.write(summarise(chunk), "report")
-```
-
-Frames of other libraries (Polars, DuckDB, pyarrow) hold the declared types themselves, so they are written as they are:
-a Polars `Float64` column against a `long` declaration is refused.
 
 ## Start from a job with no contract
 
@@ -329,7 +260,27 @@ def main():
 INVARACT_DRY_RUN=true INVARACT_NOTIFY_CONFIG=notify.properties python job.py
 ```
 
-With a [notification sink](/guides/notification-sinks/) configured, each write's draft is published as a
+`notify.properties` says where the draft goes, here a file beside the job:
+
+```properties
+sink.enabled=true
+sink.class=com.invaract.verification.notification.FileNotificationSink
+sink.property.path=events.jsonl
+```
+
+When the job ends, take the contract out of it:
+
+```bash
+python - > contract.yaml <<'EOF'
+import json
+for line in open("events.jsonl"):
+    event = json.loads(line)
+    if event["eventType"] == "DRY_RUN_SUMMARY":
+        print(event["mergedContractYaml"], end="")
+EOF
+```
+
+The sink adds to its file, so delete `events.jsonl` before you run the job again. With a [notification sink](/guides/notification-sinks/) configured, each write's draft is published as a
 `CONTRACT_INFERENCE` event, and when the job returns one `DRY_RUN_SUMMARY` event merges them into one contract. For the
 job above, its `mergedContractYaml` begins (real output; the columns of each dataset follow in the same form):
 
@@ -354,7 +305,7 @@ A pandas frame is written in a dry run as pandas' own `to_parquet` writes it: ev
 widest precision (38) at the scale its values have, rather than the narrowest one run's values needed, so the draft
 declares `decimal(38,2)`, not `decimal(3,2)`; narrow it if the data has a known precision. pandas holds an integer column
 with a missing value as `float64` and a date as a `datetime64`, so the draft declares them `double` and `timestamp_ntz`:
-change them to the integer type and `date` they are (writes are then held to those, as [pandas frames](#pandas-frames)
+change them to the integer type and `date` they are (writes are then held to those, as [pandas frames](/guides/python-pandas-frames/)
 says), or give the columns pandas' `Int64` dtype before the dry run.
 
 Review the draft before you commit it. Its id is the job's entry point; give it a real one. Each output's `derivedFrom`
@@ -365,727 +316,29 @@ input was read in, so the contract holds later reads to it. With a contract in f
 disagrees with it is refused, a `format=` before anything is read. See [Dry-run mode](/guides/dry-run-mode/) for more on turning a draft into
 a contract.
 
-## Find reads and writes around the package
-
-The package checks every read and write that goes through it. One that does not (a `pd.read_csv` left behind, a
-`to_parquet` added later) is not checked. `invaract-lint` finds them before the job runs:
-
-```bash
-pip install invaract-lint
-invaract-lint jobs/
-```
-
-On the example job as it was before it adopted Invaract, it finds every read and write:
-
-```text
-jobs/orders/build.py:2:5: IVR002 `paid[['order_id', 'status']].to_parquet` writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line `# invaract: allow`
-jobs/orders/load.py:4:14: IVR001 `pd.read_parquet` reads data outside invaract: read it with invaract.read(<name>), or mark the line `# invaract: allow`
-jobs/orders/load.py:8:12: IVR001 `pd.read_csv` reads data outside invaract: read it with invaract.read(<name>), or mark the line `# invaract: allow`
-jobs/orders/main.py:8:5: IVR002 `paid.merge(load.customers(), on='customer_id').to_parquet` writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line `# invaract: allow`
-4 read(s) or write(s) outside invaract
-```
-
-It exits 0 when it finds nothing, 1 when it finds something, and 2 when a file cannot be parsed, so it can gate a CI
-build or a pre-commit hook. What it finds:
-
-| Code | What it is |
-|---|---|
-| `IVR001` | A read: pandas, Polars, pyarrow, DuckDB, numpy and other libraries' readers. |
-| `IVR002` | A write: those libraries' writers, `open` and the other openers (`gzip.open`, `zipfile.ZipFile`, `os.open`, ...) in a mode that writes, a `Path`'s writers, and copies, moves and deletes (`shutil`, `os.rename`, ...). |
-| `IVR003` | A connection: a database driver, `sqlalchemy`, a cloud or storage client, an HTTP client. |
-| `IVR004` | SQL that reads or writes files: `COPY`, `ATTACH`, `read_parquet(...)`, a file named after `FROM`. |
-| `IVR005` | Another program started (`subprocess`, `os.system`): what it reads and writes, nothing here sees. |
-| `IVR006` | Code the scan cannot follow: `exec` and `eval`, `getattr` and imports by a name built at run time, native code loaded with `ctypes` or `cffi`, code run in another interpreter, and code that reaches under the checks themselves (into the invaract package's own parts, or to the function underneath a library's). |
-
-It reads the code as Python does, so writing the call another way is no way around it: a function under another name
-(`reader = pd.read_csv`), one passed on without being called (`map(pd.read_csv, paths)`), one looked up by a name that is
-spelled out (`getattr(pd, "read_csv")`), and a mode or a SQL statement kept in a variable are all found. Where it cannot
-tell what a line does, it says so (`IVR006`) and does not guess. What is certainly not data at rest is left alone: a
-buffer in memory (`io.BytesIO()`), the console, a scratch file in the temporary folder, a database in memory, and a
-function of the job's own that happens to be called `open` or `to_csv`.
-
-A call kept on purpose is marked on its line, ideally with the reason:
-
-```python
-lookup = pd.read_csv("lookup/regions.csv")  # invaract: allow - a table shipped with the job, not a dataset
-```
-
-`invaract-lint --format github jobs/` prints each finding as an annotation on the pull request's diff, with where the call
-starts and ends. `invaract-lint --format json jobs/` prints the whole scan as one JSON object for a report to read: its
-status, the files scanned, counts by category, and every finding (the calls a marker keeps included), each with the
-fields described [below](#what-a-finding-says).
-
-## Scan the job's code when it starts
-
-The lint in CI checks the code in the repository; a platform may also want to know about the code that actually runs.
-`INVARACT_LINT` runs the same scan inside the job, when the run starts, before the job reads anything, and publishes what
-it found as a `CODE_SCAN` event:
-
-| `INVARACT_LINT` | What happens |
-|---|---|
-| `off` (the default) | No scan. |
-| `report` | The job's code is scanned and a `CODE_SCAN` event published; the run goes on whatever it found. |
-| `enforce` | The same, and the run is refused before the job reads anything if a call reads or writes data outside the package and no `# invaract: allow` marker explains it: one `UNGOVERNED_DATA_ACCESS` violation per call. A file it cannot parse, or no file to scan at all, leaves the run not checked (exit status 2): nothing can be said for code that was not read. |
-
-It needs `invaract-lint` installed beside the package (`pip install invaract[lint]`); a run asked to scan without it is
-not checked, never let through unscanned. The job's code is every module loaded when the run starts that is not part of
-Python or an installed package: the script, and the job's own modules it imports. A module the job imports later, while
-it runs, is scanned when the run finishes, before anything is published, so with `enforce` a write hidden in a module
-imported late still stops the run. A platform that knows where a job's code lives can name it instead:
-
-| Variable | What it does |
-|---|---|
-| `INVARACT_LINT_PATHS` | Files and folders to scan instead of the job's loaded modules, comma-separated. |
-| `INVARACT_LINT_EXCLUDE` | Files and folders to leave out, by name or glob, comma-separated (`tests,vendor/*`). |
-
-A job with a `to_parquet` left in a helper, run with `INVARACT_LINT=enforce`, is refused as it starts:
-
-```text
-Why it violates the contract (1 violation):
-  1. [UNGOVERNED_DATA_ACCESS] `df.to_parquet` in backup (jobs/helpers.py:7:5) writes data outside Invaract, so no check sees it (IVR002 frame-write)
-
-How to correct it:
-  1. Write it with invaract.write(<frame>, <name>), to an output the contract declares. If it must stay as it is, mark its line `# invaract: allow - <why>`: the exception is then reported with its reason on every run, and no longer refuses it.
-```
-
-### What a finding says
-
-The `CODE_SCAN` event (and `invaract-lint --format json`) gives each finding enough to locate it, group it and follow it
-across runs. This is the finding above, from the event that run published:
-
-```json
-{
-  "id": "ccc7c1d5e8021501",
-  "code": "IVR002",
-  "category": "write",
-  "rule": "frame-write",
-  "path": "jobs/helpers.py",
-  "line": 7,
-  "column": 5,
-  "endLine": 7,
-  "endColumn": 43,
-  "call": "df.to_parquet",
-  "resolved": null,
-  "scope": "backup",
-  "snippet": "df.to_parquet('backup/report.parquet')",
-  "target": "backup/report.parquet",
-  "detail": null,
-  "allowed": false,
-  "reason": null
-}
-```
-
-- `path`, `line`, `column`, `endLine`, `endColumn`: where the call starts and ends (`endColumn` is just after its last
-  character); `path` is relative to the job's working folder.
-- `scope`: the function or class it is in (`Loader.load`), or `<module>`.
-- `code` and `category`: `IVR001` `read`, `IVR002` `write`, `IVR003` `connect`, `IVR004` `sql`, `IVR005` `process`, `IVR006`
-  `dynamic`. `rule` says which rule matched (`pandas-read`, `frame-write`, `open-write-mode`, `database-connect`,
-  `file-sql`, ...) and `detail` what made it count when the name alone does not (an `open`'s mode, the SQL keyword, or
-  that the function is passed on and not called there).
-- `call` as written, `resolved` the name it stands for through the file's imports (`pandas.read_csv` for `pd.read_csv`;
-  `null` for a method of a frame), `snippet` the whole call on one line, and `target` the path or URL it names when the
-  code spells one out (never for a connection or SQL). A password in a URL is masked in both.
-- `allowed` and `reason`: whether a `# invaract: allow` marker keeps it, and what the marker says after it.
-- `id`: identifies the call across runs. It is built from the file, the rule, the function and the call, not the line, so
-  it stays the same when lines above the call move.
-
-The event also has `status` (`FINDINGS`, `NOT_SCANNED`, `EXCEPTIONS` or `CLEAN`), `counts` by category split into
-findings and exceptions, the `files` scanned, `errors` for files it could not parse, and whether it `refused` the run; see
-[Events from a Python job](/guides/notification-sinks/#events-from-a-python-job).
-
-A scan reads the source, not what runs. It does not see what a line it could not follow (`IVR006`) went on to do, SQL
-handed to a function that runs it on a connection made elsewhere, or code the job fetches and runs. Strict mode, below,
-watches the run itself.
-
-## Watch what the job does as it runs
-
-`INVARACT_STRICT` watches the job while it runs. A read or write made around the package is seen when it happens,
-however the code that made it is written, and with `enforce` it is stopped before it happens:
-
-| `INVARACT_STRICT` | What happens |
-|---|---|
-| `off` (the default) | Nothing is watched. |
-| `report` | What the job does around the package is recorded, and published as one `CODE_SCAN` event (phase `RUNTIME`) when the run ends; the run goes on. |
-| `enforce` | The same, and a read or write no marker explains is refused where it is about to be made: the call raises `ContractViolation`, the file is not read or written, nothing the run staged is published, and the run ends with exit status 1 even if the job catches the error. |
-
-It needs `invaract-lint` installed beside the package (`pip install invaract[lint]`), because the list of what counts as
-a read or a write is the lint's: one list, used by the scan and by the watch. Without it a run that opens is not checked
-(`CheckNotRun`), and a job Invaract opens the run for (`INVARACT_AUTO_RUN`) ends not checked, with exit status 2, rather
-than passing unwatched. What it sees:
-
-- **Files written.** Every file Python opens to write, and every rename, delete, link and truncation: this is how
-  `open`, pandas (`to_csv`, `to_json`, `to_pickle`, `to_excel`), numpy, `json`, `csv`, `pickle`, `zipfile` and `shutil`
-  write. And every write by a library that writes from compiled code: pyarrow (its filesystems and streams included),
-  Polars, DuckDB, deltalake, h5py, netCDF4, PyTables, pyreadstat and `dbm`.
-- **Data read.** Every read through those libraries' readers and pandas' and numpy's (`pd.read_csv`, `pq.read_table`,
-  `pl.scan_parquet`, `duckdb.read_parquet`, `np.load`, `h5py.File(...)`), by the path, URL or open file they are handed.
-- **SQL that reaches files**, on DuckDB and Polars (`COPY ... TO`, `ATTACH`, `read_parquet(...)`, whatever the code that
-  built the statement looks like) and on SQLite (`ATTACH`, `VACUUM INTO`).
-- **Connections.** A SQLite or DuckDB database file opened, a database reached through a driver (psycopg, pyodbc,
-  pymysql and the others the lint names), a network connection made from Python, and data sent with no connection made.
-- **Other programs and other code.** Another program started; a native library the job loads itself (`ctypes`, `cffi`)
-  or a compiled module of the job's own; code run in another interpreter.
-
-It watches from before the job's first line until the process ends (with the [start-up
-hook](#the-start-up-hook-and-the-launcher), on by default). What a job does before it opens its run belongs to that
-run: it is reported with the rest, and with `enforce` the run is refused as it opens:
-
-```text
-  1. [UNGOVERNED_DATA_ACCESS] `open` in <module> (orders_job.py:3:1) writes data outside Invaract, so no check sees it (IVR002 open-write-mode, seen before the run opened: opened early.csv to write (mode 'w'))
-```
-
-What it does after its run ends is said as the job ends ("this job read or wrote data after its run ended, so nothing
-checked it"), and with `enforce` the job ends refused (exit status 1). A Python process the job starts is watched as well, and what it did is reported by the run that
-started it.
-
-Each finding is placed at the line of the job's own code that led to it, and reported in the same shape as a scan's
-finding, with what it reached as its `target`. A read left behind in a helper is refused like this:
-
-```python
-def regions():
-    return pd.read_csv("lookup/regions.csv")
-```
-
-```text
-Why it violates the contract (1 violation):
-  1. [UNGOVERNED_DATA_ACCESS] `pandas.read_csv` in regions (jobs/load.py:5:12) reads data outside Invaract, so no check sees it (IVR001 pandas-read, seen as the job ran: read lookup/regions.csv)
-```
-
-The scan and the watch are meant to be used together. This helper hides its write from the scan, which says only that
-it cannot follow the line; a reviewer marked it as harmless:
-
-```python
-def backup(df, kind):
-    writer = getattr(df, "to_" + kind)  # invaract: allow - reviewed: only ever called with "html" for the status page
-    writer(f"backup/report.{kind}")
-```
-
-Run with `INVARACT_LINT=enforce` and `INVARACT_STRICT=enforce`, and called with `"parquet"`, the job passes the scan (the
-marker explains the line) and is refused when it tries to write:
-
-```text
-Why it violates the contract (1 violation):
-  1. [UNGOVERNED_DATA_ACCESS] `pyarrow.OSFile` in backup (jobs/helpers.py:3:5) writes data outside Invaract, so no check sees it (IVR002 open-write-mode, seen as the job ran: opened backup/report.parquet to write (mode 'wb'))
-```
-
-The file is not written, and the event says what was about to happen:
-
-```json
-{
-  "code": "IVR002",
-  "category": "write",
-  "rule": "open-write-mode",
-  "path": "jobs/helpers.py",
-  "line": 3,
-  "column": 5,
-  "call": "pyarrow.OSFile",
-  "scope": "backup",
-  "snippet": "writer(f\"backup/report.{kind}\")",
-  "target": "backup/report.parquet",
-  "detail": "seen as the job ran: opened backup/report.parquet to write (mode 'wb')",
-  "allowed": false
-}
-```
-
-A password is never copied into a finding: one in a URL (`postgresql://user:***@host/db`) or given by name
-(`password=***`) is masked, a database is named by its driver and host and never by its connection string, and a
-program by its name and never by its arguments.
-
-### What is let through
-
-What the invaract package reads or writes for the job is the package's own, and is never a finding. Neither is:
-
-- a scratch file in the temporary folder, Python's own bytecode files (`__pycache__`), or anything in the user's cache
-  folder (`~/.cache`), where libraries keep what they can rebuild;
-- data held in memory: a buffer, text that is the data itself, a database in memory;
-- a file a library ships with itself, read by that library's reader;
-- what a library does for its own ends: loading its own native code, or Python asking the system about itself
-  (`platform.uname()` runs `uname`, which importing some libraries sets off);
-- a plain `open(path)` to read. Every import does that, so it is too ordinary to report: a read is reported when a
-  reader of data is handed the path.
-
-Beyond that:
-
-- a `# invaract: allow - <why>` marker on the call keeps it, as it does for the scan; it is reported as an exception,
-  with the reason;
-- `INVARACT_STRICT_ALLOW` names what the platform lets through for every job, as comma-separated patterns (`*` matches
-  anything) matched against what was reached: a file by its full path or its path from the working folder (`logs/*`,
-  `*.log`), a connection as `host:port` (`metrics.internal:*`), a database as `driver:host` (`psycopg2:db.internal`), a
-  program by its name (`gzip`). Each is reported as an exception, with the pattern as the reason.
-
-A log file is the usual case: `logging.FileHandler("job.log")` opens a file to write, which strict mode reports until
-`INVARACT_STRICT_ALLOW=*.log` (or a marker on the line) says it is expected.
-
-### What it cannot see
-
-Strict mode watches the Python process the job runs in, from the moment the package is imported until the run ends. It
-does not see:
-
-- **what another program does**: starting one is reported, and with `enforce` refused, but once started it is not
-  watched unless it is Python and imports the package. A child made with `fork` stays watched;
-- **what compiled code of the job's own does**: loading it is reported (a module the job compiled, a library opened with
-  `ctypes` or `cffi`), and with `enforce` refused; what it then reads or writes is not seen;
-- **anything, where the start-up hook does not run**: with `INVARACT_ATTACH=import`, the watch starts at `import
-  invaract` and ends with the run, so code that runs before the import, or in an `atexit` hook, is not seen (the scan
-  reads that code like any other). `python -S` skips the hook too;
-- **a job that sets out to take the watch off**: code that reaches into the invaract package's own parts, or digs a
-  library's own function out from under the one that watches it. The scan reports that code (`IVR006`), a run whose
-  watch was switched off says so in its event, and with `enforce` such a run is not checked (exit status 2).
-
-Every one of these is covered by a test that runs it as a real job, so the list is what is true of this release, not a
-guess. Use the scan and the watch together: each technique in that test suite is caught by at least one of them. A job
-written by its own author to get around both can only be stopped by what the process is allowed to do: run it as a
-user that can write only where its contract says.
-
-## Decide how Invaract attaches to your jobs
-
-So far a job has a run because its own code opens one, with `@invaract.job` or `with invaract.run():`. A platform that
-runs many jobs can also **require** that every job opens a run, or **open the run itself**, without changing any job's
-source. Every switch below is an environment variable the platform sets, so a job's code cannot turn it off.
-
-### Choose a setup
-
-| You want | Set | Job teams | What happens |
-|---|---|---|---|
-| Nothing yet | nothing | nothing | Nothing. The installed package looks at a few environment variables as each Python process starts, and stops there. |
-| Teams opt in | nothing | annotate their jobs | What the rest of this guide describes. |
-| Teams opt in, watched from the first line | `INVARACT_STRICT=report` or `enforce` | annotate their jobs | The watch starts before the job's first line, not at `import invaract`, and lasts until the process ends. |
-| To see what every job reads and writes | `INVARACT_AUTO_RUN=true`, `INVARACT_DRY_RUN=true` | nothing | Each job that touches data publishes its reads and writes (a `CODE_SCAN` event) and a dry run's draft. No job fails, and no contract is needed. |
-| Invaract recommended | `INVARACT_REQUIRE_RUN=report` | annotate, or see a warning | A job that touches data and opens no run says what it touched, and publishes it. Its outcome is unchanged. |
-| Invaract required in every job's source | `INVARACT_REQUIRE_RUN=enforce` | annotate | The same, and the job ends with exit status 2 ("not checked"). |
-| Every job held to its contract, with no source change | `INVARACT_AUTO_RUN=true`, `INVARACT_CONTRACT=<the job's contract>` | nothing; may call `invaract.read` and `invaract.write` with no annotation | Every job that touches data has a run, judged by its contract. What it does around the package is reported. |
-| The same, and data moves only through Invaract | as above, with `INVARACT_STRICT=enforce` and `INVARACT_LINT=enforce` | use `invaract.read` and `invaract.write` | A read or write around the package is refused where it happens. |
-
-A sensible order is to see what there is (dry run), then make the gap visible (`INVARACT_REQUIRE_RUN=report`), then hold
-every job to its contract (`INVARACT_AUTO_RUN=true`), then enforce. `INVARACT_REQUIRE_RUN=enforce` is the alternative to
-auto-run for an organisation that wants the annotation written in every job's source.
-
-The two mix: a job that opens its own run is checked exactly as written, whatever the platform set. Only what happens
-outside every run is the platform's.
-
-### Require a run
-
-With `INVARACT_REQUIRE_RUN=report`, this job, which reads and writes with pandas and never uses the package:
-
-```python
-import pandas as pd
-
-orders = pd.read_parquet("data/in/orders")
-orders.groupby("region", as_index=False)["total"].sum().to_parquet("report.parquet")
-```
-
-runs as it always did, then says what it touched:
-
-```text
-Invaract: this job read or wrote data and opened no run, so nothing checked it (INVARACT_REQUIRE_RUN=report).
-  orders_job.py:3 `pandas.read_parquet` reads data outside invaract: read it with invaract.read(<name>), or mark the line `# invaract: allow`
-  orders_job.py:4 `pyarrow.OSFile` writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line `# invaract: allow`
-Decorate the job's entry point with @invaract.job(), or use 'with invaract.run():'.
-```
-
-Where `INVARACT_NOTIFY_CONFIG` names a sink, the same goes out as a `CODE_SCAN` event (phase `RUNTIME`) and a
-`JOB_SUMMARY`, with `invaract.run=none` among the job's attributes, so a platform can count the jobs that do not use
-Invaract yet. Nothing in it is judged, and a report that takes longer than two minutes is given up, so it never holds
-the job up. With `INVARACT_REQUIRE_RUN=enforce` the job ends with exit status 2 once its own
-exit handlers have run.
-
-A job that touches no data, or only what a marker or `INVARACT_STRICT_ALLOW` explains, is left alone: a script that
-only computes is not asked to open a run. Telling the two apart needs the watch, so setting `INVARACT_REQUIRE_RUN`
-turns the watch on in `report` mode when `INVARACT_STRICT` is not set. If the platform sets `INVARACT_STRICT=off`, what
-a job did is not known, and every job that opened no run counts:
-
-```text
-Invaract: this job opened no run, so nothing checked it (INVARACT_REQUIRE_RUN=enforce; with INVARACT_STRICT=off what it did is not known).
-```
-
-### Let Invaract open the run
-
-With `INVARACT_AUTO_RUN=true`, a job needs no annotation. This is a whole job:
-
-```python
-import invaract
-
-orders = invaract.read("orders")
-invaract.write(orders, "report")
-```
-
-Its first `invaract.read` or `invaract.write` opens the run, by the contract `INVARACT_CONTRACT` names (threads calling at
-once share the one run), and the run lasts until the process ends. Then, if the job completed, its outputs are published; if it failed, nothing is. Every event
-says that Invaract opened the run, and how it attached (`startup` for the start-up hook, `launcher`, or `import`):
-
-```json
-"attributes": {"invaract.run": "auto", "invaract.attach": "startup"}
-```
-
-A key the platform sets itself in `INVARACT_JOB_ATTRIBUTES` is kept.
-
-If an output cannot be published as the job ends (one whose save mode is `error` gained data meanwhile), the job ends
-with exit status 1 and the error, as an annotated run's job would.
-
-A job that never calls the package is covered too. If the watch recorded anything it did (a read or write a marker
-explains included, so the exception is reported), or the scan of its code found something, a run opens as it ends and
-judges it. So the job above written with pandas is refused, because it never wrote the output its contract declares:
-
-```text
-invaract.errors.ContractViolation: Contract violation: 'orders_report@1.0.0' rejected this transformation. Write aborted.
-...
-Why it violates the contract (1 violation):
-  1. [MISSING_OUTPUT] the job never writes declared output 'report' (data/out/report)
-```
-
-and its `CODE_SCAN` event lists the read and the write it made around the package. With `INVARACT_STRICT=enforce`, the
-first read or write around the package is refused where it happens instead, inside or outside the run:
-
-```text
-  1. [UNGOVERNED_DATA_ACCESS] `open` in <module> (orders_job.py:6:1) writes data outside Invaract, so no check sees it (IVR002 open-write-mode, seen as the job ran: opened backup.csv to write (mode 'w'))
-```
-
-Auto-run needs to know what a job may do. With neither a contract nor a dry run, a job that touches data ends not
-checked (exit status 2):
-
-```text
-invaract.errors.CheckNotRun: Invaract opens this job's run (INVARACT_AUTO_RUN=true), and no contract says what the job may do: set INVARACT_CONTRACT, or INVARACT_DRY_RUN=true to observe it
-```
-
-`INVARACT_CONTRACT` is one contract, so set it per job, the way a scheduler sets any job's environment. Like
-`INVARACT_REQUIRE_RUN`, `INVARACT_AUTO_RUN` turns the watch on in `report` mode when `INVARACT_STRICT` is not set.
-
-A job that annotates its entry point needs nothing from auto-run, and its run is checked as written. What is refused is
-a job that reads or writes through the package first and then opens its own run, because the platform's run already
-holds those calls:
-
-```text
-invaract.errors.CheckNotRun: this job reads or writes through Invaract outside its own run and then opens one: move those calls inside the run, or remove the annotation and let the platform's run (INVARACT_AUTO_RUN) cover the whole job
-```
-
-#### How Invaract knows the job completed
-
-A run Invaract opened publishes only if the job completed. An uncaught exception, or `sys.exit()` with a status other
-than 0, means it failed. A job that returns normally, or calls `sys.exit(0)`, completed. Started with the
-[launcher](#the-start-up-hook-and-the-launcher), every ending is known exactly. With the start-up hook, one ending
-cannot be told on every Python version: a bare `raise SystemExit(...)` that is not a call to `sys.exit`.
-
-- On Python 3.12 and later, such a job's outputs are not published, and it ends with exit status 2:
-
-  ```text
-  Invaract could not tell whether this job completed, so its outputs are not published: end it with sys.exit(<status>), or start it with python -m invaract.
-  ```
-
-- On Python 3.10 and 3.11, such a job is taken to have completed, and its outputs are published even when its status
-  is not 0.
-
-End jobs with `sys.exit`, or start them with the launcher, and neither applies. A job killed by a signal, or ended with
-`os._exit`, publishes nothing.
-
-### What counts as a job
-
-Every Python process in the environment starts with the package installed, but only a job's own process is attached.
-A process counts as a job when its main program is:
-
-| Started as | A job? |
-|---|---|
-| `python path/to/script.py` | Yes, if the script is the job's own: not inside Python's or an installed package's folders. |
-| `python -m package.module` | Yes, if the top-level package is the job's own, by the same rule. |
-| `python -c "..."`, code on standard input | Yes. |
-| an interactive `python` | No. |
-| a library's command (`pip`, `pytest`, `airflow`, `jupyter`) | No: it lives beside the installed packages. |
-| `python -m invaract ...` (the launcher) | Always. |
-
-Name what the default gets wrong with `INVARACT_ATTACH_INCLUDE` and `INVARACT_ATTACH_EXCLUDE`: comma-separated patterns
-(`*` matches anything) matched against a script's full path, its path as given and its file name, a module's dotted
-name, `-c` for code on the command line and `-` for standard input. An excluded program is never a job; otherwise an
-included one always is.
-
-- A job **installed as a package** and run with `python -m orders_jobs.daily` lives beside the libraries, so it is not
-  a job by default: `INVARACT_ATTACH_INCLUDE=orders_jobs*`.
-- Jobs run **by a framework's command** (an Airflow task, a Celery worker): name the command, or annotate the jobs.
-- A **script that starts other jobs** as separate Python processes: exclude it (`INVARACT_ATTACH_EXCLUDE=run_all.py`),
-  so each job it starts is a job of its own. Otherwise they belong to it: a Python process started by a job reports
-  what it does to that job, and has no run of its own unless it opens one.
-- A process **forked** from a job (`os.fork`, a `multiprocessing` worker) is part of the job too: what it does is
-  reported by the job, and it cannot read or write through the job's run, which stays the parent's. A job that
-  **replaces itself** (`os.execv`, as a wrapper script that starts the real job does) is still the same job.
-
-### The start-up hook and the launcher
-
-Invaract can attach to a job in three ways:
-
-- **The start-up hook**, on by default. The package installs a one-line `.pth` file into the environment's
-  `site-packages`. Python reads `.pth` files as it starts, before running any of the job's code, which is how
-  editable installs and pytest-cov hook in too. Unless `INVARACT_STRICT`, `INVARACT_REQUIRE_RUN` or
-  `INVARACT_AUTO_RUN` is set, it does nothing else; when one is, it waits for Python to say which program it is running
-  and attaches if that program is a job.
-- **The launcher**, for a platform that controls the start command: `python -m invaract orders_job.py [args]`, `python
-  -m invaract -m orders_jobs.daily [args]` or `python -m invaract -c "code"`. It runs the program as Python would (in its
-  own `__main__` module, with Python's `sys.argv` and `sys.path`), with Invaract attached before its first line, and
-  knows exactly how it ended. Prefer it wherever you set the start
-  command.
-- **At import**, the only way before this release: Invaract attaches when the job imports `invaract`, and the watch
-  starts then. Set `INVARACT_ATTACH=import` to keep that behaviour.
-
-If the hook itself fails, it says so, and the process is not watched:
-
-```text
-Invaract could not attach to this process (<why>): it is not watched
-```
-
-A run that then opens with any of its checks set to `enforce` ends not checked, since what the job did before it was
-not seen. `python -S` skips `.pth` files, and with them the hook.
-
 ## The settings
 
-Every Invaract setting is an environment variable of the job, spelled `INVARACT_<SETTING>` (a switch is
-`INVARACT_DRY_RUN=true`), so a platform can set them for a job it does not own:
+Every setting is an environment variable of the job, so it can change without a change to the code. These are the ones a job's
+owner uses:
 
 | Variable | What it does |
 |---|---|
 | `INVARACT_CONTRACT` | The contract to enforce: a file path, or `registry://<id>@<version>` ([Use a Contract Registry](/guides/using-a-contract-registry/)). Overrides the one `@invaract.job` names. |
-| `INVARACT_DRY_RUN=true` | Infer a contract from the job's writes instead of enforcing one ([above](#start-from-a-job-with-no-contract)). |
-| `INVARACT_NOTIFY_CONFIG` | Where the run's events go: each check, each output published, and the run's summary ([Events from a Python job](/guides/notification-sinks/#events-from-a-python-job)). |
-| `INVARACT_JOB_ID`, `INVARACT_JOB_ATTRIBUTES` | The job's stable identity across runs, and facts about this run as `key=value` pairs (`team=orders,dag=orders_daily`), named by every event's `job`. |
-| `INVARACT_CONTRACT_METADATA` | Facts about the contract a dry run drafts, as `key=value` pairs (`owner=orders-team,source=erp`), written into every draft's `extensions` ([Tag the draft](/guides/dry-run-mode/#tag-the-draft-and-link-events-back-to-the-run)). |
-| `INVARACT_LOCATION_MAP` | How `ref://` locations resolve ([Resolve Dataset Locations](/guides/resolving-dataset-locations/)). |
-| `INVARACT_LOCATION_URL`, `INVARACT_LOCATION_TOKEN_ENV` | A location service `ref://` locations the map does not hold are asked of, and the name of the variable holding its token ([Or ask a location service](/guides/resolving-dataset-locations/#or-ask-a-location-service)). |
-| `INVARACT_ORG_POLICY`, `INVARACT_ORG_POLICY_OVERLAYS` | Organizational policy layered on the contract ([Enforce Organizational Policy](/guides/enforcing-organizational-policy/)). |
-| `INVARACT_REJECT_UNDECLARED_FIELDS=true` | Refuse an output column the contract does not declare. |
-| `INVARACT_RUNTIME_DATA_QUALITY=true` | Check every row the job writes against its outputs' declared value constraints, before anything is published ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)). |
-| `INVARACT_REGISTRY_URL`, `INVARACT_REGISTRY_CLIENT_CLASS` | The contract registry. |
-| `INVARACT_CHECKER` | The command that runs the checker, instead of the one the package carries. |
-| `INVARACT_LINT`, `INVARACT_LINT_PATHS`, `INVARACT_LINT_EXCLUDE` | Scan the job's own code when the run starts: `report` or `enforce` ([above](#scan-the-jobs-code-when-it-starts)). |
-| `INVARACT_STRICT`, `INVARACT_STRICT_ALLOW` | Watch what the job does as it runs: `report` or `enforce` ([above](#watch-what-the-job-does-as-it-runs)). |
-| `INVARACT_REQUIRE_RUN` | `report` or `enforce`: a job that touches data and opens no run is reported, or ends not checked ([above](#require-a-run)). |
-| `INVARACT_AUTO_RUN=true` | Invaract opens the job's run itself, with no annotation ([above](#let-invaract-open-the-run)). |
-| `INVARACT_ATTACH`, `INVARACT_ATTACH_INCLUDE`, `INVARACT_ATTACH_EXCLUDE` | `startup` (default) or `import`: when Invaract attaches; and which programs are jobs ([above](#what-counts-as-a-job)). |
+| `INVARACT_DRY_RUN=true` | Infer a contract instead of enforcing one ([above](#start-from-a-job-with-no-contract)). |
+| `INVARACT_NOTIFY_CONFIG` | Where the run's events go ([Events from a Python job](/guides/notification-sinks/#events-from-a-python-job)). |
+| `INVARACT_LOCATION_MAP` | Where `ref://` locations are, so one contract serves test and production ([Resolve Dataset Locations](/guides/resolving-dataset-locations/)). |
+| `INVARACT_RUNTIME_DATA_QUALITY=true` | Check every row against the contract's value constraints ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)). |
+| `INVARACT_REJECT_UNDECLARED_FIELDS=true` | Refuse a column the contract does not declare. Without it, an extra column passes. |
 
-A read of an input the contract does not declare is always refused, since every read names the input it reads. Every
-setting, with its spelling on the other engines, is in [Configuration Settings](/reference/configuration/).
+A variable whose name Invaract doesn't know is ignored without a message, so check the spelling. The rest, including
+organizational policy, lineage and the platform's switches, are in [Configuration Settings](/reference/configuration/).
 
-## Formats, save modes and locations
-
-- **Formats**: for reading and writing, files in `parquet`, `csv`, `json`, `orc`, `avro`, `feather` and `excel`, and
-  Delta Lake (`delta`), Iceberg (`iceberg`), PostgreSQL and SQLite tables (`jdbc`). A read or write uses the format the job
-  names (`format=`), then the one the contract declares for the dataset, which a `format=` must agree with
-  (`INPUT_FORMAT_MISMATCH` for a read, `OUTPUT_FORMAT_MISMATCH` for a write); otherwise the one the location's extension names (`.json`, `.jsonl`, `.orc`, `.avro`,
-  `.feather`, `.xlsx`, `.csv`), `jdbc` for a `postgresql://` or `sqlite://` location, and Parquet for any other. See the
-  [file formats](#file-formats) below.
-- **CSV layout**: a CSV dataset is read and written with its contract's `csv:` options (delimiter, header, encoding,
-  quote, escape, the text for a missing value, date formats); `invaract.read(..., csv={...})` and
-  `invaract.write(..., csv={...})` give them for a job with no contract yet. See
-  [Read and Write CSV as Declared](/guides/csv-options/).
-- **Save modes**: `overwrite` replaces what is at the location, `append` adds to what is there, `error` refuses the write
-  if the location already holds data, and `ignore` publishes nothing if it does. A write uses the save mode the contract
-  declares, or `overwrite`.
-- **Locations** of file outputs are folders on a local or mounted file system, on HDFS (`hdfs://`) or on object
-  storage (`s3://`, `gs://`, `abfss://`). How they are published depends on which; see below.
-- **Required columns**: a column the contract marks `required: true` must hold no empty value; the file or table written
-  then states the column as not null.
-- **Partitions**: an output whose contract marks fields `partitioned: true` is written partitioned by them, Hive-style
-  (`region=north/`) or as the table's own partitions, and an `overwrite` replaces every partition or only those written, as
-  its `partitionOverwriteMode` says. `invaract.write(..., partition_by=[...], partition_overwrite="dynamic")` says it in the
-  job; a write laid out otherwise than the contract declares is refused. See [Partition Outputs](/guides/partitioning-outputs/).
-
-### File formats
-
-Each format has the name Spark gives it, so one contract means the same thing for a Python job and a Spark job:
-
-| Format | What it is | Read and written |
-|---|---|---|
-| `parquet` | Parquet | with the types the files hold |
-| `csv` | comma-separated text, or as the contract's `csv:` options say | as the contract types each column |
-| `json` | JSON lines: one object per line, as Spark's `json` source writes | as the contract types each column; an empty value is left out of its line, dates are `yyyy-MM-dd`, timestamps ISO 8601, decimals numbers |
-| `orc` | ORC | with the types the files hold (pyarrow has no ORC support on Windows) |
-| `avro` | Avro, needs `invaract[avro]` | with the types the files hold: an optional column is a union with `null`; dates, timestamps and decimals are Avro's logical types; the record is named `topLevelRecord`, as Spark names it |
-| `feather` | Arrow's own file format, which pandas' `to_feather` writes | with the types the files hold |
-| `excel` | `.xlsx` workbooks, needs `invaract[excel]` | the first sheet, its first row naming the columns, as the contract types each column; a timestamp with a time zone is written in UTC, as a cell holds none, and a binary or nested column is refused |
-
-Every format is written partitioned the same way, Hive-style (`region=north/`).
-
-## Files, tables and object storage
-
-How an output is published when the job returns depends on where it lives:
-
-| Output | Staged during the run | Published when the job returns |
-|---|---|---|
-| Files, local or mounted file system | in a hidden folder beside the location | renamed into place: all at once |
-| Files, HDFS (`hdfs://`, `viewfs://`) | in a hidden folder beside the location, on HDFS | renamed into place: all at once |
-| Files, object storage (`s3://`, `gs://`, `az://`, `abfss://`) | on the job's local disk | copied into place, `_SUCCESS` written last (see below) |
-| Delta Lake or Iceberg table, anywhere | uncommitted | one commit: all at once |
-| PostgreSQL table | in a temporary table, in the run's own transaction | one transaction: all at once |
-| SQLite table | in a database file of its own, on the job's local disk | one transaction: all at once |
-
-In every case nothing is published unless the whole run passed, and a refused or failed run leaves the output as it was.
-
-The outputs of a run are published one after another, in the order the job first wrote them. If one fails to publish
-(the disk fills, the store refuses a file), the outputs already published by a rename are put back as they were, and the
-job fails with the error. An output already committed to a table, copied to object storage or committed to a database
-cannot be taken back and stays published; its `WRITE` event says so ([Events from a Python
-job](/guides/notification-sinks/#events-from-a-python-job)).
-
-**Plain files on object storage** are published the way Spark and Hadoop publish them, because object storage has no
-rename: first the old `_SUCCESS` marker is removed, then the run's files are uploaded, then (for `overwrite`) the old
-files are deleted, and `_SUCCESS` is written last. A reader that waits for `_SUCCESS`, as Spark and most schedulers can,
-sees a complete output. A reader that does not can see old and new files together for as long as the publish takes, and
-a job that crashes part way through publishing leaves them so, without `_SUCCESS`. When readers must never see that, write
-a Delta or Iceberg table instead. Deleting files on object storage leaves empty "folder" markers (`report/`), as
-Hadoop's own S3 client does; readers ignore them.
-
-**HDFS** goes through pyarrow's Hadoop file system, so the job needs Hadoop's client libraries (`libhdfs`, with
-`HADOOP_HOME` and `CLASSPATH` set) where it runs, as any pyarrow access to HDFS does.
-
-A location on any other kind of file system (`ftp://`, ...) is refused before anything is written (`CheckNotRun`).
-
-### Tables
-
-A Delta Lake or Iceberg output is written in **one commit, when the job returns**, and only if the whole run passed. Until
-then no reader of the table sees anything of the run, and a refused or failed run leaves the table exactly as it was. If
-the table does not exist yet, the run that passes creates it, with the contract's columns, in that same commit.
-
-```yaml
-outputs:
-  - name: report
-    type: DATA_ASSET
-    location: s3://analytics/sales/report     # a Delta table: its path or URI
-    format: delta
-    saveMode: overwrite
-    schema:
-      fields:
-        - { name: region, type: string, required: true }
-        - { name: total,  type: long,   required: true }
-  - name: audit
-    type: DATA_ASSET
-    location: lake.sales.audit                # an Iceberg table: <catalog>.<namespace>.<table>
-    format: iceberg
-    saveMode: append
-```
-
-- **Delta Lake** tables are named by their path: a local folder, or a URI on object storage (`s3://bucket/path`). An
-  `overwrite` replaces the table's rows in the new commit; the files it replaced stay until the table is vacuumed, as with
-  any Delta write.
-- **Iceberg** tables are named `<catalog>.<namespace>.<table>`. The catalog is configured as pyiceberg configures any
-  catalog, so a platform sets it from outside the job: environment variables such as
-  `PYICEBERG_CATALOG__LAKE__TYPE=glue`, or a `.pyiceberg.yaml` file. A catalog type needs its own pyiceberg extra
-  (`pip install "pyiceberg[glue]"`). The run creates a missing namespace, then the table. An Iceberg output is held in
-  memory until the job returns, since pyiceberg writes a table's data in one piece.
-- **Catalog registration**: an Iceberg table is registered in its catalog, so a contract's `catalog:` requirement is
-  checked against it ([Require Catalog Registration](/guides/requiring-catalog-registration/)): the technology is
-  `iceberg`, `catalogName` is the pyiceberg catalog's name, then the namespace and the table. A requirement the table does
-  not meet refuses the read or write (`OUTPUT_CATALOG_MISMATCH`, `INPUT_CATALOG_MISMATCH`). Files and Delta tables are
-  named by their path and registered in no catalog, so a contract that requires a registration refuses them
-  (`MISSING_OUTPUT_CATALOG_REGISTRATION`):
-
-  ```yaml
-  - name: report
-    location: lake.sales.report
-    format: iceberg
-    catalog: { required: true, technology: iceberg, catalogName: lake, namespace: [sales], table: report }
-  ```
-- **Credentials and endpoints** come from each service's usual sources; Invaract has no settings of its own for them:
-  - **S3**: `AWS_*` environment variables, `~/.aws`, an instance role.
-  - **Google Cloud Storage**: `GOOGLE_APPLICATION_CREDENTIALS`, or the machine's own Google credentials.
-    `STORAGE_EMULATOR_HOST` points files at an emulator, as it does every Google client library.
-  - **Azure**: a location is `az://<container>/<path>` with `AZURE_STORAGE_ACCOUNT_NAME` set, or
-    `abfss://<container>@<account>.dfs.core.windows.net/<path>`. `AZURE_STORAGE_ACCOUNT_KEY` gives the account's key;
-    without one, Azure's default credential is used (a managed identity, `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/
-    `AZURE_TENANT_ID`, the Azure CLI's login). These are the variables delta-rs reads too, so one set serves files and
-    Delta tables. Azure needs pyarrow 16 or later.
-  - **HDFS**: Hadoop's client libraries where the job runs (above).
-- A Delta output anywhere but the local file system (object storage or HDFS) is staged on the job's local disk and
-  uploaded when the job returns, just before its commit, so a refused run never writes to the store.
-- An **Iceberg warehouse on Azure** is written `abfss://<container>@<account>.dfs.core.windows.net/<path>`, not `az://`, as
-  pyiceberg names Azure; pyiceberg reaches it through `adlfs` (`pip install "pyiceberg[adlfs]"`), configured with its
-  `adls.*` catalog properties.
-- **Tested end to end** on every push, against S3 (moto), Google Cloud Storage (fake-gcs-server), Azure (Azurite) and a
-  single-node HDFS cluster: plain files, partitioned outputs and Delta and Iceberg tables. The one combination not tested is a
-  Delta table on Google Cloud Storage, which no emulator can serve.
-
-### PostgreSQL tables
-
-A PostgreSQL table is read and written through [ADBC](https://arrow.apache.org/adbc/)'s PostgreSQL driver
-(`pip install "invaract[postgres]"`, which needs version 1.2 or later). Its location names the server, the database, and
-the table, in its schema:
-
-```yaml
-outputs:
-  - name: report
-    type: DATA_ASSET
-    location: postgresql://etl@db.internal:5432/sales/finance.report   # <table> alone is in the public schema
-    format: jdbc
-    saveMode: overwrite
-    schema:
-      fields:
-        - { name: region, type: string, required: true }
-        - { name: total,  type: long }
-```
-
-- **Credentials** never go in the location; one that holds a password is refused before anything is written
-  (`CheckNotRun`). They come from where every PostgreSQL client finds them: `PGPASSWORD`, `PGUSER`, a `~/.pgpass` file,
-  `PGSSLMODE`, and the rest of libpq's environment. A query string in the location (`?sslmode=require`) is passed on to
-  the driver.
-- **Writing**: each output has its own connection and transaction for the whole run. Its rows are copied into a
-  temporary table that only that connection sees. When the job returns and the whole run passed, one transaction creates
-  the table if it does not exist (with the staged columns, a `required: true` column as `NOT NULL`), empties it for an
-  `overwrite` (`TRUNCATE`; readers wait for the transaction rather than see the table half replaced), inserts the staged
-  rows, and commits. A refused or failed run rolls back, so the table is left exactly as it was, and a table that did not
-  exist is not created. An existing table is kept as it is: its other columns, defaults, indexes and grants stay.
-- **Save modes** are as for any output: `append` adds rows, `error` refuses a table that holds rows, `ignore` publishes
-  nothing to one that does.
-- **Reading**: an input reads the columns the contract lists (all of them when it lists none), each converted to the
-  contract's type where it declares one, so a `numeric` column declared `decimal(10,2)` arrives as a decimal.
-- **Catalog registration**: a PostgreSQL table is registered in the `jdbc` catalog, its `catalogName` the database, its
-  namespace the schema, so a contract can require it
-  ([Require Catalog Registration](/guides/requiring-catalog-registration/)):
-
-  ```yaml
-  catalog: { required: true, technology: jdbc, catalogName: sales, namespace: [finance], table: report }
-  ```
-- A PostgreSQL output is not written partitioned: a write with partition columns is refused (`CheckNotRun`).
-- Schema and table names are plain identifiers (letters, digits, `_` and `$`, not starting with a digit); Invaract
-  quotes them, so they are matched case-sensitively, as written.
-
-### SQLite tables
-
-A SQLite table is read and written through ADBC's SQLite driver (`pip install "invaract[sqlite]"`, which needs version
-1.2 or later). Its location names the database file and the table, the way SQLAlchemy names a SQLite database:
-`sqlite:///` and a path relative to the job's working directory, or `sqlite:////` and an absolute path, then `/` and the
-table:
-
-```yaml
-outputs:
-  - name: report
-    type: DATA_ASSET
-    location: sqlite:///data/shop.db/report   # sqlite:////var/lib/shop.db/report for an absolute path
-    format: jdbc
-    saveMode: overwrite
-    schema:
-      fields:
-        - { name: region, type: string, required: true }
-        - { name: total,  type: long }
-```
-
-- **Writing**: an output's rows are written to a database file of its own on the job's local disk, so the target
-  database is neither locked nor changed during the run. When the job returns and the whole run passed, one transaction
-  on the target creates the table if it does not exist (a `required: true` column `NOT NULL`), empties it for an
-  `overwrite`, inserts the staged rows, and commits. A refused or failed run leaves the database exactly as it was, and
-  does not create one that did not exist. An existing table keeps its other columns and defaults.
-- **Types**: SQLite keeps each value as an integer, a real number, text or bytes, whatever its column says. Invaract
-  writes a boolean as 0 or 1, and a date, a timestamp (ISO 8601, with `Z` for one with a time zone) and a decimal (exactly)
-  as text. Reading converts each column the contract types back to that type; a timestamp written by another program
-  without an offset is taken to be in UTC.
-- **Reading** opens the database read-only, and reads the columns the contract lists (all of them when it lists none). A
-  missing database or table is an error, and is not created.
-- **Catalog registration**: a SQLite table is registered in the `jdbc` catalog, its `catalogName` the file's name
-  without its extension, its namespace `main`:
-
-  ```yaml
-  catalog: { required: true, technology: jdbc, catalogName: shop, namespace: [main], table: report }
-  ```
-- A SQLite output is not written partitioned, and its table name is a plain identifier, as for PostgreSQL.
+A read of an input the contract does not declare is always refused, since every read names the input it reads.
 
 ## Related
 
-- [Python Package API](/reference/python-api/): every function and argument of the package, its exceptions, and the
-  formats and locations it reads and writes.
-- [Configuration Settings](/reference/configuration/): every `INVARACT_...` variable, with its Spark and Beam spelling.
-- [What Each Engine Checks](/reference/what-each-engine-checks/): what each engine checks and what it cannot, in plain words.
-- [Engine Capabilities](/reference/engine-capabilities/): the same, per capability, with the adapters' own notes.
-- [Dry-Run Mode](/guides/dry-run-mode/): from a draft contract to an enforced one.
+- [Write pandas Frames](/guides/python-pandas-frames/): integers with missing values, dates, decimals, index keys and chunks.
+- [Catch Reads and Writes Around Invaract](/guides/python-unchecked-reads-and-writes/): the lint for CI, and the watch.
+- [Python Package API](/reference/python-api/): every function and argument of the package, and its exceptions.
+- [Python Formats and Storage](/reference/python-storage/): formats, save modes, tables, databases and object storage.
+- [Common Problems](/troubleshooting/common-problems/#python-jobs-checknotrun): what each `CheckNotRun` message means.

@@ -19,6 +19,12 @@ data. No finding out from a downstream dashboard.
 ▶ **[Run it on your own Spark platform →](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**
 — download a released jar and follow it step by step; no build needed.
 
+🐍 **[Using pandas, Polars or DuckDB instead of Spark? →](https://mlltx.github.io/Invaract/getting-started/python-quick-start/)**
+— the same contracts for plain Python jobs. Apache Beam works too
+([Java](https://mlltx.github.io/Invaract/guides/using-invaract-with-apache-beam/), [Python](https://mlltx.github.io/Invaract/guides/using-invaract-with-beam-python/)).
+
+🔍 **[Already using Pandera, Great Expectations, Soda or dbt? →](https://mlltx.github.io/Invaract/introduction/invaract-and-other-tools/)**
+
 📖 **[Full documentation →](https://mlltx.github.io/Invaract/)** — install,
 write your first contract, guides, reference.
 

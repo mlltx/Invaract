@@ -18,7 +18,7 @@ export default defineConfig({
 		starlight({
 			title: 'Invaract',
 			description:
-				'Verify Spark and Apache Beam data transformations against machine-readable data contracts — and stop the write before a violation ever lands.',
+				'Verify Spark, Apache Beam and Python data jobs against machine-readable data contracts — and stop the write before a violation ever lands.',
 			logo: {
 				light: './src/assets/invaract-mark-light.svg',
 				dark: './src/assets/invaract-mark-dark.svg',
@@ -39,13 +39,15 @@ export default defineConfig({
 					items: [
 						{ label: 'What is Invaract?', slug: 'introduction/what-is-this' },
 						{ label: 'Why use it?', slug: 'introduction/why-use-it' },
+						{ label: 'Invaract and Other Tools', slug: 'introduction/invaract-and-other-tools' },
 					],
 				},
 				{
 					label: 'Getting Started',
 					items: [
 						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
-						{ label: 'Build from Source', slug: 'getting-started/installation' },
+						{ label: 'Quick Start for Python', slug: 'getting-started/python-quick-start' },
+						{ label: 'Build from Source (Spark)', slug: 'getting-started/installation' },
 						{ label: 'Try the Demo', slug: 'getting-started/quick-start' },
 						{ label: 'Demo: Block a Bad Write', slug: 'getting-started/first-contract' },
 					],
@@ -62,7 +64,17 @@ export default defineConfig({
 								{ label: 'Install and Configure in Code', slug: 'guides/calling-invaract-explicitly' },
 								{ label: 'Use with Apache Beam (Java)', slug: 'guides/using-invaract-with-apache-beam' },
 								{ label: 'Use with Beam Python Pipelines', slug: 'guides/using-invaract-with-beam-python' },
-								{ label: 'Use with Python Jobs', slug: 'guides/using-invaract-with-python' },
+							],
+						},
+						{
+							label: 'Python Jobs',
+							items: [
+								{ label: 'Move a Python Job to Invaract', slug: 'guides/using-invaract-with-python' },
+								{ label: 'Write pandas Frames', slug: 'guides/python-pandas-frames' },
+								{ label: 'Check Data Values at Run Time', slug: 'guides/checking-data-values-at-run-time' },
+								{ label: 'Catch Reads and Writes Around Invaract', slug: 'guides/python-unchecked-reads-and-writes' },
+								{ label: 'Set Up a Python Platform', slug: 'guides/python-platform-setup' },
+								{ label: "Attach to Jobs You Don't Own", slug: 'guides/attaching-invaract-to-python-jobs' },
 							],
 						},
 						{
@@ -122,6 +134,7 @@ export default defineConfig({
 						{ label: 'Contract Format', slug: 'reference/contract-format' },
 						{ label: 'Configuration Settings', slug: 'reference/configuration' },
 						{ label: 'Python Package API', slug: 'reference/python-api' },
+						{ label: 'Python Formats and Storage', slug: 'reference/python-storage' },
 						{ label: 'Connector Support', slug: 'reference/connector-support' },
 						{ label: 'Spark Column Lineage Coverage', slug: 'reference/spark-column-lineage' },
 						{ label: 'PySpark Column Lineage Coverage', slug: 'reference/pyspark-column-lineage' },

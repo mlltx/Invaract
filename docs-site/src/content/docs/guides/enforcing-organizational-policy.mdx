@@ -5,7 +5,7 @@ sidebar:
   order: 12
 ---
 
-import { Aside, Steps } from '@astrojs/starlight/components';
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 A single contract's `rules:` are written by that contract's own author, for that one
 dataset. An organizational policy is a different, platform-owned document that applies
@@ -14,13 +14,12 @@ catalog-registered," "every dataset must declare a `pii_reviewed` field," "every
 name must be `snake_case`" — without any contract's author having to opt in, or being
 able to opt out.
 
-<Aside type="note" title="Every engine">
-A policy works the same on Spark and on Beam. On Beam, attach it with `--invaractOrgPolicy` (Java) or `--invaract_org_policy` (Python); see [Configuration Settings](/reference/configuration/).
-</Aside>
+One policy document serves Spark jobs, Beam pipelines and plain Python jobs. [Attach it](#attach-it-to-a-job) shows the setting on
+each. If you are setting up a whole Python platform, start with [Set Up Invaract for a Python
+Platform](/guides/python-platform-setup/), which rolls a policy out in stages.
 
 <Aside type="note" title="Entirely optional">
-No `spark.invaract.orgPolicy` conf key means no behavior change at all — this is exactly
-how every job runs today. Everything below only applies once a platform attaches a policy.
+With no policy attached, nothing changes. Everything below applies only once a platform attaches one.
 </Aside>
 
 ## Write a policy document
@@ -124,10 +123,12 @@ how every job runs today. Everything below only applies once a platform attaches
 
 </Steps>
 
-## Attach it via `spark-submit --conf`
+## Attach it to a job
 
-The same attachability every other opt-in Invaract capability has — no change to a job's
-own source, only its `spark-submit` invocation:
+The policy is a setting of the job's launch. The job's source doesn't change.
+
+<Tabs syncKey="engine">
+<TabItem label="Spark">
 
 ```bash
 spark-submit \
@@ -138,16 +139,35 @@ spark-submit \
   my-real-job.jar
 ```
 
-`MyRealJob` needs no code of its own to know this exists, as long as it installs Invaract
-the ordinary way — see [Install the Enforcement Rule](/guides/installing-the-enforcement-rule/).
+`MyRealJob` needs no code of its own, as long as Invaract is attached to it: see [Install the Enforcement
+Rule](/guides/installing-the-enforcement-rule/).
+
+</TabItem>
+<TabItem label="Python">
+
+```bash
+INVARACT_ORG_POLICY=/path/to/org-policy.yaml python my_job.py
+```
+
+The job needs a run for the policy to apply to: its own `@invaract.job`, or one [the platform
+opens](/guides/attaching-invaract-to-python-jobs/#let-invaract-open-the-run). A policy file that isn't there stops the job
+(`CheckNotRun`, exit status 2).
+
+</TabItem>
+<TabItem label="Beam">
+
+Add `--invaractOrgPolicy=/path/to/org-policy.yaml` (Java) or `--invaract_org_policy=/path/to/org-policy.yaml` (Python) to the
+pipeline's options, beside `--runner`.
+
+</TabItem>
+</Tabs>
 
 ## Enforcement is eager — before any plan exists
 
-A policy violation is checked once, at session build — the same moment
-`spark.invaract.locationMap` is read — rather than waiting for a write to happen. A policy
-rule only ever depends on the contract's own declared shape, never on what a job actually
-does, so there's no reason to wait. This is the real, unedited rejection message from a
-contract with no `catalog:` block, checked against the policy above (`intercept[ContractViolationException] { rule(spark) }` — no `LogicalPlan` involved at all, since none exists yet):
+A policy violation is found once, before the job reads or writes anything: on Spark when the session is built, on Beam before
+the pipeline is submitted, on Python when the run opens. A policy rule depends only on what the contract declares, never on
+what the job does, so there's no reason to wait. This is the rejection of a contract with no `catalog:` block, checked
+against the policy above:
 
 ```
 Contract violation: 'sales@1.0.0' rejected this transformation. Write aborted.
@@ -222,6 +242,14 @@ every governed contract's own `rules:`. `inject.minVerificationOptions` ORs a fl
 job's `VerificationOptions` — a flag a job left `false` can be forced `true` by policy;
 the reverse never happens.
 
+<Aside type="caution" title="Injected transformation-shape rules refuse every Python job">
+An injected rule applies on every engine that gets the policy. A plain Python job can't be checked against a
+transformation-shape rule (`forbid_cross_join`, `required_group_by`, `required_filter_columns`, `required_join_columns`), so a
+policy that injects one refuses it with `UNSUPPORTED_CONTRACT_FEATURE`. Put such rules in an
+[overlay](#layer-a-stricter-policy-on-top-of-an-org-wide-baseline) that only your Spark jobs get. [What a policy can do for
+Python jobs](/guides/python-platform-setup/#what-a-policy-can-do-for-python-jobs) lists the other differences.
+</Aside>
+
 ## Layer a stricter policy on top of an org-wide baseline
 
 A platform team owns the org-wide baseline above, but a business unit or team often needs
@@ -252,7 +280,8 @@ policies:
 Both `org-wide.yaml`'s and `bu-finance.yaml`'s rules apply to every contract this job
 governs — the violations are unioned, so a contract must satisfy *both* layers, not just
 the more specific one. `spark.invaract.orgPolicyOverlays` accepts more than one path,
-comma-separated, for org → region → business-unit → team stacking:
+comma-separated, for org → region → business-unit → team stacking (`INVARACT_ORG_POLICY_OVERLAYS` for a Python job, in the
+same form):
 
 ```bash
 --conf spark.invaract.orgPolicyOverlays=/policies/region-emea.yaml,/policies/bu-finance.yaml
@@ -279,16 +308,22 @@ Because policy evaluation only ever touches the contract document — no Spark i
 the same check can run as a standalone command against a whole contracts repository, in
 CI or a pre-commit hook:
 
+It needs Java and one jar, `invaract-contract`, from the project's
+[releases](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest):
+
 ```bash
-# run from the repository root; file paths are relative to contract/, or absolute
-cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/"
+curl -fLO https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-contract-0.13.0.jar
+java -cp invaract-contract-0.13.0.jar com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/
 ```
+
+(The Python checker's jar holds the same command. `spark-jars-latest` changes on every build, so keep your own copy of the
+jar for CI.)
 
 A business unit can lint its own contracts against the same layered stack its jobs will
 actually run under, with the exact argument shape `spark-submit` would take:
 
 ```bash
-cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli --overlays bu-finance.yaml org-policy.yaml contracts/"
+java -cp invaract-contract-0.13.0.jar com.invaract.contract.cli.OrgPolicyLintCli --overlays bu-finance.yaml org-policy.yaml contracts/
 ```
 
 Real, unedited output against a contract missing its `catalog:` block:
@@ -322,7 +357,7 @@ still fully in force, this is a look-ahead, not a violation. Widen or narrow the
 with `--warn-expiring-within-days`:
 
 ```bash
-cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli --warn-expiring-within-days 14 org-policy.yaml contracts/"
+java -cp invaract-contract-0.13.0.jar com.invaract.contract.cli.OrgPolicyLintCli --warn-expiring-within-days 14 org-policy.yaml contracts/
 ```
 
 ## Test your own policy before deploying it
@@ -631,6 +666,20 @@ checking. Construction failures (a bad class name) are the only thing `OrgPolicy
 catches ahead of time; a runtime bug in your own check logic is yours to fix like any other
 code defect.
 </Aside>
+
+### Your own policy type on Python
+
+The native checker in a released wheel can't load your class, and a run with such a policy ends not checked (exit status 2):
+
+```text
+customPolicyTypes class 'com.acme.governance.RequireApprovedLocationPrefix' could not be resolved
+```
+
+Run the Java checker with your jar beside it instead, where the job runs:
+
+```bash
+export INVARACT_CHECKER="java -cp /opt/invaract/invaract-pythonio-checker-0.1.0.jar:/opt/invaract/my-governance-policies.jar com.invaract.pythonioadapter.PythonIoCheck"
+```
 
 ## What's next
 

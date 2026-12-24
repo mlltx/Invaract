@@ -29,7 +29,8 @@ Post-hoc data quality checks (run a validation query after the table is written)
 problems late: bad data has already landed, and something downstream may have already
 read it. Invaract instead checks the job before the write happens. On Spark it hooks into
 query analysis and rejects a violating write **before Spark executes it**; on Beam it checks
-the whole pipeline **before it is handed to a runner**. The target file or table is never
+the whole pipeline **before it is handed to a runner**; in a plain Python job it holds every output back
+**until the whole run has passed**. The target file or table is never
 created. See
 [Verification vs. Enforcement](/concepts/verification-vs-enforcement/) for how
 this differs from Invaract's own post-hoc reporting path.
@@ -44,6 +45,9 @@ logical plan, Beam's pipeline graph) into an engine-independent IR (see
 [The Transformation IR](/concepts/transformation-ir/)), so verification is checking the
 transformation that is about to run, not a description of it.
 
+A plain Python job has no such plan. There, Invaract checks each read and write but can't see the code between them; see
+[what it checks](/guides/using-invaract-with-python/#what-it-checks).
+
 ## Why it's worth trusting
 
 A verification tool that silently lets through what it doesn't understand is worse than no
@@ -56,11 +60,12 @@ silently let an unrecognized Delta write through with no verification at all).
 ## When Invaract is a good fit
 
 - You already write, or want to write, machine-readable data contracts (ODCS-shaped or
-  close to it) for tables your Spark jobs or Beam pipelines produce.
+  close to it) for tables your Spark jobs, Beam pipelines or Python jobs produce.
 - You want a write to genuinely fail — not just log a warning — when it violates its
   contract.
 - Your Spark jobs write via Delta Lake, Iceberg, Parquet, CSV, Hive, Avro or ClickHouse, or
-  your Beam pipelines through file, BigQuery, Kafka, JDBC or Pub/Sub IOs — see
+  your Beam pipelines through file, BigQuery, Kafka, JDBC or Pub/Sub IOs, or your Python jobs with pandas, Polars, DuckDB or
+  pyarrow to files, Delta Lake, Iceberg, PostgreSQL or SQLite — see
   [Connector Support](/reference/connector-support/) for what's covered today.
 
 ## When it isn't (yet)
@@ -68,7 +73,9 @@ silently let an unrecognized Delta write through with no verification at all).
 - You need to verify business logic correctness (is the aggregation itself right?), not
   just structural shape — out of scope today, see
   [What is Invaract?](/introduction/what-is-this/#what-it-verifies-today).
-- You're on an engine other than Spark or Beam (Flink, a warehouse's own SQL, dbt). The IR
+- You need statistical checks (uniqueness, distributions, freshness): keep a data quality tool for those, beside
+  Invaract. See [Invaract and Other Tools](/introduction/invaract-and-other-tools/).
+- You're on an engine other than Spark, Beam or plain Python (Flink, a warehouse's own SQL, dbt). The IR
   is engine-independent, but no adapter for those exists yet.
 - You need a check Invaract can't make on your engine, such as row-level DML rules on Beam:
   see [What Each Engine Checks](/reference/what-each-engine-checks/). A contract that relies on one is

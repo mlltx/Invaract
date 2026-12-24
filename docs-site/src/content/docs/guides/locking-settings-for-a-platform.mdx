@@ -7,6 +7,11 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
+<Aside type="note" title="Spark only">
+Plain Python jobs have no pinned settings file. See [Set Up Invaract for a Python
+Platform](/guides/python-platform-setup/#what-this-setup-cant-stop) for what a platform can and can't rely on there.
+</Aside>
+
 A platform team that attaches Invaract to other teams' Spark jobs needs two things from it:
 that Invaract is never missing from a job by accident, and that a job's own configuration
 cannot loosen what the platform set. This guide sets up both.

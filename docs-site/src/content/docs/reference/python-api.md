@@ -31,7 +31,7 @@ Decorates a job's entry point: each call of the function is one run. Use it as `
 When the function returns, the run publishes what the job wrote. When it raises, nothing is published and the
 exception propagates. The outputs are published in the order the job first wrote them; if one fails to publish, those
 already put in place by a rename are put back, and the failure is raised (see
-[Files, tables and object storage](/guides/using-invaract-with-python/#files-tables-and-object-storage)).
+[Files, tables and object storage](/reference/python-storage/#files-tables-and-object-storage)).
 
 ### `invaract.run(contract=None, *, name=None)`
 
@@ -86,7 +86,7 @@ column that holds an empty value is refused.
 
 | Argument | |
 |---|---|
-| `frame` | Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run batch by batch into staging), a `pyarrow.Table` or `RecordBatchReader`. A pandas frame's row index is not written; see [pandas frames](/guides/using-invaract-with-python/#pandas-frames) for how its columns are written as the contract declares them. |
+| `frame` | Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run batch by batch into staging), a `pyarrow.Table` or `RecordBatchReader`. A pandas frame's named index level is written when the contract declares a column of that name, and any other index is not; see [pandas frames](/guides/python-pandas-frames/) for how its columns are written as the contract declares them. |
 | `name` | The output's name in the contract. |
 | `partition_by` | The columns to partition by, in order. Default: the output's declared partition keys. Partitioning otherwise than the contract declares is refused. See [Partition Outputs](/guides/partitioning-outputs/). |
 | `partition_overwrite` | What an overwrite of a partitioned output replaces: `"static"` (every partition) or `"dynamic"` (only those written). Default: the output's declared `partitionOverwriteMode`, else `"static"`. |
@@ -155,7 +155,7 @@ Without a format, the location's extension names one (`.csv`; `.json`, `.jsonl` 
 
 Install an extra with the package: `pip install "invaract[pandas,delta]"`. The `pandas` and `polars` extras install
 those libraries. How each kind of output is staged and published is in
-[Files, tables and object storage](/guides/using-invaract-with-python/#files-tables-and-object-storage).
+[Files, tables and object storage](/reference/python-storage/#files-tables-and-object-storage).
 
 ## Events
 

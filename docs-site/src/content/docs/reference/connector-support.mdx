@@ -89,18 +89,24 @@ Support for the connector you need may be straightforward to add: check the proj
 ## Plain Python jobs
 
 A Python job that reads and writes through the `invaract` package names each dataset by its contract name, and the
-package does the reading and writing; see [Use Invaract with Python](/guides/using-invaract-with-python/#files-tables-and-object-storage)
+package does the reading and writing; see [Use Invaract with Python](/reference/python-storage/#files-tables-and-object-storage)
 for how each is staged and published.
 
 | Format | Reads | Writes | Where | Format checked as |
 |---|---|---|---|---|
 | Parquet | ✅ | ✅ | local and mounted file systems, HDFS, object storage (`s3://`, `gs://`, `abfss://`) | `parquet` |
 | CSV | ✅ | ✅ | the same | `csv` |
+| JSON lines | ✅ | ✅ | the same | `json` |
+| ORC | ✅ | ✅ | the same | `orc` |
+| Avro | ✅ | ✅ | the same (`invaract[avro]`) | `avro` |
+| Feather | ✅ | ✅ | the same | `feather` |
+| Excel | ✅ | ✅ | the same (`invaract[excel]`) | `excel` |
 | Delta Lake | ✅ | ✅ | a folder or an object storage URI (`invaract[delta]`) | `delta` |
 | Iceberg | ✅ | ✅ | `<catalog>.<namespace>.<table>`, any pyiceberg catalog (`invaract[iceberg]`) | `iceberg` |
 | PostgreSQL | ✅ | ✅ | `postgresql://host/<database>/<schema>.<table>` (`invaract[postgres]`) | `jdbc` |
+| SQLite | ✅ | ✅ | `sqlite:///<file>/<table>` (`invaract[sqlite]`) | `jdbc` |
 
-Every location kind is tested end to end against a real service or its emulator: S3, Google Cloud Storage, Azure and a
+Every object store and HDFS is tested end to end against a real service or its emulator: S3, Google Cloud Storage, Azure and a
 single-node HDFS cluster. The one combination not tested is a Delta table on Google Cloud Storage, which no emulator can
 serve.
 

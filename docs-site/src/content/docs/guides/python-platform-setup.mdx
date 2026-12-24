@@ -1,0 +1,253 @@
+---
+title: Set Up Invaract for a Python Platform
+description: Install Invaract for every Python job you run, add an organizational policy, and move from observing to enforcing without breaking a job.
+sidebar:
+  order: 18.6
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+This guide is for the team that runs other teams' Python jobs. It takes you from an untouched platform to one where every job
+is held to its contract and every contract to your organization's policy, in three stages. Until the last one, no job fails
+because of the policy or because it hasn't moved to Invaract yet.
+
+New to Invaract? Do the [Quick Start for Python](/getting-started/python-quick-start/) first; it takes one job through a pass
+and a refusal.
+
+## Who does what
+
+| | Platform team | Job team |
+|---|---|---|
+| Owns | The package in the job image, the `INVARACT_*` variables, the organizational policy | The job and its contract |
+| Changes in a job's source | None | `invaract.read` and `invaract.write` in place of each read and write |
+| Decides | What every contract must say, and when a job is refused | What this job reads and writes |
+
+You can observe every job without its team doing anything. Holding a job's data to a contract needs its reads and
+writes to go through the package, which is the job team's change.
+
+## Before you start
+
+<Steps>
+
+1. **Install the package where jobs run.** Build the wheels once ([Get the package](/getting-started/python-quick-start/#get-the-package)),
+   put them in your internal package index or job image, and install `invaract` and `invaract-lint` in every job's
+   environment. The watch used below needs both. Installed and with no variable set, the package does nothing.
+
+2. **Choose a folder jobs can read and not write**, for the policy and the settings. This guide uses `/etc/invaract`. Use
+   absolute paths in every setting: a relative path is looked up from the folder the job runs in.
+
+3. **Say where events go.** `/etc/invaract/notify.properties`:
+
+   ```properties
+   sink.enabled=true
+   sink.class=com.invaract.verification.notification.FileNotificationSink
+   sink.property.path=/var/log/invaract/events.jsonl
+   ```
+
+   A file suits one machine. Where jobs run in containers, send events to an HTTP endpoint instead: see
+   [Built-in sinks](/guides/notification-sinks/#built-in-sinks). `FileNotificationSink`, `HttpNotificationSink`, the logging
+   sink and the fan-out sink are built into the Python checker.
+
+4. **Give each job a stable name** with `INVARACT_JOB_ID`, set per job by your scheduler. Every event carries it.
+
+</Steps>
+
+Set the variables the way you set any variable for a job: in the image, the scheduler's task definition or a file the launching
+shell reads. The examples keep the shared ones in `/etc/invaract/invaract.env` and start a job like this:
+
+```bash
+set -a; . /etc/invaract/invaract.env; set +a
+INVARACT_JOB_ID=daily_revenue python daily_revenue.py
+```
+
+## Stage 1: see what every job touches
+
+```bash
+# /etc/invaract/invaract.env
+INVARACT_NOTIFY_CONFIG=/etc/invaract/notify.properties
+INVARACT_AUTO_RUN=true
+INVARACT_DRY_RUN=true
+```
+
+No job changes and no job is refused. Each one that touches data publishes a `CODE_SCAN` event with what it read and wrote.
+This script, `rollout.py`, counts them per job:
+
+```python
+import collections, json, sys
+
+jobs = collections.defaultdict(collections.Counter)
+for line in open(sys.argv[1]):
+    event = json.loads(line)
+    counts = jobs[event["job"].get("jobId") or event["job"]["name"]]
+    if event["eventType"] == "CODE_SCAN":
+        for kind, count in event["counts"].items():
+            counts[f"{kind} outside invaract"] += count["findings"]
+    for violation in event.get("violations") or []:
+        counts[violation.get("rule") or violation["type"]] += 1
+for job, counts in sorted(jobs.items()):
+    print(job, dict(+counts))
+```
+
+For a pandas job nobody has changed, `python rollout.py /var/log/invaract/events.jsonl` prints:
+
+```text
+daily_revenue {'read outside invaract': 2, 'write outside invaract': 1}
+```
+
+You now have the list of jobs to move, and the paths each one uses.
+
+<Aside type="caution" title="Try it on a few jobs first">
+The watch makes each job slower to start, by many seconds for a job that imports pandas. See [What the watch
+costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs), and measure it on a few of your jobs before you
+turn it on for all of them.
+</Aside>
+
+## Stage 2: publish the policy, and warn
+
+An organizational policy is a document you own that applies to every contract. Start with two rules and `mode: warn`, which
+reports and never refuses. `/etc/invaract/org-policy.yaml`:
+
+```yaml
+version: "1.0"
+policies:
+  - id: owner-required
+    type: require_extension
+    key: owner
+    mode: warn
+    description: "Every contract must name an owning team."
+  - id: outputs-described
+    type: require_dataset_description
+    scope: outputs
+    mode: warn
+    description: "Every output must say what it contains."
+```
+
+Replace the stage 1 variables:
+
+```bash
+# /etc/invaract/invaract.env
+INVARACT_NOTIFY_CONFIG=/etc/invaract/notify.properties
+INVARACT_ORG_POLICY=/etc/invaract/org-policy.yaml
+INVARACT_REQUIRE_RUN=report
+```
+
+Job teams can now move their jobs, following [Use Invaract with Python Jobs](/guides/using-invaract-with-python/). The script
+shows who is left (`daily_revenue`) and whose contract doesn't meet the policy yet (`orders_report`). Both jobs still exit 0:
+
+```text
+daily_revenue {'read outside invaract': 2, 'write outside invaract': 1}
+orders_report {'owner-required': 1}
+```
+
+A job that has moved is already held to its own contract at this stage. Only the policy and the missing run are warnings.
+
+## Stage 3: enforce
+
+When the list is short enough, delete the `mode: warn` lines from the policy and set `INVARACT_REQUIRE_RUN=enforce`.
+
+- A job that touches data with no run ends with **exit status 2**, once it has finished. The data it wrote stays written.
+- A job whose contract breaks the policy ends with **exit status 1**, before it reads anything:
+
+```text
+Contract 'orders_report@1.0.0' does not meet the organizational policy, so Invaract will not run this job's queries.
+...
+Why it violates the contract (1 violation):
+  1. [ORG_POLICY_VIOLATION] organizational policy 'owner-required' (Every contract must name an owning team.) requires contract 'orders_report' to declare extensions.owner, but it does not.
+
+How to correct it:
+  1. Add 'extensions: { owner: <value> }' to the contract.
+```
+
+The job team adds the owner to its contract, and the job runs:
+
+```yaml
+extensions:
+  owner: orders-team
+```
+
+For a contract that can't be fixed in time, add an [exemption](/guides/enforcing-organizational-policy/#grant-exemptions-without-weakening-the-policy)
+with an end date to the policy. The contract's author can't grant one.
+
+### Refuse reads and writes around the package
+
+`INVARACT_REQUIRE_RUN` asks whether a job opened a run. To also stop a job that opens one and then writes a file with
+`to_parquet`, set both `INVARACT_LINT=enforce` and `INVARACT_STRICT=enforce`. List what is allowed everywhere, such as log
+files, in `INVARACT_STRICT_ALLOW`. See [Catch Reads and Writes Around
+Invaract](/guides/python-unchecked-reads-and-writes/).
+
+<Aside type="caution" title="INVARACT_STRICT alone does nothing to a job with no run">
+What strict mode sees is judged by a run. A job that opens none, with only `INVARACT_STRICT=enforce` set, writes its files,
+exits 0 and says nothing. Set it with `INVARACT_REQUIRE_RUN=enforce` or `INVARACT_AUTO_RUN=true`.
+</Aside>
+
+## Prove it is on
+
+A job that passes doesn't show that anything checked it, and a misspelt variable (`INVARACT_ORG_POLCY`) is **ignored without
+a message**. So after every change to the settings, run a job that must fail, with exactly the environment real jobs get:
+
+```bash
+echo 'open("not-governed.txt", "w").write("x")' > must_fail.py
+python must_fail.py; echo "exit $?"
+```
+
+With `INVARACT_REQUIRE_RUN=enforce` it must print `opened no run, so nothing checked it` and `exit 2`. Run it outside the
+temporary folder, whose files are never reported. Do the same for the policy, with a job whose contract breaks one of its rules: it must
+exit 1 with `ORG_POLICY_VIOLATION`.
+
+## Check contracts before they reach a job
+
+Contract authors should hear about the policy in their pull request, not in production. The checker's jar has the
+policy lint in it, and needs only Java:
+
+```bash
+java -cp invaract-pythonio-checker-0.1.0.jar com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/
+```
+
+```text
+[FAIL] contract.yaml: [owner-required] organizational policy 'owner-required' (Every contract must name an owning team.) requires contract 'orders_report' to declare extensions.owner, but it does not.
+       remediation: Add 'extensions: { owner: <value> }' to the contract.
+```
+
+It exits 1 when a contract breaks an enforced rule. Next to it, run [`invaract-lint`](/guides/python-unchecked-reads-and-writes/#find-reads-and-writes-around-the-package)
+on the job's code.
+
+## What a policy can do for Python jobs
+
+One policy document can serve your Spark, Beam and Python jobs. These parts behave differently on Python:
+
+| In the policy | On a Python job |
+|---|---|
+| Every built-in [policy type](/reference/org-policy-format/#policy-types), `warn`, exemptions, overlays | The same as on Spark |
+| `inject.minVerificationOptions: { rejectUndeclaredFields: true }` | Works: a column the contract doesn't declare is refused in every job |
+| `inject.minVerificationOptions: { runtimeDataQuality: true }` | Works: every row written is checked against its contract's value constraints |
+| `inject.rules` with a transformation-shape rule (`forbid_cross_join`, `required_group_by`, ...) | **Refuses every Python job** (`UNSUPPORTED_CONTRACT_FEATURE`), as Invaract can't see inside the job's own code. Keep these rules in an overlay that only Spark jobs get |
+| `inject.rules` with a row-level rule (`forbid_unconditional_delete`, ...) | No effect: a Python job has no `MERGE`, `UPDATE` or `DELETE` through Invaract |
+| `customPolicyTypes` (your own rule class) | Needs the Java checker with your jar on its classpath: see [Your own policy type on Python](/guides/enforcing-organizational-policy/#your-own-policy-type-on-python) |
+
+A good second step is `rejectUndeclaredFields`. Without it, a job can add a column nobody declared and still pass.
+
+## What this setup can't stop
+
+Invaract runs with the job's own permissions and reads its settings from the job's environment. **A job's code can change
+that environment**: one that deletes the `INVARACT_*` variables on its first line runs unwatched, with no policy, and
+exits 0. The Python package has no equivalent of Spark's [pinned settings file](/guides/locking-settings-for-a-platform/).
+
+So this setup catches mistakes, drift and forgotten reads and writes. It doesn't stop an author who sets out to avoid it. For that:
+
+- give the job credentials that can write only where its contract says;
+- review `os.environ` changes that touch `INVARACT_` like any other security-relevant code;
+- look for jobs that stop reporting. A scheduled job with no events for a run is worth a question.
+
+## Turn it off
+
+Unset the variables. A job no longer has a policy, a watch or a required run, and the installed package does nothing for a job
+that doesn't use it. A job that calls `invaract.read` and `invaract.write` still needs its contract, which is part of the job.
+
+## Related
+
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): every rule, overlays, exemptions and tests.
+- [Attach Invaract to Python Jobs You Don't Own](/guides/attaching-invaract-to-python-jobs/): which processes count as jobs, and
+  how a run opened for a job ends.
+- [Resolve Dataset Locations at Runtime](/guides/resolving-dataset-locations/): one contract across test and production.
+- [Use a Contract Registry](/guides/using-a-contract-registry/): serve contracts from one place.
+- [Configuration Settings](/reference/configuration/): every variable.

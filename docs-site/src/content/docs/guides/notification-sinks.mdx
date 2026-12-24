@@ -493,8 +493,8 @@ The `JOB_SUMMARY` that ends the same run counts its two checks and two writes:
 ```
 
 A `CODE_SCAN` event says what a scan of the job's own code found ([Scan the job's code when it
-starts](/guides/using-invaract-with-python/#scan-the-jobs-code-when-it-starts)), or what strict mode saw the job do as it
-ran ([Watch what the job does as it runs](/guides/using-invaract-with-python/#watch-what-the-job-does-as-it-runs)):
+starts](/guides/python-unchecked-reads-and-writes/#scan-the-jobs-code-when-it-starts)), or what strict mode saw the job do as it
+ran ([Watch what the job does as it runs](/guides/python-unchecked-reads-and-writes/#watch-what-the-job-does-as-it-runs)):
 `status` (`FINDINGS` when a call reads or writes data outside the package and no marker explains it; else `NOT_SCANNED`
 when a file could not be read, or none was, or the watch itself failed; else `EXCEPTIONS` when markers keep calls, else
 `CLEAN`), `phase` (`START`, `FINISH` for code imported while the job ran, or `RUNTIME` for what was seen as it ran, which
@@ -502,7 +502,7 @@ scans no file), `mode` (`REPORT` or `ENFORCE`), whether it `refused` the run, th
 (`invaract-lint 0.1.0`, or `invaract strict 0.1.0` for `RUNTIME`), the `files` scanned, `counts` per category (`read`,
 `write`, `connect`, `sql`, `process`, `dynamic`) split into `findings` and `exceptions`, every finding (at most 1,000,
 those not explained first, with `findingsOmitted` counting the rest; each as [What a finding
-says](/guides/using-invaract-with-python/#what-a-finding-says) describes), the `errors` for files it could not parse, and
+says](/guides/python-unchecked-reads-and-writes/#what-a-finding-says) describes), the `errors` for files it could not parse, and
 `durationMs`. A `RUNTIME` finding's `target` is what was actually reached (the file written, the `host:port` connected
 to, the program started) and its `detail` starts `seen as the job ran:`. A `FailureOnlyNotificationSink` passes on every
 scan but a `CLEAN` one, and a fan-out target's `statuses` filter applies to its `status`. The schema's examples include

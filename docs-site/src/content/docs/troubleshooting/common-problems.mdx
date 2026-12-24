@@ -332,14 +332,14 @@ The message says why:
 | Message starts | Fix |
 |---|---|
 | `Invaract has no native checker for this platform, so it runs its checker with Java, and found none` | Install Java 11 or later where the job runs (`JAVA_HOME`, or `java` on the `PATH`), or set `INVARACT_CHECKER`. |
-| `Invaract has no checker to run on this platform` | The package was installed without a checker (from a source checkout, for example). Install it from PyPI (`pip install invaract`), or set `INVARACT_CHECKER`. |
+| `Invaract has no checker to run on this platform` | The package was installed without a checker (from a source checkout, for example). Install a wheel, not the source folder ([Get the package](/getting-started/python-quick-start/#get-the-package)), or set `INVARACT_CHECKER`. |
 | `Invaract could not start its checker (...)` | `INVARACT_CHECKER` names a program that cannot be started. |
 | `Invaract's checker stopped (exit status ...)` / `Invaract's checker answered '...' with ...` | The checker ended, or wrote something that is not a reply. If `INVARACT_CHECKER` is set, check that it runs Invaract's own checker (the native program, or `java -jar invaract-pythonio-checker-<version>.jar`); the checker's own error is on the job's standard error. |
 | `Invaract could not check 'open': ContractParseException: Contract file not found: ...` | The contract `@invaract.job` or `INVARACT_CONTRACT` names is not there, relative to the folder the job runs in. |
-| `Invaract cannot yet write '...' as ...` | The output's format or save mode is one the package does not write. The message lists the ones it does ([Formats, save modes and locations](/guides/using-invaract-with-python/#formats-save-modes-and-locations)). |
-| `Invaract cannot write files to ...` | The location is on a file system Invaract does not write to. It writes to local and mounted file systems, HDFS and object storage ([Files, tables and object storage](/guides/using-invaract-with-python/#files-tables-and-object-storage)). |
+| `Invaract cannot yet write '...' as ...` | The output's format or save mode is one the package does not write. The message lists the ones it does ([Formats, save modes and locations](/reference/python-storage/#formats-save-modes-and-locations)). |
+| `Invaract cannot write files to ...` | The location is on a file system Invaract does not write to. It writes to local and mounted file systems, HDFS and object storage ([Files, tables and object storage](/reference/python-storage/#files-tables-and-object-storage)). |
 | `Invaract needs the ... package to read or write ...` | Install the extra the message names, for example `pip install "invaract[delta]"`, `"invaract[avro]"` or `"invaract[postgres]"`. |
-| `Invaract reads and writes jdbc only as PostgreSQL (postgresql://...) and SQLite (sqlite:///...) tables` | A `jdbc` dataset's location names a [PostgreSQL](/guides/using-invaract-with-python/#postgresql-tables) or [SQLite](/guides/using-invaract-with-python/#sqlite-tables) table. |
+| `Invaract reads and writes jdbc only as PostgreSQL (postgresql://...) and SQLite (sqlite:///...) tables` | A `jdbc` dataset's location names a [PostgreSQL](/reference/python-storage/#postgresql-tables) or [SQLite](/reference/python-storage/#sqlite-tables) table. |
 | `an Iceberg location is <catalog>.<namespace>.<table>` | Name an Iceberg dataset's location by its catalog, namespace and table, for example `lake.sales.report`. |
 | `Invaract has nowhere to read '...' from` / `Invaract has nowhere to write '...'` | In a dry run, every read and write needs its `location=` ([Start from a job with no contract](/guides/using-invaract-with-python/#start-from-a-job-with-no-contract)). |
 | `Invaract could not describe the table handed to invaract.write('...')` | `invaract.write` takes a pandas, Polars or DuckDB frame, a Polars LazyFrame, or a pyarrow Table or RecordBatchReader. |
@@ -356,14 +356,14 @@ with `@invaract.job()` on its entry point or `with invaract.run():`, and read an
 `invaract.write`. If what it touched is expected (a log, a file it ships with), mark the line `# invaract: allow - <why>`
 or ask the platform to name it in `INVARACT_STRICT_ALLOW`. If the message ends "with INVARACT_STRICT=off what it did is
 not known", the platform turned the watch off, so every job that opens no run counts, whatever it did. See [Require a
-run](/guides/using-invaract-with-python/#require-a-run).
+run](/guides/attaching-invaract-to-python-jobs/#require-a-run).
 
 ## Python jobs: "Invaract could not tell whether this job completed"
 
 The platform opens jobs' runs (`INVARACT_AUTO_RUN=true`), and this job ended with a bare `raise SystemExit(...)`, which
 the start-up hook cannot tell from a crash on Python 3.12 and later, so its outputs were not published. End the job with
 `sys.exit(<status>)`, or have the platform start it with `python -m invaract <job>`. See [How Invaract knows the job
-completed](/guides/using-invaract-with-python/#how-invaract-knows-the-job-completed).
+completed](/guides/attaching-invaract-to-python-jobs/#how-invaract-knows-the-job-completed).
 
 ## Python jobs: "no contract says what the job may do"
 
@@ -373,7 +373,31 @@ invaract.errors.CheckNotRun: Invaract opens this job's run (INVARACT_AUTO_RUN=tr
 
 Auto-run holds a job to a contract, and none is set for this one. Set `INVARACT_CONTRACT` for the job (each job has its
 own), or `INVARACT_DRY_RUN=true` to only see what it reads and writes. See [Let Invaract open the
-run](/guides/using-invaract-with-python/#let-invaract-open-the-run).
+run](/guides/attaching-invaract-to-python-jobs/#let-invaract-open-the-run).
+
+## Python jobs: a setting has no effect
+
+The job ran and exited 0, and nothing was checked, reported or refused. In the order to check:
+
+1. **The variable is misspelt.** `INVARACT_ORG_POLCY` is ignored without a message. Compare it with [Configuration
+   Settings](/reference/configuration/).
+2. **`INVARACT_STRICT` is set alone and the job opens no run.** Add `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN`.
+3. **The job works in the temporary folder** (`/tmp`). Files there are scratch files, never reported.
+4. **The program doesn't count as a job**, such as one installed as a package and run with `python -m`. See [What counts as a
+   job](/guides/attaching-invaract-to-python-jobs/#what-counts-as-a-job).
+5. **The package isn't in that environment.** `python -m pip show invaract`, with the Python that runs the job.
+
+## Python jobs: `UNSUPPORTED_CONTRACT_FEATURE` for `analysis.staticDataQuality`
+
+The contract's output has value `constraints`, and nothing on Python checks them unless you ask. Set
+`INVARACT_RUNTIME_DATA_QUALITY=true` to check every row ([Check Data Values at Run
+Time](/guides/checking-data-values-at-run-time/)).
+
+## Python jobs: starting takes much longer with strict mode on
+
+Expected in this release for a job that imports pandas: see [What the watch
+costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs). `INVARACT_REQUIRE_RUN` and `INVARACT_AUTO_RUN` turn the
+watch on as well.
 
 ## Python jobs: strict mode reports a file the job is meant to write
 
@@ -395,7 +419,7 @@ For every job on a platform, name what is let through in `INVARACT_STRICT_ALLOW`
 path, comma-separated): `INVARACT_STRICT_ALLOW=*.log,logs/*`. Either way the file is still reported, as an exception
 with its reason, so the list of what jobs write around their contracts stays visible. A scratch file in the temporary
 folder is never a finding: use `tempfile` for working files. See [Watch what the job does as it
-runs](/guides/using-invaract-with-python/#watch-what-the-job-does-as-it-runs).
+runs](/guides/python-unchecked-reads-and-writes/#watch-what-the-job-does-as-it-runs).
 
 ## Python jobs: strict mode reports a file the job reads
 
