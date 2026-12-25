@@ -6,8 +6,8 @@ sidebar:
 ---
 
 You can hand `invaract.write` an ordinary pandas frame, without casting every column first. This page says what is converted for
-you, what isn't, and what to do about a refusal. Frames of other libraries (Polars, DuckDB, pyarrow) hold the declared types
-themselves, so they are written as they are: a Polars `Float64` column against a `long` declaration is refused.
+you, what isn't, and what to do about a refusal. For Polars, see [Use Polars Frames](/guides/python-polars-frames/). DuckDB and
+pyarrow frames hold the declared types themselves, so they are written as they are.
 
 ## How columns are converted
 

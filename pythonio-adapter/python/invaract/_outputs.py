@@ -6,8 +6,14 @@ Every kind of output (plain files, ``_files``; Delta and Iceberg tables, ``_tabl
 ``_sqlite``) is an ``Output``, and a run (``_run``) knows them only as that.
 """
 import collections
+import urllib.parse
+
+import pyarrow as pa
 
 from .errors import CheckNotRun
+
+#: How a null partition value is spelt in a folder name, as Hive, Spark and pyarrow spell it.
+NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__"
 
 
 class Layout(collections.namedtuple("Layout", ["keys", "overwrite"])):
@@ -36,6 +42,17 @@ def require_columns(schema, keys):
         raise CheckNotRun(f"Invaract cannot partition by {', '.join(missing)}: the table has no such column")
 
 
+def partition_text(value):
+    """A partition value (an Arrow scalar) as folder names and Delta record it: its text (``2026-11-04``, ``true``), or
+    ``None`` for a null."""
+    return value.cast(pa.string()).as_py() if value.is_valid else None
+
+
+def partition_folder(values):
+    """The Hive-style folder of a partition: ``region=north/day=2026-11-04`` for the text of each key's value."""
+    return "/".join(f"{k}={NULL_PARTITION if v is None else urllib.parse.quote(v, safe='')}" for k, v in values.items())
+
+
 class Published(collections.namedtuple("Published", ["files", "bytes", "delta_version", "iceberg_snapshot_id"],
                                        defaults=(None, None, None, None))):
     """What one output's publish put in place, as far as its storage says: how many files and bytes, and the Delta version or
@@ -59,6 +76,15 @@ class Output:
     def stage(self, schema, batches, required):
         """Stages ``batches`` (of ``schema``) where no reader sees them, each column in ``required`` written not-null, and
         returns the empty values each column held (``_frames.take``)."""
+        raise NotImplementedError
+
+    def sink(self, frame, required):
+        """``stage`` for a Polars frame (``_polars.Frame``) that writes its own files, where this output is staged as such files:
+        what it staged (``_polars.Sunk``), or ``None``, with nothing staged, for an output it cannot write."""
+        return None
+
+    def staged_path(self, path):
+        """The local path of a file ``sink`` staged."""
         raise NotImplementedError
 
     def publish(self):

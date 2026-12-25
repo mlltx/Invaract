@@ -57,6 +57,19 @@ class Evaluation:
                     if text not in examples:
                         examples.append(text)
 
+    def columns(self):
+        """The columns the checks look at."""
+        return {c["field"] for c in self._checks} | {c[k] for c in self._checks if c["type"] == "fieldRange" for k, _ in _BOUNDS if k in c}
+
+    def evaluate_file(self, path):
+        """Every batch of the Parquet file at ``path``, reading only the columns the checks look at."""
+        import pyarrow.parquet as pq
+
+        with pq.ParquetFile(path) as file:
+            columns = [name for name in file.schema_arrow.names if name in self.columns()]
+            for batch in file.iter_batches(columns=columns) if columns else ():
+                self.evaluate(batch)
+
     def results(self):
         return [{"failed": failed, "examples": examples} for failed, examples in zip(self._failed, self._examples)]
 

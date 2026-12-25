@@ -27,15 +27,11 @@ import os
 import shutil
 import tempfile
 import time
-import urllib.parse
 
 import pyarrow as pa
 
 from . import _frames, _optional, _outputs, _storage
 from .errors import CheckNotRun
-
-#: How a null partition value is spelt in a folder name, as Hive, Spark and pyarrow spell it.
-NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__"
 
 TABLE_FORMATS = ("delta", "iceberg")
 
@@ -57,11 +53,16 @@ def _delta_table(location):
         return None
 
 
-def delta_dataset(location):
-    """The Delta table at ``location`` as a pyarrow dataset of its current version."""
+def existing_delta_table(location):
+    """The Delta table at ``location``, which must exist."""
     table = _delta_table(location)
     if table is None:
         raise FileNotFoundError(f"there is no Delta table at {location}")
+    return table
+
+
+def delta_dataset(table):
+    """A Delta table as a pyarrow dataset of its current version."""
     # to_pyarrow_dataset, not to_pyarrow_table: the latter leaves a process using S3 unable to exit (deltalake 1.6)
     return table.to_pyarrow_dataset()
 
@@ -88,7 +89,7 @@ class DeltaOutput(_outputs.Output):
                                       "deltalake release with deltalake.transaction.RemoveAction: upgrade deltalake")
         self._fs, self._root = _storage.filesystem(location)
         # anywhere but the local file system (object storage, HDFS): staged on local disk, copied up at publish
-        self._remote = _storage.scheme(self.target) not in (None, "file")
+        self._remote = not _storage.is_local(self.target)
         self._staging = tempfile.mkdtemp(prefix=f"invaract-{run_id}-") if self._remote else self._root
         self._actions = []
         self._schema = None
@@ -109,21 +110,35 @@ class DeltaOutput(_outputs.Output):
             return self._stage_partitioned(schema, target, batches, required)
         name = self._file_name()
         rows = 0
-        writer = pq.ParquetWriter(self._staged_path(name), target, filesystem=fs.LocalFileSystem())
         try:
-            def write(batch):
-                nonlocal rows
-                rows += batch.num_rows
-                writer.write_batch(batch)
+            with pq.ParquetWriter(self.staged_path(name), target, filesystem=fs.LocalFileSystem()) as writer:
+                def write(batch):
+                    nonlocal rows
+                    rows += batch.num_rows
+                    writer.write_batch(batch)
 
-            nulls = _frames.take(schema, target, batches, required, write)
-        finally:
-            writer.close()
+                nulls = _frames.take(schema, target, batches, required, write, gather=True)
+        except BaseException:
+            with contextlib.suppress(OSError):  # it is no action of the run's yet, so ``discard`` would not know of it
+                os.remove(self.staged_path(name))
+            raise
         self._add(name, {}, rows, nulls)
         return nulls
 
+    def sink(self, frame, required):
+        _require("deltalake", "delta")
+        _outputs.require_columns(frame.schema, self.layout.keys)
+        if not frame.can_sink(self.layout.keys):
+            return None
+        os.makedirs(self._staging, exist_ok=True)
+        self._schema = _frames.with_required(frame.schema, required)
+        sunk = frame.sink(self._staging, self._file_name()[:-len(".parquet")], required, self.layout.keys)
+        for file in sunk.files:
+            self._add(file.path, file.partition, file.rows, file.nulls)
+        return sunk
+
     def _stage_partitioned(self, schema, target, batches, required):
-        """Each batch split by the partition keys' values, each part written to its own Hive-style folder as a file whose
+        """Each gathered batch split by the partition keys' values, each part written to its own Hive-style folder as a file whose
         Add action carries those values (the keys stay out of the file, as Delta keeps them)."""
         import pyarrow.parquet as pq
 
@@ -135,19 +150,18 @@ class DeltaOutput(_outputs.Output):
             table = pa.Table.from_batches([batch])
             for values in table.select(keys).group_by(keys).aggregate([]).to_pylist():
                 data = table.filter(_rows_with(table, values)).drop_columns(keys).cast(data_schema)
-                text = {k: _partition_text(values[k], table.schema.field(k).type) for k in keys}
-                folder = "/".join(f"{k}={NULL_PARTITION if text[k] is None else urllib.parse.quote(text[k], safe='')}" for k in keys)
-                name = f"{folder}/{self._file_name()}"
-                os.makedirs(os.path.dirname(self._staged_path(name)), exist_ok=True)
-                pq.write_table(data, self._staged_path(name))
+                text = {k: _outputs.partition_text(pa.scalar(values[k], table.schema.field(k).type)) for k in keys}
+                name = f"{_outputs.partition_folder(text)}/{self._file_name()}"
+                os.makedirs(os.path.dirname(self.staged_path(name)), exist_ok=True)
+                pq.write_table(data, self.staged_path(name))
                 self._add(name, text, data.num_rows, {c: data[c].null_count for c in data.column_names})
 
-        return _frames.take(schema, target, batches, required, write)
+        return _frames.take(schema, target, batches, required, write, gather=True)
 
     def _file_name(self):
         return f"part-{self.run_id}-{len(self._actions) + 1:05d}.parquet"
 
-    def _staged_path(self, name):
+    def staged_path(self, name):
         """The local path of the staged file ``name`` (relative to the table, ``/``-separated)."""
         return os.path.join(self._staging, *name.split("/"))
 
@@ -155,8 +169,10 @@ class DeltaOutput(_outputs.Output):
         """Records the staged file ``name`` as the Add action that commits it, with the statistics Delta keeps of it."""
         from deltalake.transaction import AddAction
 
-        stats = {"numRecords": rows, "minValues": {}, "maxValues": {}, "nullCount": dict(nulls)}
-        self._actions.append(AddAction(name, os.path.getsize(self._staged_path(name)), partition_values, int(time.time() * 1000),
+        # a nested column's empty values are recorded by its members, not as one count, which readers of the table refuse
+        flat = {n: c for n, c in nulls.items() if not pa.types.is_nested(self._schema.field(n).type)}
+        stats = {"numRecords": rows, "minValues": {}, "maxValues": {}, "nullCount": flat}
+        self._actions.append(AddAction(name, os.path.getsize(self.staged_path(name)), partition_values, int(time.time() * 1000),
                                        True, json.dumps(stats)))
 
     def publish(self):
@@ -171,7 +187,7 @@ class DeltaOutput(_outputs.Output):
             import pyarrow.fs as fs
 
             for action in self._actions:
-                fs.copy_files(self._staged_path(action.path), f"{self._root}/{action.path}",
+                fs.copy_files(self.staged_path(action.path), f"{self._root}/{action.path}",
                               source_filesystem=fs.LocalFileSystem(), destination_filesystem=self._fs)
         keys = list(self.layout.keys) or None
         if table is None:
@@ -198,7 +214,7 @@ class DeltaOutput(_outputs.Output):
         else:
             for action in self._actions:
                 with contextlib.suppress(OSError):
-                    os.remove(self._staged_path(action.path))
+                    os.remove(self.staged_path(action.path))
         self._actions = []
 
 
@@ -214,20 +230,13 @@ def _rows_with(table, values):
     return mask
 
 
-def _partition_text(value, arrow_type):
-    """A partition value as Delta records it: its text (``2026-11-04``, ``true``), or ``None`` for a null."""
-    if value is None:
-        return None
-    return pa.scalar(value, arrow_type).cast(pa.string()).as_py()
-
-
 def _delta_files(table):
     """The table's current data files, each as ``{"path", "size", "partition_values"}`` with the values as text."""
     actions = pa.table(table.get_add_actions(flatten=False))
     partition = actions.column("partition")
     types = {f.name: f.type for f in partition.type}
     return [
-        {"path": path, "size": size, "partition_values": {k: _partition_text(v, types[k]) for k, v in (values or {}).items()}}
+        {"path": path, "size": size, "partition_values": {k: _outputs.partition_text(pa.scalar(v, types[k])) for k, v in (values or {}).items()}}
         for path, size, values in zip(actions.column("path").to_pylist(), actions.column("size_bytes").to_pylist(), partition.to_pylist())
     ]
 

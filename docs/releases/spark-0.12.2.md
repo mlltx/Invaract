@@ -23,3 +23,5 @@ Verified on Spark 3.5.6, 3.5.7, 3.5.9 and 3.5.10, Scala 2.12. Spark 4 is not sup
   counts as no predicate, so the delete is refused with `RULE_UNCONDITIONAL_DELETE`.
 - **A short stream's last report could be lost.** If a stream ended before Spark passed on its progress, the rows it wrote
   were never reported to your notification sink or OpenLineage. They now are.
+- **Dry run's log keeps each finding on one line.** With no sink, a line break in a location, a policy's description or an
+  error message could start a new log line that looked like Invaract's own. It is now written as `\n`.

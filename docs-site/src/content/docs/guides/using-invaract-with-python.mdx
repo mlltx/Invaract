@@ -162,7 +162,8 @@ a native program: nothing else is needed. On any other platform it installs the 
    `as_="polars"`, `"polars-lazy"` or `"arrow"` for another kind. Only the columns the contract lists are read, and a CSV
    input's columns are read as the contract's types. `invaract.write(frame, name)` takes a pandas, Polars or DuckDB
    frame, a Polars LazyFrame, or a pyarrow Table or RecordBatchReader. A pandas frame is written as the contract declares
-   it wherever that changes no value (see [Write pandas Frames](/guides/python-pandas-frames/)). The
+   it wherever that changes no value (see [Write pandas Frames](/guides/python-pandas-frames/)), and so is a Polars one (see
+   [Use Polars Frames](/guides/python-polars-frames/)). The
    decorators `@invaract.reads(...)` and `@invaract.writes(...)` do the same for a function's arguments and its result:
 
    ```python
@@ -338,6 +339,7 @@ A read of an input the contract does not declare is always refused, since every 
 ## Related
 
 - [Write pandas Frames](/guides/python-pandas-frames/): integers with missing values, dates, decimals, index keys and chunks.
+- [Use Polars Frames](/guides/python-polars-frames/): lazy reads, writing a query, and how columns are converted.
 - [Catch Reads and Writes Around Invaract](/guides/python-unchecked-reads-and-writes/): the lint for CI, and the watch.
 - [Python Package API](/reference/python-api/): every function and argument of the package, and its exceptions.
 - [Python Formats and Storage](/reference/python-storage/): formats, save modes, tables, databases and object storage.

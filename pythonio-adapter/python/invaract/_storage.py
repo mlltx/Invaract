@@ -30,6 +30,11 @@ def scheme(location):
     return found.group(1).lower() if found else None
 
 
+def is_local(location):
+    """Whether ``location`` is on the local file system."""
+    return scheme(location) in (None, "file")
+
+
 def uri(location):
     """``location`` as the libraries take it: a URI as given, a path made absolute (``file://`` stripped)."""
     location = os.fspath(location)

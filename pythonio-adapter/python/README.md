@@ -32,7 +32,7 @@ empty value). When the job returns, every staged output is published, or none if
 `invaract.ContractViolation` (exit status 1); a check that could not be made raises `invaract.CheckNotRun` (exit status 2).
 
 `invaract.write` takes anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run
-batch by batch into staging), a pyarrow Table or RecordBatchReader. A pandas frame's named index
+once, as it is written), a pyarrow Table or RecordBatchReader. A pandas frame's named index
 level is written when the contract declares a column of that name; any other index is not.
 
 **The checker.** The checks are Invaract's own, made by its checker program. The package starts it once per run and

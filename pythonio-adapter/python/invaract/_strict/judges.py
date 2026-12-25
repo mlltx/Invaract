@@ -62,10 +62,26 @@ def destination(args, kwargs, parameters=None):
         path = paths[1] if len(paths) > 1 and len(candidates) == len(paths) == 2 else paths[0]
         return Reached(f"wrote {path}", path, _places(path))
     for candidate in candidates:
+        if (type(candidate).__module__ or "").startswith("polars.io.partition"):
+            return _partitioned(candidate)
         if callable(getattr(candidate, "write", None)) and not held(candidate):
             kind = f"{type(candidate).__module__}.{type(candidate).__qualname__}"
             return Reached(f"wrote to an open stream ({kind})", f"<a stream: {kind}>")
     return None
+
+
+def _partitioned(sink):
+    """Polars' ``PartitionBy`` (before 1.37, ``PartitionByKey`` and its like), handed to a writer as where to write: a folder it
+    names files under. One whose files a function of the job's names may write them anywhere, so its folder is never taken
+    for scratch; one that does not say its folder is reported as it is."""
+    inner = next((getattr(sink, a) for a in ("_pl_partition_by", "_pl_sink_directory", "_py_partitioning") if hasattr(sink, a)), None)
+    base = getattr(inner, "base_path", None)
+    if not isinstance(base, (str, os.PathLike)):
+        kind = f"{type(sink).__module__}.{type(sink).__qualname__}"
+        return Reached(f"wrote to partitions ({kind})", f"<partitions: {kind}>")
+    path = local_path(base)
+    named = getattr(inner, "file_path_provider", "not said") is not None
+    return Reached(f"wrote {path}", path, () if named else _places(path))
 
 
 def held(stream):

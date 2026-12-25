@@ -9,8 +9,8 @@ happen to have, and a column with no values has no type at all. So a pandas fram
 contract declares for them, **when no value changes**: the conversion is made, converted back, and kept only if every value
 comes back as it was. ``1.0`` and a missing value become a ``long``; ``1.5`` does not, and the write is refused as a type
 mismatch, as it was. A conversion is only between values of one kind (numbers, text, times), and never adds or removes a
-time zone, which would say something about the data the frame does not. Polars, DuckDB and Arrow frames hold the declared
-types themselves, so a mismatch there is the job's, and they are written as they are.
+time zone, which would say something about the data the frame does not. Polars frames have their own rules (``_polars``); DuckDB
+and Arrow frames hold the declared types themselves, so a mismatch there is the job's, and they are written as they are.
 
 When a column is left unconverted, the note saying why (in pandas' terms, with the fix) is added to the refusal.
 

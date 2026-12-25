@@ -247,7 +247,7 @@ def test_an_arrow_table_is_written_as_it_is_and_refused_as_before():
     assert "In pandas" not in refusal.value.explanation
 
 
-def test_a_polars_frame_is_written_as_it_is_and_refused_as_before():
+def test_a_polars_float_is_never_made_a_whole_number():
     pl = pytest.importorskip("polars")
     contract()
     with pytest.raises(invaract.ContractViolation) as refusal:
