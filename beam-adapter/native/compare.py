@@ -209,7 +209,8 @@ def main(argv=None):
     parser.add_argument("--java", default="java")
     parser.add_argument("--max-seconds", type=float)
     args = parser.parse_args(argv)
-    jar, native = [args.java, "-jar", os.path.abspath(args.jar)], [os.path.abspath(args.native)]
+    # Without its performance data file: JVMs started side by side can clash over one, and say so among the checker's output.
+    jar, native = [args.java, "-XX:-UsePerfData", "-jar", os.path.abspath(args.jar)], [os.path.abspath(args.native)]
     pipelines = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(RECORDED, "*.pb")))
     if not pipelines:
         raise SystemExit(f"no recorded pipelines in {RECORDED}")
