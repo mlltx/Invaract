@@ -131,14 +131,17 @@ private[invaract] object DryRunReporting {
           )
         )
       case None =>
-        logger.info(s"Invaract dry run: $status ${location.getOrElse("")}${yaml.map("\n" + _).getOrElse(reason.map(" - " + _).getOrElse(""))}" +
+        // the draft takes several lines; everything said around it is one line each (`LogText`)
+        logger.info(LogText.oneLine(s"Invaract dry run: $status ${location.getOrElse("")}") +
+          yaml.map("\n" + _).getOrElse(reason.map(r => " - " + LogText.oneLine(r)).getOrElse("")) +
           selfCheck.fold("") { case (outcome, violations, notes) => findingsText(s"Enforcing this contract as it is: $outcome", violations, notes) })
     }
 
-  /** `violations` and `notes` as a list under `heading`, to follow a draft in the log: nothing when there are none. */
+  /** `violations` and `notes` as a list under `heading`, one line each, to follow a draft in the log: nothing when there are
+    * none. */
   def findingsText(heading: String, violations: List[Violation], notes: List[String]): String = {
     val found = violations.map(v => s"[${v.violationType}] ${v.message}") ++ notes
-    if (found.isEmpty) "" else s"\n$heading" + found.map("\n  - " + _).mkString
+    if (found.isEmpty) "" else s"\n$heading" + found.map(f => "\n  - " + LogText.oneLine(f)).mkString
   }
 
   /** What a dry run's write read and wrote, for its `ContractInferenceEvent`: the lineage enforcement under `draft` would
@@ -162,7 +165,7 @@ private[invaract] object DryRunReporting {
       case Some(s) => s.publish(summary)
       case None =>
         logger.info(s"Invaract dry run summary: ${summary.statusCounts.toList.sorted.map { case (k, v) => s"$k=$v" }.mkString(", ")}; " +
-          s"merge ${summary.mergeStatus}${summary.mergedContractYaml.map("\n" + _).getOrElse(summary.mergeConflicts.map("\n  " + _).mkString)}")
+          s"merge ${summary.mergeStatus}${summary.mergedContractYaml.map("\n" + _).getOrElse(summary.mergeConflicts.map(c => "\n  " + LogText.oneLine(c)).mkString)}")
     }
   }
 
