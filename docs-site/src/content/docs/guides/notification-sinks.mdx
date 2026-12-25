@@ -647,7 +647,8 @@ Four ship in `spark-adapter` itself, all with no extra dependency:
   either. Requests are sent asynchronously, so a slow or unreachable endpoint doesn't
   block your job; a connection failure or non-2xx response is logged, not thrown. Dry-run
   reporting waits (up to ten seconds) for requests still in flight when the application
-  ends, so a short job doesn't lose its last events.
+  ends, so a short job doesn't lose its last events. So does every check of a Beam
+  pipeline, dry run or not, as it refuses the pipeline or ends.
 
   ```properties
   sink.enabled=true

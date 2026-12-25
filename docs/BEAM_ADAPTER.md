@@ -94,7 +94,7 @@ backing is not allowed.
 | `config.zeroCodeInstall` | partial | BeamAttachSpec "zero-code install: ..." (also records the two ways a job escapes it) |
 | `config.locationRefs` | supported | `locations-from-map`, `locations-from-map-enforced`, `locations-from-service`, `location-not-in-service` (the pipeline launched with `--invaract*` flags alone); BeamAttachSpec "location refs: ..." |
 | `config.contractRegistry` | supported | `contract-from-registry`, `contract-from-registry-enforced`, `contract-not-in-registry` (the user adds the registry client to the launcher's classpath); BeamAttachSpec "contract registry: ..." |
-| `reporting.notifications` | supported | the PASSED/FAILED events every scenario checks; BeamCheckSpec for the engine, version and job they name |
+| `reporting.notifications` | supported | the PASSED/FAILED events every scenario checks; BeamCheckSpec for the engine, version and job they name, and for the wait (10 s at most) for a sink still sending as a check refuses or ends |
 | `reporting.dryRunInference` | partial | BeamAttachSpec "dry-run inference: ..." and BeamCheckSpec (per-write drafts, each self-checked by `DryRunSelfCheck`, then the job summary `DryRunSummary` builds; both shared with Spark) |
 | `reporting.openLineage` | supported | the kit's `openlineage-run`, `openlineage-refused` and `openlineage-unreachable` scenarios (BeamConformanceSpec, through `--runner=Invaract`); the run ends in `InvaractRunner.run` (docs/OPENLINEAGE.md) |
 | `failClosed.unverifiableWrites` | partial | `untranslatable-write-fails-closed`; BeamTranslatorSpec and BeamCheckSpec for the other shapes it refuses |
