@@ -27,6 +27,9 @@ What carries over:
 [Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/) shows
 how to turn one into the other.
 
+An ODCS file is not itself an Invaract contract, though: Invaract lists a job's datasets under `inputs` and `outputs`
+([what to change](/troubleshooting/faq/#can-i-use-my-existing-odcs-contracts-as-is)).
+
 ## Parsing is not validation
 
 A contract can be *structurally interpretable* (it parses) without being *well-formed*.

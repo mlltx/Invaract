@@ -95,7 +95,7 @@ the write happened when reported, and that it did not when enforced.
 |---|---|
 | `events.py` | Python's audit events, each read as what the job did. `EVENTS` is the table. |
 | `judges.py` | What a call of a wrapped function is about to do, from its arguments: one judge per shape of call (a writer, a reader, an opener, SQL, a `connect`). |
-| `wrapping.py` | Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later. |
+| `wrapping.py` | Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later. Each module wraps only itself as it loads, and the outermost import then goes once through what changed (`WrapAfterLoad.exec_module`): importing pandas loads over 300 modules, and going through everything after each one took half a minute. A run opening looks into everything. |
 | `placing.py` | Whose doing something is (the package's, the job's, a library's) and where in the job's code. |
 | `watcher.py` | One watch: leaves out what is no finding, keeps one finding per call site, refuses when enforced. |
 | `_state.py` | What the parts share: who is watching now. |

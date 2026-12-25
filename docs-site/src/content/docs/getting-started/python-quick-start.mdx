@@ -1,0 +1,143 @@
+---
+title: Quick Start for Python
+description: Install the invaract package, run a pandas job that keeps its contract, and watch it refuse the same job when it breaks it.
+sidebar:
+  order: 0.5
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+By the end of this page you will have run a pandas job whose outputs are published only when they match a data contract,
+and seen Invaract refuse the same job after someone renames a column. No Spark is involved.
+
+Invaract sits where the job reads and writes. The job names its datasets, and the contract says where they are and which
+columns they have:
+
+```python
+orders = pd.read_parquet("data/in/orders")          # before
+orders = invaract.read("orders")                     # after
+
+report.to_parquet("data/out/report/part-0.parquet")  # before
+invaract.write(report, "report")                     # after
+```
+
+<Steps>
+
+1. ### Get the package
+
+   <Aside type="caution" title="Not on PyPI yet">
+   There is no `invaract` release on PyPI yet, so `pip install invaract` does not work today. Build the two packages from the
+   repository, once, as below; everyone else installs the files you built.
+   </Aside>
+
+   Building needs Git, JDK 21, [sbt](https://www.scala-sbt.org/download/) and Python 3.10 or later:
+
+   ```bash
+   git clone https://github.com/mlltx/Invaract.git
+   cd Invaract
+   for module in contract ir fingerprint verification-core adapter-testkit registry-client; do
+     (cd $module && sbt publishLocal) || break
+   done
+   (cd pythonio-adapter && sbt assembly)
+   python3 .github/scripts/python_wheel.py java \
+     --jar pythonio-adapter/target/scala-2.12/invaract-pythonio-checker-0.1.0.jar --out dist
+   python3 -m pip wheel --no-deps -w dist pythonio-adapter/lint
+   ```
+
+   `dist/` then holds two wheels. Install them, with pandas, in a virtual environment:
+
+   ```bash
+   python3 -m venv ~/invaract-env
+   source ~/invaract-env/bin/activate
+   pip install "./dist/invaract-0.1.0-py3-none-any.whl[pandas,lint]" ./dist/invaract_lint-0.1.0-py3-none-any.whl
+   ```
+
+   A wheel built this way runs its checker with Java, so the machine that runs jobs needs **Java 11 or later**.
+
+2. ### Run a job that keeps its contract
+
+   The repository has a small example that reads orders and customers and writes a revenue report and an audit list. Copy
+   it out and run it:
+
+   ```bash
+   cp -r pythonio-adapter/python/examples/orders_job ~/orders_job
+   cd ~/orders_job
+   python main.py
+   find data/out -type f
+   ```
+
+   ```text
+   data/out/report/part-5f1059f6c7de4eb8-00001.parquet
+   data/out/audit/part-5f1059f6c7de4eb8-00001.parquet
+   ```
+
+   The job prints nothing and exits with status 0. Look at `contract.yaml` beside it: it declares both inputs and both
+   outputs, and the Python files name no paths.
+
+3. ### Break it
+
+   Suppose someone renames the report's `total` column. Make that change in `build.py`, clear the last run's output and run
+   the job again:
+
+   ```bash
+   sed -i.bak 's/agg(total=/agg(revenue=/' build.py
+   rm -r data/out
+   python main.py
+   ```
+
+   The job stops with exit status 1. After Python's traceback, the message says what was expected, what the job did, and
+   how to fix it. It ends:
+
+   ```text
+   Why it violates the contract (1 violation):
+     1. [MISSING_OUTPUT_FIELD] required field 'total' is absent from the actual OUTPUT schema
+
+   How to correct it:
+     1. Add a 'total' column (type 'long') to the output, or mark it optional in the contract if it isn't always produced.
+   ```
+
+   There is no file in `data/out`. The audit was fine and was written first, but a run's outputs are published together or
+   not at all.
+
+4. ### Put it back
+
+   ```bash
+   mv build.py.bak build.py
+   python main.py
+   ```
+
+   Both outputs are published again.
+
+</Steps>
+
+## See what one of your own jobs touches
+
+You can point Invaract at a job without changing it. These variables turn on a watch that records what the job reads and
+writes, and blocks nothing. In your job's folder, create `notify.properties`:
+
+```properties
+sink.enabled=true
+sink.class=com.invaract.verification.notification.FileNotificationSink
+sink.property.path=events.jsonl
+```
+
+```bash
+INVARACT_AUTO_RUN=true INVARACT_DRY_RUN=true INVARACT_NOTIFY_CONFIG=notify.properties python your_job.py
+```
+
+`events.jsonl` then holds a `CODE_SCAN` event listing each read and write, with its line and its path. For a job with two
+pandas reads and one `to_parquet`, the findings name `data/in/orders`, `data/in/customers.csv` and `report.parquet`.
+
+<Aside type="note" title="Two things to know before you try it">
+Files under the system's temporary folder are treated as scratch files and never reported, so don't try this on a job that
+works in `/tmp`. The watch also adds a little to
+a job's start: see [What the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
+</Aside>
+
+## Next steps
+
+- **You own a job:** [Use Invaract with Python Jobs](/guides/using-invaract-with-python/) moves it to Invaract, and
+  [drafts its contract for you](/guides/using-invaract-with-python/#start-from-a-job-with-no-contract).
+- **You run a platform:** [Set Up Invaract for a Python Platform](/guides/python-platform-setup/) covers installing it for
+  every job, an organizational policy, and a rollout that breaks nothing.
+- **You use Pandera, Great Expectations or another tool today:** [How Invaract Compares](/introduction/how-it-compares/).

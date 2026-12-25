@@ -13,6 +13,7 @@ import re
 
 from _invaract_attach import ATTACH, AUTO_RUN, FAILED, REQUIRE_RUN  # noqa: F401 - the package's own variables
 from _invaract_attach import _value as value
+from _invaract_attach import settings as current  # where the settings are read from: as the job was started, not as it left them
 
 # The engine-neutral settings, by their neutral names, each with its help text.
 SETTINGS = {
@@ -102,7 +103,7 @@ def variable(name):
 
 def from_environment(contract=None, environ=None):
     """The settings the environment gives, by neutral name; ``contract`` is used when ``INVARACT_CONTRACT`` is not set."""
-    environ = os.environ if environ is None else environ
+    environ = current() if environ is None else environ
     settings = {name: environ[variable(name)] for name in SETTINGS if environ.get(variable(name))}
     if contract is not None and "contract" not in settings:
         settings["contract"] = os.fspath(contract)

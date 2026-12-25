@@ -129,6 +129,61 @@ models.
 | constraints `primary_key`, `unique`, `foreign_key` | no equivalent: keep testing them on the data |
 | `materialized: incremental` with `unique_key` | a [`merge_condition` rule](/guides/enforcing-dml-rules/) on those columns, if the job uses `MERGE` |
 
+## From a Pandera schema
+
+This schema and this contract output make the same checks:
+
+```python
+schema = pa.DataFrameSchema({
+    "region": pa.Column(str, pa.Check.isin(["north", "south", "east"])),
+    "total": pa.Column("int64", pa.Check.ge(0)),
+})
+```
+
+```yaml
+id: orders_report
+version: "1.0.0"
+outputs:
+  - name: report
+    location: data/out/report
+    format: parquet
+    saveMode: overwrite
+    schema:
+      fields:
+        - name: region
+          type: string
+          required: true
+          constraints:
+            - { type: oneOf, values: [north, south, east] }
+        - name: total
+          type: long
+          required: true
+          constraints:
+            - { type: range, gte: 0 }
+```
+
+| Pandera | In the contract |
+|---|---|
+| `Column(str)` | `type: string`, `required: true` |
+| `Column("int64")`, `Column("float64")` | `type: long`, `type: double` |
+| `nullable=True` | add `nullable: true` |
+| `strict=True` | `INVARACT_REJECT_UNDECLARED_FIELDS=true` |
+| `Check.isin([...])` | `constraints: [{ type: oneOf, values: [...] }]` |
+| `Check.ge(0)`, `Check.le(100)` | `constraints: [{ type: range, gte: 0, lte: 100 }]` |
+| `Check.unique_values_eq`, hypothesis tests, your own function | no equivalent: keep Pandera for these |
+
+`schema.validate(df)` becomes `invaract.check(df, "report", contract="contract.yaml")` in a test or a notebook, and
+`invaract.write(df, "report")` in the job. **Set `INVARACT_RUNTIME_DATA_QUALITY=true`** wherever a contract has `constraints`.
+Without it, Python has nothing to check them with, and Invaract refuses the write rather than skip them.
+
+For a frame with a region of `west` and a total of `-15`, both tools refuse it. Invaract says:
+
+```text
+Why it violates the contract (2 violations):
+  1. [RUNTIME_DATA_QUALITY_VIOLATION] output field 'region' must meet its declared constraint (oneOf ['east', 'north', 'south']), but this write breaks it in 1 row(s), for example west
+  2. [RUNTIME_DATA_QUALITY_VIOLATION] output field 'total' must meet its declared constraint (range gte 0), but this write breaks it in 1 row(s), for example -15
+```
+
 ## From a data quality tool
 
 Move the checks about the **shape** of the data. Keep the checks about its **values** where

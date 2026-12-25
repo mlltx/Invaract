@@ -1,0 +1,242 @@
+---
+title: Python Formats and Storage
+description: The file formats, tables, databases and object storage a Python job can read and write through Invaract, and how each output is published.
+sidebar:
+  order: 1.7
+---
+
+What a Python job can read and write through the `invaract` package, and how each kind of output is published. How to use the
+package is in [Use Invaract with Python Jobs](/guides/using-invaract-with-python/); its functions are in [Python Package
+API](/reference/python-api/).
+
+| You use | Install | Location in the contract |
+|---|---|---|
+| Parquet, CSV, JSON lines, ORC, Feather | nothing more | a folder: a path, `hdfs://`, `s3://`, `gs://`, `az://`, `abfss://` |
+| Avro, Excel | `avro`, `excel` | the same |
+| [Delta Lake](#tables) | `delta` | the table's path or URI |
+| [Iceberg](#tables) | `iceberg` | `<catalog>.<namespace>.<table>` |
+| [PostgreSQL](#postgresql-tables) | `postgres` | `postgresql://<user>@<host>/<database>/<schema>.<table>` |
+| [SQLite](#sqlite-tables) | `sqlite` | `sqlite:///<file>/<table>` |
+
+The middle column is the extra to install with the package, as in `pip install "invaract[pandas,delta]"`.
+
+## Formats, save modes and locations
+
+- **Formats**: for reading and writing, files in `parquet`, `csv`, `json`, `orc`, `avro`, `feather` and `excel`, and
+  Delta Lake (`delta`), Iceberg (`iceberg`), PostgreSQL and SQLite tables (`jdbc`). A read or write uses the format the job
+  names (`format=`), then the one the contract declares for the dataset, which a `format=` must agree with
+  (`INPUT_FORMAT_MISMATCH` for a read, `OUTPUT_FORMAT_MISMATCH` for a write); otherwise the one the location's extension names (`.json`, `.jsonl`, `.orc`, `.avro`,
+  `.feather`, `.xlsx`, `.csv`), `jdbc` for a `postgresql://` or `sqlite://` location, and Parquet for any other. See the
+  [file formats](#file-formats) below.
+- **CSV layout**: a CSV dataset is read and written with its contract's `csv:` options (delimiter, header, encoding,
+  quote, escape, the text for a missing value, date formats); `invaract.read(..., csv={...})` and
+  `invaract.write(..., csv={...})` give them for a job with no contract yet. See
+  [Read and Write CSV as Declared](/guides/csv-options/).
+- **Save modes**: `overwrite` replaces what is at the location, `append` adds to what is there, `error` refuses the write
+  if the location already holds data, and `ignore` publishes nothing if it does. A write uses the save mode the contract
+  declares, or `overwrite`.
+- **Locations** of file outputs are folders on a local or mounted file system, on HDFS (`hdfs://`) or on object
+  storage (`s3://`, `gs://`, `abfss://`). How they are published depends on which; see below.
+- **Required columns**: a column the contract marks `required: true` must hold no empty value; the file or table written
+  then states the column as not null.
+- **Partitions**: an output whose contract marks fields `partitioned: true` is written partitioned by them, Hive-style
+  (`region=north/`) or as the table's own partitions, and an `overwrite` replaces every partition or only those written, as
+  its `partitionOverwriteMode` says. `invaract.write(..., partition_by=[...], partition_overwrite="dynamic")` says it in the
+  job; a write laid out otherwise than the contract declares is refused. See [Partition Outputs](/guides/partitioning-outputs/).
+
+### File formats
+
+Each format has the name Spark gives it, so one contract means the same thing for a Python job and a Spark job:
+
+| Format | What it is | Read and written |
+|---|---|---|
+| `parquet` | Parquet | with the types the files hold |
+| `csv` | comma-separated text, or as the contract's `csv:` options say | as the contract types each column |
+| `json` | JSON lines: one object per line, as Spark's `json` source writes | as the contract types each column; an empty value is left out of its line, dates are `yyyy-MM-dd`, timestamps ISO 8601, decimals numbers |
+| `orc` | ORC | with the types the files hold (pyarrow has no ORC support on Windows) |
+| `avro` | Avro, needs `invaract[avro]` | with the types the files hold: an optional column is a union with `null`; dates, timestamps and decimals are Avro's logical types; the record is named `topLevelRecord`, as Spark names it |
+| `feather` | Arrow's own file format, which pandas' `to_feather` writes | with the types the files hold |
+| `excel` | `.xlsx` workbooks, needs `invaract[excel]` | the first sheet, its first row naming the columns, as the contract types each column; a timestamp with a time zone is written in UTC, as a cell holds none, and a binary or nested column is refused |
+
+Every format is written partitioned the same way, Hive-style (`region=north/`).
+
+## Files, tables and object storage
+
+How an output is published when the job returns depends on where it lives:
+
+| Output | Staged during the run | Published when the job returns |
+|---|---|---|
+| Files, local or mounted file system | in a hidden folder beside the location | renamed into place: all at once |
+| Files, HDFS (`hdfs://`, `viewfs://`) | in a hidden folder beside the location, on HDFS | renamed into place: all at once |
+| Files, object storage (`s3://`, `gs://`, `az://`, `abfss://`) | on the job's local disk | copied into place, `_SUCCESS` written last (see below) |
+| Delta Lake or Iceberg table, anywhere | uncommitted | one commit: all at once |
+| PostgreSQL table | in a temporary table, in the run's own transaction | one transaction: all at once |
+| SQLite table | in a database file of its own, on the job's local disk | one transaction: all at once |
+
+In every case nothing is published unless the whole run passed, and a refused or failed run leaves the output as it was.
+
+The outputs of a run are published one after another, in the order the job first wrote them. If one fails to publish
+(the disk fills, the store refuses a file), the outputs already published by a rename are put back as they were, and the
+job fails with the error. An output already committed to a table, copied to object storage or committed to a database
+cannot be taken back and stays published; its `WRITE` event says so ([Events from a Python
+job](/guides/notification-sinks/#events-from-a-python-job)).
+
+**Plain files on object storage** are published the way Spark and Hadoop publish them, because object storage has no
+rename: first the old `_SUCCESS` marker is removed, then the run's files are uploaded, then (for `overwrite`) the old
+files are deleted, and `_SUCCESS` is written last. A reader that waits for `_SUCCESS`, as Spark and most schedulers can,
+sees a complete output. A reader that does not can see old and new files together for as long as the publish takes, and
+a job that crashes part way through publishing leaves them so, without `_SUCCESS`. When readers must never see that, write
+a Delta or Iceberg table instead. Deleting files on object storage leaves empty "folder" markers (`report/`), as
+Hadoop's own S3 client does; readers ignore them.
+
+**HDFS** goes through pyarrow's Hadoop file system, so the job needs Hadoop's client libraries (`libhdfs`, with
+`HADOOP_HOME` and `CLASSPATH` set) where it runs, as any pyarrow access to HDFS does.
+
+A location on any other kind of file system (`ftp://`, ...) is refused before anything is written (`CheckNotRun`).
+
+### Tables
+
+A Delta Lake or Iceberg output is written in **one commit, when the job returns**, and only if the whole run passed. Until
+then no reader of the table sees anything of the run, and a refused or failed run leaves the table exactly as it was. If
+the table does not exist yet, the run that passes creates it, with the contract's columns, in that same commit.
+
+```yaml
+outputs:
+  - name: report
+    type: DATA_ASSET
+    location: s3://analytics/sales/report     # a Delta table: its path or URI
+    format: delta
+    saveMode: overwrite
+    schema:
+      fields:
+        - { name: region, type: string, required: true }
+        - { name: total,  type: long,   required: true }
+  - name: audit
+    type: DATA_ASSET
+    location: lake.sales.audit                # an Iceberg table: <catalog>.<namespace>.<table>
+    format: iceberg
+    saveMode: append
+```
+
+- **Delta Lake** tables are named by their path: a local folder, or a URI on object storage (`s3://bucket/path`). An
+  `overwrite` replaces the table's rows in the new commit; the files it replaced stay until the table is vacuumed, as with
+  any Delta write.
+- **Iceberg** tables are named `<catalog>.<namespace>.<table>`. The catalog is configured as pyiceberg configures any
+  catalog, so a platform sets it from outside the job: environment variables such as
+  `PYICEBERG_CATALOG__LAKE__TYPE=glue`, or a `.pyiceberg.yaml` file. A catalog type needs its own pyiceberg extra
+  (`pip install "pyiceberg[glue]"`). The run creates a missing namespace, then the table. An Iceberg output is held in
+  memory until the job returns, since pyiceberg writes a table's data in one piece.
+- **Catalog registration**: an Iceberg table is registered in its catalog, so a contract's `catalog:` requirement is
+  checked against it ([Require Catalog Registration](/guides/requiring-catalog-registration/)): the technology is
+  `iceberg`, `catalogName` is the pyiceberg catalog's name, then the namespace and the table. A requirement the table does
+  not meet refuses the read or write (`OUTPUT_CATALOG_MISMATCH`, `INPUT_CATALOG_MISMATCH`). Files and Delta tables are
+  named by their path and registered in no catalog, so a contract that requires a registration refuses them
+  (`MISSING_OUTPUT_CATALOG_REGISTRATION`):
+
+  ```yaml
+  - name: report
+    location: lake.sales.report
+    format: iceberg
+    catalog: { required: true, technology: iceberg, catalogName: lake, namespace: [sales], table: report }
+  ```
+- **Credentials and endpoints** come from each service's usual sources; Invaract has no settings of its own for them:
+  - **S3**: `AWS_*` environment variables, `~/.aws`, an instance role.
+  - **Google Cloud Storage**: `GOOGLE_APPLICATION_CREDENTIALS`, or the machine's own Google credentials.
+    `STORAGE_EMULATOR_HOST` points files at an emulator, as it does every Google client library.
+  - **Azure**: a location is `az://<container>/<path>` with `AZURE_STORAGE_ACCOUNT_NAME` set, or
+    `abfss://<container>@<account>.dfs.core.windows.net/<path>`. `AZURE_STORAGE_ACCOUNT_KEY` gives the account's key;
+    without one, Azure's default credential is used (a managed identity, `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/
+    `AZURE_TENANT_ID`, the Azure CLI's login). These are the variables delta-rs reads too, so one set serves files and
+    Delta tables. Azure needs pyarrow 16 or later.
+  - **HDFS**: Hadoop's client libraries where the job runs (above).
+- A Delta output anywhere but the local file system (object storage or HDFS) is staged on the job's local disk and
+  uploaded when the job returns, just before its commit, so a refused run never writes to the store.
+- An **Iceberg warehouse on Azure** is written `abfss://<container>@<account>.dfs.core.windows.net/<path>`, not `az://`, as
+  pyiceberg names Azure; pyiceberg reaches it through `adlfs` (`pip install "pyiceberg[adlfs]"`), configured with its
+  `adls.*` catalog properties.
+- **Tested end to end** on every push, against S3 (moto), Google Cloud Storage (fake-gcs-server), Azure (Azurite) and a
+  single-node HDFS cluster: plain files, partitioned outputs and Delta and Iceberg tables. The one combination not tested is a
+  Delta table on Google Cloud Storage, which no emulator can serve.
+
+### PostgreSQL tables
+
+A PostgreSQL table is read and written through [ADBC](https://arrow.apache.org/adbc/)'s PostgreSQL driver
+(`pip install "invaract[postgres]"`, which needs version 1.2 or later). Its location names the server, the database, and
+the table, in its schema:
+
+```yaml
+outputs:
+  - name: report
+    type: DATA_ASSET
+    location: postgresql://etl@db.internal:5432/sales/finance.report   # <table> alone is in the public schema
+    format: jdbc
+    saveMode: overwrite
+    schema:
+      fields:
+        - { name: region, type: string, required: true }
+        - { name: total,  type: long }
+```
+
+- **Credentials** never go in the location; one that holds a password is refused before anything is written
+  (`CheckNotRun`). They come from where every PostgreSQL client finds them: `PGPASSWORD`, `PGUSER`, a `~/.pgpass` file,
+  `PGSSLMODE`, and the rest of libpq's environment. A query string in the location (`?sslmode=require`) is passed on to
+  the driver.
+- **Writing**: each output has its own connection and transaction for the whole run. Its rows are copied into a
+  temporary table that only that connection sees. When the job returns and the whole run passed, one transaction creates
+  the table if it does not exist (with the staged columns, a `required: true` column as `NOT NULL`), empties it for an
+  `overwrite` (`TRUNCATE`; readers wait for the transaction rather than see the table half replaced), inserts the staged
+  rows, and commits. A refused or failed run rolls back, so the table is left exactly as it was, and a table that did not
+  exist is not created. An existing table is kept as it is: its other columns, defaults, indexes and grants stay.
+- **Save modes** are as for any output: `append` adds rows, `error` refuses a table that holds rows, `ignore` publishes
+  nothing to one that does.
+- **Reading**: an input reads the columns the contract lists (all of them when it lists none), each converted to the
+  contract's type where it declares one, so a `numeric` column declared `decimal(10,2)` arrives as a decimal.
+- **Catalog registration**: a PostgreSQL table is registered in the `jdbc` catalog, its `catalogName` the database, its
+  namespace the schema, so a contract can require it
+  ([Require Catalog Registration](/guides/requiring-catalog-registration/)):
+
+  ```yaml
+  catalog: { required: true, technology: jdbc, catalogName: sales, namespace: [finance], table: report }
+  ```
+- A PostgreSQL output is not written partitioned: a write with partition columns is refused (`CheckNotRun`).
+- Schema and table names are plain identifiers (letters, digits, `_` and `$`, not starting with a digit); Invaract
+  quotes them, so they are matched case-sensitively, as written.
+
+### SQLite tables
+
+A SQLite table is read and written through ADBC's SQLite driver (`pip install "invaract[sqlite]"`, which needs version
+1.2 or later). Its location names the database file and the table, the way SQLAlchemy names a SQLite database:
+`sqlite:///` and a path relative to the job's working directory, or `sqlite:////` and an absolute path, then `/` and the
+table:
+
+```yaml
+outputs:
+  - name: report
+    type: DATA_ASSET
+    location: sqlite:///data/shop.db/report   # sqlite:////var/lib/shop.db/report for an absolute path
+    format: jdbc
+    saveMode: overwrite
+    schema:
+      fields:
+        - { name: region, type: string, required: true }
+        - { name: total,  type: long }
+```
+
+- **Writing**: an output's rows are written to a database file of its own on the job's local disk, so the target
+  database is neither locked nor changed during the run. When the job returns and the whole run passed, one transaction
+  on the target creates the table if it does not exist (a `required: true` column `NOT NULL`), empties it for an
+  `overwrite`, inserts the staged rows, and commits. A refused or failed run leaves the database exactly as it was, and
+  does not create one that did not exist. An existing table keeps its other columns and defaults.
+- **Types**: SQLite keeps each value as an integer, a real number, text or bytes, whatever its column says. Invaract
+  writes a boolean as 0 or 1, and a date, a timestamp (ISO 8601, with `Z` for one with a time zone) and a decimal (exactly)
+  as text. Reading converts each column the contract types back to that type; a timestamp written by another program
+  without an offset is taken to be in UTC.
+- **Reading** opens the database read-only, and reads the columns the contract lists (all of them when it lists none). A
+  missing database or table is an error, and is not created.
+- **Catalog registration**: a SQLite table is registered in the `jdbc` catalog, its `catalogName` the file's name
+  without its extension, its namespace `main`:
+
+  ```yaml
+  catalog: { required: true, technology: jdbc, catalogName: shop, namespace: [main], table: report }
+  ```
+- A SQLite output is not written partitioned, and its table name is a plain identifier, as for PostgreSQL.

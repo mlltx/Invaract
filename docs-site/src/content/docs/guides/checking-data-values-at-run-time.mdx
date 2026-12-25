@@ -50,7 +50,8 @@ outputs:
 
 ## Turn it on
 
-The setting is off by default. A platform turns it on for a job without changing the job:
+The setting is off by default. While it is off, a Python job that writes an output with constraints is **refused**
+(`UNSUPPORTED_CONTRACT_FEATURE`), as nothing else on Python can check them. A platform turns it on for a job without changing the job:
 
 | Engine | Setting |
 |---|---|
@@ -76,8 +77,7 @@ def main():
     invaract.write(revenue, "revenue")
 ```
 
-Without the setting it publishes all three rows. With `INVARACT_RUNTIME_DATA_QUALITY=true`
-the run is refused, and `data/out/revenue` is not written:
+With `INVARACT_RUNTIME_DATA_QUALITY=true` the run is refused, and `data/out/revenue` is not written:
 
 ```
 invaract.errors.ContractViolation: Contract violation: 'daily_revenue@1.0.0' rejected this transformation. Write aborted.
@@ -89,8 +89,12 @@ How to correct it:
   1. Find what produces these values of 'total' (the transformation or the data it reads) and fix it, or, if they are valid, relax or remove the constraint in the contract.
 ```
 
+To write the rows without checking them, set `INVARACT_REQUIRE_PROVEN_CONSTRAINTS=false` and leave the run-time check off. All
+three rows are then published, and the log says `NOT CHECKED` and names the constraints.
+
 The violation's `expected` is the constraint and its `actual` the number of rows that
-broke it, with up to five of their values (`RUNTIME_DATA_QUALITY_VIOLATION` in
+broke it, with up to five of their values. Those values also go into the published event, so think about where events are
+sent before you constrain a column that holds personal data (`RUNTIME_DATA_QUALITY_VIOLATION` in
 [Violation Types](/reference/violation-types/#runtime-data-quality-violations)).
 
 ## What each constraint means for a row

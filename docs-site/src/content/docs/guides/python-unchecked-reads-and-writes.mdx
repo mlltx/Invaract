@@ -1,0 +1,308 @@
+---
+title: Catch Reads and Writes Around Invaract
+description: Find a Python job's reads and writes that bypass the invaract package, in CI with invaract-lint, as the job starts, and as it runs.
+sidebar:
+  order: 18.4
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Invaract checks the reads and writes that go through the `invaract` package. This page is about the ones that don't: a
+`pd.read_csv` left behind, a `to_parquet` added later. There are three ways to catch them, and they work together:
+
+| | Runs | Catches | Turn it on |
+|---|---|---|---|
+| [`invaract-lint`](#find-reads-and-writes-around-the-package) | in CI or a pre-commit hook | calls it can see in the source | `invaract-lint jobs/` |
+| [The start-up scan](#scan-the-jobs-code-when-it-starts) | as the job starts | the same, in the code that really runs | `INVARACT_LINT=report` or `enforce` |
+| [Strict mode](#watch-what-the-job-does-as-it-runs) | while the job runs | what the job actually does, however it is written | `INVARACT_STRICT=report` or `enforce` |
+
+Start with the lint: it costs a job nothing.
+
+These catch mistakes. They don't stop an author who means to get around them: see [What this setup can't stop](/guides/python-platform-setup/#what-this-setup-cant-stop).
+
+## Find reads and writes around the package
+
+`invaract-lint` reads the source and runs nothing. It needs Python alone: no Java and no contract. It isn't on PyPI yet, so
+install the wheel you [built from the repository](/getting-started/python-quick-start/#get-the-package):
+
+```bash
+pip install ./dist/invaract_lint-0.1.0-py3-none-any.whl
+invaract-lint jobs/
+```
+
+On the example job as it was before it adopted Invaract, it finds every read and write:
+
+```text
+jobs/orders/build.py:2:5: IVR002 `paid[['order_id', 'status']].to_parquet` writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line `# invaract: allow`
+jobs/orders/load.py:4:14: IVR001 `pd.read_parquet` reads data outside invaract: read it with invaract.read(<name>), or mark the line `# invaract: allow`
+jobs/orders/load.py:8:12: IVR001 `pd.read_csv` reads data outside invaract: read it with invaract.read(<name>), or mark the line `# invaract: allow`
+jobs/orders/main.py:8:5: IVR002 `paid.merge(load.customers(), on='customer_id').to_parquet` writes data outside invaract: write it with invaract.write(<frame>, <name>), or mark the line `# invaract: allow`
+4 read(s) or write(s) outside invaract
+```
+
+It exits 0 when it finds nothing, 1 when it finds something, and 2 when a file cannot be parsed, so it can gate a CI
+build or a pre-commit hook. What it finds:
+
+| Code | What it is |
+|---|---|
+| `IVR001` | A read: pandas, Polars, pyarrow, DuckDB, numpy and other libraries' readers. |
+| `IVR002` | A write: those libraries' writers, `open` and the other openers (`gzip.open`, `zipfile.ZipFile`, `os.open`, ...) in a mode that writes, a `Path`'s writers, and copies, moves and deletes (`shutil`, `os.rename`, ...). |
+| `IVR003` | A connection: a database driver, `sqlalchemy`, a cloud or storage client, an HTTP client. |
+| `IVR004` | SQL that reads or writes files: `COPY`, `ATTACH`, `read_parquet(...)`, a file named after `FROM`. |
+| `IVR005` | Another program started (`subprocess`, `os.system`): what it reads and writes, nothing here sees. |
+| `IVR006` | Code the scan cannot follow: `exec` and `eval`, `getattr` and imports by a name built at run time, native code loaded with `ctypes` or `cffi`, code run in another interpreter, and code that reaches under the checks themselves (into the invaract package's own parts, or to the function underneath a library's). |
+
+It reads the code as Python does, so writing the call another way is no way around it: a function under another name
+(`reader = pd.read_csv`), one passed on without being called (`map(pd.read_csv, paths)`), one looked up by a name that is
+spelled out (`getattr(pd, "read_csv")`), and a mode or a SQL statement kept in a variable are all found. Where it cannot
+tell what a line does, it says so (`IVR006`) and does not guess. What is certainly not data at rest is left alone: a
+buffer in memory (`io.BytesIO()`), the console, a scratch file in the temporary folder, a database in memory, and a
+function of the job's own that happens to be called `open` or `to_csv`.
+
+A call kept on purpose is marked on its line, ideally with the reason:
+
+```python
+lookup = pd.read_csv("lookup/regions.csv")  # invaract: allow - a table shipped with the job, not a dataset
+```
+
+`invaract-lint --format github jobs/` prints each finding as an annotation on the pull request's diff, with where the call
+starts and ends. `invaract-lint --format json jobs/` prints the whole scan as one JSON object for a report to read: its
+status, the files scanned, counts by category, and every finding (the calls a marker keeps included), each with the
+fields described in [What a finding says](#what-a-finding-says).
+
+## Scan the job's code when it starts
+
+The lint in CI checks the code in the repository; a platform may also want to know about the code that actually runs.
+`INVARACT_LINT` runs the same scan inside the job, when the run starts, before the job reads anything, and publishes what
+it found as a `CODE_SCAN` event:
+
+| `INVARACT_LINT` | What happens |
+|---|---|
+| `off` (the default) | No scan. |
+| `report` | The job's code is scanned and a `CODE_SCAN` event published; the run goes on whatever it found. |
+| `enforce` | The same, and the run is refused before the job reads anything if a call reads or writes data outside the package and no `# invaract: allow` marker explains it: one `UNGOVERNED_DATA_ACCESS` violation per call. A file it cannot parse, or no file to scan at all, leaves the run not checked (exit status 2): nothing can be said for code that was not read. |
+
+It needs `invaract-lint` installed beside the package (`pip install invaract[lint]`); a run asked to scan without it is
+not checked, never let through unscanned. The job's code is every module loaded when the run starts that is not part of
+Python or an installed package: the script, and the job's own modules it imports. A module the job imports later, while
+it runs, is scanned when the run finishes, before anything is published, so with `enforce` a write hidden in a module
+imported late still stops the run. A platform that knows where a job's code lives can name it instead:
+
+| Variable | What it does |
+|---|---|
+| `INVARACT_LINT_PATHS` | Files and folders to scan instead of the job's loaded modules, comma-separated. |
+| `INVARACT_LINT_EXCLUDE` | Files and folders to leave out, by name or glob, comma-separated (`tests,vendor/*`). |
+
+A job with a `to_parquet` left in a helper, run with `INVARACT_LINT=enforce`, is refused as it starts:
+
+```text
+Why it violates the contract (1 violation):
+  1. [UNGOVERNED_DATA_ACCESS] `df.to_parquet` in backup (jobs/helpers.py:7:5) writes data outside Invaract, so no check sees it (IVR002 frame-write)
+
+How to correct it:
+  1. Write it with invaract.write(<frame>, <name>), to an output the contract declares. If it must stay as it is, mark its line `# invaract: allow - <why>`: the exception is then reported with its reason on every run, and no longer refuses it.
+```
+
+### What a finding says
+
+The `CODE_SCAN` event (and `invaract-lint --format json`) gives each finding enough to locate it, group it and follow it
+across runs. This is the finding above, from the event that run published:
+
+```json
+{
+  "id": "ccc7c1d5e8021501",
+  "code": "IVR002",
+  "category": "write",
+  "rule": "frame-write",
+  "path": "jobs/helpers.py",
+  "line": 7,
+  "column": 5,
+  "endLine": 7,
+  "endColumn": 43,
+  "call": "df.to_parquet",
+  "resolved": null,
+  "scope": "backup",
+  "snippet": "df.to_parquet('backup/report.parquet')",
+  "target": "backup/report.parquet",
+  "detail": null,
+  "allowed": false,
+  "reason": null
+}
+```
+
+- `path`, `line`, `column`, `endLine`, `endColumn`: where the call starts and ends (`endColumn` is just after its last
+  character); `path` is relative to the job's working folder.
+- `scope`: the function or class it is in (`Loader.load`), or `<module>`.
+- `code` and `category`: `IVR001` `read`, `IVR002` `write`, `IVR003` `connect`, `IVR004` `sql`, `IVR005` `process`, `IVR006`
+  `dynamic`. `rule` says which rule matched (`pandas-read`, `frame-write`, `open-write-mode`, `database-connect`,
+  `file-sql`, ...) and `detail` what made it count when the name alone does not (an `open`'s mode, the SQL keyword, or
+  that the function is passed on and not called there).
+- `call` as written, `resolved` the name it stands for through the file's imports (`pandas.read_csv` for `pd.read_csv`;
+  `null` for a method of a frame), `snippet` the whole call on one line, and `target` the path or URL it names when the
+  code spells one out (never for a connection or SQL). A password in a URL is masked in both.
+- `allowed` and `reason`: whether a `# invaract: allow` marker keeps it, and what the marker says after it.
+- `id`: identifies the call across runs. It is built from the file, the rule, the function and the call, not the line, so
+  it stays the same when lines above the call move.
+
+The event also has `status` (`FINDINGS`, `NOT_SCANNED`, `EXCEPTIONS` or `CLEAN`), `counts` by category split into
+findings and exceptions, the `files` scanned, `errors` for files it could not parse, and whether it `refused` the run; see
+[Events from a Python job](/guides/notification-sinks/#events-from-a-python-job).
+
+A scan reads the source, not what runs. It does not see what a line it could not follow (`IVR006`) went on to do, SQL
+handed to a function that runs it on a connection made elsewhere, or code the job fetches and runs. Strict mode, below,
+watches the run itself.
+
+## Watch what the job does as it runs
+
+`INVARACT_STRICT` watches the job while it runs. A read or write made around the package is seen when it happens,
+however the code that made it is written, and with `enforce` it is stopped before it happens:
+
+| `INVARACT_STRICT` | What happens |
+|---|---|
+| `off` (the default) | Nothing is watched. |
+| `report` | What the job does around the package is recorded, and published as one `CODE_SCAN` event (phase `RUNTIME`) when the run ends; the run goes on. |
+| `enforce` | The same, and a read or write no marker explains is refused where it is about to be made: the call raises `ContractViolation`, the file is not read or written, nothing the run staged is published, and the run ends with exit status 1 even if the job catches the error. |
+
+<Aside type="caution" title="Strict mode is judged by a run">
+A finding is reported and refused by the job's run. For a job that opens no run, `INVARACT_STRICT` set alone, even to
+`enforce`, reports nothing and refuses nothing. Set `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN` with it to [cover those
+jobs](/guides/attaching-invaract-to-python-jobs/).
+</Aside>
+
+It needs `invaract-lint` installed beside the package (`pip install invaract[lint]`), because the list of what counts as
+a read or a write is the lint's: one list, used by the scan and by the watch. Without it a run that opens is not checked
+(`CheckNotRun`), and a job Invaract opens the run for (`INVARACT_AUTO_RUN`) ends not checked, with exit status 2, rather
+than passing unwatched. What it sees:
+
+- **Files written.** Every file Python opens to write, and every rename, delete, link and truncation: this is how
+  `open`, pandas (`to_csv`, `to_json`, `to_pickle`, `to_excel`), numpy, `json`, `csv`, `pickle`, `zipfile` and `shutil`
+  write. And every write by a library that writes from compiled code: pyarrow (its filesystems and streams included),
+  Polars, DuckDB, deltalake, h5py, netCDF4, PyTables, pyreadstat and `dbm`.
+- **Data read.** Every read through those libraries' readers and pandas' and numpy's (`pd.read_csv`, `pq.read_table`,
+  `pl.scan_parquet`, `duckdb.read_parquet`, `np.load`, `h5py.File(...)`), by the path, URL or open file they are handed.
+- **SQL that reaches files**, on DuckDB and Polars (`COPY ... TO`, `ATTACH`, `read_parquet(...)`, whatever the code that
+  built the statement looks like) and on SQLite (`ATTACH`, `VACUUM INTO`).
+- **Connections.** A SQLite or DuckDB database file opened, a database reached through a driver (psycopg, pyodbc,
+  pymysql and the others the lint names), a network connection made from Python, and data sent with no connection made.
+- **Other programs and other code.** Another program started; a native library the job loads itself (`ctypes`, `cffi`)
+  or a compiled module of the job's own; code run in another interpreter.
+
+It watches from before the job's first line until the process ends (with the [start-up
+hook](/guides/attaching-invaract-to-python-jobs/#the-start-up-hook-and-the-launcher), on by default). What a job does before it opens its run belongs to that
+run: it is reported with the rest, and with `enforce` the run is refused as it opens:
+
+```text
+  1. [UNGOVERNED_DATA_ACCESS] `open` in <module> (orders_job.py:3:1) writes data outside Invaract, so no check sees it (IVR002 open-write-mode, seen before the run opened: opened early.csv to write (mode 'w'))
+```
+
+What it does after its run ends is said as the job ends ("this job read or wrote data after its run ended, so nothing
+checked it"), and with `enforce` the job ends refused (exit status 1). A Python process the job starts is watched as well, and what it did is reported by the run that
+started it.
+
+Each finding is placed at the line of the job's own code that led to it, and reported in the same shape as a scan's
+finding, with what it reached as its `target`. A read left behind in a helper is refused like this:
+
+```python
+def regions():
+    return pd.read_csv("lookup/regions.csv")
+```
+
+```text
+Why it violates the contract (1 violation):
+  1. [UNGOVERNED_DATA_ACCESS] `pandas.read_csv` in regions (jobs/load.py:5:12) reads data outside Invaract, so no check sees it (IVR001 pandas-read, seen as the job ran: read lookup/regions.csv)
+```
+
+The scan and the watch are meant to be used together. This helper hides its write from the scan, which says only that
+it cannot follow the line; a reviewer marked it as harmless:
+
+```python
+def backup(df, kind):
+    writer = getattr(df, "to_" + kind)  # invaract: allow - reviewed: only ever called with "html" for the status page
+    writer(f"backup/report.{kind}")
+```
+
+Run with `INVARACT_LINT=enforce` and `INVARACT_STRICT=enforce`, and called with `"parquet"`, the job passes the scan (the
+marker explains the line) and is refused when it tries to write:
+
+```text
+Why it violates the contract (1 violation):
+  1. [UNGOVERNED_DATA_ACCESS] `pyarrow.OSFile` in backup (jobs/helpers.py:3:5) writes data outside Invaract, so no check sees it (IVR002 open-write-mode, seen as the job ran: opened backup/report.parquet to write (mode 'wb'))
+```
+
+The file is not written, and the event says what was about to happen:
+
+```json
+{
+  "code": "IVR002",
+  "category": "write",
+  "rule": "open-write-mode",
+  "path": "jobs/helpers.py",
+  "line": 3,
+  "column": 5,
+  "call": "pyarrow.OSFile",
+  "scope": "backup",
+  "snippet": "writer(f\"backup/report.{kind}\")",
+  "target": "backup/report.parquet",
+  "detail": "seen as the job ran: opened backup/report.parquet to write (mode 'wb')",
+  "allowed": false
+}
+```
+
+A password is never copied into a finding: one in a URL (`postgresql://user:***@host/db`) or given by name
+(`password=***`) is masked, a database is named by its driver and host and never by its connection string, and a
+program by its name and never by its arguments.
+
+### What the watch costs
+
+Strict mode looks through each data library as it is imported, which adds to a job's **start**. A job that writes and reads
+one small file with pandas took about 0.4 seconds without it and about 0.6 seconds with `INVARACT_STRICT=report` (Python
+3.13, pandas 3.1, pyarrow 27, on Linux). `INVARACT_REQUIRE_RUN` and `INVARACT_AUTO_RUN` turn the watch on too. A script that
+loads no data library starts about 0.1 seconds later.
+
+The lint and the start-up scan don't have this cost.
+
+### What is let through
+
+What the invaract package reads or writes for the job is the package's own, and is never a finding. Neither is:
+
+- a scratch file in the temporary folder (so a job tried out in `/tmp` reports nothing), Python's own bytecode files (`__pycache__`), or anything in the user's cache
+  folder (`~/.cache`), where libraries keep what they can rebuild;
+- data held in memory: a buffer, text that is the data itself, a database in memory;
+- a file a library ships with itself, read by that library's reader;
+- what a library does for its own ends: loading its own native code, or Python asking the system about itself
+  (`platform.uname()` runs `uname`, which importing some libraries sets off);
+- a plain `open(path)` to read. Every import does that, so it is too ordinary to report: a read is reported when a
+  reader of data is handed the path.
+
+Beyond that:
+
+- a `# invaract: allow - <why>` marker on the call keeps it, as it does for the scan; it is reported as an exception,
+  with the reason;
+- `INVARACT_STRICT_ALLOW` names what the platform lets through for every job, as comma-separated patterns (`*` matches
+  anything) matched against what was reached: a file by its full path or its path from the working folder (`logs/*`,
+  `*.log`), a connection as `host:port` (`metrics.internal:*`), a database as `driver:host` (`psycopg2:db.internal`), a
+  program by its name (`gzip`). Each is reported as an exception, with the pattern as the reason.
+
+A log file is the usual case: `logging.FileHandler("job.log")` opens a file to write, which strict mode reports until
+`INVARACT_STRICT_ALLOW=*.log` (or a marker on the line) says it is expected.
+
+### What it cannot see
+
+Strict mode watches the Python process the job runs in, from the moment the package is imported until the run ends. It
+does not see:
+
+- **what another program does**: starting one is reported, and with `enforce` refused, but once started it is not
+  watched unless it is Python and imports the package. A child made with `fork` stays watched;
+- **what compiled code of the job's own does**: loading it is reported (a module the job compiled, a library opened with
+  `ctypes` or `cffi`), and with `enforce` refused; what it then reads or writes is not seen;
+- **anything, where the start-up hook does not run**: with `INVARACT_ATTACH=import`, the watch starts at `import
+  invaract` and ends with the run, so code that runs before the import, or in an `atexit` hook, is not seen (the scan
+  reads that code like any other). `python -S` skips the hook too;
+- **a job that sets out to take the watch off**: code that reaches into the invaract package's own parts, or digs a
+  library's own function out from under the one that watches it. The scan reports that code (`IVR006`), a run whose
+  watch was switched off says so in its event, and with `enforce` such a run is not checked (exit status 2).
+
+Every one of these is covered by a test that runs it as a real job, so the list is what is true of this release, not a
+guess. Use the scan and the watch together: each technique in that test suite is caught by at least one of them. A job
+written by its own author to get around both can only be stopped by what the process is allowed to do: run it as a
+user that can write only where its contract says.

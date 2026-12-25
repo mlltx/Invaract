@@ -4,7 +4,7 @@ description: Check Spark, Apache Beam and Python jobs against data contracts, an
 template: splash
 hero:
   tagline: Stop a data job from writing the wrong thing, before the write happens. On Spark and Beam, without changing the job's code.
-  # These two links are frontmatter data consumed directly by Starlight's
+  # These links are frontmatter data consumed directly by Starlight's
   # Hero component, which passes them straight through as a literal href —
   # unlike the rest of this site's content links, they are NOT rewritten by
   # remark-base-links.mjs (that plugin only sees markdown link syntax in
@@ -13,12 +13,16 @@ hero:
   # hand-rolling a preview-aware hero: the CardGrid below duplicates the
   # destinations with links that DO stay inside the preview.
   actions:
-    - text: Run it on Spark
+    - text: Start with Spark
       link: /Invaract/getting-started/run-on-your-platform/
       icon: right-arrow
       variant: primary
-    - text: Run it on Apache Beam
+    - text: Start with Beam
       link: /Invaract/getting-started/run-on-beam/
+      icon: right-arrow
+      variant: secondary
+    - text: Start with Python
+      link: /Invaract/getting-started/python-quick-start/
       icon: right-arrow
       variant: secondary
     - text: What is Invaract?
@@ -57,7 +61,7 @@ How to correct it:
 		enforce job by job. [Roll out across your platform →](/getting-started/roll-out-across-your-platform/)
 	</Card>
 	<Card title="I already use another tool" icon="random">
-		Great Expectations, Soda, Deequ, dbt contracts, Delta constraints, OpenLineage or Spline: what
+		Pandera, Great Expectations, Soda, Deequ, dbt contracts, Delta constraints, OpenLineage or Spline: what
 		overlaps and what to keep. [How it compares →](/introduction/how-it-compares/)
 	</Card>
 	<Card title="I have a Beam pipeline" icon="puzzle">
@@ -66,8 +70,8 @@ How to correct it:
 		→](/guides/rolling-out-on-beam/)
 	</Card>
 	<Card title="I have a plain Python job" icon="seti:python">
-		The same contracts for pandas, Polars and DuckDB jobs, installed with `pip`. [Use it with Python
-		→](/guides/using-invaract-with-python/)
+		The same contracts for [pandas, Polars or DuckDB jobs](/getting-started/python-quick-start/).
+		Running them for other teams? [Set up a Python platform →](/guides/python-platform-setup/)
 	</Card>
 </CardGrid>
 

@@ -15,7 +15,9 @@ pipelines and plain Python jobs too.
 | have a Spark job | **[Run it on your own Spark platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**: download a jar, dry-run your job to get a draft contract, then enforce it. No build needed |
 | have an Apache Beam pipeline | **[Run it on your Beam pipelines](https://mlltx.github.io/Invaract/getting-started/run-on-beam/)**: the same steps for Java and Python pipelines, before they reach Dataflow, Flink or any other runner |
 | run Spark for other teams | **[Roll out across your platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/)**: watch every job without blocking any, then set organization-wide rules and enforce job by job |
-| already use Great Expectations, Soda, dbt contracts, a schema registry or OpenLineage | **[How Invaract compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/)**: what overlaps, and what to keep |
+| already use Pandera, Great Expectations, Soda, dbt contracts, a schema registry or OpenLineage | **[How Invaract compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/)**: what overlaps, and what to keep |
+
+🐍 **[Quick start for pandas, Polars, DuckDB and pyarrow jobs](https://mlltx.github.io/Invaract/getting-started/python-quick-start/)**
 
 📖 **[Full documentation](https://mlltx.github.io/Invaract/)**
 

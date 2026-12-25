@@ -10,9 +10,10 @@ sidebar:
 Not on Maven Central yet. For Spark, download the released jar from GitHub and pass it to
 `spark-submit` ([Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/)), or
 add it to your build ([Use the Jar from Maven or Gradle](/guides/using-prebuilt-jars-without-sbt/)).
-Plain Python jobs use `pip install invaract`. For Beam, in Java or
-Python, the jars are on GitHub too, and the Beam Python package installs with `pip` straight from
-the repository ([Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/)).
+For Beam, in Java or Python, the jars are on GitHub too, and the Beam Python package installs with
+`pip` straight from the repository
+([Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/)). The `invaract` package for plain Python jobs is not on PyPI
+yet: [build its wheel](/getting-started/python-quick-start/#get-the-package) once and install that.
 
 ### Which engines does Invaract work with?
 
@@ -27,10 +28,9 @@ transformation IR the checks run on is engine-independent (see
 
 Yes, and that is the intended way. On Spark, add the jar, `spark.plugins` and
 `spark.invaract.contract` to `spark-submit`; on Beam, set `--runner` and the contract option.
-For a plain Python job, install the `invaract` package and set `INVARACT_AUTO_RUN=true` and
-`INVARACT_CONTRACT`: only the reads and writes the job makes through the package are checked
-against the contract, and strict mode refuses or reports the others (see [Decide how Invaract
-attaches to your jobs](/guides/using-invaract-with-python/#decide-how-invaract-attaches-to-your-jobs)).
+For a plain Python job, partly. With no code change you can see what a job reads and writes, and refuse a job that doesn't use
+Invaract. To check its data against a contract, its reads and writes have to go through the `invaract` package, a one-line
+change for each (see [Set Up Invaract for a Python Platform](/guides/python-platform-setup/)).
 Every other setting works the same way: see [Configuration Settings](/reference/configuration/).
 
 ### Can I try it on a job without blocking anything?
@@ -68,7 +68,7 @@ outputs, so an unchanged ODCS document is refused. Most of its content carries o
 [Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/) shows
 how.
 
-### Do I still need Great Expectations, Soda or Deequ?
+### Do I still need Pandera, Great Expectations, Soda or Deequ?
 
 If you use them to check values (null rates, uniqueness, freshness), yes. On Spark, Invaract
 checks what a job is about to do, not the rows. See
@@ -78,6 +78,7 @@ checks what a job is about to do, not the rows. See
 
 Invaract reads the query plan on the driver before each write. It doesn't scan your data or add
 a Spark job. [Driver Memory](/reference/driver-memory/) has measurements of the memory it uses.
+For Python jobs, see [what the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
 
 ### Who should own the contract?
 
@@ -97,6 +98,13 @@ business logic (that an aggregation computed the right value, for instance). Tre
 does through Spark's query plans: see
 [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/) for what a job can
 do around them.
+
+### Does Invaract send my data anywhere?
+
+No service is involved: the checker runs beside the job. Events go only where your notification settings say, and describe
+datasets, columns and types, and with `INVARACT_LINT` or `INVARACT_STRICT` on, the lines of the job's code that read or write around
+Invaract. The exception is [run-time data quality](/guides/checking-data-values-at-run-time/), whose violations
+quote up to five of the values that broke a constraint.
 
 ### Where do I report a bug or request a connector?
 

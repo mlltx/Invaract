@@ -7,8 +7,15 @@ and publishes what the job writes only if the contract allows it.
 pip install "invaract[pandas]"     # or invaract[polars], or invaract for pyarrow alone
 ```
 
-The guide: [Use Invaract with Python Jobs](https://mlltx.github.io/Invaract/guides/using-invaract-with-python/). Every
-function and argument: [Python Package API](https://mlltx.github.io/Invaract/reference/python-api/).
+Not on PyPI yet? [Build the wheel from the repository](https://mlltx.github.io/Invaract/getting-started/python-quick-start/#get-the-package).
+
+| You want to | Read |
+|---|---|
+| See it pass and refuse a job | [Quick Start for Python](https://mlltx.github.io/Invaract/getting-started/python-quick-start/) |
+| Move a job of yours | [Use Invaract with Python Jobs](https://mlltx.github.io/Invaract/guides/using-invaract-with-python/) |
+| Set it up for a platform, with an organizational policy | [Set Up Invaract for a Python Platform](https://mlltx.github.io/Invaract/guides/python-platform-setup/) |
+| Compare it with Pandera, Great Expectations or Soda | [How Invaract Compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/) |
+| Look up a function or an argument | [Python Package API](https://mlltx.github.io/Invaract/reference/python-api/) |
 
 ```python
 import invaract
@@ -25,10 +32,12 @@ empty value). When the job returns, every staged output is published, or none if
 `invaract.ContractViolation` (exit status 1); a check that could not be made raises `invaract.CheckNotRun` (exit status 2).
 
 `invaract.write` takes anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run
-batch by batch into staging), a pyarrow Table or RecordBatchReader. A pandas frame's row index is not written.
+batch by batch into staging), a pyarrow Table or RecordBatchReader. A pandas frame's named index
+level is written when the contract declares a column of that name; any other index is not.
 
 **The checker.** The checks are Invaract's own, made by its checker program. The package starts it once per run and
-describes each read and write to it (names, columns, types, empty values; never the data). The wheels for Linux (x86_64,
+describes each read and write to it (names, columns, types, empty values; not the data, except up to five values that break a constraint when
+`INVARACT_RUNTIME_DATA_QUALITY` is on). The wheels for Linux (x86_64,
 aarch64; glibc 2.34 or later) and macOS 11 or later (arm64, x86_64) carry it as a native program. On any other platform the wheel carries it as a Java
 program, which needs Java 11 or later (`JAVA_HOME`, or `java` on the `PATH`). `INVARACT_CHECKER` names a checker of your
 own instead: a native program, or `java -jar invaract-pythonio-checker-<version>.jar`. A source checkout carries none, so

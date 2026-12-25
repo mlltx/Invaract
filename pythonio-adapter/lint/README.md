@@ -4,6 +4,9 @@ Finds the reads and writes a Python job makes outside the [Invaract](https://git
 checks every read and write that goes through it; this lint is the guard against the ones that do not
 (docs/PYTHON_IO_ADAPTER_DESIGN.md, section 7). It has no dependencies.
 
+**Not on PyPI yet:** until the first release, build the wheel with `python3 -m pip wheel --no-deps -w dist pythonio-adapter/lint`
+from the repository's root and `pip install` the file.
+
 ```bash
 pip install invaract-lint
 invaract-lint jobs/                        # or: python -m invaract_lint jobs/
@@ -80,8 +83,8 @@ From Python, `scan_source`/`scan_file` return every finding and `check_source`/`
 returns a `Scan` with `status`, `counts()` and `to_dict()`.
 
 **When a job runs**, the `invaract` package can run this scan itself as the run starts, publish the result as a `CODE_SCAN`
-event, and, with `INVARACT_LINT=enforce`, refuse the job for a call no marker explains: see the package's user guide,
-"Scan the job's code when it starts". Install the two together with `pip install invaract[lint]`.
+event, and, with `INVARACT_LINT=enforce`, refuse the job for a call no marker explains: see [Catch Reads
+and Writes Around Invaract](https://mlltx.github.io/Invaract/guides/python-unchecked-reads-and-writes/). Install the two together with `pip install invaract[lint]`.
 
 **In CI**, `--format github` prints each finding as an annotation on the pull request's diff:
 
