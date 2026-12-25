@@ -95,6 +95,11 @@ logic, check the tables below first.</p>
 <td>the same two</td>
 </tr>
 <tr>
+<td>Watch such a method whose name is too common for the scan (<code dir="auto">serialize</code>)</td>
+<td><code dir="auto">CLASS_WRITES</code> (the watch alone, on the classes in <code dir="auto">FRAME_CLASSES</code>)</td>
+<td>the same two</td>
+</tr>
+<tr>
 <td>Watch a library that writes from compiled code</td>
 <td>the above, then add its top-level name to <code dir="auto">COMPILED</code></td>
 <td><code dir="auto">python/tests/strict_matrix.py</code></td>
