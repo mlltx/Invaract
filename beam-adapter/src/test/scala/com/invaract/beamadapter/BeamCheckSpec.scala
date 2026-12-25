@@ -51,6 +51,32 @@ class BeamCheckSpec extends AnyFunSuite {
     assert(e.result.violations.map(_.violationType) == List(ViolationType.UnverifiableWrite))
     assert(e.result.violations.head.message.contains("/data/out/lines"))
     assert(capture.events.collect { case v: ContractValidationEvent => v.status } == List("FAILED"))
+    assert(capture.flushedAfter == 1, "a refusal is likely to end the program: its event is delivered first")
+  }
+
+  test("a pipeline let through does not wait for its events; the end of the run does, after the sink has ended it") {
+    var ended = false
+    var flushedOnceEnded = false
+    val capture = new Capture {
+      override def endRun(job: Option[com.invaract.verification.notification.JobInfo]): Unit = ended = true
+      override def flush(timeoutMs: Long): Unit = { super.flush(timeoutMs); flushedOnceEnded = ended }
+    }
+    val check = InvaractBeam.enforce(ExampleJob.contract("out/report"), sink = Some(capture))
+    val p = pipeline
+    ordersToParquet(p)
+    check.verify(p)
+    assert((capture.events.size, capture.flushedAfter) == (1, -1))
+    check.endRun()
+    assert(capture.flushedAfter == 1)
+    assert(flushedOnceEnded, "what ending the run published is delivered too")
+  }
+
+  test("the end of a run delivers its events even when the sink cannot end it") {
+    val capture = new Capture {
+      override def endRun(job: Option[com.invaract.verification.notification.JobInfo]): Unit = throw new IllegalStateException("down")
+    }
+    InvaractBeam.enforce(ExampleJob.contract("out/report"), sink = Some(capture)).endRun()
+    assert(capture.flushedAfter == 0)
   }
 
   test("a check built in code joins the OpenLineage sink its settings ask for, beside its own; endRun ends the run") {

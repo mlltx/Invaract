@@ -21,6 +21,8 @@ import http.server
 import json
 import os
 import re
+import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -57,8 +59,8 @@ VARIES = [(re.compile(r'"(timestamp|startTimeMs|durationMs)": \d+'), r'"\1": 0')
           (re.compile(r'"eventId": "[^"]*"'), '"eventId": ""'),
           (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "UUID")]
 
-# status: what the jar must exit with, for a case that shows nothing otherwise
-Case = collections.namedtuple("Case", "name pipeline flags files status", defaults=(None,))
+# status: what the jar must exit with, for a case that shows nothing otherwise; silent: its events are not ones this script sees
+Case = collections.namedtuple("Case", "name pipeline flags files status silent", defaults=(None, False))
 Outcome = collections.namedtuple("Outcome", "status verdict events")
 
 
@@ -81,8 +83,19 @@ class Services:
 
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                posted.append(f"{self.path} {json.dumps(json.loads(body), sort_keys=True)}")
-                self.answer(200, b"")
+                # A slow receiver, and an event counts only if its sender waited for the answer: a checker that exits with its
+                # events still being sent loses them on every run, not on some.
+                time.sleep(0.1)
+                if not self.sender_gone():
+                    posted.append(f"{self.path} {json.dumps(json.loads(body), sort_keys=True)}")
+                    self.answer(200, b"")
+
+            def sender_gone(self):
+                try:
+                    readable, _, _ = select.select([self.connection], [], [], 0)
+                    return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+                except ConnectionError:
+                    return True
 
             def answer(self, status, body):
                 self.send_response(status)
@@ -169,8 +182,10 @@ def settings():
         Case("settings: location service", job, [contract, "--invaract_location_url=${URL}"], {"contract.yaml": refs}),
         Case("settings: HTTP sink", job, [contract],
              {"contract.yaml": kept, "sink.properties": f"sink.enabled=true\nsink.class={SINKS}HttpNotificationSink\nsink.property.url=${{URL}}/events\n"}),
+        Case("settings: HTTP sink, a refusal", job, [contract],
+             {"contract.yaml": moved(kept), "sink.properties": f"sink.enabled=true\nsink.class={SINKS}HttpNotificationSink\nsink.property.url=${{URL}}/events\n"}, 1),
         Case("settings: logging sink", job, [contract],
-             {"contract.yaml": kept, "sink.properties": f"sink.enabled=true\nsink.class={SINKS}LoggingNotificationSink\n"}),
+             {"contract.yaml": kept, "sink.properties": f"sink.enabled=true\nsink.class={SINKS}LoggingNotificationSink\n"}, 0, True),
         Case("settings: OpenLineage", job, [contract, "--invaract_open_lineage_url=${URL}", "--invaract_job_id=orders"], {"contract.yaml": kept}),
         Case("settings: organizational policy", job, [contract, "--invaract_org_policy=${HERE}/policy.yaml"],
              {"contract.yaml": kept, "policy.yaml": POLICY}, 1),
@@ -222,6 +237,8 @@ def main(argv=None):
             problems.append(f"{case.name}: took {took:.2f} s, over {args.max_seconds:g} s")
         if case.status is not None and expected.status != case.status:
             problems.append(f"{case.name}: the jar exits with {expected.status}, not {case.status}, so this case shows nothing")
+        if expected.status != 2 and not case.silent and not expected.events:
+            problems.append(f"{case.name}: the jar was checking the pipeline and none of its events arrived")
     for problem in problems:
         print(problem, file=sys.stderr)
     times.sort()

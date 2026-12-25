@@ -8,7 +8,7 @@ import com.invaract.verification.LogText
 import com.invaract.contract.{Contract, ContractParser, Dataset, Formats, LogicalSchema, RuleType}
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{
-  AdapterCapabilities, CheckedWrite, ContractInference, DeepPlans, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker,
+  AdapterCapabilities, CheckedWrite, ContractInference, ContractViolationException, DeepPlans, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker,
   LocationMatching, OutputChecker, TrustedSteps, VerificationOptions, VerificationPipeline, Violation
 }
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
@@ -49,10 +49,15 @@ final class BeamCheck private[beamadapter] (
   def verify(pipeline: Pipeline): Unit = verifyTranslation(BeamTranslator.translate(pipeline))
 
   /** Tells the sink this check's run is over (`NotificationSink.endRun`): the pipeline was refused, or checked and handed to its
-    * runner. A sink keeping state per run (OpenLineage) publishes its end then, not when the process exits. Never throws. */
-  def endRun(): Unit =
+    * runner. A sink keeping state per run (OpenLineage) publishes its end then, not when the process exits. Then waits for the
+    * sink to deliver what it was given, since the process may end here: the Python package's checker always does. Never throws. */
+  def endRun(): Unit = {
     try sink.foreach(_.endRun(Some(job)))
     catch { case scala.util.control.NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract: the notification sink could not end the run ($e)")) }
+    flush()
+  }
+
+  private def flush(): Unit = DryRunReporting.flush(sink, logger, BeamCheck.FlushTimeoutMs)
 
   /** `verify`, given the translation: how a pipeline read from its portable form is checked (`PortableCheck`). Translating and
     * checking recurse along the pipeline, so both run on a thread with room for thousands of steps in a row. */
@@ -66,7 +71,11 @@ final class BeamCheck private[beamadapter] (
     trustedSteps.foreach(u => logger.info(LogText.oneLine(s"Invaract: ${u.name} ends the pipeline without a recognised write and is a trusted step; let through")))
     val translation = translated.copy(unverifiable = unverifiable)
     contract match {
-      case Some(c) => enforce(c, translation)
+      case Some(c) =>
+        // a refusal is likely to end the program, which would take an event still being sent with it; a pipeline let through
+        // is not kept waiting for its events
+        try enforce(c, translation)
+        catch { case e: ContractViolationException => flush(); throw e }
       case None    => infer(translation)
     }
   }
@@ -154,7 +163,7 @@ final class BeamCheck private[beamadapter] (
     // the whole job is known before it runs, so its summary is published straight away rather than when it ends; every draft
     // is merged, a degraded one included (as Spark merges it), so the summary describes every write a draft describes
     DryRunReporting.summary(sink, logger, job, outcomes, contractMetadata)
-    DryRunReporting.flush(sink, logger, BeamCheck.FlushTimeoutMs)
+    flush()
   }
 
   private def report(
@@ -171,7 +180,7 @@ private[beamadapter] object BeamCheck {
   /** Enough for tens of thousands of steps in a row; a limit, not a cost, since only what is used is committed. */
   private val StackBytes = 64L * 1024 * 1024
 
-  /** How long the dry run waits for its sink to deliver the job's events before the pipeline is handed on. */
+  /** How long a check waits for its sink to deliver the job's events: a dry run or a refusal as it finishes, any run as it ends. */
   val FlushTimeoutMs = 10000L
 
   /** The formats a text writer can be producing: Beam's text writers publish no delimiter or encoding, so a write through one
