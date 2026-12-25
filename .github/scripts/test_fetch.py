@@ -1,9 +1,11 @@
 """fetch: nothing downloaded is used unless it has its listed checksum, and nothing in the repository downloads around it."""
 import hashlib
+import http.server
 import os
 import re
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -61,6 +63,40 @@ class Fetch(unittest.TestCase):
     def test_a_download_that_fails_leaves_nothing(self):
         self.source.unlink()
         self.assertNotEqual(self.fetch((hashlib.sha256(b"the archive").hexdigest(), self.url)).returncode, 0)
+        self.assertFalse(self.out.exists())
+
+    def serve(self, *statuses):
+        """Fetches from a server that answers each request with the next of ``statuses``; returns the result and how many
+        requests it had."""
+        left, asked = list(statuses), []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                self.send_response(left.pop(0) if left else 500)
+                self.send_header("Content-Length", str(len(b"the archive")))
+                self.end_headers()
+                self.wfile.write(b"the archive")
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}/a.tgz"
+        return self.fetch((hashlib.sha256(b"the archive").hexdigest(), self.url)), len(asked)
+
+    def test_a_server_that_is_briefly_unavailable_is_asked_again(self):
+        result, asked = self.serve(503, 502, 200)
+        self.assertEqual((result.returncode, asked), (0, 3), result.stderr)
+        self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def test_a_file_that_is_not_there_fails_at_once(self):
+        result, asked = self.serve(404, 200)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(asked, 1)
         self.assertFalse(self.out.exists())
 
 

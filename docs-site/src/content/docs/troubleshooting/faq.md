@@ -78,6 +78,7 @@ checks what a job is about to do, not the rows. See
 
 Invaract reads the query plan on the driver before each write. It doesn't scan your data or add
 a Spark job. [Driver Memory](/reference/driver-memory/) has measurements of the memory it uses.
+On Beam, the check runs once, when the pipeline is launched: [Beam Check Time](/reference/beam-check-time/).
 For Python jobs, see [what the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs).
 
 ### Who should own the contract?

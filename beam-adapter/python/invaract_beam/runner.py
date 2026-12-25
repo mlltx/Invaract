@@ -6,8 +6,9 @@ A job is switched over with ``--runner=invaract_beam.InvaractRunner`` and the ``
 with no change to its code. When the job runs its pipeline, Beam hands the constructed pipeline to this runner, which:
 
 1. writes the pipeline's portable form (the language-neutral description every Beam SDK produces) to a temporary file;
-2. runs the Java checker on it (``java -jar invaract-beam-checker.jar``), which translates and verifies it exactly as the
-   Java adapter does - all the checking is there, none of it here;
+2. runs Invaract's checker on it (``checker_command``: the native program this package carries for the platform or, where it
+   carries none, the checker jar with Java), which translates and verifies it exactly as the Java adapter does - all the
+   checking is there, none of it here;
 3. hands the pipeline to the real runner (``--invaract_delegate``) only if the checker lets it through.
 
 With ``--invaract_check_only=true`` there is no third step: the pipeline is checked and ``run`` returns a finished result
@@ -36,7 +37,15 @@ from .options import SETTINGS, InvaractOptions
 
 _LOG = logging.getLogger(__name__)
 
-#: The checker's main class, run directly when no checker jar is given (the classpath then comes from the JVM options).
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+#: The native checker a platform wheel carries.
+BUNDLED = os.path.join(_HERE, "bin", "invaract-beam-checker")
+
+#: The checker jar the pure-Python wheel carries, for a platform with no native checker; it runs with Java.
+BUNDLED_JAR = os.path.join(_HERE, "lib", "invaract-beam-checker.jar")
+
+#: The checker's main class, run directly when the JVM options give a classpath and no checker jar is named.
 CHECKER_MAIN = "com.invaract.beamadapter.PortableCheck"
 
 #: Where the checker jar is found when ``--invaract_checker_jar`` is not given.
@@ -119,27 +128,46 @@ def check(pipeline, options):
             # the checker's log goes to the job's own standard error; what it prints to standard output is its verdict
             done = subprocess.run(command + checker_arguments(path, options), stdout=subprocess.PIPE, text=True, check=False)
         except OSError as e:
-            raise CheckNotRun(f"Invaract could not start its checker ({command[0]}: {e}), so the pipeline is not submitted. "
-                              "The checker needs Java 11 or later where the job is submitted.") from e
+            needs = "" if command == [BUNDLED] else " This checker needs Java 11 or later where the job is submitted."
+            raise CheckNotRun(f"Invaract could not start its checker ({command[0]}: {e}), so the pipeline is not submitted.{needs}") from e
     verdict = done.stdout.strip()
     if done.returncode == PASSED:
         _LOG.info("Invaract: the pipeline was checked against its contract and passed")
         return
-    if done.returncode == REFUSED:
+    # the checker always says why it refuses; Java itself also exits with 1, saying nothing here, when it cannot start a program
+    if done.returncode == REFUSED and verdict:
         raise ContractViolation(verdict)
     raise CheckNotRun(verdict or f"Invaract's checker stopped with exit status {done.returncode}, so the pipeline is not submitted.")
 
 
 def checker_command(settings):
-    """``java [options] -jar <checker jar>``, or the checker's main class on the classpath the JVM options give."""
-    java = settings.invaract_java or (os.path.join(os.environ["JAVA_HOME"], "bin", "java") if os.environ.get("JAVA_HOME") else "java")
+    """The checker's command line. What the job or the platform names comes first: a checker jar (``--invaract_checker_jar``, or
+    the environment variable), then the checker's main class on the classpath ``--invaract_java_options`` gives. Otherwise
+    what this package carries: the native checker, else the jar. A source checkout carries neither."""
     java_options = shlex.split(settings.invaract_java_options or "")
+    java = [_java(settings), *java_options]
     jar = settings.invaract_checker_jar or os.environ.get(CHECKER_JAR_ENV)
     if jar:
-        return [java, *java_options, "-jar", jar]
-    if java_options:
-        return [java, *java_options, CHECKER_MAIN]
-    raise CheckNotRun(f"Invaract has no checker to run, so the pipeline is not submitted: give --invaract_checker_jar, or set {CHECKER_JAR_ENV}.")
+        return [*java, "-jar", jar]
+    if _gives_classpath(java_options):
+        return [*java, CHECKER_MAIN]
+    if os.access(BUNDLED, os.X_OK):
+        return [BUNDLED]
+    if os.path.isfile(BUNDLED_JAR):
+        return [*java, "-jar", BUNDLED_JAR]
+    raise CheckNotRun("Invaract has no checker to run, so the pipeline is not submitted: install the invaract-beam wheel, "
+                      f"which carries one, or give the checker jar (--invaract_checker_jar, or {CHECKER_JAR_ENV}).")
+
+
+def _java(settings):
+    if settings.invaract_java:
+        return settings.invaract_java
+    return os.path.join(os.environ["JAVA_HOME"], "bin", "java") if os.environ.get("JAVA_HOME") else "java"
+
+
+def _gives_classpath(java_options):
+    """Whether the JVM options say where the checker's classes are (``@file`` holds options of its own)."""
+    return any(option in ("-cp", "-classpath", "--class-path") or option.startswith(("--class-path=", "@")) for option in java_options)
 
 
 def checker_arguments(path, options):

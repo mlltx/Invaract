@@ -8,8 +8,8 @@ import com.invaract.verification.LogText
 import com.invaract.contract.{Contract, ContractParser, Dataset, Formats, LogicalSchema, RuleType}
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{
-  AdapterCapabilities, CheckedWrite, ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker, LocationMatching, OutputChecker, TrustedSteps,
-  VerificationOptions, VerificationPipeline, Violation
+  AdapterCapabilities, CheckedWrite, ContractInference, DeepPlans, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker,
+  LocationMatching, OutputChecker, TrustedSteps, VerificationOptions, VerificationPipeline, Violation
 }
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 import org.apache.beam.sdk.Pipeline
@@ -54,8 +54,12 @@ final class BeamCheck private[beamadapter] (
     try sink.foreach(_.endRun(Some(job)))
     catch { case scala.util.control.NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract: the notification sink could not end the run ($e)")) }
 
-  /** `verify`, for a pipeline already translated: how a pipeline read from its portable form is checked (`PortableCheck`). */
-  private[beamadapter] def verifyTranslation(translated: BeamTranslation): Unit = {
+  /** `verify`, given the translation: how a pipeline read from its portable form is checked (`PortableCheck`). Translating and
+    * checking recurse along the pipeline, so both run on a thread with room for thousands of steps in a row. */
+  private[beamadapter] def verifyTranslation(translation: => BeamTranslation): Unit =
+    DeepPlans.onLargeStack(verifyTranslated(translation), BeamCheck.StackBytes).left.foreach(e => throw e)
+
+  private def verifyTranslated(translated: BeamTranslation): Unit = {
     // a step that ends the pipeline is let through when it reads only what writes report, or when the platform trusts it (D14)
     translated.reportSteps.foreach(s => logger.info(LogText.oneLine(s"Invaract: $s ends the pipeline but reads only what writes report (file or table names), not data; let through")))
     val (trustedSteps, unverifiable) = translated.unverifiable.partition(u => u.trustable && trusted.trusts(u.name))
@@ -164,6 +168,8 @@ final class BeamCheck private[beamadapter] (
 }
 
 private[beamadapter] object BeamCheck {
+  /** Enough for tens of thousands of steps in a row; a limit, not a cost, since only what is used is committed. */
+  private val StackBytes = 64L * 1024 * 1024
 
   /** How long the dry run waits for its sink to deliver the job's events before the pipeline is handed on. */
   val FlushTimeoutMs = 10000L

@@ -1695,6 +1695,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.apply")
 )
 
+// `DeepPlans` moved to verification-core, where beam-adapter uses it too. It was `private[sparkadapter]`, so no caller outside
+// this module could reach it, though MiMa still sees it.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[MissingClassProblem]("com.invaract.sparkadapter.DeepPlans"),
+  ProblemFilters.exclude[MissingClassProblem]("com.invaract.sparkadapter.DeepPlans$")
+)
+
 // Hadoop's unshaded client in place of the shaded ones Spark 3.5 brings (hadoop-client-api/-runtime 3.3.4), for this module's own
 // compile and test classpath only. The shaded jars carry private copies of some twenty libraries that no version override reaches,
 // and they were most of what dev/foss-scan reported here; with the unshaded client each library is an ordinary dependency, pinned

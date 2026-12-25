@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.contract.ContractParser
-import com.invaract.verification.{ContractViolationException, ViolationType}
+import com.invaract.verification.{ContractViolationException, DeepPlans, ViolationType}
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.plans.logical.{LogicalPlan, OneRowRelation}
 import org.apache.spark.sql.execution.command.ShowTablesCommand
@@ -33,8 +33,6 @@ class DeepPlansSpec extends ConnectorSpecBase {
       .getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
   }
-
-  private def depth(n: Int): Int = if (n == 0) 0 else 1 + depth(n - 1)
 
   /** `body` on a thread with a 128 KB stack, too small to translate a plan of a few hundred nodes; what it threw, if
     * anything. The active session is inherited, as it is by Spark's own threads. */
@@ -77,24 +75,7 @@ class DeepPlansSpec extends ConnectorSpecBase {
     capturedPlans.find(p => WriteCommandSupport.combined.isDefinedAt(p)).getOrElse(fail("no write captured"))
   }
 
-  test("attempt: Right for work that fits on the stack, Left for work that does not; other errors are thrown") {
-    assert(DeepPlans.attempt(depth(200)) == Right(200))
-    assert(DeepPlans.attempt(depth(Int.MaxValue)).isLeft)
-    intercept[IllegalStateException](DeepPlans.attempt[Int](throw new IllegalStateException("not a stack overflow")))
-  }
-
-  test("onLargeStack: work too deep for this thread fits; work with no end still overflows") {
-    assert(DeepPlans.attempt(depth(1000000)).isLeft, "a million frames do not fit the test thread's stack")
-    assert(DeepPlans.onLargeStack(depth(1000000)) == Right(1000000))
-    // On a 16 MB stack, not the real 512 MB one: to unwind a full stack the JVM records every frame outside the heap,
-    // 3 GB or more for 512 MB of these frames (the more of the recursion the JIT had inlined, the more), which `-Xmx` does
-    // not bound and which ran mutation-testing runners out of memory.
-    assert(DeepPlans.onLargeStack(depth(Int.MaxValue), 16L * 1024 * 1024).isLeft)
-  }
-
-  test("onLargeStack: an exception arrives on the calling thread as itself, and the active session is the caller's") {
-    val e = intercept[IllegalStateException](DeepPlans.onLargeStack[Unit](throw new IllegalStateException("as itself")))
-    assert(e.getMessage == "as itself")
+  test("onLargeStack: the active session is the caller's") {
     SparkSession.setActiveSession(spark)
     assert(DeepPlans.onLargeStack(SparkSession.active) == Right(spark))
   }

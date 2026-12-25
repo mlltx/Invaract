@@ -476,7 +476,11 @@ way and is left unmarked. Drawn as a tree, `k` branches that rejoin in a row
 would be `2^k` copies. Nodes are told apart by reference, never by equality:
 two equal plans that are separate objects are both drawn, and a case class's
 `equals`/`hashCode` would itself walk every path. `PlanPrinterSpec` holds the
-exact rendering and a 60-step chain (2^60 paths) drawn in 241 lines.
+exact rendering and a 24-step chain (2^24 paths) drawn in 97 lines.
+
+A plan is drawn 50 levels deep (`PlanPrinter.MaxDepth`). Every level is indented further, so 500 steps in a row used to print
+400 KB, and 2,000 overflowed the stack; what lies deeper is one line, `... 450 more steps, reading data/in/orders`, counted
+without recursion.
 
 ## What Phase 2 does *not* do yet
 

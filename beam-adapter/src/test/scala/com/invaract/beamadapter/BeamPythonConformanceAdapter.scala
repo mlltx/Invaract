@@ -20,7 +20,7 @@ import scala.collection.JavaConverters._
   * (`python/tests/conformance_job.py`, the Python counterpart of `BeamScenarioJobs`), run as a team's job would be, with
   * `--runner=invaract_beam.InvaractRunner` and the `--invaract_*` flags - the adapter's real path: the Python package writes the
   * pipeline's portable form, runs the Java checker on it (`PortableCheck`, here from this module's own test classpath rather
-  * than the assembled jar), and hands the pipeline to the real runner only if it passes.
+  * than the assembled jar, or built as a native program: `checkerFlags`), and hands the pipeline to the real runner only if it passes.
   *
   * What happened is read back from what the checker published: its validation events, written by the file sink a platform
   * would configure, and the job's exit status. A job the checker allows really runs on Python's in-process runner, over one
@@ -76,10 +76,6 @@ class BeamPythonConformanceAdapter extends ConformanceAdapter {
     } finally BeamConformanceAdapter.deleteQuietly(root)
   }
 
-  /** Beam Python's users give the checker a classpath (`--invaract_java_options`), or a checker jar they build with the
-    * registry client on it, so the kit names its own client, as they name theirs. */
-  override def bundlesRegistryClient: Boolean = false
-
   /** The settings as the package hands them to the checker for a job given them as flags (`checker_arguments`, asked of the
     * package itself), read as the checker reads them: a setting the package drops, or the checker does not know, is lost. */
   override def configSource(settings: Map[String, String]): Option[ConfigSource] = {
@@ -107,10 +103,8 @@ class BeamPythonConformanceAdapter extends ConformanceAdapter {
     val delegate = if (target == "bigquery" || job.streaming) "conformance_job.CheckOnlyRunner" else "DirectRunner"
     val runnerFlags = List(
       "--runner=invaract_beam.InvaractRunner",
-      s"--invaract_delegate=$delegate",
-      s"--invaract_java=$javaCommand",
-      s"--invaract_java_options=@${slashes(checkerClasspath)}"
-    ) ++
+      s"--invaract_delegate=$delegate"
+    ) ++ checkerFlags ++
       (if (target == "bigquery") List("--project=conformance", "--temp_location=gs://conformance/tmp") else Nil) ++
       (if (job.streaming) List("--streaming") else Nil)
     python(List(new File("python/tests/conformance_job.py").getAbsolutePath, slashes(write(root, "job.json", jobJson(job, root, target)))) ++ runnerFlags ++ flags)
@@ -224,6 +218,12 @@ private[beamadapter] object BeamPythonConformanceAdapter {
       case Right((status, out)) => Left(s"$Python cannot import apache_beam, pyarrow and invaract_beam (exit status $status): ${out.trim.split("\n").lastOption.getOrElse("")}")
       case Left(e)              => Left(s"no Python to run Beam pipelines with ($Python: ${e.getMessage}); set INVARACT_TEST_PYTHON")
     }
+
+  /** How the package is told to run the checker: this test run's own code in a JVM. With `INVARACT_TEST_BEAM_CHECKER=bundled` it is
+    * told nothing and runs the checker it carries, as a user's does: the native program CI's `beam-native-checker` job puts there. */
+  def checkerFlags: List[String] =
+    if (sys.env.get("INVARACT_TEST_BEAM_CHECKER").contains("bundled")) Nil
+    else List(s"--invaract_java=$javaCommand", s"--invaract_java_options=@${slashes(checkerClasspath)}")
 
   /** Runs `python args`, with the package on its path; returns the exit status and everything it printed. */
   def python(args: List[String], pythonPath: String = PythonPath): (Int, String) = {

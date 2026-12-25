@@ -128,9 +128,9 @@ These control the Beam wrapper runner itself, not what Invaract checks.
 |---|---|---|
 | `--invaractDelegate` | `--invaract_delegate` | The runner the pipeline is handed to once it passes, for example `DataflowRunner`. Default: `DirectRunner`. |
 | `--invaractCheckOnly` | `--invaract_check_only` | `true`: check the pipeline (or, in dry-run mode, infer its contract) and stop. Nothing runs, so a CI build needs no data, cluster or credentials. |
-| — | `--invaract_checker_jar` | Path of the checker jar. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
-| — | `--invaract_java` | The `java` program that runs the checker. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
-| — | `--invaract_java_options` | Options for the checker's JVM, for example `-Xmx512m`. |
+| — | `--invaract_checker_jar` | Path of a checker jar to run with Java in place of the checker the package carries. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
+| — | `--invaract_java` | The `java` program, when the checker runs with Java. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
+| — | `--invaract_java_options` | Options for Java, when the checker runs with it, for example `-Xmx512m`. A `-cp` runs the checker from that classpath. |
 
 ## Pinned settings (Spark)
 

@@ -57,12 +57,14 @@ class InvaractOptions(PipelineOptions):
                  "so a CI build needs no data, cluster or credentials for it.")
         parser.add_argument(
             "--invaract_checker_jar", default=None,
-            help="Path of the Invaract checker jar. Default: the INVARACT_BEAM_CHECKER_JAR environment variable.")
+            help="Path of an Invaract checker jar to run with Java. Default: the INVARACT_BEAM_CHECKER_JAR environment variable, else "
+                 "the checker this package carries.")
         parser.add_argument(
             "--invaract_java", default=None,
-            help="The java program that runs the checker. Default: $JAVA_HOME/bin/java, else java on the PATH.")
+            help="The java program that runs a checker jar. Default: $JAVA_HOME/bin/java, else java on the PATH.")
         parser.add_argument(
             "--invaract_java_options", default=None,
-            help="Options for the checker's JVM (-Xmx512m). With no checker jar, these must give it a classpath.")
+            help="Options for the JVM a checker jar runs in (-Xmx512m). A classpath here (-cp), with no checker jar named, runs the "
+                 "checker from it, with classes of your own such as a notification sink.")
         for name, description in SETTINGS.items():
             parser.add_argument("--invaract_" + name, default=None, help=description)

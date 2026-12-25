@@ -80,6 +80,10 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-ir" % "0.6.0",
   "com.invaract" %% "invaract-verification-core" % "0.4.0",
   "com.invaract" %% "invaract-adapter-testkit" % "0.4.0" % "test",
+  // The default contract registry client, bundled in the checker a Python pipeline runs: it is a native program where there is
+  // a wheel for the platform, and nothing can be added to a native program's classpath. `provided`, so a Java pipeline, which
+  // can add it, does not get it with the adapter.
+  "com.invaract" %% "invaract-registry-client" % "0.1.0" % "provided",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
   // verification-core's own `provided` dependencies, needed to run its classes here.
   "org.slf4j" % "slf4j-api" % "2.0.17" % "provided",
@@ -584,6 +588,9 @@ coverageHighlighting := true
 // under a real whole-module run; new code in this module is held to 70% when you touch it.
 strykerMutate := Seq("src/main/scala/**/*.scala")
 strykerExcludedMutations := Seq("StringLiteral")
+// LargePipelineSpec holds the check's time, not its answers, and walks nearly all of the module's code: it would add its seven
+// seconds to most mutants, and a minute of a runner's core to each that never ends. It runs, and gates, in every `sbt test`.
+strykerTestFilter := Seq("!com.invaract.beamadapter.LargePipelineSpec")
 // Stryker requires high > low > break, and the module's break is pinned high (below), so the bands sit above it.
 strykerThresholdsHigh := 95
 strykerThresholdsLow := 92

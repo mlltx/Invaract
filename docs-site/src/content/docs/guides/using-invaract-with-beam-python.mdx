@@ -37,31 +37,28 @@ Your job is unchanged. Two flags switch the check on:
   `FlinkRunner`, ...). The default is the `DirectRunner`.
 
 The runner writes the pipeline's portable form (the language-neutral description every Beam SDK
-produces) to a temporary file and runs Invaract's checker on it. The checker is a Java program, the
-same code that checks Java pipelines, so **Java 11 or later must be installed where the job is
-submitted**. If the checker refuses the pipeline, or cannot run at all, the job does not start.
+produces) to a temporary file and runs Invaract's checker on it, the same code that checks Java
+pipelines. The checker comes with the package. If it refuses the pipeline, or cannot run at all,
+the job does not start.
 
 ## What a job needs
 
 <Steps>
 
-1. Install the `invaract_beam` package where the job is submitted. Until it is published, install
-   it from the repository:
+1. Install the package where the job is submitted, in the environment that has Beam:
 
    ```bash
-   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
+   pip install --no-index \
+        --find-links https://github.com/mlltx/Invaract/releases/expanded_assets/jars-latest \
+        invaract-beam
    ```
 
-2. [Download the checker jar](/getting-started/run-on-beam/#download-the-jars) to where jobs
-   are submitted, and tell the package where it is:
+   On Linux with glibc 2.34 or later (Ubuntu 22.04, Debian 12, RHEL 9 and newer; x86_64 and
+   aarch64) and on macOS 11 or later (Apple silicon and Intel), nothing else is needed. On any
+   other system pip installs a wheel whose checker runs with Java, so that machine also needs
+   **Java 11 or later**.
 
-   ```bash
-   export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar
-   ```
-
-   `--invaract_checker_jar=<path>` on the job's command line does the same.
-
-3. Make sure the job builds its options from its command line, as Beam jobs usually do
+2. Make sure the job builds its options from its command line, as Beam jobs usually do
    (`PipelineOptions(argv)`), and does **not** set its runner in code.
 
 </Steps>
@@ -138,15 +135,16 @@ How to correct it:
   1. Write to 'out/report' instead, or update the contract's declared output location to './out/report_v2' if this location change is intentional.
 ```
 
-The exception is `invaract_beam.ContractViolation`. If the check could not be made at all (no
-Java, no checker jar, a setting the checker does not know), the exception is
+The exception is `invaract_beam.ContractViolation`. If the check could not be made at all (a
+contract file it cannot read, a setting the checker does not know), the exception is
 `invaract_beam.CheckNotRun`, and the job does not start either.
 
 Under "What the plan contains", a collection that feeds more than one step (a branch that is
 merged again later, or used on both sides of a join) is drawn in full, with the steps that
 produce it, the first time. Each later place it feeds is a single line ending `(shown above)`,
 so the explanation stays short however many times a pipeline splits and rejoins. A read on its
-own is one line, so it is simply repeated.
+own is one line, so it is simply repeated. A plan more than 50
+levels deep is drawn that far, and one last line says how many more steps there are and what they read.
 
 ## The settings
 
@@ -175,9 +173,25 @@ And how the checker is run:
 |---|---|
 | `--invaract_delegate` | The runner a passing pipeline is handed to. Default: `DirectRunner`. |
 | `--invaract_check_only=true` | Check the pipeline and hand it to no runner, for a CI build (see below). |
-| `--invaract_checker_jar` | The checker jar. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
-| `--invaract_java` | The `java` program. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
-| `--invaract_java_options` | Options for the checker's JVM, such as `-Xmx512m`. With no checker jar given, a `-cp` here runs the checker from that classpath: how a jar is added beside it, such as the [registry client](/guides/using-a-contract-registry/). |
+| `--invaract_checker_jar` | A checker jar to run with Java in place of the checker the package carries. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
+| `--invaract_java` | The `java` program, when the checker runs with Java. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
+| `--invaract_java_options` | Options for Java, when the checker runs with it, such as `-Xmx512m`. A `-cp` here runs the checker from that classpath: [how to add a sink of your own](#add-a-sink-or-registry-client-of-your-own). |
+
+### Add a sink or registry client of your own
+
+The sinks Invaract comes with and its contract registry client work as they are. A class you wrote
+([your own sink](/guides/notification-sinks/), or the Kafka sink) is a jar, which only Java can load. Download the
+[checker jar](https://github.com/mlltx/Invaract/releases/tag/jars-latest) and run the checker from a classpath that has
+both. This needs Java 11 or later where the job is submitted:
+
+```bash
+python my_job.py --runner=invaract_beam.InvaractRunner \
+  --invaract_contract=contracts/orders_report.yaml \
+  --invaract_notify_config=notify.properties \
+  --invaract_java_options="-cp invaract-beam-checker-0.1.0.jar:my-sink.jar"
+```
+
+Leave `--invaract_checker_jar` and `INVARACT_BEAM_CHECKER_JAR` unset: given a checker jar, Java runs that jar alone.
 
 ## Where locations come from
 
@@ -315,7 +329,7 @@ contract the job would need, without running it. Events from a check-only run ha
 `"checkOnly": "true"` in their `job.engineDetails`, so a platform can tell a CI check from a
 production run.
 
-What the build needs: Java and the checker jar, as any check does, and the job's own
+What the build needs: the `invaract-beam` package and the job's own
 dependencies, but no cluster or credentials. Python's BigQuery and Pub/Sub transforms contact
 nothing while the pipeline is built (confirmed with Beam 2.77). File reads are the exception, and
 it is Beam's own: they check that their pattern matches some file when the pipeline is built
@@ -326,10 +340,16 @@ it is Beam's own: they check that their pattern matches some file when the pipel
 
 A job that sets its runner in code (`PipelineOptions(argv, runner="DirectRunner")`) or does not pass
 its command line to Beam is not checked: the flags never reach it. A job submitted from a machine
-without the package does not start (`ModuleNotFoundError: No module named 'invaract_beam'`), and one
-submitted without Java stops with `CheckNotRun`. When a flag is given twice, the last one wins, so a platform
+without the package does not start (`ModuleNotFoundError: No module named 'invaract_beam'`), so it does not
+run unchecked. When a flag is given twice, the last one wins, so a platform
 puts its own flags at the end of the command: see
 [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#attach-it-in-one-place).
+
+## What the check costs
+
+The check runs once, where the pipeline is launched, and never on a worker. The native program takes about 0.02 seconds for a
+pipeline of 100 steps, and the same checker run with Java about a second.
+[Beam Check Time](/reference/beam-check-time/) has the measurements, up to 2,000 steps.
 
 ## Related
 

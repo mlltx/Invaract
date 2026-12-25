@@ -12,7 +12,7 @@ team's Python job (unchanged)
    ▼
 invaract_beam (Python, beam-adapter/python)          ← thin: no checking logic at all
    │  pipeline.to_runner_api()  →  pipeline.pb (a temporary file)
-   │  java -jar invaract-beam-checker.jar --pipeline=pipeline.pb --invaract_<setting>=...
+   │  invaract-beam-checker --pipeline=pipeline.pb --invaract_<setting>=...    (native program, or the jar with Java)
    ▼
 PortableCheck (Scala, beam-adapter)                  ← the checker: exit 0 pass, 1 refused, 2 not checked
    │  PortablePipeline: proto → BeamStep tree (Java coders rehydrated, display data with namespaces)
@@ -30,13 +30,13 @@ else  → ContractViolation / CheckNotRun is raised; nothing runs
 | D1 | **A Python wrapper runner** (`--runner=invaract_beam.InvaractRunner`) is the hook, a pre-submit gate. | The Java adapter's design. It sees every pipeline, whatever the runner (Dataflow's Python runner does not go through a job service). |
 | D2 | **All checking is in Scala; the Python package only bridges.** | One place for the logic, held to the module's coverage, mutation and MiMa gates. The Python package is ~150 lines with no decision in it: it forwards flags, writes a file, runs a program and reads its exit status. |
 | D3 | **One translator for both SDKs** (`BeamTranslator`, parametrised by a `StepCatalogue`). A Python pipeline becomes the same `BeamStep` tree a Java one does. | The walk, what fails closed, unknown steps keeping the reads beneath them, steps that only report on writes (D14 of the Java adapter): written and tested once. Only "which steps are reads and writes" differs, and that is the catalogue (`JavaSteps`, `PythonSteps`). |
-| D4 | **The bridge is a separate program per submission** (`java -jar`), not a service or a native image. | The least machinery. A check takes under a second (0.9 s measured on a recorded pipeline). Java 11+ where jobs are submitted is the cost, stated in the declaration. |
+| D4 | **The bridge is a separate program per submission**: the checker compiled ahead of time (GraalVM native image) and carried by the package's platform wheels, or its jar run with `java -jar`; not a service. | A check takes about 0.02 s and needs no Java where jobs are submitted; the jar takes about a second. Both are the same code, and `native/compare.py` holds one to the other's answers (see "The native checker"). The survey put the native program off as a later improvement; the plain-Python adapter had solved the building of it by then. |
 | D5 | **The Python catalogue keys on the source and sink classes**, not on transform names: every Python read is an `iobase.Read` whose `source` item names its source class, and every file read or write states `file_pattern` published by that class. | A short table (`PythonSteps.FileSources`, `FileSinks`) covers every file format; a new SDK transform built on a known source or sink needs no change. |
 | D6 | **Read a write's columns from what it states**: a Parquet write's pyarrow schema (`ArrowSchemas`, in verification-core since the Python I/O adapter shares it), an Avro write's schema, a BigQuery load's schema, else the data's row schema (`SchemaCoder`, rehydrated from the proto). No Python-side helper. | Everything the checks need is in the portable form; a helper reading private Python attributes would be a second, untested place that breaks on SDK releases. |
 | D7 | **Transformation-shape rules are unsupported.** | Python filters and joins are code. A contract with such a rule is refused with `UNSUPPORTED_CONTRACT_FEATURE` before anything else (`VerificationPipeline.requireSupported`, which both Beam adapters now call first). |
 | D8 | **The settings are spelled `--invaract_<snake_case>`** and the package forwards each one unchanged; the checker refuses one it does not know (exit 2). | A setting means the same on every engine. `InvaractConf.All` is the list; three tests tie the Java options, the checker and the Python flags to it (see "Maintaining it"). |
 | D9 | **CI runs real Python pipelines** through the real package and checker (`beam-python` job), and the translator's unit tests run on **recorded protos**, so `sbt test` needs no Python. | Fast unit tests everywhere; the end-to-end proof where Python is installed. |
-| D10 | **The checker jar is a release asset; the package installs from the repository.** The jar is `sbt assembly` in `beam-adapter`, published to the rolling `jars-latest` release by `publish-spark-jars.yml` after `check_beam_jars.py` has run it. | A user needs no build. PyPI and a versioned release are a follow-up once the shape has settled. |
+| D10 | **The wheels are release assets**, on the rolling `jars-latest` release: one per platform with a native checker, one carrying the jar for every other platform (`beam-python-wheels.yml`). pip reads the release page as an index (`--find-links`), with `--no-index` so that a package of the same name on PyPI is never taken instead. An install from the source directory carries no checker, and says so. | One install command, and no build. PyPI needs the one-time setup in docs/RELEASING.md, and is a follow-up once the shape has settled. |
 | D11 | **A check-only mode for CI** (`--invaract_check_only=true`): the pipeline is checked and handed to no runner; `run()` returns `CheckedOnly` (finished, no metrics), the delegate is not created, and the checker is told (`--check_only=true`) so events carry `engineDetails.checkOnly`. | The Java adapter's D22, in the bridge's one place for runner behaviour. It is a runner flag, not a setting forwarded to the checker, because it decides what the runner does after the verdict. |
 | D12 | **The wrapper runner states what the portable form leaves pickled about a pandas CSV read or write** (`ReadFromCsv`, `WriteToCsv`): `invaract_beam.pandas_csv` reads the path and the pandas options off the live transforms and adds them to the step as display items (`file_pattern` and `csv_options`, under a namespace naming the format), which the catalogue then reads as it reads any file read or write (`PythonSteps.PandasCsvRead`/`PandasCsvWrite`). | The SDK states nothing of either (its path and options are pickled into the pandas steps), so without it every pandas CSV read was unlocated and every such write refused. It stays a bridge (D2): the facts are pandas' own, under the contract's names, with pandas' default for what the job leaves unset; anything pandas would guess (a sniffed delimiter) or that is not the contract's (a strftime date pattern) is left unstated, and a contract that declares it is refused. A pipeline checked without the package (a recorded portable form) keeps the old, unlocated reading. |
 
@@ -49,6 +49,9 @@ else  → ContractViolation / CheckNotRun is raised; nothing runs
 | Reading the portable form | `PortablePipeline.scala` |
 | pyarrow schemas | `ArrowSchemas.scala` (verification-core) |
 | The checker program | `PortableCheck.scala` (`PythonConfigSource` spells the settings) |
+| The native checker's build settings | `beam-adapter/src/main/resources/META-INF/native-image/com.invaract/invaract-beam-adapter/` |
+| What holds the native checker to the jar | `beam-adapter/native/compare.py` |
+| The wheels | `.github/scripts/python_wheel.py --package invaract-beam`, `.github/workflows/beam-python-wheels.yml` |
 | What differs from a Java pipeline | `BeamFrontEnd.scala` (`BeamFrontEnd.Python`: the engine name, the step catalogue, the declaration and the advice, kept together) |
 | What a refusal advises | `BeamAdvice.scala` (`BeamAdvice.Python`: the settings as Python spells them, the Python guide) |
 | The declaration | `beam-adapter/src/main/resources/invaract-capabilities-beam-python.yaml` |
@@ -83,6 +86,32 @@ else  → ContractViolation / CheckNotRun is raised; nothing runs
 - **Running the Python suites locally**: `INVARACT_TEST_PYTHON=<python with apache-beam[gcp] and pytest> sbt "testOnly *BeamPython*"`;
   without it they are canceled. That interpreter must not have `invaract_beam` installed (the suites put it on `PYTHONPATH`,
   and one shows a job where it is missing); CI builds the wheel to check the packaging instead of installing it. `cd beam-adapter/python && python -m pytest` runs the package's own tests.
+
+### The native checker
+
+`native-image -jar beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar -o invaract-beam-checker` (GraalVM 21) builds it; its settings
+come from the jar. It is the same code, so what can go wrong is one thing: a class or resource looked up by name while the
+program runs, which the build cannot see and leaves out. Where the lookup is allowed to fail, that changes a verdict without an
+error. (Beam's own coders are looked up this way: with one missing, a step that reads only a write's file names was refused.)
+So two checks hold it to the jar:
+
+- `python3 beam-adapter/native/compare.py --jar <jar> --native <program>` runs both on every recorded pipeline (a dry run, the contract it
+  drafts, and that contract with its outputs moved) and with every kind of setting, and compares the exit status, the
+  message and the events. A new recording is picked up by itself; a new setting that loads something by name needs a case there.
+- `BeamPythonConformanceSpec` and `BeamPythonAttachSpec` with `INVARACT_TEST_BEAM_CHECKER=bundled` run the checker the package
+  carries (put it at `beam-adapter/python/invaract_beam/bin/invaract-beam-checker`), as real Python pipelines.
+
+CI's `beam-native-checker` job does both on a change to `beam-adapter` or what it is built from; `beam-python-wheels.yml` builds
+every platform's program, compares each, installs each wheel and checks pipelines with it.
+
+To find what a new lookup needs, run the jar with GraalVM's agent
+(`java -agentlib:native-image-agent=config-output-dir=<dir> -jar ...`) on the case that differs, and add the entry to
+`reflect-config.json` or `resource-config.json` beside `native-image.properties`. A notification sink or registry client is listed
+beside its own class (`verification-core`, `registry-client`), where every native checker finds it. A Beam release that ships another gRPC renames
+the protocol buffer classes listed there (`v1p69p0`).
+
+A native program cannot load a class it was not built with. A job that names a sink or registry client of its own runs the jar,
+from a classpath given with `--invaract_java_options=-cp ...`.
 
 ## Engine investigation
 
@@ -132,7 +161,7 @@ permanent as the recorded fixtures. What building it added:
 | `policy.organizational` | supported | `BeamPythonAttachSpec` |
 | `config.zeroCodeInstall` | partial | `BeamPythonAttachSpec` (a real Python job; the limits too) |
 | `config.locationRefs` | supported | `locations-from-map`, `locations-from-map-enforced`, `locations-from-service`, `location-not-in-service` (real Python pipelines given `--invaract_*` flags alone); `BeamPythonAttachSpec` |
-| `config.contractRegistry` | supported | `contract-from-registry`, `contract-from-registry-enforced`, `contract-not-in-registry` (the user adds the registry client to the checker's classpath with `--invaract_java_options`); `BeamPythonAttachSpec` |
+| `config.contractRegistry` | supported | `contract-from-registry`, `contract-from-registry-enforced`, `contract-not-in-registry` (the checker carries the registry client); `BeamPythonAttachSpec` |
 | `reporting.notifications` | supported | every scenario reads the checker's events |
 | `reporting.dryRunInference` | partial | `BeamPythonAttachSpec` (a real Python job) |
 | `reporting.openLineage` | supported | the kit's `openlineage-*` scenarios (BeamPythonConformanceSpec, a real Python pipeline); the run ends when the checker is done (docs/OPENLINEAGE.md) |
@@ -186,5 +215,5 @@ A column is nullable unless pyarrow says `not null`, a Beam row field is not nul
 
 | Item | Cheapest check |
 |---|---|
-| Dataflow Flex Template Python launcher images have Java 11+ | `java -version` in the launcher image |
+| The wheel runs in the Dataflow Flex Template Python launcher images | `pip install` it in one and run the checker (glibc 2.34 or later) |
 | Beam YAML pipelines launched by `apache_beam.yaml.main` honour `--runner` | run one with the runner |

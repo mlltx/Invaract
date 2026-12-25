@@ -75,6 +75,6 @@ runs:
         # The adapter conformance kit (a test-scope dependency of spark-adapter; it needs
         # verification-core published first).
         (cd adapter-testkit && sbt publishLocal)
-        # The default contract registry client, which the Python I/O checker carries built in (pythonio-adapter's
+        # The default contract registry client, which the Python I/O and Beam checkers carry built in (pythonio-adapter's
         # build.sbt says why); it needs only contract.
         (cd registry-client && sbt publishLocal)

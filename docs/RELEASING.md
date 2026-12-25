@@ -182,6 +182,10 @@ The Python I/O adapter (docs/PYTHONIO_ADAPTER.md) is released to **PyPI**, separ
 modules above, by `.github/workflows/release-python.yml`, on a tag of its own (`python-v<version>`; a `v*`
 tag never starts it, and it never starts `release.yml`).
 
+The Beam package, `invaract-beam`, is not released this way yet: `.github/workflows/beam-python-wheels.yml` builds and tests its
+wheels, and attaches them to the rolling `jars-latest` release for every tested commit on `main`
+(docs/BEAM_PYTHON_ADAPTER.md, D10). Publishing it to PyPI needs the setup below for that name too.
+
 ## What gets published
 
 - **`invaract`**, as five wheels: one per platform with a native checker built for it (Linux x86_64 and

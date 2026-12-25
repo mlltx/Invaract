@@ -97,6 +97,10 @@ jobs:
       - name: Check the spark-adapter jar
         run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
 
+      # beam-adapter's checker carries the contract registry client (docs/CONTRACT_REGISTRY.md)
+      - name: Publish registry-client locally (beam-adapter's libraryDependency)
+        run: cd registry-client && sbt -batch publishLocal
+
       # Two jars: `package` makes the adapter a Java pipeline puts beside its own Beam and verification-core, `assembly` the
       # checker a Python pipeline runs. The commit's own CI has run the tests, in jobs that have the Python they need.
       - name: Build beam-adapter
@@ -109,6 +113,14 @@ jobs:
           verification-core/target/scala-2.12/invaract-verification-core-*.jar
           beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
           beam-adapter/src/test/resources/portable/example_job.pb
+
+      # beam-python-wheels.yml, which test.yml runs next, builds the wheels from this very jar
+      - name: Keep the checker jar for the Python wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: beam-checker-jar
+          path: beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
+          if-no-files-found: error
 
       # The tag is a fixed, non-version one on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running
@@ -142,8 +154,10 @@ jobs:
 
           For Apache Beam, before a pipeline is submitted: a Java pipeline needs
           `invaract-beam-adapter` and `invaract-verification-core` on its launch classpath; a
-          Python pipeline needs `invaract-beam-checker`. See "Run Invaract on Your Beam
-          Pipelines" in the docs site.
+          Python pipeline needs the `invaract_beam` wheel for its platform, which pip picks
+          (beam-python-wheels.yml attaches them once these jars are up). `invaract-beam-checker` is
+          the checker inside the `py3-none-any` wheel, for running it from a classpath of your own.
+          See "Run Invaract on Your Beam Pipelines" in the docs site.
 
           Built from commit `@JAR_SHA@`, after that commit's full CI suite
           (`Test and Build`, including `docker-regression`) passed.
