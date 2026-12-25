@@ -119,13 +119,15 @@ object DriverMemoryRunner {
     val settings = tool.settings(dir) + ("spark.testing.memory" -> TestingMemory)
     val javaBin = Harness.slashes(java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java"))
     val report = dir.resolve("report.json")
-    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's
-    val command = List(javaBin, s"-Xmx${heapMB}m", s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}") ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
+    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's.
+    // ExitOnOutOfMemoryError: a heap too small often kills one of Spark's own threads, a task's for instance, and the
+    // main thread then waits for that task for ever. The run is over at the first such error, and does not fit.
+    val command = List(javaBin, s"-Xmx${heapMB}m", "-XX:+ExitOnOutOfMemoryError", s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}") ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
       List("-cp", cp.mkString(java.io.File.pathSeparator), DriverMemoryProbe.getClass.getName.stripSuffix("$"),
         workload, input.toString, dir.resolve("out").toString, report.toString)
     val log = dir.resolve("driver.log").toFile
     val process = new ProcessBuilder(command.asJava).redirectErrorStream(true).redirectOutput(log).start()
-    if (!process.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)) { process.destroyForcibly(); return Left("did not end in 15 minutes") }
+    if (!process.waitFor(5, java.util.concurrent.TimeUnit.MINUTES)) { process.destroyForcibly(); return Left("did not end in 5 minutes") }
     if (process.exitValue() == 0 && Files.exists(report)) {
       val r = Captured.json.readTree(report.toFile)
       Right(MemoryRun(r.get("liveHeapMB").asDouble, r.get("peakHeapMB").asDouble, r.get("metaspaceMB").asDouble, r.get("peakRssMB").asDouble, r.get("seconds").asDouble))

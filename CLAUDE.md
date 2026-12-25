@@ -100,7 +100,7 @@ don't present it as something external consumers would bind to.
   `INVARACT_CROSSCHECK_PYTHON` (a Python with `python/requirements.txt`) and `INVARACT_CROSSCHECK_JAVA_HOME` (Java 17). A change to how Spark plans are translated or traced shows up there:
   explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). `DriverMemorySpec` (same module)
   measures the driver's memory with each tool attached, in a JVM of its own per run: CI holds Invaract's live heap and the
-  heap a 300-step `withColumn` job needs to the driver with no lineage tool's, and `CROSSCHECK_UPDATE=true` regenerates
+  heap a 300-step `withColumn` job needs to the driver with no lineage tool's (a CI job of its own), and `CROSSCHECK_UPDATE=true` regenerates
   docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). The run also pins every job's
   fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
   needs `FingerprintHasher.CurrentVersion` bumped
@@ -247,7 +247,10 @@ copy the `testTmpDir` block from `adapter-scaffold/build.sbt.tmpl` into a new fo
 `-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}` (or the test JVM's own flags, which carry it). A module whose
 tests run in sbt's own JVM (`contract`) deletes what it makes itself (`TempDirs` in its tests). Without this the suites
 filled the machine's temp directory: a mutation run reruns the suite once per mutant, and each run left dozens of
-directories behind.
+directories behind. `spark-adapter` runs its suites in several JVMs at once (`Test / testGrouping`, one per core and at most
+four): each has a directory of its own there, and it is emptied
+before the first starts and when the last ends. So two suites may run at the same time, and a suite must not use a fixed
+port or a fixed path outside its temporary directory.
 
 ## Coverage Gating Requirement
 

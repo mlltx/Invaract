@@ -545,7 +545,8 @@ Held by `StreamingProgressReporterSpec`, which covers:
 - every batch, with no interval;
 - `foreachBatch`;
 - a failing sink;
-- installing twice.
+- installing twice;
+- a query that has ended before Spark hands over its progress, which Spark does on a thread of its own.
 
 `KafkaConnectorSpec` covers a stream into Kafka.
 

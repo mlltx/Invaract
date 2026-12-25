@@ -1122,8 +1122,6 @@ assembly / assemblyMergeStrategy := {
   case x => MergeStrategy.first
 }
 
-Test / parallelExecution := false
-
 // iceberg-spark-runtime-3.5_2.12:1.11.0's own classes are compiled to
 // class file version 61 (Java 17) - confirmed via CI, not assumed:
 // UnsupportedClassVersionError on org.apache.iceberg.spark.SparkCatalog/
@@ -1187,10 +1185,63 @@ val testTmpDir = settingKey[File]("Where the forked test JVM writes its temporar
 testTmpDir := { val dir = target.value / "test-tmp"; IO.createDirectory(dir); dir }
 Test / javaOptions += s"-Djava.io.tmpdir=${testTmpDir.value.getAbsolutePath}"
 Test / envVars += "TMPDIR" -> testTmpDir.value.getAbsolutePath
+
+// The suites run in several JVMs at once, one per core and at most four; docs/SPARK_ADAPTER.md, "Mutation testing", has the
+// measurements. The suites of one JVM share its one SparkContext, so inside a JVM they run one at a time.
+val cores = java.lang.Runtime.getRuntime.availableProcessors()
+val testJvms = math.min(4, cores)
+Test / parallelExecution := true // the JVMs: `false` runs them one after another too
+Test / testForkedParallel := false // the suites inside one
+Global / concurrentRestrictions := Seq(
+  Tags.limitAll(cores),
+  Tags.limit(Tags.ForkedTestGroup, testJvms), // sbt's default is 1
+  Tags.exclusiveGroup(Tags.Clean)
+)
+
+// Seconds of the slowest suites, measured in one JVM; any other counts as 3. Only to share the suites out evenly: a wrong or
+// missing figure makes the run a little longer, nothing else.
+val slowSuites = Map(
+  "ContractEnforcementRuleSpec" -> 120, "HiveConnectorSpec" -> 51, "SparkOpenLineageSpec" -> 44, "DeclaredOutputsSpec" -> 37,
+  "SparkConformanceSpec" -> 28, "InvaractSparkPluginJobSpec" -> 26, "CheckpointVerificationAuditSpec" -> 22,
+  "IcebergConnectorSpec" -> 21, "ContractEnforcementRuleCustomRuleTypesSpec" -> 15, "KafkaConnectorSpec" -> 14,
+  "CheckpointRegistrySpec" -> 13, "StreamingProgressReporterSpec" -> 13, "SparkPartitioningSpec" -> 13,
+  "SparkAdapterListenerIcebergSpec" -> 12, "EquivalentFingerprintSparkSpec" -> 11
+)
+
+// sbt runs these before and after each JVM: the first to start and the last to end empty the directory for all of them
+val testJvmsRunning = new java.util.concurrent.atomic.AtomicInteger(0)
 Test / testOptions ++= {
   val dir = testTmpDir.value
-  def empty(): Unit = { IO.delete(dir); IO.createDirectory(dir) }
-  Seq(Tests.Setup(() => empty()), Tests.Cleanup(() => empty()))
+  def empty(): Unit = { IO.delete(dir); (0 until testJvms).foreach(i => IO.createDirectory(dir / s"jvm-$i")) }
+  def emptyIfFirst(): Unit = testJvmsRunning.synchronized { if (testJvmsRunning.getAndIncrement() == 0) empty() }
+  def emptyIfLast(): Unit = testJvmsRunning.synchronized { if (testJvmsRunning.decrementAndGet() == 0) empty() }
+  Seq(Tests.Setup(() => emptyIfFirst()), Tests.Cleanup(() => emptyIfLast()))
+}
+
+Test / testGrouping := {
+  testJvmsRunning.set(0) // a run interrupted in an sbt shell never counted its JVMs down
+  val suites = (Test / definedTests).value
+  val options = (Test / forkOptions).value
+  val dir = testTmpDir.value
+  def seconds(suite: TestDefinition) = slowSuites.getOrElse(suite.name.split('.').last, 3)
+  // Stryker4s starts test JVMs of its own, runs every group in each, and is done with a mutant at the first suite that
+  // fails: groups would only change the order of its suites, and so how long it takes
+  val mutating = state.value.currentCommand.exists(_.commandLine.trim.startsWith("stryker"))
+  val shares: Seq[Seq[TestDefinition]] =
+    if (mutating) Seq(suites)
+    // the slowest suite first, each to the JVM with the least to do
+    else suites.sortBy(s => (-seconds(s), s.name)).foldLeft(Vector.fill(testJvms)(Vector.empty[TestDefinition])) { (jvms, suite) =>
+      val least = jvms.indices.minBy(i => jvms(i).map(seconds).sum)
+      jvms.updated(least, jvms(least) :+ suite)
+    }
+  shares.zipWithIndex.map { case (tests, i) =>
+    val own = (dir / s"jvm-$i").getAbsolutePath
+    // after `Test / javaOptions`, so this java.io.tmpdir is the one that counts
+    val forked = options
+      .withRunJVMOptions(options.runJVMOptions :+ s"-Djava.io.tmpdir=$own")
+      .withEnvVars(options.envVars + ("TMPDIR" -> own))
+    Tests.Group(s"jvm-$i", tests, Tests.SubProcess(forked))
+  }
 }
 Test / javaOptions ++= Seq(
   // Bound the test JVM's memory (see the comment above `Test / javaOptions`'s add-opens
@@ -1675,3 +1726,9 @@ dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1
 // parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
 // `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
 dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+// StreamingProgressReporter's bookkeeping for one query, a private class inside a private[sparkadapter] one: its constructor
+// takes the query instead of where the query writes. Nothing outside the reporter can name it; MiMa sees its bytecode.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
+)

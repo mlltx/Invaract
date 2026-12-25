@@ -3934,6 +3934,12 @@ Two guardrails make a future loss cheaper to diagnose and recover from:
   tests run by the `workflow-scripts` CI job. A `workflow_run` workflow only
   takes effect from the default branch, so this one starts working once merged.
 
+A plain `sbt test` shares the suites out over several JVMs at once, one per core and at most four
+(`Test / testGrouping`, `build.sbt`): on four cores `sbt test` took 591 s in one JVM and 281 s in four. Starting
+Spark is not what takes the time: the first session of a JVM and its first write take about seven seconds, every
+session after them some 35 ms. It is Spark planning and running small jobs, one after another. Stryker4s is not
+affected: it starts its own test JVMs, `--concurrency` of them, and is given the suites as one group, in their old order.
+
 #### Mutation testing: the expression-algebra rework
 
 CLAUDE.md's per-PR 70% bar, scoped to the two touched files (not a
