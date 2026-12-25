@@ -1724,3 +1724,9 @@ dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1
 // parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
 // `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
 dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+// StreamingProgressReporter's bookkeeping for one query, a private class inside a private[sparkadapter] one: its constructor
+// takes the query instead of where the query writes. Nothing outside the reporter can name it; MiMa sees its bytecode.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
+)

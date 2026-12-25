@@ -6,7 +6,7 @@ package com.invaract.sparkadapter
 import com.invaract.verification.notification.{NotificationEvent, NotificationSink, TestNotificationSink, WriteEvent}
 import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.{DataFrame, SparkSession}
-import org.apache.spark.sql.streaming.Trigger
+import org.apache.spark.sql.streaming.{StreamingQueryListener, Trigger}
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -66,6 +66,36 @@ class StreamingProgressReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sink = new TestNotificationSink
     run(sink, interval = 0L)
     assert(writes(sink).map(_.rowCount) == List(Some(1L), Some(2L), Some(3L)))
+  }
+
+  test("a stream that has ended before Spark hands over its progress is reported, and so is its next run") {
+    // Spark calls a listener on a thread of its own, which on a busy machine is behind the stream: here, both runs end first
+    val sink = new TestNotificationSink
+    val reporter = new StreamingProgressReporter(spark, sink, None, 0L)
+    val late = new java.util.concurrent.ConcurrentLinkedQueue[() => Unit]()
+    val listener = new StreamingQueryListener {
+      override def onQueryStarted(e: StreamingQueryListener.QueryStartedEvent): Unit = reporter.onQueryStarted(e)
+      override def onQueryProgress(e: StreamingQueryListener.QueryProgressEvent): Unit = late.add(() => reporter.onQueryProgress(e))
+      override def onQueryTerminated(e: StreamingQueryListener.QueryTerminatedEvent): Unit = late.add(() => reporter.onQueryTerminated(e))
+    }
+    val dir = Files.createTempDirectory("streaming-progress-late").toString
+    val s = spark
+    import s.implicits._
+    def runOver(rows: Long*): Unit = {
+      rows.map(i => (i, i)).toDF("id", "n").coalesce(1).write.mode("append").parquet(dir + "/in")
+      spark.readStream.schema("id long, n long").parquet(dir + "/in").writeStream.format("parquet")
+        .option("checkpointLocation", dir + "/checkpoint").trigger(Trigger.AvailableNow()).start(dir + "/out").awaitTermination()
+    }
+    spark.streams.addListener(listener)
+    try {
+      runOver(1L, 2L)
+      runOver(3L, 4L, 5L) // the same query, by its checkpoint, in a second run
+      TestListenerBus.drain(spark.sparkContext)
+    } finally spark.streams.removeListener(listener)
+    assert(sink.events.isEmpty)
+    late.forEach(deliver => deliver())
+    assert(writes(sink).map(_.rowCount) == List(Some(2L), Some(3L)))
+    assert(writes(sink).forall(_.location.replace('\\', '/').endsWith("/out")), writes(sink).map(_.location))
   }
 
   test("a foreachBatch stream is not reported here: its function's writes are batch writes, reported as such") {
