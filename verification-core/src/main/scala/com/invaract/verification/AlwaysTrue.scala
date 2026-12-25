@@ -3,9 +3,8 @@
 
 package com.invaract.verification
 
-import com.invaract.ir.{BooleanExpr, Cast, ColumnReference, Comparison, Expr, Literal}
-
-import scala.util.Try
+import com.invaract.contract.LogicalType
+import com.invaract.ir.{BooleanExpr, Cast, ColumnReference, Comparison, Expr, Literal, NumericLiterals}
 
 /** Whether a condition holds for every row whatever the data, so that `WHERE 1 = 1` filters nothing: decided from its constants
   * and how `AND`, `OR` and `NOT` combine them.
@@ -36,21 +35,15 @@ private[invaract] object AlwaysTrue {
     if (known.contains(Some(decisive))) Some(decisive) else if (known.forall(_.isDefined)) Some(!decisive) else None
   }
 
-  private def compare(operator: String, left: Expr, right: Expr): Option[Boolean] =
-    (number(left), number(right)) match {
-      case (Some(l), Some(r)) => ordered(operator, l.compare(r))
-      case _                  =>
-        // text is only tested for equality: how two different texts order depends on the engine's collation
-        (left, right) match {
-          case (Literal(l: String, "string"), Literal(r: String, "string")) =>
-            operator match {
-              case "=" | "<=>" => Some(l == r)
-              case "!="        => Some(l != r)
-              case _           => None
-            }
-          case _ => None
-        }
-    }
+  private def compare(operator: String, left: Expr, right: Expr): Option[Boolean] = (left, right) match {
+    // text is only tested for equality: how two different texts order depends on the engine's collation
+    case (Literal(l: String, "string"), Literal(r: String, "string")) =>
+      if (Equality(operator)) ordered(operator, l.compareTo(r)) else None
+    case _ =>
+      for (l <- number(left); r <- number(right); result <- ordered(operator, l.compare(r))) yield result
+  }
+
+  private val Equality = Set("=", "<=>", "!=")
 
   private def ordered(operator: String, order: Int): Option[Boolean] = operator match {
     case "=" | "<=>" => Some(order == 0)
@@ -65,22 +58,17 @@ private[invaract] object AlwaysTrue {
   /** A numeric constant's value, through the casts an engine adds to compare two numeric types (`1 = 1.0`), where the type cast
     * to holds that value exactly. */
   private def number(expr: Expr): Option[BigDecimal] = expr match {
-    // read as text, since an engine has number classes of its own (Spark's Decimal); NaN and the infinities are not a BigDecimal
-    case Literal(value, literalType) if NumericTypes.contains(literalType) => Try(BigDecimal(String.valueOf(value))).toOption
-    case Cast(inner, target) => number(inner).filter(holds(target, _))
-    case _                   => None
+    case Literal(value, literalType) if NumericLiterals.isNumeric(literalType) => NumericLiterals.toBigDecimal(value)
+    case Cast(inner, target)                                                   => number(inner).filter(representedExactly(target, _))
+    case _                                                                     => None
   }
 
-  private val NumericTypes = Set("byte", "short", "integer", "long", "float", "double", "decimal")
-
-  private val DecimalType = """decimal\((\d+),\s*(\d+)\)""".r
-
-  private def holds(targetType: String, value: BigDecimal): Boolean = targetType match {
-    case "int" | "double" => value.isValidInt
-    case "bigint"         => value.isValidLong
-    case DecimalType(precision, scale) =>
+  private def representedExactly(targetType: String, value: BigDecimal): Boolean = LogicalType.parse(targetType) match {
+    case Some(LogicalType.IntegerType | LogicalType.DoubleType) => value.isValidInt
+    case Some(LogicalType.LongType)                             => value.isValidLong
+    case Some(LogicalType.DecimalType(precision, scale)) =>
       val plain = value.bigDecimal.stripTrailingZeros
-      plain.scale <= scale.toInt && plain.precision - plain.scale <= precision.toInt - scale.toInt
+      plain.scale <= scale && plain.precision - plain.scale <= precision - scale
     case _ => false
   }
 }

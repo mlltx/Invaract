@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.{ContractInference, ContractViolationException, DryRunPolicy, VerificationOptions, ViolationType}
+import com.invaract.verification.{ContractInference, ContractViolationException, DryRunPolicy, OrgPolicyLayers, VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractInferenceEvent, ContractValidationEvent, DryRunSummaryEvent, InferenceStatus, JobInfo, NotificationEvent, NotificationSink}
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.ir
@@ -424,7 +424,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(strictEvent.selfCheckViolations.exists(_.violationType == ViolationType.UndeclaredOutputColumn))
   }
 
-  private def policy(yaml: String): DryRunPolicy = DryRunPolicy(List(com.invaract.contract.OrgPolicyParser.parse(yaml)), None)
+  private def policy(yaml: String): DryRunPolicy = DryRunPolicy(OrgPolicyLayers(List(com.invaract.contract.OrgPolicyParser.parse(yaml))), None)
 
   private val ownerRequired = policy("version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n")
 
@@ -441,17 +441,11 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("a DELETE of every row fails its self-check when the policy adds forbid_unconditional_delete") {
-    val target = scratchDir.resolve("dry_delete").toString
-    val real = realInferred()
     val delete = org.apache.spark.sql.catalyst.plans.logical.DeleteFromTable(
-      org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation.create(new org.apache.spark.sql.connector.catalog.Table {
-        override def name(): String = target
-        override def schema(): org.apache.spark.sql.types.StructType = real.writeInfo.outputSchema
-        override def capabilities(): java.util.Set[org.apache.spark.sql.connector.catalog.TableCapability] = java.util.Collections.emptySet()
-      }, None, None), org.apache.spark.sql.catalyst.expressions.Literal.TrueLiteral)
+      spark.range(1).queryExecution.analyzed, org.apache.spark.sql.catalyst.expressions.Literal.TrueLiteral)
     val sink = new TestNotificationSink
     val injected = policy("version: \"1.0\"\ninject:\n  rules:\n    - type: forbid_unconditional_delete\n")
-    reporterFor(sink, infer = (_, _) => Some(real.copy(plan = delete)), policy = injected).check(spark.range(1).queryExecution.analyzed)
+    reporterFor(sink, infer = (_, _) => Some(realInferred().copy(plan = delete)), policy = injected).check(spark.range(1).queryExecution.analyzed)
     assert(inferenceEvents(sink).head.selfCheckViolations.map(_.violationType) == List(ViolationType.RuleUnconditionalDelete))
   }
 

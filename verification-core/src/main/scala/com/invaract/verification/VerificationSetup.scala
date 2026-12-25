@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyEvaluator, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator, PolicyViolation}
+import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator}
 import com.invaract.ir
 import com.invaract.verification.location.{
   ContractLocationResolution, HttpLocationResolver, LocationRef, LocationResolutionException, LocationResolver, StaticMapLocationResolver
@@ -207,7 +207,7 @@ object VerificationSetup {
   /** The configured layers, each known to be usable: refused (`OrgPolicyParseException`) when the layers are invalid or name a
     * verification option this engine does not know. A rule that is not doing what it looks as if it does (a misplaced property,
     * a type nothing evaluates) is logged where the job runs too, not only in the lint. */
-  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): List[OrgPolicy] = {
+  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): OrgPolicyLayers = {
     val layers = resolveOrgPolicyLayers(config)
     val validation = OrgPolicyValidator.validateLayers(layers)
     if (!validation.isValid) {
@@ -215,7 +215,7 @@ object VerificationSetup {
     }
     validation.warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
     layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
-    layers.map(_._2)
+    OrgPolicyLayers(layers.map(_._2))
   }
 
   /** Applies the configured organizational policy layers to `contract` and
@@ -238,15 +238,13 @@ object VerificationSetup {
       job: Option[JobInfo] = None
   ): (Contract, VerificationOptions) =
     checkedOrgPolicyLayers(config) match {
-      case Nil => (contract, options)
-      case policies =>
-        val governedContract = OrgPolicyEvaluator.applyInjectedRulesFromLayers(contract, policies)
-        val governedOptions = policies.foldLeft(options)(applyMinVerificationOptions)
-        val evaluation = OrgPolicyEvaluator.evaluateLayers(governedContract, policies)
+      case OrgPolicyLayers(Nil) => (contract, options)
+      case policy =>
+        val governedContract = policy.govern(contract)
+        val (refused, warned) = policy.evaluate(governedContract)
 
-        if (evaluation.hasBlockingViolations) {
-          val violations = evaluation.enforceViolations.map(toViolation(governedContract, _))
-          val result = VerificationResult.of(s"${governedContract.id}@${governedContract.version}", violations)
+        if (refused.nonEmpty) {
+          val result = VerificationResult.of(s"${governedContract.id}@${governedContract.version}", refused)
           VerificationPipeline.publishValidation(governedContract, result, sink, runId, job)
           // No parenthesized fragment here: PlanPrinter renders UnknownPlan as
           // "UnknownPlan(<description>)" verbatim - wrapping the description in
@@ -260,19 +258,15 @@ object VerificationSetup {
             result,
             VerificationPipeline.explain(governedContract, describedPlan, result, orgPolicyHeadline(governedContract))
           )
-        } else if (evaluation.warnViolations.nonEmpty) {
+        } else if (warned.nonEmpty) {
           // Built directly rather than via VerificationResult.of: that helper
           // infers FAILED from a non-empty violation list, which would
           // misrepresent a Warn-only result as a rejection that never happened.
-          val result = VerificationResult(
-            "PASSED",
-            s"${governedContract.id}@${governedContract.version}",
-            evaluation.warnViolations.map(toViolation(governedContract, _))
-          )
+          val result = VerificationResult("PASSED", s"${governedContract.id}@${governedContract.version}", warned)
           VerificationPipeline.publishValidation(governedContract, result, sink, runId, job)
         }
 
-        (governedContract, governedOptions)
+        (governedContract, policy.govern(options))
     }
 
   private val KnownMinVerificationOptionKeys =
@@ -309,11 +303,6 @@ object VerificationSetup {
       runtimeDataQuality = floor("runtimeDataQuality", options.runtimeDataQuality),
       requireProvenConstraints = floor("requireProvenConstraints", options.requireProvenConstraints)
     )
-  }
-
-  private[verification] def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
-    val location = violation.dataset.flatMap(name => (contract.inputs ++ contract.outputs).find(_.name == name)).map(_.location)
-    Violations.orgPolicy(violation.message, violation.remediation, location, violation.policyId)
   }
 
   /** Splits a comma-separated configuration value into its trimmed, non-blank entries. */

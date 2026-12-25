@@ -71,8 +71,8 @@ class AlwaysTrueSpec extends AnyFunSuite {
 
   test("a cast is seen through only where the type cast to holds the value exactly") {
     def cast(e: Expr, t: String) = eq(Cast(e, t), e)
-    List("int", "bigint", "double", "decimal(1,0)", "decimal(10,0)", "decimal(11,1)", "decimal(3, 2)").foreach(t => always(cast(int(1), t)))
-    List("tinyint", "smallint", "float", "string", "boolean", "decimal").foreach(t => undecided(cast(int(1), t)))
+    List("int", "integer", "bigint", "long", "double", "decimal", "decimal(1,0)", "decimal(10,0)", "decimal(11,1)", "decimal(3, 2)").foreach(t => always(cast(int(1), t)))
+    List("tinyint", "smallint", "float", "string", "boolean").foreach(t => undecided(cast(int(1), t)))
     // too big for the type
     always(cast(int(99), "decimal(2,0)")); undecided(cast(int(100), "decimal(2,0)")); undecided(cast(int(100), "decimal(4,2)")); always(cast(int(100), "decimal(5,2)"))
     val pastInt = Literal(Int.MaxValue + 1L, "long")

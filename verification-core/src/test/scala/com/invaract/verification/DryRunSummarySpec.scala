@@ -85,7 +85,10 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
   private val columns = LogicalSchema(List(LogicalField("id", LogicalType.LongType, nullable = true)))
   private def plan(out: String) = Write(DatasetRef(out), Read(DatasetRef("/in/orders")), Some("parquet"))
   private def check(c: Contract, out: String = "/out/report") =
-    DryRunSelfCheck.of(c, plan(out), List("/in/orders" -> columns), columns, VerificationOptions(), caseSensitive = true, Set.empty)
+    held(DryRunPolicy.Unset, c, out)
+  private def held(policy: DryRunPolicy, c: Contract = draft, out: String = "/out/report", mutation: Option[MutationClassification] = None,
+                   options: VerificationOptions = VerificationOptions(), refusal: VerificationOptions => Option[UnverifiableOperation] = _ => None) =
+    DryRunSelfCheck.of(c, plan(out), List("/in/orders" -> columns), columns, options, caseSensitive = true, Set.empty, policy, mutation, refusal)
 
   test("a draft its own write passes is PASSED, with nothing to report") {
     assert(check(draft) == ((SelfCheckStatus.Passed, Nil, Nil)))
@@ -102,13 +105,14 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
   }
 
   test("a self-check that throws is ERROR, with what it threw, never an exception into the job") {
-    val (status, violations, notes) = DryRunSelfCheck.of(draft, null, Nil, columns, VerificationOptions(), caseSensitive = true, Set.empty)
+    val (status, violations, notes) = DryRunSelfCheck.of(draft, null, Nil, columns, VerificationOptions(), caseSensitive = true, Set.empty, DryRunPolicy.Unset)
     assert(status == SelfCheckStatus.Error && violations.isEmpty && notes.exists(_.startsWith("self-check threw NullPointerException")))
   }
 
   test("an output schema whose conversion throws is ERROR too") {
     val (status, _, notes) =
-      DryRunSelfCheck.of(draft, plan("/out/report"), Nil, throw new IllegalStateException("no schema"), VerificationOptions(), caseSensitive = true, Set.empty)
+      DryRunSelfCheck.of(draft, plan("/out/report"), Nil, throw new IllegalStateException("no schema"), VerificationOptions(), caseSensitive = true, Set.empty,
+        DryRunPolicy.Unset)
     assert(status == SelfCheckStatus.Error && notes == List("self-check threw IllegalStateException: no schema"))
   }
 
@@ -119,10 +123,6 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
     java.nio.file.Files.write(file, yaml.getBytes("UTF-8"))
     DryRunPolicy.of(ConfigSource.fromMap(Map(InvaractConf.OrgPolicy -> file.toString)))
   }
-  private def held(policy: DryRunPolicy, c: Contract = draft, out: String = "/out/report", mutation: Option[MutationClassification] = None,
-                   inputs: List[(String, LogicalSchema)] = List("/in/orders" -> columns), options: VerificationOptions = VerificationOptions(), p: Option[com.invaract.ir.Plan] = None) =
-    DryRunSelfCheck.of(c, p.getOrElse(plan(out)), inputs, columns, options, caseSensitive = true, Set.empty, policy, mutation)
-
   private val ownerRequired = "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n"
 
   test("a draft the policy would refuse is FAILED with ORG_POLICY_VIOLATION, beside what its own write breaks") {
@@ -166,7 +166,7 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
 
   test("a policy that cannot be used never throws: a draft that would pass is ERROR with the reason, one that would fail is still FAILED") {
     val missing = DryRunPolicy.of(ConfigSource.fromMap(Map(InvaractConf.OrgPolicy -> "/no/such/policy.yaml")))
-    assert(missing.layers.isEmpty && missing.problem.exists(p => p.contains("could not be used") && p.contains("/no/such/policy.yaml")))
+    assert(missing.policy.layers.isEmpty && missing.problem.exists(p => p.contains("could not be used") && p.contains("/no/such/policy.yaml")))
     assert(held(missing) == ((SelfCheckStatus.Error, Nil, missing.problem.toList)))
     val failed = held(missing, out = "/out/elsewhere")
     assert(failed._1 == SelfCheckStatus.Failed && failed._3 == missing.problem.toList)
@@ -174,14 +174,26 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
     assert(policyOf("version: \"1.0\"\ninject:\n  minVerificationOptions:\n    noSuchOption: true\n").problem.exists(_.contains("noSuchOption")))
   }
 
+  test("a write the adapter refuses is FAILED with that refusal in place of its own violations, after the policy's, under the policy's floor") {
+    val operation = UnverifiableOperation("Hidden", "this write reads a hidden source", "Read it openly.")
+    def refusal(options: VerificationOptions) = if (options.rejectUndeclaredInputs) Some(operation) else None
+    val floor = policyOf(ownerRequired + "inject:\n  minVerificationOptions:\n    rejectUndeclaredInputs: true\n")
+    assert(held(DryRunPolicy.Unset, refusal = refusal)._1 == SelfCheckStatus.Passed)
+    val (status, violations, _) = held(floor, out = "/out/elsewhere", refusal = refusal)
+    assert(status == SelfCheckStatus.Failed && violations.map(_.violationType) == List(ViolationType.OrgPolicyViolation, ViolationType.UnverifiableWrite))
+    assert(violations.last == Violations.unverifiableWrite(operation, "inferred_contract@0.1.0"))
+    assert(held(DryRunPolicy.Unset, draft.copy(id = ""), refusal = _ => Some(operation))._1 == SelfCheckStatus.Invalid)
+    val unusable = DryRunPolicy.Unset.copy(problem = Some("unreadable"))
+    assert(held(unusable, refusal = _ => Some(operation))._1 == SelfCheckStatus.Failed, "refused whatever the policy says")
+  }
+
   test("no policy configured is no policy, and no problem") {
     assert(DryRunPolicy.of(ConfigSource.empty) == DryRunPolicy.Unset)
   }
 
-  test("the log says what a self-check found, and nothing for one that found nothing") {
-    assert(DryRunReporting.selfCheckText((SelfCheckStatus.Passed, Nil, Nil)) == "")
+  test("the log lists what was found under its heading, and nothing when nothing was") {
+    assert(DryRunReporting.findingsText("Found:", Nil, Nil) == "")
     val violation = Violations.unconditionalDeleteRule()
-    assert(DryRunReporting.selfCheckText((SelfCheckStatus.Failed, List(violation), List("a note"))) ==
-      s"\nEnforcing this contract as it is: FAILED\n  - [${violation.violationType}] ${violation.message}\n  - a note")
+    assert(DryRunReporting.findingsText("Found:", List(violation), List("a note")) == s"\nFound:\n  - [${violation.violationType}] ${violation.message}\n  - a note")
   }
 }

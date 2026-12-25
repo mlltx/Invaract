@@ -119,7 +119,8 @@ If the job has an [organizational policy](/guides/enforcing-organizational-polic
 
 Many policies ask for a fact no plan contains, such as an owner. Give it with
 `spark.invaract.contractMetadata=owner=orders-team`, and the draft carries it. Without a sink, what
-the policy finds follows the draft in the log.
+the policy's rules find in the draft follows it in the log. The rules and options the policy adds are
+only checked when there is a sink.
 
 ### What's in an event
 
