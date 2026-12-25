@@ -1821,9 +1821,11 @@ the job’s own <code dir="auto">spark.invaract.*</code> conf over what enforcem
 configured”. <code dir="auto">ContractValidator</code> runs first (<code dir="auto">INVALID</code>); an exception in the
 check is <code dir="auto">ERROR</code>, with the cause in <code dir="auto">diagnostics</code>. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under <code dir="auto">rejectUndeclaredInputs</code>) is <code dir="auto">FAILED</code> with that
-refusal: <code dir="auto">ContractEnforcementRule.hiddenSource</code> is the one place that decides it, and both ask it, so a new
+refusal: <code dir="auto">ContractEnforcementRule.hiddenSource</code> is the one place that decides it, and both ask it (the self-check through
+<code dir="auto">DryRunSelfCheck.of</code>’s <code dir="auto">refusal</code>), so a new
 refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
-the same check (<code dir="auto">DryRunPolicy</code> in <code dir="auto">verification-core</code>, so every adapter’s dry run does it): what an <code dir="auto">enforce</code> rule finds is
+the same check (<code dir="auto">DryRunPolicy</code> in <code dir="auto">verification-core</code>, so every adapter’s dry run does it; <code dir="auto">OrgPolicyLayers</code> applies the
+policy for enforcement and dry run alike): what an <code dir="auto">enforce</code> rule finds is
 an <code dir="auto">ORG_POLICY_VIOLATION</code> and <code dir="auto">FAILED</code>, what a <code dir="auto">warn</code> rule finds is a line in <code dir="auto">diagnostics</code>, and the rules and options it
 injects are checked against the write (<code dir="auto">VerificationPipeline.ruleViolations</code>). A policy that cannot be read never stops a dry
 run: it is logged once, and a draft that would otherwise pass is <code dir="auto">ERROR</code>, since enforcement would refuse to start. The
