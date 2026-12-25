@@ -4287,6 +4287,53 @@ Enable AI-ready verified metadata and platform integrations.
 
 ---
 
+## Phase 5 — Unstructured Data and AI Pipelines (proposed)
+
+### Objective
+
+Give pipelines that turn documents into AI search indexes and tables the guarantee Invaract gives other jobs: nothing
+is published unless it is what the contract says, and each run states what was checked. Proposed 2026-12-25 and not started;
+Stage 0 waits for a go-ahead. It does not depend on Phases 3 or 4.
+
+**Why:** these pipelines fail without an error. In a test, 11 of 14 typical faults were published under the strictest contract
+accepted today (docs/AI_PIPELINES_PROPOSAL.md, section 3).
+
+### Value by stage
+
+| Stage | Worked example | What users gain | Who gains most |
+|---|---|---|---|
+| 0. See it fail | An assistant over Invaract's own docs | No false belief that a vector is checked; a fault set every later stage must beat | Anyone trying Invaract on AI data |
+| 1. Vectors as a type | The same, with broken or mismatched vectors | A broken index is never published; a search service using another model is found in review; a readable record of each run | Platform and search teams |
+| 2. Rules against the source | The same, with lost pages; a staff handbook with HR-only policies | Every document accounted for, every citation traceable, access labels never dropped | Data owners, security, end users |
+| 3. Documents to tables | Invoices read by a language model | Every extracted value points to words really on the page | Finance and operations, data teams |
+| 4. Models by name | The handbook, sent to an outside service | Proof of which model ran; restricted text stopped before it leaves the company | Security, legal, engineers |
+| 5. Keep it true | The docs assistant over a month of real commits | Only changed documents are redone; removed documents leave the table; a change's cost is known first | Teams running an index for the long term |
+
+### Work items
+
+- [ ] Stage 0: example job and fault set in CI; warn on ignored ODCS vector options; reject `length` on non-text columns;
+      AI libraries and vector stores in `invaract-lint`; user docs state what is not covered
+- [ ] Stage 1: `type: vector` (ODCS 3.2 options) checked on every write; vector space (model, version, settings) compared across
+      versions and contracts; dry run drafts it; first run record
+- [ ] Stage 2: `account_for_every`, `span_of`, `carry`, `unique_key`, each with a stated scope and in bounded memory
+- [ ] Stage 3: quoted evidence for extracted values, with a rejects table
+- [ ] Stage 4: models declared in the contract and called by name; policy over where text is sent; known-answer tests.
+      Prototype and decide before building
+- [ ] Stage 5: replace by document; chunks without a source refused; step fingerprints on chunks
+- [ ] After every stage: review the opportunity list (docs/AI_PIPELINES_PLAN.md, section 5) and choose what comes next
+
+### Dependencies
+
+- The first PyPI release of the `invaract` package (Phase 2), for anyone outside this repository to use it
+- Each new check is a `Capability`, so Spark and Beam refuse contracts that need one they lack
+
+### Not in scope
+
+- Parsing, chunking or running pipelines; judging meaning; using AI to give a verdict; detecting planted instructions;
+  sitting in the path of live queries
+
+---
+
 ## Long-Term Roadmap
 
 ### Year 1 Goals

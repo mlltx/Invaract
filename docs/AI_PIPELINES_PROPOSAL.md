@@ -2,7 +2,8 @@
 
 > **Status: proposal for discussion, 2026-12-25. Nothing here is built or decided.** It reviews what Invaract can do today for
 > jobs that parse documents, chunk them, embed them and load an index, and proposes what to add. Section 9 lists the
-> decisions needed before a design is written.
+> decisions needed before a design is written. **The order of work, the worked examples and a later review are in
+> [AI_PIPELINES_PLAN.md](AI_PIPELINES_PLAN.md), which wins where the two differ.**
 
 ## 1. Summary
 
@@ -302,19 +303,7 @@ partitions, which is fine for small and medium collections and expensive for lar
 
 ## 7. Phases
 
-Each phase is useful alone and can be the last. Sizes are relative to each other.
-
-| Phase | Contents | Size | Done when |
-|---|---|---|---|
-| **0. Fix what misleads** | Warn when ODCS vector options are ignored; make `length` on a non-text column a contract error; add AI libraries and vector stores to the lint; say in the user docs what is not covered | Small | The four findings of section 3 are closed |
-| **1. Vectors** | 4.1 in the contract, the checker, the package, and the cross-contract check; Spark and Beam check the type | Medium | The vector faults in section 3 are refused, in a real job |
-| **2. Rules against the source** | 4.2, with a rejects table; refusals that name ids, not text | Medium to large | All ten faults are refused; a worked example in the docs |
-| **3. Models and the run record** | 4.3, 4.4 and 5.1; `format: files` | Large | A swapped model is refused; a restricted document cannot reach an unapproved endpoint |
-| **4. Living indexes** | Replace by document; 5.2 and 5.3 | Large | One changed document updates only its own chunks |
-| **5. By demand** | 5.4, 5.5, 5.6, Spark proofs for `carry`, direct vector stores | Varies | Users ask |
-
-Phase 2's rules are not only for AI. "Every input row is accounted for" and "this column is carried unchanged" suit ordinary
-jobs too, which makes it the safest investment here. Phase 3 is where the product becomes different from others.
+See [AI_PIPELINES_PLAN.md](AI_PIPELINES_PLAN.md): six stages, each built around a worked example.
 
 ## 8. What Invaract should not become
 
@@ -332,7 +321,7 @@ job against a contract and stops the index being *published*, but this was a sho
 
 ## 9. Decisions needed
 
-1. **Is Python first right?** I recommend yes. If your users embed mainly in Spark, phase 1 stays and phase 2 changes shape.
+1. **Is Python first right?** I recommend yes. If your users embed mainly in Spark, the vector type stays and the rules against the source change shape.
 2. **Should Invaract make model calls?** I recommend yes, in the narrow form of 4.3. Without it, "which model ran" is never more
    than the job's word, and 5.1 rests on strict mode alone.
 3. **Must parsed text be kept as an output?** `span_of` needs it. I recommend yes when that rule is used: it doubles storage of
@@ -346,7 +335,8 @@ job against a contract and stops the index being *published*, but this was a sho
 as a deliberate, documented step. And every setting must work from outside the job; calling models by name is a change to
 the job's code, like the package's `read` and `write`, so it needs the same stated exception.
 
-**What would settle most of this:** one real pipeline of yours, or a user's, run through phases 1 and 2 as a prototype.
+**What would settle most of this:** a real pipeline run through the vector and source rules as a prototype. The plan's example A,
+Invaract's own documentation, serves as the first.
 
 ## 10. What was not verified
 

@@ -96,6 +96,13 @@ const PAGES = [
     order: 5,
   },
   {
+    src: 'docs/AI_PIPELINES_PLAN.md',
+    slug: 'design/ai-pipelines-plan',
+    section: 'Design Docs',
+    label: 'AI Pipelines (learning plan)',
+    order: 9,
+  },
+  {
     src: 'docs/AI_PIPELINES_PROPOSAL.md',
     slug: 'design/ai-pipelines-proposal',
     section: 'Design Docs',
