@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2024 Invaract Contributors
-"""Builds and checks the `invaract` package's wheels (docs/RELEASING.md, "The Python packages"; release-python.yml).
+"""Builds and checks the wheels of the `invaract` package (docs/RELEASING.md, "The Python packages"; release-python.yml) and, with
+`--package invaract-beam` before the command, of `invaract-beam` (beam-python-wheels.yml).
 
     python_wheel.py version                       # the release version, after checking every place that states it agrees
     python_wheel.py native --checker BIN --out D  # a platform wheel carrying the native checker
@@ -10,12 +11,13 @@
 
 A platform wheel's tag is read from the checker itself, so it can never claim more than the program runs on: the CPU from
 its header, and on Linux the newest glibc symbol version it needs (manylinux_<x>_<y>), on macOS its minimum OS version
-(macosx_<major>_0, the form pip matches from macOS 11 on). The package's version must be the checker's (pythonio-adapter's
-build.sbt) and invaract-lint's, since one tag releases all three.
+(macosx_<major>_0, the form pip matches from macOS 11 on). The package's version must be the checker's (its module's
+build.sbt) and, for `invaract`, invaract-lint's, since one tag releases all three.
 """
 import argparse
 import hashlib
 import base64
+import dataclasses
 import os
 import re
 import shutil
@@ -27,16 +29,34 @@ import venv
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir, os.pardir))
-ADAPTER = os.path.join(ROOT, "pythonio-adapter")
-PACKAGE = os.path.join(ADAPTER, "python")
-NATIVE_NAME = "invaract-pythonio-checker"
-JAR_NAME = "invaract-pythonio-checker.jar"
 BUILD_TOOLS = os.path.join(ROOT, ".github", "python-build", "requirements.txt")
 
 _ELF_MACHINES = {62: "x86_64", 183: "aarch64"}
 _MACHO_CPUS = {0x01000007: "x86_64", 0x0100000C: "arm64"}
 _LC_VERSION_MIN_MACOSX = 0x24
 _LC_BUILD_VERSION = 0x32
+
+
+@dataclasses.dataclass(frozen=True)
+class Package:
+    """A Python package whose wheels carry a checker."""
+    folder: str        # the package's project, relative to the repository's root
+    module: str        # the package itself, in it
+    checker: str       # what the module calls the checker it carries: bin/<checker>, or lib/<checker>.jar
+    versions: tuple    # (what states the version, the file, the pattern that finds it)
+
+
+PACKAGES = {
+    "invaract": Package("pythonio-adapter/python", "invaract", "invaract-pythonio-checker", (
+        ("invaract", "pythonio-adapter/python/invaract/__init__.py", r'^__version__ = "([^"]+)"'),
+        ("the checker", "pythonio-adapter/build.sbt", r'^ThisBuild / version := "([^"]+)"'),
+        ("invaract-lint", "pythonio-adapter/lint/invaract_lint/__init__.py", r'^__version__ = "([^"]+)"'))),
+    "invaract-beam": Package("beam-adapter/python", "invaract_beam", "invaract-beam-checker", (
+        ("invaract-beam", "beam-adapter/python/invaract_beam/__init__.py", r'^__version__ = "([^"]+)"'),
+        ("invaract-beam's distribution", "beam-adapter/python/pyproject.toml", r'^version = "([^"]+)"'),
+        ("the checker", "beam-adapter/build.sbt", r'^ThisBuild / version := "([^"]+)"'))),
+}
+INVARACT = PACKAGES["invaract"]
 
 
 # ---- versions --------------------------------------------------------------------------------------------------------
@@ -53,23 +73,17 @@ def _one(pattern, text, what):
     return found.group(1)
 
 
-def versions(root=ROOT):
-    """The version each place states: the package, the checker, the lint."""
-    return {
-        "invaract (pythonio-adapter/python/invaract/__init__.py)":
-            _one(r'^__version__ = "([^"]+)"', _read(os.path.join(root, "pythonio-adapter", "python", "invaract", "__init__.py")), "the package's version"),
-        "the checker (pythonio-adapter/build.sbt)":
-            _one(r'^ThisBuild / version := "([^"]+)"', _read(os.path.join(root, "pythonio-adapter", "build.sbt")), "the checker's version"),
-        "invaract-lint (pythonio-adapter/lint/invaract_lint/__init__.py)":
-            _one(r'^__version__ = "([^"]+)"', _read(os.path.join(root, "pythonio-adapter", "lint", "invaract_lint", "__init__.py")), "the lint's version"),
-    }
+def versions(root=ROOT, package=INVARACT):
+    """The version each place states: the package, its checker, and whatever is released with them."""
+    return {f"{what} ({path})": _one(pattern, _read(os.path.join(root, path)), f"the version of {what} in {path}")
+            for what, path, pattern in package.versions}
 
 
-def release_version(root=ROOT):
-    """The one version all three state; exits naming each when they differ."""
-    found = versions(root)
+def release_version(root=ROOT, package=INVARACT):
+    """The one version they all state; exits naming each when they differ."""
+    found = versions(root, package)
     if len(set(found.values())) != 1:
-        raise SystemExit("the versions differ, and one release tag publishes all three:\n" +
+        raise SystemExit("the versions differ, and one release publishes them all:\n" +
                          "\n".join(f"  {where}: {v}" for where, v in found.items()))
     return next(iter(found.values()))
 
@@ -123,14 +137,14 @@ def platform_tag(path):
 
 # ---- building --------------------------------------------------------------------------------------------------------
 
-def build(out, carry, name, mode):
-    """Builds the package's wheel with ``carry`` inside it at ``invaract/<name>``, into ``out``; returns its path."""
+def build(package, out, carry, name, mode):
+    """Builds ``package``'s wheel with ``carry`` inside it at ``<module>/<name>``, into ``out``; returns its path."""
     os.makedirs(out, exist_ok=True)
     with tempfile.TemporaryDirectory() as work:
         source = os.path.join(work, "source")
-        shutil.copytree(PACKAGE, source, ignore=shutil.ignore_patterns(
+        shutil.copytree(os.path.join(ROOT, package.folder), source, ignore=shutil.ignore_patterns(
             "tests", "examples", "build", "*.egg-info", "__pycache__", ".pytest_cache", "bin", "lib"))
-        target = os.path.join(source, "invaract", name)
+        target = os.path.join(source, package.module, name)
         os.makedirs(os.path.dirname(target))
         shutil.copyfile(carry, target)
         os.chmod(target, mode)
@@ -187,6 +201,65 @@ sys.exit(0 if command[-1:] == expected else "the wheel's own checker is not the 
 """
 
 
+_SMOKE_BEAM = """
+import sys
+from apache_beam.options.pipeline_options import PipelineOptions
+from invaract_beam import InvaractOptions, runner
+command = runner.checker_command(PipelineOptions([]).view_as(InvaractOptions))
+print("checker:", " ".join(command))
+sys.exit(0 if command[-1] == {"native": runner.BUNDLED, "java": runner.BUNDLED_JAR}[sys.argv[1]] else "the wheel's own checker is not the one the package runs")
+"""
+
+_ORDERS = """
+import sys, pyarrow as pa, pyarrow.parquet as pq
+pq.write_table(pa.table({"id": [1, 2], "amount": [10, 20]}), sys.argv[1])
+"""
+
+_BEAM_CONTRACT = """id: orders_report
+version: 1.0.0
+inputs:
+- {{name: orders, location: "{root}/in/orders", format: parquet}}
+outputs:
+- {{name: report, location: "{root}/out/report", format: parquet}}
+"""
+
+
+def beam_version(root=ROOT):
+    """The Beam release Python pipelines are first tested with: ``beam.python.primary`` in the adapter's list."""
+    return _one(r"^beam\.python\.primary=(\S+)", _read(os.path.join(
+        root, "beam-adapter", "src", "main", "resources", "supported-beam-versions.properties")), "beam.python.primary")
+
+
+def smoke_beam(wheel, expect):
+    """Installs ``wheel`` beside Beam in a new virtual environment and, naming no checker, runs the example pipeline: checked by
+    the checker the wheel carries (``expect``), written by Beam's own runner when it keeps to its contract, and refused,
+    writing nothing, when it does not."""
+    tests = os.path.join(ROOT, PACKAGES["invaract-beam"].folder, "tests")
+    with tempfile.TemporaryDirectory() as work:
+        env_dir = os.path.join(work, "venv")
+        venv.create(env_dir, with_pip=True)
+        python = os.path.join(env_dir, "Scripts" if os.name == "nt" else "bin", "python")
+        subprocess.run([python, "-m", "pip", "install", "--quiet", wheel, f"apache-beam=={beam_version()}"], check=True)
+        environ = {k: v for k, v in os.environ.items() if not k.startswith("INVARACT_") and k != "PYTHONPATH"}
+        subprocess.run([python, "-c", _SMOKE_BEAM, expect], check=True, env=environ, cwd=work)
+        orders = os.path.join(work, "in", "orders")
+        os.makedirs(orders)
+        subprocess.run([python, "-c", _ORDERS, os.path.join(orders, "a.parquet")], check=True, env=environ, cwd=work)
+        contract = os.path.join(work, "contract.yaml")
+        with open(contract, "w", encoding="utf-8") as f:
+            f.write(_BEAM_CONTRACT.format(root=work.replace(os.sep, "/")))
+        job = [python, os.path.join(tests, "example_job.py"), f"--root={work}", "--runner=invaract_beam.InvaractRunner",
+               f"--invaract_contract={contract}"]
+        subprocess.run(job, check=True, env=environ, cwd=work)
+        if not [f for f in os.listdir(os.path.join(work, "out")) if f.startswith("report")]:
+            raise SystemExit("the example pipeline kept to its contract and wrote nothing")
+        refused = subprocess.run([*job, "--output=out/elsewhere"], env=environ, cwd=work, stderr=subprocess.PIPE, text=True)
+        written = [f for f in os.listdir(os.path.join(work, "out")) if f.startswith("elsewhere")]
+        if refused.returncode == 0 or written or "OUTPUT_LOCATION_MISMATCH" not in refused.stderr:
+            raise SystemExit(f"a pipeline breaking its contract was not refused (exit status {refused.returncode}):\n{refused.stderr[-2000:]}")
+    print(f"{os.path.basename(wheel)}: installs, finds its checker, runs a pipeline that keeps to its contract and refuses one that does not")
+
+
 def smoke(wheel, expect, extras):
     """Installs ``wheel`` (with ``extras``) in a new virtual environment and, with no ``INVARACT_CHECKER``, runs the example
     job: it must run the checker the wheel carries (``expect``: ``native`` or ``java``), publish both outputs, and refuse a
@@ -205,7 +278,7 @@ def smoke(wheel, expect, extras):
             if said.stdout.strip() != expected:
                 raise SystemExit(f"the start-up hook did not {'stay idle' if expected == 'False' else 'attach'} ({asked}): {said.stdout}{said.stderr}")
         job = os.path.join(work, "orders_job")
-        shutil.copytree(os.path.join(PACKAGE, "examples", "orders_job"), job)
+        shutil.copytree(os.path.join(ROOT, INVARACT.folder, "examples", "orders_job"), job)
         subprocess.run([python, "main.py"], check=True, env=environ, cwd=job)
         for output in ("report", "audit"):
             if not os.listdir(os.path.join(job, "data", "out", output)):
@@ -227,6 +300,7 @@ def smoke(wheel, expect, extras):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--package", choices=sorted(PACKAGES), default="invaract")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("version")
     native = commands.add_parser("native")
@@ -240,16 +314,19 @@ def main(argv=None):
     check.add_argument("--expect", required=True, choices=("native", "java"))
     check.add_argument("--extra", action="append", default=[])
     args = parser.parse_args(argv)
+    package = PACKAGES[args.package]
 
     if args.command == "version":
-        print(release_version())
+        print(release_version(package=package))
     elif args.command == "native":
-        release_version()
+        release_version(package=package)
         tag = platform_tag(args.checker)
-        print(retag(build(args.out, args.checker, os.path.join("bin", NATIVE_NAME), 0o755), tag))
+        print(retag(build(package, args.out, args.checker, os.path.join("bin", package.checker), 0o755), tag))
     elif args.command == "java":
-        release_version()
-        print(build(args.out, args.jar, os.path.join("lib", JAR_NAME), 0o644))
+        release_version(package=package)
+        print(build(package, args.out, args.jar, os.path.join("lib", package.checker + ".jar"), 0o644))
+    elif package is PACKAGES["invaract-beam"]:
+        smoke_beam(os.path.abspath(args.wheel), args.expect)
     else:
         smoke(os.path.abspath(args.wheel), args.expect, args.extra)
 

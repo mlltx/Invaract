@@ -17,5 +17,10 @@ Homepage = "https://github.com/mlltx/Invaract"
 [tool.setuptools]
 packages = ["invaract_beam"]
 
+# what a wheel carries besides the code (.github/scripts/python_wheel.py): the native checker in a platform wheel, the
+# checker jar in the pure-Python one; a source checkout has neither
+[tool.setuptools.package-data]
+invaract_beam = ["bin/*", "lib/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

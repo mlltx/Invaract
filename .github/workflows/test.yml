@@ -784,8 +784,8 @@ jobs:
             echo "engine=false" >> "$GITHUB_OUTPUT"
             echo "No engine module (contract, ir, fingerprint, verification-core, adapter-testkit, spark-adapter) or workflow change: version matrices skipped."
           fi
-          # the Beam matrix: beam-adapter and what it is built from (not spark-adapter)
-          BEAM_CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- contract ir fingerprint verification-core adapter-testkit beam-adapter .github/workflows/test.yml .github/actions)
+          # the Beam jobs: beam-adapter and what it is built from (not spark-adapter; registry-client is built into its checker)
+          BEAM_CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- contract ir fingerprint verification-core adapter-testkit registry-client beam-adapter .github/workflows/test.yml .github/actions)
           if [ -n "$BEAM_CHANGED" ]; then
             echo "beam=true" >> "$GITHUB_OUTPUT"
           else
@@ -1207,6 +1207,71 @@ jobs:
           "$RUNNER_TEMP/clean/bin/python" beam-adapter/python/tests/example_job.py --root="$RUNNER_TEMP/clean-job" \
             --runner=invaract_beam.InvaractRunner --invaract_dry_run=true --invaract_check_only=true
 
+  beam-native-checker:
+    name: Native checker (beam-adapter)
+    needs: changes
+    if: needs.changes.outputs.beam == 'true'
+    runs-on: ubuntu-latest
+    # docs/BEAM_PYTHON_ADAPTER.md, "The native checker": the program the package's platform wheels carry, built from this commit,
+    # held to the jar's answers and put through the conformance scenarios as real Python pipelines, so that a class or resource
+    # its build left out shows up here and not in a user's job. beam-python-wheels.yml builds it for every platform.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.11"
+
+      - name: Install the primary Python SDK
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^beam.python.primary=//p' beam-adapter/src/main/resources/supported-beam-versions.properties)
+          python -m pip install "apache-beam[gcp,dataframe]==$VERSION"
+
+      - name: Assemble the checker's jar
+        shell: bash
+        run: cd beam-adapter && sbt -batch assembly
+
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
+        with:
+          java-version: '21'
+          distribution: 'graalvm-community'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build the native checker where the package looks for the one it carries
+        shell: bash
+        run: |
+          mkdir -p beam-adapter/python/invaract_beam/bin
+          native-image -jar beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar -o beam-adapter/python/invaract_beam/bin/invaract-beam-checker
+
+      - name: Hold the native checker to the jar's answers
+        shell: bash
+        run: |
+          python beam-adapter/native/compare.py --jar beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar \
+            --native beam-adapter/python/invaract_beam/bin/invaract-beam-checker --max-seconds 1
+
+      - name: Run the conformance scenarios with the checker the package carries
+        shell: bash
+        env:
+          INVARACT_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
+          INVARACT_CONFORMANCE_STRICT: "true"
+          INVARACT_TEST_BEAM_CHECKER: bundled
+        run: cd beam-adapter && sbt "testOnly *BeamPythonConformanceSpec *BeamPythonAttachSpec"
+
   version-matrix-drift-check:
     name: Version matrix drift check
     runs-on: ubuntu-latest
@@ -1539,6 +1604,8 @@ jobs:
               continue
             fi
             echo "=== $module: publishing the base ref's build to $BASE_IVY ==="
+            # beam-adapter's checker carries the contract registry client, which needs only contract
+            if [ "$module" = beam-adapter ]; then (cd base-ref/registry-client && sbt -Dsbt.ivy.home="$BASE_IVY" publishLocal); fi
             (cd "base-ref/$module" && sbt -Dsbt.ivy.home="$BASE_IVY" publishLocal)
           done
 
@@ -1547,6 +1614,8 @@ jobs:
         run: |
           BASE_IVY="$RUNNER_TEMP/ivy-base"
           for module in contract ir fingerprint verification-core adapter-testkit spark-adapter beam-adapter; do
+            # beam-adapter's checker carries the contract registry client
+            if [ "$module" = beam-adapter ]; then (cd registry-client && sbt publishLocal); fi
             if [ ! -d "base-ref/$module" ]; then
               echo "=== $module: did not exist at the PR's base commit, nothing to compare ==="
             else
@@ -1625,6 +1694,9 @@ jobs:
       - name: Publish adapter-testkit locally (spark-adapter's test dependency)
         run: cd adapter-testkit && sbt publishLocal
 
+      - name: Publish registry-client locally (beam-adapter's libraryDependency)
+        run: cd registry-client && sbt publishLocal
+
       - name: Coverage gate each module
         shell: bash
         run: |
@@ -1684,12 +1756,6 @@ jobs:
       # Without the tests: the `test` job runs them on this same commit.
       - name: Build all modules
         run: SKIP_TESTS=1 ./dev/build
-        shell: bash
-
-      # registry-client is built: false in modules.json, so dev/build does not publish it. pythonio-adapter depends on
-      # com.invaract %% invaract-registry-client, which makeBom must resolve, so publish it locally first.
-      - name: Publish registry-client locally (pythonio-adapter's libraryDependencies)
-        run: cd registry-client && sbt publishLocal
         shell: bash
 
       # Once dev/build above has put every sibling jar in place, these 5
@@ -2006,12 +2072,12 @@ jobs:
   summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test, changes, docker-regression, mutation-testing, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
+    needs: [test, changes, docker-regression, mutation-testing, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, beam-native-checker, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
     if: always()
     steps:
       - name: Check results
         run: |
-          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "cancelled" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
+          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "cancelled" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.beam-native-checker.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
             echo "❌ Tests failed"
             exit 1
           else
@@ -2039,3 +2105,14 @@ jobs:
       contents: write
       actions: read
     uses: $/.github/workflows/publish-spark-jars.yml
+
+  # After the jars: the release the wheels are attached to is that job's
+  publish-beam-python-wheels:
+    name: Publish Beam Python wheels
+    needs: [publish-spark-jars]
+    if: ${{ !cancelled() && needs.publish-spark-jars.result == 'success' }}
+    permissions:
+      contents: write
+    uses: $/.github/workflows/beam-python-wheels.yml
+    with:
+      publish: true

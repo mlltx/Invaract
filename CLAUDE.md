@@ -79,7 +79,8 @@ don't present it as something external consumers would bind to.
   runtime jar), `beam-adapter` (the Apache Beam adapter: checks a pipeline before it is
   submitted through a wrapper runner named by `--runner`, the second adapter after
   `spark-adapter` — see docs/BEAM_ADAPTER.md; it also checks pipelines written with Beam's Python SDK, through the
-  `invaract_beam` Python package in `beam-adapter/python` and a checker jar it runs — see docs/BEAM_PYTHON_ADAPTER.md),
+  `invaract_beam` Python package in `beam-adapter/python` and the checker it runs, a GraalVM native program in its platform
+  wheels and a jar elsewhere; `beam-adapter/native/compare.py` and CI's `beam-native-checker` job hold the native one to the jar — see docs/BEAM_PYTHON_ADAPTER.md),
   `pythonio-adapter` (in progress: the checker for plain Python jobs that read and write through the `invaract`
   package in `pythonio-adapter/python`, built as a GraalVM native program so no Java is needed where jobs run, and
   `invaract-lint` in `pythonio-adapter/lint`, the guard against reads and writes made around the package — see
@@ -909,7 +910,7 @@ published as a release asset alongside `contract`/`ir`/`spark-adapter`'s — but
 bundling note above, a consumer who only installs `invaract-spark-adapter-*.jar` already
 gets `fingerprint`'s classes for free too. The same release carries the Beam jars: `invaract-beam-adapter` (`sbt package`,
 thin: a Java pipeline puts `invaract-verification-core` beside it) and `invaract-beam-checker` (`sbt assembly`, what a Python
-pipeline runs); `.github/scripts/check_beam_jars.py` proves both usable before they are published, and in CI's `beam-python` job.
+pipeline runs where there is no native checker); `.github/scripts/check_beam_jars.py` proves both usable before they are published, and in CI's `beam-python` job.
 
 - `notification-kafka/target/scala-2.12/invaract-notification-kafka-0.2.0.jar`
   — not built by `./dev/build` (opt-in, like `plugin`/`runner`): a user who
@@ -1084,6 +1085,8 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   checker, built there, plus a pure-Python one carrying the checker jar) and `invaract-lint`, installs each and runs the
   example job with it (`.github/scripts/python_wheel.py`), on changes to how they are built; on a `python-v<version>`
   tag it also publishes them to PyPI and to a GitHub release (docs/RELEASING.md, "The Python packages")
+- **`beam-python-wheels.yml`** (separate workflow): the same for `invaract-beam` (`python_wheel.py --package invaract-beam`), on
+  changes to how it is built; `test.yml` calls it for a tested commit on `main`, which attaches the wheels to `jars-latest`
 - **Shared steps**: `.github/actions/setup-jdk-sbt` (JDK + sbt, its dependency cache, and `sbt` as
   `.github/scripts/sbt-retry`, which runs sbt again when Maven Central rate-limits a download; it downloads from Google's mirror of Maven Central
   first, except in the release workflows and on Windows) and

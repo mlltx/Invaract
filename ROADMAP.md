@@ -4073,12 +4073,13 @@ Extend verification engine to support multiple execution engines.
       to Flink proven; a check-only mode (`--invaractCheckOnly=true`) checks an unmodified job in CI without running
       it or building its runner
 - [x] Beam Python pipelines (docs/BEAM_PYTHON_ADAPTER.md): the `invaract_beam` package's wrapper runner writes the
-      pipeline's portable form and runs a Java checker on it, which translates it with the Beam adapter's own
+      pipeline's portable form and runs a checker on it, which translates it with the Beam adapter's own
       translator; conforms to 44 scenarios (13 by refusing safely: transformation-shape rules and analyses are
       unsupported), real Python pipelines in CI's `beam-python` job, a matrix over Python SDK releases from 2.68
       that records the test pipelines afresh with each. A refusal's advice is the adapter's own
-      (`UnverifiableOperation`), with the flag spelled for the SDK. Publishing the package and the checker jar is
-      still to do
+      (`UnverifiableOperation`), with the flag spelled for the SDK. The package's wheels for Linux and macOS carry the
+      checker as a native program, so no Java is needed and a check takes about 0.02 s; they are attached to the rolling
+      `jars-latest` release. Publishing them to PyPI is still to do
 - [x] Every declared output must be written (`check.outputsWritten`): Beam refuses the pipeline before it
       runs; Spark reports at application end, with an opt-in failing exit status
 - [ ] Python I/O adapter (docs/PYTHON_IO_ADAPTER_DESIGN.md, decisions settled 2026-11-01): Python jobs read and

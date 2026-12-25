@@ -38,12 +38,14 @@
 #                            — not plugin)
 #   beam-adapter           (needs contract, ir, verification-core published and
 #                            adapter-testkit (tests); independent of spark-adapter,
-#                            so it is built alongside it)
+#                            so it is built alongside it; and registry-client, which
+#                            its Python checker carries)
 #   runner                 (needs contract, ir, spark-adapter published
 #                            locally, plus plugin's jar directly)
 #
-# registry-client (docs/CONTRACT_REGISTRY.md) is deliberately NOT part of
-# this default sequence — opt-in engine infrastructure, the same as
+# registry-client (docs/CONTRACT_REGISTRY.md) is published locally here only
+# because beam-adapter's checker carries it; its tests are its own CI job's.
+# It stays opt-in engine infrastructure for Spark, the same as
 # plugin/runner/notification-kafka's own relationship to the rest of the
 # build: spark-adapter never depends on it at compile time, only
 # reflectively, at runtime, only for a job that actually configures a
@@ -168,6 +170,11 @@ wait_module verification-core
 echo ""
 start_module adapter-testkit "compile $TESTS publishLocal"
 wait_module adapter-testkit
+
+echo ""
+# not a module this script builds (modules.json): only the dependency beam-adapter resolves
+echo -e "${YELLOW}Publishing registry-client locally...${NC}"
+(cd registry-client && sbt -batch publishLocal)
 
 echo ""
 start_module spark-adapter "compile $TESTS assembly publishLocal"

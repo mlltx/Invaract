@@ -1,6 +1,6 @@
 ---
 title: Run Invaract on Your Beam Pipelines
-description: Step by step, from getting the jars to stopping a bad write, on your own Java or Python Beam pipeline.
+description: Step by step, from installing Invaract to stopping a bad write, on your own Java or Python Beam pipeline.
 sidebar:
   order: 0.5
 ---
@@ -18,7 +18,8 @@ other runner. Your workers need nothing installed.
 
 | You need | Why |
 |---|---|
-| Java 11 or later on the machine that launches the pipeline | The check is a Java program, for Python pipelines too |
+| **Java pipelines:** Java 11 or later on the machine that launches the pipeline | The check runs inside your launch command |
+| **Python pipelines:** nothing more on Linux (glibc 2.34 or later: Ubuntu 22.04, Debian 12, RHEL 9 and newer) or macOS 11 and later. Java 11 or later on anything else, such as Windows | The package carries the checker as a program for those systems, and as a Java program for the rest |
 | A pipeline that builds its options from its command line and doesn't choose its runner in code | Otherwise the flags never reach it. See [When the command line cannot reach the job](/guides/using-invaract-with-apache-beam/#when-the-command-line-cannot-reach-the-job) |
 
 The examples use a small pipeline that reads Parquet files from `in/orders` and writes a report
@@ -28,12 +29,14 @@ to `out/report`. Use your own pipeline's command in its place.
 
 <Steps>
 
-1. ### Download the jars
+1. ### Install Invaract
+
+   Do this on the machine that launches the pipeline.
 
    <Tabs syncKey="beam-sdk">
    <TabItem label="Java">
 
-   A Java pipeline needs two:
+   Download the two jars:
 
    ```bash
    RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
@@ -41,50 +44,38 @@ to `out/report`. Use your own pipeline's command in its place.
    curl -fLO "$RELEASE/invaract-verification-core-0.4.0.jar"
    ```
 
-   </TabItem>
-   <TabItem label="Python">
-
-   A Python pipeline needs one, the checker:
-
-   ```bash
-   RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
-   curl -fLO "$RELEASE/invaract-beam-checker-0.1.0.jar"
-   ```
-
-   </TabItem>
-   </Tabs>
-
-   Copy them into your own artifact store and use those copies from now on: this release is
-   replaced on every tested build. If a file name has moved on, the
-   [release page](https://github.com/mlltx/Invaract/releases/tag/jars-latest) has the
-   current one. You can also [build them yourself](#build-the-jars-yourself).
-
-2. ### Put Invaract where the pipeline is launched
-
-   <Tabs syncKey="beam-sdk">
-   <TabItem label="Java">
-
-   Add **both** jars to the classpath of the launch command, next to your own:
+   Then add **both** to the classpath of the launch command, next to your own:
 
    ```bash
    CP="orders-job.jar:invaract-beam-adapter_2.12-0.1.0.jar:invaract-verification-core-0.4.0.jar"
    ```
 
-   Then start the pipeline with `java -cp "$CP"` and its main class. `java -jar` ignores `-cp`,
+   Start the pipeline with `java -cp "$CP"` and its main class. `java -jar` ignores `-cp`,
    so it works only if the two jars are built into your own.
 
    </TabItem>
    <TabItem label="Python">
 
+   Install the package in the environment that has Beam and your pipeline:
+
    ```bash
-   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
-   export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar
+   pip install --no-index \
+        --find-links https://github.com/mlltx/Invaract/releases/expanded_assets/jars-latest \
+        invaract-beam
    ```
+
+   The checker comes with it. `--find-links` points pip at Invaract's release page, and `--no-index` stops it
+   looking on PyPI, where Invaract isn't published yet.
 
    </TabItem>
    </Tabs>
 
-3. ### Let Invaract draft the contract
+   Keep your own copy of what you install, in your artifact store: this release is replaced on
+   every tested build. If a file name has moved on, the
+   [release page](https://github.com/mlltx/Invaract/releases/tag/jars-latest) has the
+   current one. You can also [build everything yourself](#build-invaract-yourself).
+
+2. ### Let Invaract draft the contract
 
    First create `notify.properties`, which says where to put what Invaract finds:
 
@@ -129,7 +120,7 @@ to `out/report`. Use your own pipeline's command in its place.
    checks that a file read's pattern matches at least one file, so point the pipeline at real or
    sample input.
 
-4. ### Take the drafted contract
+3. ### Take the drafted contract
 
    `events.jsonl` now holds one event per line. The `DRY_RUN_SUMMARY` event has one contract for
    everything the pipeline does. Pull it out:
@@ -183,7 +174,7 @@ to `out/report`. Use your own pipeline's command in its place.
    A Python pipeline that reads plain dictionaries gets no `schema` for its input, because
    nothing in the pipeline states it. Fill it in by hand, or leave the input's columns unchecked.
 
-5. ### Review the draft
+4. ### Review the draft
 
    The draft says what the pipeline **does**, not what it **should** do. Have someone who owns
    the data check it:
@@ -195,7 +186,7 @@ to `out/report`. Use your own pipeline's command in its place.
 
    Then give it a real `id` and `version`, and set `status: active`.
 
-6. ### Prove it blocks a bad write
+5. ### Prove it blocks a bad write
 
    A pipeline that passes tells you nothing about whether Invaract is checking it. So first make
    a copy that is wrong on purpose:
@@ -241,7 +232,7 @@ to `out/report`. Use your own pipeline's command in its place.
    [CI check](/guides/using-invaract-with-apache-beam/#check-a-pipeline-in-ci-without-running-it)
    you can run on every pull request.
 
-7. ### Run it for real
+6. ### Run it for real
 
    Take the check-only flag off, and name the runner the pipeline should go to once it passes,
    with that runner's own options as usual:
@@ -290,18 +281,18 @@ The log names each problem in square brackets, and says how to correct it.
 | `UNVERIFIABLE_WRITE` naming a real write | The write doesn't state its columns, or its destination is computed while it runs | State the schema in the write, or leave `schema` out of that output if no contract governs its columns |
 | `UNSUPPORTED_CONTRACT_FEATURE` | The contract, a setting or a policy asks for a check Beam can't make | Take it out for this pipeline. See [What Each Engine Checks](/reference/what-each-engine-checks/) |
 | `ORG_POLICY_VIOLATION` | The contract breaks a rule of your organization | Follow the correction in the message, or ask the policy's owner |
-| `NoClassDefFoundError: scala/...` (Java) | The verification-core jar is not on the classpath | Add it, as in step 2 |
+| `NoClassDefFoundError: scala/...` (Java) | The verification-core jar is not on the classpath | Add it, as in step 1 |
 | `CheckNotRun` (Python) | The check could not be made | [What each message means](/troubleshooting/common-problems/#beam-python-checknotrun) |
 
-## Build the jars yourself
+## Build Invaract yourself
 
-To pin the jars to a commit, or to avoid downloading them, build them with JDK 21 and
+To pin Invaract to a commit, or to avoid downloading it, build the jars with JDK 21 and
 [sbt](https://www.scala-sbt.org/download/):
 
 ```bash
 git clone https://github.com/mlltx/Invaract.git
 cd Invaract
-for module in contract ir fingerprint verification-core adapter-testkit; do
+for module in contract ir fingerprint verification-core adapter-testkit registry-client; do
   (cd $module && sbt publishLocal) || break
 done
 (cd verification-core && sbt assembly)
@@ -310,6 +301,15 @@ done
 
 The two Beam jars are then in `beam-adapter/target/scala-2.12/`, and
 `invaract-verification-core-0.4.0.jar` is in `verification-core/target/scala-2.12/`.
+
+For Python pipelines, put the checker jar into the package, which makes a wheel in `dist/` that
+runs the check with Java:
+
+```bash
+python3 .github/scripts/python_wheel.py --package invaract-beam java \
+  --jar beam-adapter/target/scala-2.12/invaract-beam-checker-0.1.0.jar --out dist
+pip install dist/invaract_beam-0.1.0-py3-none-any.whl
+```
 
 ## What's next
 

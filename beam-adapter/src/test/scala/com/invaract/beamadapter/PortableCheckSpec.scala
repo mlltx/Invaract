@@ -4,6 +4,7 @@
 package com.invaract.beamadapter
 
 import com.invaract.verification.InvaractConf
+import org.apache.beam.model.pipeline.v1.RunnerApi
 import org.apache.beam.sdk.options.PipelineOptionsFactory
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -120,6 +121,15 @@ class PortableCheckSpec extends AnyFunSuite {
     assert(check(s"--pipeline=$notAPipeline", "--invaract_dry_run=true")._1 == PortableCheck.NotChecked)
     assert(check(s"--pipeline=${root.resolve("missing.pb")}", "--invaract_dry_run=true")._1 == PortableCheck.NotChecked)
     assert(check(s"--pipeline=${recording(root, "parquet_job")}", s"--invaract_contract=${root.resolve("missing.yaml")}")._1 == PortableCheck.NotChecked)
+  }
+
+  test("a check that ends in an error, not only an exception, is not checked: exit 2, never the 1 that means refused") {
+    // a step that is its own part: walking the pipeline never ends, and overflows the stack
+    val step = RunnerApi.PTransform.newBuilder().setUniqueName("Loop").setSpec(RunnerApi.FunctionSpec.newBuilder().setUrn("u")).addSubtransforms("loop").build()
+    val looping = RunnerApi.Pipeline.newBuilder().setComponents(RunnerApi.Components.newBuilder().putTransforms("loop", step)).addRootTransformIds("loop").build()
+    val pipeline = Files.write(freshRoot().resolve("loop.pb"), looping.toByteArray)
+    val (status, out) = check(s"--pipeline=$pipeline", "--invaract_dry_run=true")
+    assert(status == PortableCheck.NotChecked && out.contains("so it is not submitted: StackOverflowError"), out)
   }
 
   test("an empty setting is no setting") {

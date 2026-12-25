@@ -1,0 +1,248 @@
+name: Beam Python wheels
+
+# Builds and tests the `invaract-beam` package's wheels (docs/BEAM_PYTHON_ADAPTER.md, "The native checker") and, when test.yml
+# calls it for a tested commit on `main`, attaches them to the rolling `jars-latest` release:
+#
+# - one wheel per platform carrying that platform's native checker (Linux x86_64 and aarch64, macOS arm64 and x86_64), which
+#   needs no Java where jobs are submitted;
+# - a pure-Python wheel carrying the checker jar, which it runs with Java, for every other platform. pip picks it only where
+#   no platform wheel matches.
+#
+# Each native checker is held to the jar's answers (beam-adapter/native/compare.py), and each wheel is installed beside Beam in a
+# new virtual environment and checks real pipelines with the checker it carries (python_wheel.py smoke) before anything is
+# published. A pull request that changes how they are built runs everything up to publishing.
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: Attach the wheels to the rolling release
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'beam-adapter/build.sbt'
+      - 'beam-adapter/native/**'
+      - 'beam-adapter/python/pyproject.toml'
+      - 'beam-adapter/python/invaract_beam/__init__.py'
+      - 'beam-adapter/python/invaract_beam/runner.py'
+      - 'beam-adapter/src/main/resources/META-INF/native-image/**'
+      - '.github/python-build/**'
+      - '.github/scripts/python_wheel.py'
+      - '.github/workflows/beam-python-wheels.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  checker-jar:
+    name: Checker jar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
+        uses: $/.github/actions/publish-engine-modules
+
+      # test.yml's Beam jobs test this same commit
+      - name: Assemble the checker jar
+        shell: bash
+        run: cd beam-adapter && sbt -batch assembly
+
+      - name: Upload the checker jar
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: beam-checker-jar
+          path: beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
+          if-no-files-found: error
+
+  native-wheel:
+    name: Wheel (${{ matrix.platform }})
+    needs: checker-jar
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # tag: what the wheel's platform tag must start with (release-python.yml says how each comes about)
+          - { platform: linux-x86_64, os: ubuntu-latest, tag: manylinux_ }
+          - { platform: linux-aarch64, os: ubuntu-24.04-arm, tag: manylinux_ }
+          - { platform: macos-arm64, os: macos-latest, tag: macosx_11_0_ }
+          - { platform: macos-x86_64, os: macos-15-intel, tag: macosx_11_0_ }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the checker jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: beam-checker-jar
+          path: ${{ runner.temp }}/jar
+
+      - name: Set up GraalVM
+        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
+        with:
+          java-version: '21'
+          distribution: 'graalvm-community'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.11"
+
+      - name: Build the native checker
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/native"
+          OPTIONS=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            export MACOSX_DEPLOYMENT_TARGET=11.0
+            OPTIONS=(-H:NativeLinkerOption=-mmacosx-version-min=11.0)
+          fi
+          native-image "${OPTIONS[@]}" -jar "$RUNNER_TEMP"/jar/invaract-beam-checker-*.jar -o "$RUNNER_TEMP/native/invaract-beam-checker"
+
+      - name: Hold the native checker to the jar's answers
+        shell: bash
+        run: |
+          python beam-adapter/native/compare.py --jar "$RUNNER_TEMP"/jar/invaract-beam-checker-*.jar \
+            --native "$RUNNER_TEMP/native/invaract-beam-checker" --max-seconds 2
+
+      - name: Build the wheel
+        shell: bash
+        env:
+          TAG: ${{ matrix.tag }}
+        run: |
+          python .github/scripts/python_wheel.py --package invaract-beam native --checker "$RUNNER_TEMP/native/invaract-beam-checker" --out dist
+          WHEEL=$(basename dist/*.whl)
+          SIZE=$(($(wc -c < dist/*.whl) / 1048576))
+          echo "Wheel: $WHEEL ($SIZE MB)" >> "$GITHUB_STEP_SUMMARY"
+          case "$WHEEL" in
+            *-py3-none-"$TAG"*) ;;
+            *) echo "::error::$WHEEL is not tagged $TAG*"; exit 1 ;;
+          esac
+          if [ "$SIZE" -gt 50 ]; then echo "::error::$WHEEL is $SIZE MB, more than the 50 MB a wheel can carry comfortably"; exit 1; fi
+
+      - name: Install the wheel and check pipelines with it
+        shell: bash
+        run: python .github/scripts/python_wheel.py --package invaract-beam smoke --wheel dist/*.whl --expect native
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: invaract-beam-wheel-${{ matrix.platform }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # The wheels on a runner image older than the one that built them: pip must accept their tag there,
+  # and the checker must run.
+  native-wheel-elsewhere:
+    name: Wheel (${{ matrix.platform }}) on ${{ matrix.os }}
+    needs: native-wheel
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-22.04 }
+          - { platform: linux-aarch64, os: ubuntu-22.04-arm }
+          - { platform: macos-arm64, os: macos-15 }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.10"
+
+      - name: Download the wheel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: invaract-beam-wheel-${{ matrix.platform }}
+          path: dist
+
+      - name: Install the wheel and check pipelines with it
+        shell: bash
+        run: python .github/scripts/python_wheel.py --package invaract-beam smoke --wheel dist/*.whl --expect native
+
+  java-wheel:
+    name: Wheel (any platform, with Java)
+    needs: checker-jar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the checker jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: beam-checker-jar
+          path: ${{ runner.temp }}/jar
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.11"
+
+      # the oldest Java the checker runs on
+      - name: Set up Java 11
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Build the wheel
+        shell: bash
+        run: python .github/scripts/python_wheel.py --package invaract-beam java --jar "$RUNNER_TEMP"/jar/invaract-beam-checker-*.jar --out dist
+
+      - name: Install the wheel and check pipelines with it
+        shell: bash
+        run: python .github/scripts/python_wheel.py --package invaract-beam smoke --wheel dist/*.whl --expect java
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: invaract-beam-wheel-any
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    name: Attach the wheels to the rolling release
+    if: inputs.publish
+    needs: [native-wheel, native-wheel-elsewhere, java-wheel]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: invaract-beam-wheel-*
+          merge-multiple: true
+          path: dist
+
+      # a wheel of an earlier version, or for a system release this build no longer names, would still be offered to pip
+      - name: Replace the release's wheels
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: jars-latest
+        run: |
+          gh release upload "$TAG" --clobber dist/*.whl
+          gh release view "$TAG" --json assets --jq '.assets[].name | select(startswith("invaract_beam-"))' | while read -r name; do
+            [ -f "dist/$name" ] || gh release delete-asset "$TAG" "$name" --yes
+          done

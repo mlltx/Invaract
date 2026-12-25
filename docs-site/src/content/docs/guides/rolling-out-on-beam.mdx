@@ -10,7 +10,7 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 This guide is for a platform team that launches other teams' Beam pipelines and wants all of
 them checked, under one organizational policy, without editing any pipeline. Try Invaract on one
 pipeline first, with [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/): this
-guide assumes you have the jars and have seen a bad write blocked.
+guide assumes you have installed it and have seen a bad write blocked.
 
 ## Who owns what
 
@@ -41,7 +41,7 @@ checks the **pipeline**. A pipeline has to pass both.
    │   └── orders_report.yaml
    ├── org-policy.yaml
    ├── notify.properties
-   └── the jars
+   └── the jars, or the Python wheel
    ```
 
 2. ### Attach it in one place
@@ -125,8 +125,7 @@ checks the **pipeline**. A pipeline has to pass both.
    [ OK ] contracts/orders_report.yaml
    ```
 
-   The checker jar for Python pipelines (`invaract-beam-checker-0.1.0.jar`) runs the same
-   command, if that is the one you have.
+   `invaract-beam-checker-0.1.0.jar`, from the same release, runs the same command.
 
    Pipelines report the same warnings when they launch: a `CONTRACT_VALIDATION` event with status
    `PASSED`, whose `violations` name the rule.
@@ -209,7 +208,7 @@ avoid it: control who can launch pipelines for that.
 ## Dataflow templates
 
 With a **Flex Template**, the launcher container builds the pipeline, so Invaract goes into that
-image: the jars or the Python package, Java 11 or later, and the files from step 1. A **classic
+image: the jars or the Python package, and the files from step 1. A **classic
 template** fixes its pipeline when the template is created, so a path given as a runtime
 parameter can't be checked. See
 [Dataflow templates](/guides/using-invaract-with-apache-beam/#dataflow-templates).

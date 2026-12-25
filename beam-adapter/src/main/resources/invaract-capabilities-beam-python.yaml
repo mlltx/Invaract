@@ -157,11 +157,12 @@ capabilities:
     status: supported
   config.zeroCodeInstall:
     status: partial
-    summary: "Turned on with `--runner=invaract_beam.InvaractRunner` and the `--invaract_...` flags, with the `invaract_beam` package and Java 11 or later where the job is submitted. A job that sets its runner in its own code, or does not pass its command line to Beam, bypasses it."
+    summary: "Turned on with `--runner=invaract_beam.InvaractRunner` and the `--invaract_...` flags, with the `invaract-beam` package installed where the job is submitted. A job that sets its runner in its own code, or does not pass its command line to Beam, bypasses it."
     note: >-
-      --runner=invaract_beam.InvaractRunner and the --invaract_* flags on the job's command line, with the invaract_beam
-      package installed and Java 11 or later where the job is submitted. A job that sets its runner in its own code, or does
-      not pass its command line to Beam, bypasses it; a job submitted without the package, or without Java, does not start.
+      --runner=invaract_beam.InvaractRunner and the --invaract_* flags on the job's command line, with the invaract-beam
+      package installed where the job is submitted (its wheels for Linux and macOS carry the checker as a native program; the one
+      for other systems needs Java 11 or later). A job that sets its runner in its own code, or does not pass its command
+      line to Beam, bypasses it; a job submitted without the package does not start.
   config.locationRefs:
     status: supported
     note: Resolved from --invaract_location_map (a .properties file) and --invaract_location_url (a location service), the map first.
