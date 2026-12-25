@@ -1821,8 +1821,15 @@ the job’s own <code dir="auto">spark.invaract.*</code> conf over what enforcem
 configured”. <code dir="auto">ContractValidator</code> runs first (<code dir="auto">INVALID</code>); an exception in the
 check is <code dir="auto">ERROR</code>, with the cause in <code dir="auto">diagnostics</code>. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under <code dir="auto">rejectUndeclaredInputs</code>) is <code dir="auto">FAILED</code> with that
-refusal: <code dir="auto">ContractEnforcementRule.hiddenSource</code> is the one place that decides it, and both ask it, so a new
-refusal of this kind belongs there. It is its own field, not
+refusal: <code dir="auto">ContractEnforcementRule.hiddenSource</code> is the one place that decides it, and both ask it (the self-check through
+<code dir="auto">DryRunSelfCheck.of</code>’s <code dir="auto">refusal</code>), so a new
+refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
+the same check (<code dir="auto">DryRunPolicy</code> in <code dir="auto">verification-core</code>, so every adapter’s dry run does it; <code dir="auto">OrgPolicyLayers</code> applies the
+policy for enforcement and dry run alike): what an <code dir="auto">enforce</code> rule finds is
+an <code dir="auto">ORG_POLICY_VIOLATION</code> and <code dir="auto">FAILED</code>, what a <code dir="auto">warn</code> rule finds is a line in <code dir="auto">diagnostics</code>, and the rules and options it
+injects are checked against the write (<code dir="auto">VerificationPipeline.ruleViolations</code>). A policy that cannot be read never stops a dry
+run: it is logged once, and a draft that would otherwise pass is <code dir="auto">ERROR</code>, since enforcement would refuse to start. The
+self-check is its own field, not
 folded into <code dir="auto">status</code>: a draft that fails its own write is still worth
 publishing, for a human to look at.</p>
 <p><strong>Deduplication.</strong> <code dir="auto">injectCheckRule</code> fires per analyzed plan, so one logical
@@ -2814,7 +2821,11 @@ is <code dir="auto">Option[Expression]</code> (<code dir="auto">None</code> = un
 own parser (<code dir="auto">AstBuilder.visitDeleteFromTable</code>): a bare <code dir="auto">DELETE FROM t</code>
 with no <code dir="auto">WHERE</code> sets <code dir="auto">condition</code> to <code dir="auto">Literal.TrueLiteral</code>, never <code dir="auto">None</code>.
 <code dir="auto">RowMutationSupport.deleteScopeOf</code> normalizes both into the same
-<code dir="auto">DeleteScope</code>.</li>
+<code dir="auto">DeleteScope</code>. A predicate that is true for every row (<code dir="auto">WHERE 1 = 1</code>)
+stays <code dir="auto">DeleteScope.Conditional</code>: that is what the statement says, and what
+its fingerprint records. <code dir="auto">RuleVerifier</code> refuses it all the same, deciding
+from the predicate’s constants (<code dir="auto">verification-core</code>’s <code dir="auto">AlwaysTrue</code>, which
+only says so when certain).</li>
 </ul>
 <p><strong>Iceberg (and any DSv2 <code dir="auto">SupportsRowLevelOperations</code> connector) is now
 covered too, for two of the three rules unconditionally and the third
@@ -4066,7 +4077,7 @@ still-outstanding future scope until now.</p>
 for the currently-supported floor, Spark 3.5.x: it runs this module’s
 <strong>full</strong> <code dir="auto">sbt test</code> suite — the same suite <code dir="auto">sbt test</code> runs locally, no
 subset — against every 3.5.x patch this repo claims to support (currently
-3.5.6, 3.5.7, 3.5.9), one job per patch; 3.5.9, the primary one, is what
+3.5.6, 3.5.7, 3.5.9, 3.5.10), one job per patch; 3.5.9, the primary one, is what
 every other job runs on, so the <code dir="auto">test</code> job is its leg. <code dir="auto">spark-adapter/build.sbt</code>’s
 <code dir="auto">sparkVersion</code> val reads an <code dir="auto">INVARACT_TEST_SPARK_VERSION</code> environment
 variable (falling back to <code dir="auto">supported-versions.properties</code>’ <code dir="auto">spark.primary</code>,
