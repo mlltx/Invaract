@@ -365,7 +365,7 @@ class ConformanceKitSpec extends AnyFunSuite {
       report.conforming.map(_.scenario.id).toSet ==
         Set(
           "untranslatable-write-fails-closed", "row-level-delete-checked-as-write", "row-level-delete-own-table-is-not-an-input",
-          "unconditional-delete-forbidden", "filtered-delete-allowed",
+          "unconditional-delete-forbidden", "always-true-delete-forbidden", "filtered-delete-allowed",
           "streaming-write-is-checked-like-a-batch-write", "streaming-write-to-the-wrong-location"
         )
     )
@@ -386,7 +386,7 @@ class ConformanceKitSpec extends AnyFunSuite {
         case other => other
       }
     )
-    assert(failingIds(letsItThrough) == Set("unconditional-delete-forbidden"))
+    assert(failingIds(letsItThrough) == Set("unconditional-delete-forbidden", "always-true-delete-forbidden"))
   }
 
   test("an adapter that wrongly rejects a filtered DELETE is caught on exactly that scenario") {

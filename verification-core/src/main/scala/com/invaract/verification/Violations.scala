@@ -310,6 +310,16 @@ private[invaract] object Violations {
         "Add a WHERE predicate to the DELETE, or remove the forbid_unconditional_delete rule if deleting every row is intentional."
     )
 
+  /** `WHERE 1 = 1`: a predicate that filters nothing. The predicate itself is not repeated, since it can hold a value from the data. */
+  def alwaysTrueDeleteRule(): Violation =
+    Violation(
+      ViolationType.RuleUnconditionalDelete,
+      "contract forbids an unconditional DELETE, but this operation's WHERE predicate is true for every row (as WHERE 1 = 1 is), so it deletes every row",
+      remediation =
+        "Give the DELETE a WHERE predicate that selects the rows to delete, or remove the forbid_unconditional_delete rule if deleting " +
+          "every row is intentional."
+    )
+
   def disallowedUpdateColumnRule(allowedColumns: List[String], disallowed: List[String], updatedColumns: List[String]): Violation =
     Violation(
       ViolationType.RuleDisallowedUpdateColumn,

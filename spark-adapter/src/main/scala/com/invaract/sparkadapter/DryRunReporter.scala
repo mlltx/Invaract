@@ -5,7 +5,10 @@ package com.invaract.sparkadapter
 
 
 import com.invaract.verification.LogText
-import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation, Violations}
+import com.invaract.verification.{
+  ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation,
+  ViolationType, Violations
+}
 import java.util.concurrent.atomic.AtomicBoolean
 
 import scala.collection.mutable
@@ -67,6 +70,8 @@ import org.slf4j.LoggerFactory
   *   events once a draft is promoted: one set of keys links a dry-run event to
   *   the events of the real runs that follow. (Facts about one *run* belong in
   *   `job.attributes` instead: they must not persist in a contract.)
+  * @param policy the organizational policy enforcement would apply, which each
+  *   draft is held to as part of its self-check.
   */
 private[sparkadapter] final class DryRunReporter(
     sink: NotificationSink,
@@ -76,7 +81,8 @@ private[sparkadapter] final class DryRunReporter(
     // A seam, not a feature: lets a test make inference throw, which no real plan reliably does.
     infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
       (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
-    contractMetadata: Map[String, String] = Map.empty
+    contractMetadata: Map[String, String] = Map.empty,
+    policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   import DryRunReporter._
 
@@ -168,14 +174,16 @@ private[sparkadapter] final class DryRunReporter(
 
   /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. A write enforcement refuses
     * whatever its contract says (`ContractEnforcementRule.hiddenSource`) is `FAILED` with that refusal alone, as
-    * enforcement reports it; an invalid draft is still `INVALID`, which enforcement also reports first.
+    * enforcement reports it; an invalid draft is still `INVALID`, which enforcement also reports first. What the
+    * organizational policy finds in the draft is listed too: enforcement refuses the contract for it before any write.
     */
   private def selfCheckOf(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) = {
     val verified = verifyDraft(inferred)
-    ContractEnforcementRule.hiddenSource(inferred.translated.plan, options) match {
+    ContractEnforcementRule.hiddenSource(inferred.translated.plan, policy.govern(options)) match {
       case Some(operation) if verified._1 == SelfCheckPassed || verified._1 == SelfCheckFailed =>
         val draft = s"${inferred.contract.id}@${inferred.contract.version}"
-        (SelfCheckFailed, List(Violations.unverifiableWrite(operation, draft)), verified._3)
+        val refusedByPolicy = verified._2.filter(_.violationType == ViolationType.OrgPolicyViolation)
+        (SelfCheckFailed, refusedByPolicy :+ Violations.unverifiableWrite(operation, draft), verified._3)
       case _ => verified
     }
   }
@@ -188,7 +196,9 @@ private[sparkadapter] final class DryRunReporter(
       SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema),
       options,
       caseSensitive = org.apache.spark.sql.internal.SQLConf.get.caseSensitiveAnalysis,
-      lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes
+      lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes,
+      policy = policy,
+      rowMutation = RowMutationSupport.classify(inferred.plan)
     )
 
   /** What the write read and wrote, as enforcement under the draft would publish it (an OpenLineage sink publishes it). */
@@ -353,7 +363,8 @@ private[sparkadapter] object DryRunReporter {
       sink,
       jobInfoOf(session),
       ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
-      contractMetadata = contractMetadataOf(session)
+      contractMetadata = contractMetadataOf(session),
+      policy = DryRunPolicy.of(SparkConfigSource(session))
     )
     session.sparkContext.addSparkListener(new SparkListener {
       override def onApplicationEnd(applicationEnd: SparkListenerApplicationEnd): Unit = reporter.finish()

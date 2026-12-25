@@ -22,7 +22,7 @@ Check these four things.
 
 | You need | How to check |
 |---|---|
-| Spark **3.5.6, 3.5.7 or 3.5.9**, built for **Scala 2.12** | `spark-submit --version` shows both. Other releases [may work but are not tested](/reference/spark-version-support/); Spark 4 does not work. |
+| Spark **3.5.6, 3.5.7, 3.5.9 or 3.5.10**, built for **Scala 2.12** | `spark-submit --version` shows both. Other releases [may work but are not tested](/reference/spark-version-support/); Spark 4 does not work. |
 | A way to add a jar and Spark settings to a job | `--jars` and `--conf`, or your platform's equivalent ([where to put them](#where-to-put-the-settings-on-your-platform)) |
 | A storage folder for contracts and events that the job can read and write | A local path, or any URI your job already uses (`s3a://`, `abfss://`, `gs://`, `hdfs://`) |
 | One job to try, that writes with the DataFrame API or SQL | A job that writes through `rdd.saveAsTextFile` or its own file code [cannot be checked](/concepts/what-invaract-cannot-see/) |
@@ -51,13 +51,13 @@ job's test data.
 1. ### Download the jar and check it
 
    ```bash
-   VERSION=0.12.1
+   VERSION=0.12.2
    curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/invaract-spark-adapter-$VERSION.jar"
    curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/invaract-spark-adapter-$VERSION.jar.sha256"
    sha256sum -c "invaract-spark-adapter-$VERSION.jar.sha256"
    ```
 
-   It must print `invaract-spark-adapter-0.12.1.jar: OK`. Then copy the jar into your own
+   It must print `invaract-spark-adapter-0.12.2.jar: OK`. Then copy the jar into your own
    artifact store and use that copy from now on. A `spark-v` release is never changed once
    published. (The `jars-latest` release is, on every build: don't run production on it.)
 
@@ -78,7 +78,7 @@ job's test data.
 
    ```bash
    spark-submit \
-     --jars /invaract/jars/invaract-spark-adapter-0.12.1.jar \
+     --jars /invaract/jars/invaract-spark-adapter-0.12.2.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.dryRun=true \
      --conf spark.invaract.notifyConfig=/invaract/dry-run.properties \
@@ -158,7 +158,7 @@ job's test data.
 
    ```bash
    spark-submit \
-     --jars /invaract/jars/invaract-spark-adapter-0.12.1.jar \
+     --jars /invaract/jars/invaract-spark-adapter-0.12.2.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.contract=/invaract/contracts/orders.yaml \
      orders_job.py /data

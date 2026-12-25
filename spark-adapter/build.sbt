@@ -78,7 +78,9 @@ name := "invaract-spark-adapter"
 // Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
 // is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
 // 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
-ThisBuild / version := "0.12.1"
+// 0.12.1 -> 0.12.2: dry run checks the organizational policy, WHERE 1 = 1 counts as no predicate, Spark 3.5.10 verified
+// (docs/releases/spark-0.12.2.md); no public API changed.
+ThisBuild / version := "0.12.2"
 scalaVersion := "2.12.18"
 organization := "com.invaract"
 
@@ -196,7 +198,7 @@ def primaryVersion(key: String): String = {
 // Overridable via INVARACT_TEST_SPARK_VERSION for the spark-version-matrix
 // CI job (.github/workflows/test.yml), which runs this module's full suite
 // against every Spark 3.5.x patch this repo claims to support (currently
-// 3.5.6/3.5.7/3.5.9 - see docs/SPARK_ADAPTER.md's "Spark version
+// 3.5.6/3.5.7/3.5.9/3.5.10 - see docs/SPARK_ADAPTER.md's "Spark version
 // compatibility" section), without editing this file per matrix leg. A
 // plain local `sbt test` is unaffected - the env var is unset, so this
 // still resolves to 3.5.9, today's real pin (read from
@@ -1091,7 +1093,7 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.12.1.jar"
+assembly / assemblyJarName := "invaract-spark-adapter-0.12.2.jar"
 
 // The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
 // Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,

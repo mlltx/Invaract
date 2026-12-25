@@ -111,4 +111,77 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
       DryRunSelfCheck.of(draft, plan("/out/report"), Nil, throw new IllegalStateException("no schema"), VerificationOptions(), caseSensitive = true, Set.empty)
     assert(status == SelfCheckStatus.Error && notes == List("self-check threw IllegalStateException: no schema"))
   }
+
+  // --- the organizational policy ---
+
+  private def policyOf(yaml: String): DryRunPolicy = {
+    val file = java.nio.file.Files.createTempFile("invaract-policy", ".yaml")
+    java.nio.file.Files.write(file, yaml.getBytes("UTF-8"))
+    DryRunPolicy.of(ConfigSource.fromMap(Map(InvaractConf.OrgPolicy -> file.toString)))
+  }
+  private def held(policy: DryRunPolicy, c: Contract = draft, out: String = "/out/report", mutation: Option[MutationClassification] = None,
+                   inputs: List[(String, LogicalSchema)] = List("/in/orders" -> columns), options: VerificationOptions = VerificationOptions(), p: Option[com.invaract.ir.Plan] = None) =
+    DryRunSelfCheck.of(c, p.getOrElse(plan(out)), inputs, columns, options, caseSensitive = true, Set.empty, policy, mutation)
+
+  private val ownerRequired = "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n"
+
+  test("a draft the policy would refuse is FAILED with ORG_POLICY_VIOLATION, beside what its own write breaks") {
+    val policy = policyOf(ownerRequired)
+    assert(policy.problem.isEmpty)
+    val (status, violations, notes) = held(policy)
+    assert(status == SelfCheckStatus.Failed && notes.isEmpty)
+    assert(violations.map(_.violationType) == List(ViolationType.OrgPolicyViolation) && violations.head.message.contains("owner"))
+    assert(held(policy, out = "/out/elsewhere")._2.map(_.violationType) == List(ViolationType.OrgPolicyViolation, ViolationType.OutputLocationMismatch))
+  }
+
+  test("contract metadata satisfies a policy that asks for it") {
+    assert(held(policyOf(ownerRequired), DryRunReporting.tagged(draft, Map("owner" -> "orders"))) == ((SelfCheckStatus.Passed, Nil, Nil)))
+  }
+
+  test("a warn policy is a note, and the draft still passes") {
+    val (status, violations, notes) = held(policyOf(ownerRequired + "    mode: warn\n"))
+    assert(status == SelfCheckStatus.Passed && violations.isEmpty)
+    assert(notes.size == 1 && notes.head.startsWith("organizational policy warning: ") && notes.head.contains("owner"))
+  }
+
+  test("the rules a policy adds are checked, about the row-level change and about the plan") {
+    import com.invaract.ir.{DeleteScope, RowMutation}
+    val policy = policyOf("version: \"1.0\"\ninject:\n  rules:\n    - type: forbid_unconditional_delete\n    - type: required_filter_columns\n      columns: [id]\n")
+    val delete = MutationClassification.Extracted(MutationKind.Delete, RowMutation(delete = DeleteScope.Unconditional))
+    val found = held(policy, mutation = Some(delete))
+    assert(found._1 == SelfCheckStatus.Failed)
+    assert(found._2.map(_.violationType).toSet == Set(ViolationType.RuleUnconditionalDelete, ViolationType.RuleRequiredFilterColumnsViolation))
+    assert(held(policy)._2.map(_.violationType) == List(ViolationType.RuleRequiredFilterColumnsViolation))
+    val unverifiable = held(policy, mutation = Some(MutationClassification.Unverifiable(MutationKind.Delete)))
+    assert(unverifiable._2.map(_.violationType).contains(ViolationType.RuleUnverifiableDml))
+  }
+
+  test("a policy's verification floor is what the draft is held to") {
+    val policy = policyOf("version: \"1.0\"\ninject:\n  minVerificationOptions:\n    rejectUndeclaredFields: true\n")
+    val narrower = draft.copy(outputs = draft.outputs.map(o => o.copy(schema = Schema(List(Field("total", "long", required = false, nullable = true))))))
+    val lenient = VerificationOptions(rejectUndeclaredFields = false)
+    assert(held(DryRunPolicy.Unset, narrower, options = lenient)._1 == SelfCheckStatus.Passed)
+    assert(held(policy, narrower, options = lenient)._2.map(_.violationType) == List(ViolationType.UndeclaredOutputColumn))
+  }
+
+  test("a policy that cannot be used never throws: a draft that would pass is ERROR with the reason, one that would fail is still FAILED") {
+    val missing = DryRunPolicy.of(ConfigSource.fromMap(Map(InvaractConf.OrgPolicy -> "/no/such/policy.yaml")))
+    assert(missing.layers.isEmpty && missing.problem.exists(p => p.contains("could not be used") && p.contains("/no/such/policy.yaml")))
+    assert(held(missing) == ((SelfCheckStatus.Error, Nil, missing.problem.toList)))
+    val failed = held(missing, out = "/out/elsewhere")
+    assert(failed._1 == SelfCheckStatus.Failed && failed._3 == missing.problem.toList)
+    // parses, but enforcement refuses it: an option this engine does not know
+    assert(policyOf("version: \"1.0\"\ninject:\n  minVerificationOptions:\n    noSuchOption: true\n").problem.exists(_.contains("noSuchOption")))
+  }
+
+  test("no policy configured is no policy, and no problem") {
+    assert(DryRunPolicy.of(ConfigSource.empty) == DryRunPolicy.Unset)
+  }
+
+  test("the log says what a self-check found, and nothing for one that found nothing") {
+    assert(DryRunReporting.selfCheckText((SelfCheckStatus.Passed, Nil, Nil)) == "")
+    val violation = Violations.unconditionalDeleteRule()
+    assert(DryRunReporting.selfCheckText((SelfCheckStatus.Failed, List(violation), List("a note"))) ==
+      s"\nEnforcing this contract as it is: FAILED\n  - [${violation.violationType}] ${violation.message}\n  - a note")
+  }
 }

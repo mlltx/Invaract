@@ -1645,7 +1645,12 @@ configured". `ContractValidator` runs first (`INVALID`); an exception in the
 check is `ERROR`, with the cause in `diagnostics`. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under `rejectUndeclaredInputs`) is `FAILED` with that
 refusal: `ContractEnforcementRule.hiddenSource` is the one place that decides it, and both ask it, so a new
-refusal of this kind belongs there. It is its own field, not
+refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
+the same check (`DryRunPolicy` in `verification-core`, so every adapter's dry run does it): what an `enforce` rule finds is
+an `ORG_POLICY_VIOLATION` and `FAILED`, what a `warn` rule finds is a line in `diagnostics`, and the rules and options it
+injects are checked against the write (`VerificationPipeline.ruleViolations`). A policy that cannot be read never stops a dry
+run: it is logged once, and a draft that would otherwise pass is `ERROR`, since enforcement would refuse to start. The
+self-check is its own field, not
 folded into `status`: a draft that fails its own write is still worth
 publishing, for a human to look at.
 
@@ -2711,7 +2716,11 @@ mirroring `StateChangingCallSupport`'s existing relationship to
   own parser (`AstBuilder.visitDeleteFromTable`): a bare `DELETE FROM t`
   with no `WHERE` sets `condition` to `Literal.TrueLiteral`, never `None`.
   `RowMutationSupport.deleteScopeOf` normalizes both into the same
-  `DeleteScope`.
+  `DeleteScope`. A predicate that is true for every row (`WHERE 1 = 1`)
+  stays `DeleteScope.Conditional`: that is what the statement says, and what
+  its fingerprint records. `RuleVerifier` refuses it all the same, deciding
+  from the predicate's constants (`verification-core`'s `AlwaysTrue`, which
+  only says so when certain).
 
 **Iceberg (and any DSv2 `SupportsRowLevelOperations` connector) is now
 covered too, for two of the three rules unconditionally and the third
@@ -4032,7 +4041,7 @@ CI's `spark-version-matrix` job (`.github/workflows/test.yml`) closes it
 for the currently-supported floor, Spark 3.5.x: it runs this module's
 **full** `sbt test` suite — the same suite `sbt test` runs locally, no
 subset — against every 3.5.x patch this repo claims to support (currently
-3.5.6, 3.5.7, 3.5.9), one job per patch; 3.5.9, the primary one, is what
+3.5.6, 3.5.7, 3.5.9, 3.5.10), one job per patch; 3.5.9, the primary one, is what
 every other job runs on, so the `test` job is its leg. `spark-adapter/build.sbt`'s
 `sparkVersion` val reads an `INVARACT_TEST_SPARK_VERSION` environment
 variable (falling back to `supported-versions.properties`' `spark.primary`,

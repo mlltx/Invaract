@@ -222,6 +222,21 @@ class BeamCheckSpec extends AnyFunSuite {
 
   // --- dry-run mode ---
 
+  test("dry-run mode holds each draft to the organizational policy the settings name") {
+    val dir = java.nio.file.Files.createTempDirectory("invaract-beam-policy")
+    val events = dir.resolve("events.jsonl")
+    val notify = java.nio.file.Files.write(dir.resolve("notify.properties"),
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes("UTF-8"))
+    val policy = java.nio.file.Files.write(dir.resolve("policy.yaml"),
+      "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n".getBytes("UTF-8"))
+    val config = com.invaract.verification.ConfigSource.fromMap(Map("dryRun" -> "true", "notifyConfig" -> notify.toString, "orgPolicy" -> policy.toString))
+    val p = pipeline
+    ordersToParquet(p, "/data/out/anywhere")
+    BeamFrontEnd.Java.check(config, InvaractBeam.jobInfoOf(PipelineOptionsFactory.create())).verify(p) // refuses nothing
+    val written = new String(java.nio.file.Files.readAllBytes(events), "UTF-8")
+    assert(written.contains("\"selfCheck\": \"FAILED\"") && written.contains("ORG_POLICY_VIOLATION"))
+  }
+
   test("dry-run mode infers a draft contract from each write it can describe, and enforces nothing") {
     val capture = new Capture
     val options = PipelineOptionsFactory.fromArgs("--invaractDryRun=true").create()

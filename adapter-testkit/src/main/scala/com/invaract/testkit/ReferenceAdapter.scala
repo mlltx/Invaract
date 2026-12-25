@@ -162,6 +162,7 @@ object ReferenceAdapter {
   def mutationOf(change: RowChange): MutationClassification = {
     val scope: DeleteScope = change match {
       case RowChange.UnconditionalDelete => DeleteScope.Unconditional
+      case RowChange.AlwaysTrueDelete    => DeleteScope.Conditional(Comparison("=", Literal(1L, "long"), Literal(1L, "long")))
       case RowChange.FilteredDelete      => DeleteScope.Conditional(Comparison(">", ColumnReference(ColumnRef("id", None)), Literal(0L, "long")))
     }
     MutationClassification.Extracted(MutationKind.Delete, RowMutation(delete = scope))

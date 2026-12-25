@@ -204,6 +204,20 @@ object VerificationSetup {
     }
   }
 
+  /** The configured layers, each known to be usable: refused (`OrgPolicyParseException`) when the layers are invalid or name a
+    * verification option this engine does not know. A rule that is not doing what it looks as if it does (a misplaced property,
+    * a type nothing evaluates) is logged where the job runs too, not only in the lint. */
+  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): List[OrgPolicy] = {
+    val layers = resolveOrgPolicyLayers(config)
+    val validation = OrgPolicyValidator.validateLayers(layers)
+    if (!validation.isValid) {
+      throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${validation.errors.mkString("; ")}")
+    }
+    validation.warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
+    layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
+    layers.map(_._2)
+  }
+
   /** Applies the configured organizational policy layers to `contract` and
     * `options`: injects the rules/options they require and, if any `Enforce`
     * policy is violated, rejects the contract itself *before any plan is
@@ -223,19 +237,9 @@ object VerificationSetup {
       runId: Option[String],
       job: Option[JobInfo] = None
   ): (Contract, VerificationOptions) =
-    resolveOrgPolicyLayers(config) match {
+    checkedOrgPolicyLayers(config) match {
       case Nil => (contract, options)
-      case layers =>
-        val layersValidation = OrgPolicyValidator.validateLayers(layers)
-        if (!layersValidation.isValid) {
-          throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${layersValidation.errors.mkString("; ")}")
-        }
-        // a rule that is not doing what it looks as if it does (a misplaced property, a type nothing evaluates) says so
-        // where the job runs too, not only in the lint
-        layersValidation.warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
-        layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
-
-        val policies = layers.map(_._2)
+      case policies =>
         val governedContract = OrgPolicyEvaluator.applyInjectedRulesFromLayers(contract, policies)
         val governedOptions = policies.foldLeft(options)(applyMinVerificationOptions)
         val evaluation = OrgPolicyEvaluator.evaluateLayers(governedContract, policies)
@@ -307,7 +311,7 @@ object VerificationSetup {
     )
   }
 
-  private def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
+  private[verification] def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
     val location = violation.dataset.flatMap(name => (contract.inputs ++ contract.outputs).find(_.name == name)).map(_.location)
     Violations.orgPolicy(violation.message, violation.remediation, location, violation.policyId)
   }

@@ -311,6 +311,16 @@ class RuleVerifierSpec extends AnyFunSuite {
     assert(violations.head.violationType == ViolationType.RuleUnconditionalDelete)
   }
 
+  test("forbid_unconditional_delete fails for a delete whose predicate is true for every row, saying so without repeating it") {
+    val rules = List(ContractRule("forbid_unconditional_delete", Map.empty))
+    val secret = Comparison("=", ColumnReference(ColumnRef("ssn")), Literal("123-45", "string"))
+    val everyRow = BooleanExpr("OR", List(secret, Comparison("=", Literal(1, "integer"), Literal(1, "integer"))))
+    val List(violation) = RuleVerifier.verify(rules, RowMutation(delete = DeleteScope.Conditional(everyRow)))
+    assert(violation.violationType == ViolationType.RuleUnconditionalDelete && violation.rule.contains("forbid_unconditional_delete"))
+    assert(violation.message.contains("true for every row") && !violation.toString.contains("123-45"))
+    assert(RuleVerifier.verify(rules, RowMutation(delete = DeleteScope.Conditional(secret))).isEmpty)
+  }
+
   test("a DML rule finding names the rule and, when the caller knows it, the write") {
     val rules = List(ContractRule("forbid_unconditional_delete", Map.empty))
     val mutation = RowMutation(delete = DeleteScope.Unconditional)

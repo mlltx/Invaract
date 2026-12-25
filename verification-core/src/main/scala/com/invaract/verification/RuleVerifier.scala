@@ -29,7 +29,9 @@ import com.invaract.ir.{DeleteScope, RowMutation}
   *   - `merge_condition` is silently inapplicable (not violated) to an
   *     operation with no match condition — i.e. not a MERGE.
   *   - `forbid_unconditional_delete` is inapplicable to an operation with
-  *     no delete at all (`DeleteScope.NotApplicable`).
+  *     no delete at all (`DeleteScope.NotApplicable`). A delete whose
+  *     predicate is true for every row (`WHERE 1 = 1`, `AlwaysTrue`) is as
+  *     unconditional as one with none.
   *   - `allowed_update_columns` is inapplicable to an operation that
   *     updates no columns.
   *
@@ -224,6 +226,9 @@ private[invaract] object RuleVerifier {
     mutation.delete match {
       case DeleteScope.Unconditional =>
         List(Violations.unconditionalDeleteRule())
+      // WHERE 1 = 1 is a predicate that filters nothing
+      case DeleteScope.Conditional(condition) if AlwaysTrue.holds(condition) =>
+        List(Violations.alwaysTrueDeleteRule())
       case _ => Nil
     }
 

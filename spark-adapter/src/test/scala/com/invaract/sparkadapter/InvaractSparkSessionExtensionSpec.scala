@@ -131,6 +131,37 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     }
   }
 
+  test("a dry run holds each draft to the organizational policy from configuration alone, in the log and in a sink's events, and blocks nothing") {
+    val policy = Files.write(Files.createTempFile(scratchDir, "policy", ".yaml"),
+      "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n".getBytes("UTF-8"))
+    val events = scratchDir.resolve("policy-events.jsonl")
+    val notify = Files.write(Files.createTempFile(scratchDir, "notify", ".properties"),
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes("UTF-8"))
+    val dryRun = Seq(InvaractSparkSessionExtension.DryRunConfKey -> "true", ContractEnforcementRule.OrgPolicyConfKey -> policy.toString)
+    def run(name: String, confs: (String, String)*): String = {
+      val spark = buildSession(dryRun ++ confs: _*)
+      val out = scratchDir.resolve(name).toString
+      try LogCapture.messages(classOf[InvaractSparkSessionExtension].getName, org.apache.logging.log4j.Level.WARN) {
+        spark.range(5).write.mode("overwrite").parquet(out)
+        assert(Files.exists(java.nio.file.Paths.get(out)))
+      }._2.mkString("\n")
+      finally spark.stop()
+    }
+    val logged = run("policy_logged.parquet")
+    assert(logged.contains("What the organizational policy says of this contract:\n  - [ORG_POLICY_VIOLATION] ") && logged.contains("owner"))
+    val owned = run("policy_owned.parquet", InvaractSparkSessionExtension.ContractMetadataConfPrefix + "owner" -> "orders")
+    assert(owned.contains("owner: orders") && !owned.contains("organizational policy says"))
+    run("policy_sink.parquet", InvaractSparkSessionExtension.NotifyConfigConfKey -> notify.toString)
+    val published = new String(Files.readAllBytes(events), "UTF-8")
+    assert(published.contains("\"selfCheck\": \"FAILED\"") && published.contains("ORG_POLICY_VIOLATION"))
+  }
+
+  test("a policy check that throws is said in the log, never thrown at the job") {
+    val draft = com.invaract.contract.ContractParser.parse(passingContractYaml)
+    val broken = com.invaract.verification.DryRunPolicy(List(null), None)
+    assert(InvaractSparkSessionExtension.inferredContractText(draft, broken).contains("the organizational policy could not be checked: "))
+  }
+
   test("neither spark.invaract.contract nor spark.invaract.dryRun set fails closed with a clear message") {
     val spark = buildSession() // no Invaract conf keys at all
     try {
