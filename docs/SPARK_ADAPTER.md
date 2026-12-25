@@ -4113,5 +4113,7 @@ Hive/ClickHouse version pins too, since those publish per-Scala-version)
 plus a fresh empirical plan-shape investigation, the same rigor
 `docs/ADDING_A_SPARK_CONNECTOR.md` requires for a new connector — not
 something to assume compatible. See ROADMAP.md's compatibility-matrix
-entry for tracking.
+entry for tracking. A trial of exactly that is written up in
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md): it is feasible, and it names the gap to
+close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
 

@@ -146,6 +146,13 @@ const PAGES = [
     order: 9,
   },
   {
+    src: 'docs/SPARK_4_STUDY.md',
+    slug: 'design/spark-4-study',
+    section: 'Design Docs',
+    label: 'Spark 4 Feasibility Study',
+    order: 9,
+  },
+  {
     src: 'docs/PYTHON_ADAPTER_SURVEY.md',
     slug: 'design/python-adapter-survey',
     section: 'Design Docs',
