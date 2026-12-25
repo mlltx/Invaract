@@ -126,6 +126,8 @@ don't own, put `spark.invaract.orgPolicy` in the
 
 On other engines the same file attaches with `--invaractOrgPolicy` (Beam Java),
 `--invaract_org_policy` (Beam Python) or `INVARACT_ORG_POLICY` (Python jobs).
+A Python platform has its own page, which rolls a policy out in stages: [Set Up Invaract for a Python
+Platform](/guides/python-platform-setup/).
 
 ## Choose your rules
 
@@ -240,6 +242,14 @@ inject:
 - `minVerificationOptions` turns a check on even where the job's settings turn it off. It can't
   turn one off.
 
+<Aside type="caution" title="Injected transformation-shape rules refuse every Python job">
+An injected rule applies on every engine that gets the policy. A plain Python job can't be checked against a
+transformation-shape rule (`forbid_cross_join`, `required_group_by`, `required_filter_columns`, `required_join_columns`), so a
+policy that injects one refuses it with `UNSUPPORTED_CONTRACT_FEATURE`. Put such rules in an
+[overlay](#add-stricter-rules-for-one-business-unit) that only your Spark jobs get. [What a policy can do for
+Python jobs](/guides/python-platform-setup/#what-a-policy-can-do-for-python-jobs) lists the other differences.
+</Aside>
+
 ## Add stricter rules for one business unit
 
 A business unit can add its own policy on top of the organization's:
@@ -261,7 +271,7 @@ Attach it as an overlay, in addition to the settings above:
 --conf spark.invaract.orgPolicyOverlays=/invaract/policy/bu-finance.yaml
 ```
 
-List several overlays with commas. In CI, pass `--overlays bu-finance.yaml` before the policy
+List several overlays with commas (`INVARACT_ORG_POLICY_OVERLAYS` for a Python job, in the same form). In CI, pass `--overlays bu-finance.yaml` before the policy
 file.
 
 A contract must satisfy every layer. An overlay can only add: it can't loosen, replace or grant
@@ -489,6 +499,20 @@ aren't applied for you. `mode` and exemptions are.
   contract is checked. The CI check therefore needs your jar on its classpath too.
 - **A `type` that is neither built in nor listed** is a warning, and is never checked.
 - **An exception in your class** stops the job. It isn't treated as a pass.
+
+### Your own policy type on Python
+
+The native checker in a released wheel can't load your class, and a run with such a policy ends not checked (exit status 2):
+
+```text
+customPolicyTypes class 'com.acme.governance.RequireApprovedLocationPrefix' could not be resolved
+```
+
+Run the Java checker with your jar beside it instead, where the job runs:
+
+```bash
+export INVARACT_CHECKER="java -cp /opt/invaract/invaract-pythonio-checker-0.1.0.jar:/opt/invaract/my-governance-policies.jar com.invaract.pythonioadapter.PythonIoCheck"
+```
 
 ## Test a policy in Scala
 

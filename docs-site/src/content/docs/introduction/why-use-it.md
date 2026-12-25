@@ -25,13 +25,16 @@ Nothing compares the job with the promise before the data lands. That is what In
 Once bad data has landed, someone may already have read it, and putting it right means finding
 every copy. A write that was refused needs no cleaning up: the target still holds what it held
 before. On Spark the check happens while the query is analyzed; on Beam, before the pipeline is
-handed to its runner.
+handed to its runner. A plain Python job's outputs are held back until the whole run has
+passed.
 
 ## Why check the job, not just the schema
 
 Comparing two schemas can't show **how** the data was made: that a `MERGE` missed a key, a
 `DELETE` had no filter, or a job read a table it shouldn't have. Invaract reads the engine's own
-plan of the job, so it sees all three.
+plan of the job, so it sees all three. A plain Python
+job has no such plan: there, Invaract checks each read and write but can't see the code between
+them ([what it checks](/guides/using-invaract-with-python/#what-it-checks)).
 
 ## Why you can trust a pass
 

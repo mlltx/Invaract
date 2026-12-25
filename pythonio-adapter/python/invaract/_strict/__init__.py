@@ -30,10 +30,9 @@ To watch something new, see docs/PYTHONIO_LINT_AND_STRICT.md: nearly always it i
 invaract-lint holds the catalogue, so it must be installed (``pip install invaract[lint]``): a run asked to watch without it
 is not checked.
 """
-import os
 
 from .. import _codescan
-from .._settings import STRICT, STRICT_ALLOW, strict_mode
+from .._settings import STRICT, STRICT_ALLOW, current, strict_mode
 from ..errors import CheckNotRun
 from . import _state, wrapping
 from .watcher import Watcher, parents_spill
@@ -45,7 +44,7 @@ _CATALOGUE = ("COMPILED", "READERS", "SOURCES", "FILESYSTEMS", "watched_library"
 
 def from_environment(environ=None):
     """The watcher of a run that the environment asks for, or ``None`` when ``INVARACT_STRICT`` is off or not set."""
-    environ = os.environ if environ is None else environ
+    environ = current() if environ is None else environ
     try:
         mode = strict_mode(environ)
     except ValueError as e:
@@ -76,7 +75,7 @@ def install_early(environ=None):
     environment asks for the watch: a library the job imports afterwards is wrapped as it loads, and what the job does
     before its run opens is kept for that run. In a Python process a watched job started, what is seen is left for that
     job's run. Returns the watcher, or ``None``. Never raises: a run that cannot watch says so when it opens."""
-    environ = os.environ if environ is None else environ
+    environ = current() if environ is None else environ
     try:
         mode = strict_mode(environ)
         if mode == "off":

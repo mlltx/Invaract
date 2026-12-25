@@ -233,6 +233,9 @@ name that version.
    wheel and the lint, installs each wheel in a new virtual environment and runs the example job with
    it (`python_wheel.py smoke`: it must run the checker the wheel carries, publish a passing run and
    refuse a failing one), then publishes to PyPI and creates the GitHub release.
+   After the **first** release, take the "Not on PyPI yet" notes out of the user documentation: `grep -rn "PyPI" docs-site/src
+   pythonio-adapter/*/README.md` lists them, and the quick start's build steps (`getting-started/python-quick-start.mdx`) become
+   `pip install "invaract[pandas,lint]"`.
 5. PyPI refuses a version that already exists, as Central does. If the workflow fails after publishing
    one package and not the other, re-run the failed jobs; to change what a published version contains,
    release a new version.

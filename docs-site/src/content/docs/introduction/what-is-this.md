@@ -13,16 +13,18 @@ target keeps what it had, and the error says what is wrong and how to fix it.
 
 It works with **Apache Spark** jobs, **Apache Beam** pipelines (Java and Python) and **plain
 Python** jobs (pandas, Polars, DuckDB). On Spark and Beam you attach it with launch settings;
-the job's code doesn't change.
+the job's code doesn't change. A Python job makes one change: it reads and writes through the
+`invaract` package.
 
 ## How it works
 
 1. **You get a contract.** A [dry run](/guides/dry-run-mode/) drafts one from what the job
    really does, and you review it.
 2. **You attach Invaract to the job**: a `--conf` on `spark-submit`, or a `--runner` option on
-   Beam.
+   Beam, or its reads and writes moved to the `invaract` package in Python.
 3. **Invaract reads the job's plan**, the engine's own description of what it is about to do,
-   and compares it with the contract.
+   and compares it with the contract. A plain Python job has no plan, so there Invaract checks
+   each read and write as the job makes it.
 4. **A write that matches runs as usual. One that doesn't is refused.** This is a real refusal:
 
    ```
@@ -70,7 +72,9 @@ The checks above are about the **shape** of a job, not whether its answers are r
 Invaract is early-stage and open source (Apache 2.0). It is tested on every change against real
 jobs on [these Spark and Beam versions](/reference/spark-version-support/) and
 [these connectors](/reference/connector-support/). Released Spark jars are on
-[GitHub](https://github.com/mlltx/Invaract/releases), not yet on Maven Central.
+[GitHub](https://github.com/mlltx/Invaract/releases), not yet on Maven Central. The
+Python package is not on PyPI yet: you
+[build its wheel](/getting-started/python-quick-start/#get-the-package).
 
 ## Next
 
@@ -78,4 +82,4 @@ jobs on [these Spark and Beam versions](/reference/spark-version-support/) and
 - **Many jobs:** [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/)
 - **Not Spark:** [Beam in Java](/guides/using-invaract-with-apache-beam/),
   [Beam in Python](/guides/using-invaract-with-beam-python/) or
-  [Python jobs](/guides/using-invaract-with-python/)
+  [Python jobs](/getting-started/python-quick-start/)
