@@ -1419,6 +1419,11 @@ jobs:
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_docs_queue
 
+      # docs_preview.py decides which documentation sites a pull request previews and writes its one comment (preview-docs.yml)
+      - name: Unit-test docs_preview.py
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_docs_preview
+
       - name: Unit-test sbt-retry
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_sbt_retry

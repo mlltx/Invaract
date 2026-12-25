@@ -1,5 +1,7 @@
 name: Deploy PR documentation preview
 
+# Both documentation sites, docs-site/ and contributor-docs/: each one the pull request changes is built and put in a preview
+# folder of its own on gh-pages, and one comment links to them (.github/scripts/docs_preview.py, which decides what changed).
 on:
   pull_request:
     types: [opened, reopened, synchronize, closed]
@@ -8,21 +10,26 @@ on:
       - "contract/schema/**"
       # the recorded checker replies the protocol schema is checked against (scripts/check-schemas.mjs)
       - "pythonio-adapter/src/test/resources/protocol/**"
+      - "contributor-docs/**"
+      - "ROADMAP.md"
+      - "ARCHITECTURE.md"
+      - "docs/**"
       - ".github/workflows/preview-docs.yml"
+      - ".github/scripts/docs_preview.py"
 
 permissions:
   contents: write
   pull-requests: write
 
 # Shared with every other workflow that writes to gh-pages (deploy-docs.yml,
-# deploy-contributor-docs.yml, preview-contributor-docs.yml) - see
-# deploy-docs.yml's copy of this comment for why. This does mean a newer
-# push to this PR no longer cancels an in-flight preview build for it (a
-# per-PR group could do that, but not while also being mutually exclusive
-# with every other gh-pages writer - GitHub Actions concurrency is one group
-# per workflow) - each queued build still completes and gh-pages converges
-# on the latest one either way, just with some possible queued-build churn
-# for a PR pushed to repeatedly in quick succession.
+# deploy-contributor-docs.yml) - see deploy-docs.yml's copy of this comment
+# for why. This does mean a newer push to this PR no longer cancels an
+# in-flight preview build for it (a per-PR group could do that, but not while
+# also being mutually exclusive with every other gh-pages writer - GitHub
+# Actions concurrency is one group per workflow) - each queued build still
+# completes and gh-pages converges on the latest one either way, just with
+# some possible queued-build churn for a PR pushed to repeatedly in quick
+# succession.
 concurrency:
   group: "gh-pages-write"
   cancel-in-progress: false
@@ -32,44 +39,63 @@ jobs:
   preview:
     name: Build and deploy PR preview
     runs-on: ubuntu-latest
+    # A site that fails to build or deploy fails the job, but `!cancelled()` lets the other site's preview and the comment through.
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          # Full history, so "changed documentation pages" below can diff
-          # against the PR's base branch (a shallow clone only has HEAD).
+          # Full history, so docs_preview.py can diff against the PR's base (a shallow clone only has HEAD).
           fetch-depth: 0
 
-      - name: Set up Node.js
+      - name: Find the sites this pull request changes
         if: github.event.action != 'closed'
+        id: sites
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash # with pipefail, which the default shell has not: a failure here must fail the step
+        run: python3 .github/scripts/docs_preview.py sites | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Node.js
+        if: steps.sites.outputs.user == 'true' || steps.sites.outputs.contributor == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
           cache: "npm"
-          cache-dependency-path: docs-site/package-lock.json
+          cache-dependency-path: |
+            docs-site/package-lock.json
+            contributor-docs/package-lock.json
 
-      - name: Install dependencies
-        if: github.event.action != 'closed'
-        working-directory: docs-site
-        run: npm ci
-
-      # Built with a base path scoped to this PR's own preview subfolder
-      # (/Invaract/pr-preview/pr-<number>/), not the production base — see
-      # astro.config.mjs and remark-base-links.mjs. This is what makes
-      # every link inside the preview (sidebar, pagination, and links
-      # written in page content) stay inside the preview instead of
+      # Each site is built with a base path scoped to this PR's own preview
+      # subfolder (/Invaract/pr-preview/pr-<number>/), not the production
+      # base — see its astro.config.mjs and remark-base-links.mjs. This is
+      # what makes every link inside the preview (sidebar, pagination, and
+      # links written in page content) stay inside the preview instead of
       # pointing back at production.
-      - name: Build
-        if: github.event.action != 'closed'
+      - name: Build the user documentation
+        if: steps.sites.outputs.user == 'true'
+        id: build-user
         working-directory: docs-site
         env:
           DOCS_BASE_PATH: /Invaract/pr-preview/pr-${{ github.event.number }}
-        run: npm run build
+        run: npm ci && npm run build
+
+      # Its prebuild step regenerates src/content/docs/** from this PR's own ROADMAP.md, ARCHITECTURE.md and docs/**.
+      - name: Build the contributor documentation
+        if: ${{ !cancelled() && steps.sites.outputs.contributor == 'true' }}
+        id: build-contributor
+        working-directory: contributor-docs
+        env:
+          CONTRIBUTOR_DOCS_BASE_PATH: /Invaract/contributor-pr-preview/pr-${{ github.event.number }}
+        run: npm ci && npm run build
 
       # action: auto deploys the preview on opened/synchronize and removes
       # it on closed (merged or not) — one step handles both, per
-      # https://github.com/rossjrw/pr-preview-action.
+      # https://github.com/rossjrw/pr-preview-action. On closed both sites'
+      # folders are removed, whether or not there is one. Each site has its
+      # own umbrella-dir: sharing one would overwrite one site's preview
+      # with the other's.
       #
       # pages-base-url/pages-base-path are deliberately left unset: this
       # action computes them itself from the repository name (correctly
@@ -79,10 +105,10 @@ jobs:
       # and passing an unrelated path here gets silently ignored (with a
       # warning) since it doesn't match the umbrella-dir prefix the action
       # expects. Its own sticky comment is disabled (comment: false) in
-      # favor of the custom one below, which names this as a docs preview
-      # and points at what changed.
-      - name: Deploy preview
-        id: preview
+      # favor of the one below.
+      - name: Deploy the user documentation's preview
+        if: ${{ !cancelled() && (github.event.action == 'closed' || steps.build-user.outcome == 'success') }}
+        id: deploy-user
         uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1
         with:
           source-dir: docs-site/dist
@@ -92,104 +118,59 @@ jobs:
           comment: "false"
           qr-code: "false"
 
+      - name: Deploy the contributor documentation's preview
+        if: ${{ !cancelled() && (github.event.action == 'closed' || steps.build-contributor.outcome == 'success') }}
+        id: deploy-contributor
+        uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976 # v1
+        with:
+          source-dir: contributor-docs/dist
+          preview-branch: gh-pages
+          umbrella-dir: contributor-pr-preview
+          action: auto
+          comment: "false"
+          qr-code: "false"
+
       # GitHub Pages only honors .nojekyll at the branch ROOT — Jekyll's
       # default processing otherwise silently drops any file/folder
       # starting with an underscore, which is exactly where Astro puts
       # every CSS/JS bundle (_astro/), leaving the page unstyled. The copy
-      # that ships in docs-site/public/ only ever lands under
-      # pr-preview/pr-<n>/.nojekyll (correct for the production deploy,
-      # which publishes straight to the root, but not for a preview,
-      # nested under umbrella-dir). deploy-docs.yml keeps this present
-      # once main has ever deployed; this step makes preview deploys not
-      # depend on that having happened yet, and re-asserts it defensively
-      # on every preview build. clean: false is required — this must never
-      # touch anything else already at the root.
-      - name: Ensure .nojekyll exists at the Pages root
-        if: github.event.action != 'closed'
+      # each site ships in public/ only ever lands under its preview's own
+      # folder. deploy-docs.yml keeps this present once main has ever
+      # deployed; this step makes preview deploys not depend on that having
+      # happened yet, and re-asserts it defensively on every preview build.
+      # clean: false is required — this must never touch anything else
+      # already at the root.
+      - name: Make a .nojekyll for the Pages root
+        if: ${{ !cancelled() && github.event.action != 'closed' && (steps.deploy-user.outcome == 'success' || steps.deploy-contributor.outcome == 'success') }}
+        id: nojekyll
         run: |
           mkdir -p "$RUNNER_TEMP/nojekyll-root"
           touch "$RUNNER_TEMP/nojekyll-root/.nojekyll"
-      - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4
-        if: github.event.action != 'closed'
+      - name: Ensure .nojekyll exists at the Pages root
+        if: ${{ !cancelled() && steps.nojekyll.outcome == 'success' }}
+        uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445 # v4
         with:
           folder: ${{ runner.temp }}/nojekyll-root
           branch: gh-pages
           clean: false
 
-      - name: List changed documentation pages
-        if: github.event.action != 'closed'
-        id: changed
+      - name: Comment on the pull request
+        if: ${{ !cancelled() && steps.sites.outcome == 'success' }}
         env:
-          # Diffing the PR's own base/head SHAs directly (from the event
-          # payload) rather than a symbolic ref like origin/main: a prior
-          # version used origin/${{ github.base_ref }}, but actions/checkout
-          # does not set up that remote-tracking ref for a pull_request
-          # checkout even with fetch-depth: 0, so it failed with "fatal:
-          # bad revision" — silently, since this step's default shell runs
-          # with -e but not pipefail, so the failure upstream of `sed` in a
-          # pipe went unnoticed and produced an empty (wrongly "no changes")
-          # result instead of a visible error. set -o pipefail below fixes
-          # that class of bug going forward: any future failure here fails
-          # the step loudly instead of quietly posting a wrong comment.
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PREVIEW_URL: ${{ steps.preview.outputs.preview-url }}
-        run: |
-          set -o pipefail
-          # Trailing slash stripped defensively - never documented either
-          # way for this action's own preview-url output, and every URL
-          # built below appends its own.
-          preview_url="${PREVIEW_URL%/}"
-          changed_paths=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- docs-site/src/content/docs | sed 's/^docs-site\/src\/content\/docs\///')
-          list=""
-          if [ -n "$changed_paths" ]; then
-            while IFS= read -r path; do
-              # Starlight's own slug convention - confirmed against a real
-              # `npm run build`'s dist/ output, not assumed:
-              # guides/writing-a-contract.mdx ->
-              # dist/guides/writing-a-contract/index.html (URL
-              # /guides/writing-a-contract/), and a directory's own
-              # index.mdx drops the trailing "index" segment entirely
-              # (top-level index.mdx -> site root "/").
-              slug="${path%.mdx}"
-              slug="${slug%.md}"
-              if [ "$slug" = "index" ]; then
-                slug=""
-              else
-                slug="${slug%/index}"
-              fi
-              if [ -n "$slug" ]; then
-                url="$preview_url/$slug/"
-              else
-                url="$preview_url/"
-              fi
-              list="$list- [\`$path\`]($url)"$'\n'
-            done <<< "$changed_paths"
-          else
-            list="_No documentation pages changed in this push._"
-          fi
-          {
-            echo "list<<PREVIEW_CHANGED_EOF"
-            echo "$list"
-            echo "PREVIEW_CHANGED_EOF"
-          } >> "$GITHUB_OUTPUT"
+          USER_RESULT: ${{ steps.deploy-user.outcome }}
+          USER_URL: ${{ steps.deploy-user.outputs.preview-url }}
+          CONTRIBUTOR_RESULT: ${{ steps.deploy-contributor.outcome }}
+          CONTRIBUTOR_URL: ${{ steps.deploy-contributor.outputs.preview-url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/docs_preview.py comment
 
-      - name: Comment on PR
-        if: github.event.action != 'closed'
-        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4
-        with:
-          header: docs-preview
-          message: |
-            ### 📚 Documentation preview
-
-            🔗 **[View the documentation preview](${{ steps.preview.outputs.preview-url }})**
-
-            **Changed pages in this PR:**
-            ${{ steps.changed.outputs.list }}
-
-      - name: Remove comment when preview is closed
-        if: github.event.action == 'closed'
-        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4
-        with:
-          header: docs-preview
-          delete: true
+      - name: Delete the comment when the pull request is closed
+        if: ${{ !cancelled() && github.event.action == 'closed' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+        run: python3 .github/scripts/docs_preview.py remove
