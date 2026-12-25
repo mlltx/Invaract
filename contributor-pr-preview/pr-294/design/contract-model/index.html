@@ -755,7 +755,9 @@ resolver treats the bare key
 all resolve to booleans), confirmed the hard way by a real failing test
 before this was caught.</li>
 <li><strong><code dir="auto">forbid_unconditional_delete</code></strong> (no properties) — a DELETE (or a
-DSv2 <code dir="auto">DELETE FROM ... WHERE</code>) may never omit a filtering predicate.</li>
+DSv2 <code dir="auto">DELETE FROM ... WHERE</code>) may never omit a filtering predicate, or
+have one that is true for every row (<code dir="auto">WHERE 1 = 1</code>; <code dir="auto">verification-core</code>’s
+<code dir="auto">AlwaysTrue</code>).</li>
 <li><strong><code dir="auto">allowed_update_columns</code></strong> (<code dir="auto">columns: List[String]</code>) — an UPDATE may
 only assign to the listed columns.</li>
 </ul>
