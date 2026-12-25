@@ -10,9 +10,9 @@ sidebar:
 Not on Maven Central yet. For Spark, download the released jar from GitHub and pass it to
 `spark-submit` ([Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/)), or
 add it to your build ([Use the Jar from Maven or Gradle](/guides/using-prebuilt-jars-without-sbt/)).
-The Beam Python
-package installs with `pip` straight from the repository
-([Beam Python pipelines](/guides/using-invaract-with-beam-python/#what-a-job-needs)). The `invaract` package for plain Python jobs is not on PyPI
+For Beam, in Java or Python, the jars are on GitHub too, and the Beam Python package installs with
+`pip` straight from the repository
+([Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/)). The `invaract` package for plain Python jobs is not on PyPI
 yet: [build its wheel](/getting-started/python-quick-start/#get-the-package) once and install that.
 
 ### Which engines does Invaract work with?

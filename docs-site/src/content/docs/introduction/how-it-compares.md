@@ -1,6 +1,6 @@
 ---
 title: How Invaract Compares
-description: What Invaract does that data quality tools, dbt contracts, Delta constraints and lineage agents don't, what they do that it doesn't, and which to use together.
+description: What Invaract does that data quality tools, dbt contracts, schema registries, Delta constraints and lineage agents don't, what they do that it doesn't, and which to use together.
 sidebar:
   order: 3
 ---
@@ -25,6 +25,7 @@ today?"
 | [dbt model contracts](https://docs.getdbt.com/docs/mesh/govern/model-contracts) | The column names and types a dbt model returns | Before dbt builds the model | The model doesn't build |
 | [Lakeflow expectations](https://docs.databricks.com/aws/en/ldp/expectations) | Each row of a dataset in a Lakeflow pipeline | While the pipeline runs | Warn, drop the row, or stop the update |
 | [Delta schema enforcement](https://delta.io/blog/2022-11-16-delta-lake-schema-enforcement/) and [constraints](https://delta.io/blog/2022-11-21-delta-lake-contraints-check/) | The columns and rows written to one Delta table | As the table is written | The write fails |
+| A [schema registry](https://docs.confluent.io/platform/current/schema-registry/fundamentals/data-contracts.html) | The messages in a topic | As they are serialized and read | The message is rejected |
 | [openlineage-spark](https://openlineage.io/docs/integrations/spark/), [Spline](https://absaoss.github.io/spline/) | Nothing: they record what a job read and wrote | As the job runs | Not applicable |
 
 ## When to add Invaract
@@ -47,11 +48,15 @@ Invaract is worth adding when one of these is true:
 - **Checks on values.** Keep Pandera, Great Expectations, Soda or Deequ for null rates, uniqueness,
   freshness, row counts and anything statistical. On Spark, Invaract can only show that a value
   rule holds when the job's own code guarantees it
-  ([Verify Static Data Quality](/guides/verifying-static-data-quality/)). It doesn't scan rows.
+  ([Verify Static Data Quality](/guides/verifying-static-data-quality/)). On Beam it makes no value
+  checks. It doesn't scan rows on either.
   In a plain Python job it can check each row against simple rules, such as a range or a list of
   values ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)).
 - **dbt projects.** Invaract has no dbt adapter. Keep dbt's contracts for dbt models, and use
   Invaract for the Spark, Beam and Python jobs around them.
+- **A schema registry.** It protects every message from every producer, including ones Invaract never
+  sees. Invaract adds which topics a job reads, and the tables and files it writes. In a Beam Java
+  pipeline it sees a Kafka record's `key` and `value`, not the fields inside an encoded message.
 - **Constraints on a Delta table.** They hold for every writer, including ones Invaract isn't
   attached to. Keep them.
 - **Data that doesn't come from a job you launch**, such as a file a supplier uploads. Check it
@@ -75,8 +80,9 @@ before `invaract.write`. If it raises, the run fails and none of its outputs are
 
 ## Next
 
-- [Run Invaract on one of your jobs](/getting-started/run-on-your-platform/). It starts in dry
-  run, which blocks nothing and drafts the contract for you.
+- Run Invaract on one of your [Spark jobs](/getting-started/run-on-your-platform/) or
+  [Beam pipelines](/getting-started/run-on-beam/). It starts in dry run, which blocks nothing and
+  drafts the contract for you.
 - [Quick Start for Python](/getting-started/python-quick-start/), for a pandas, Polars, DuckDB or
   pyarrow job.
 - [Bring your existing contracts and rules](/guides/bring-existing-contracts/) from ODCS, dbt,

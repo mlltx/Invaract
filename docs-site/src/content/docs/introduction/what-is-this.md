@@ -80,6 +80,5 @@ Python package is not on PyPI yet: you
 
 - **One job:** [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/)
 - **Many jobs:** [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/)
-- **Not Spark:** [Beam in Java](/guides/using-invaract-with-apache-beam/),
-  [Beam in Python](/guides/using-invaract-with-beam-python/) or
+- **Not Spark:** [Beam pipelines](/getting-started/run-on-beam/), in Java or Python, or
   [Python jobs](/getting-started/python-quick-start/)

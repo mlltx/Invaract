@@ -5,14 +5,18 @@ sidebar:
   order: 16
 ---
 
-import { Aside, Steps } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
 This guide checks an [Apache Beam](https://beam.apache.org/) pipeline against a data contract
 **before the pipeline is submitted**, and shows how a platform team turns that on from the
 command line for a job whose source it does not own. The contract is the same YAML you
 [write for Spark](/guides/writing-a-contract/); only the way Invaract reaches the job is
-different. For a pipeline written in **Python**, see
-[Use Invaract with Beam Python Pipelines](/guides/using-invaract-with-beam-python/).
+different.
+
+- **New to Invaract?** Start with [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/),
+  which goes from getting the jars to blocking a bad write, and drafts the contract for you.
+- **Setting this up for other teams?** See [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/).
+- **Pipeline written in Python?** See [Use Invaract with Beam Python Pipelines](/guides/using-invaract-with-beam-python/).
 
 <Aside type="caution" title="What this does and does not check">
 The Beam adapter reads the *shape* of a pipeline: where it reads, where it writes, which
@@ -34,11 +38,14 @@ tested with Beam {/* generate-version-docs:BEGIN beam.list */}2.60.0, 2.65.0, 2.
 A job built with another Beam release is still checked, with a warning naming the release;
 with `--invaractRequireVerifiedVersions=true` it is refused instead.
 
-Add the `invaract-beam-adapter` jar to the job's classpath, then name the runner and the
-contract:
+Two jars go on the classpath of the command that launches the job, and nowhere else (workers
+don't need them): `invaract-beam-adapter`, and `invaract-verification-core`, which holds the
+engine-neutral checks and the Scala 2.12 library both are written in. [Download them](/getting-started/run-on-beam/#download-the-jars), then name
+the runner and the contract:
 
 ```bash
-java -cp job.jar:invaract-beam-adapter.jar com.example.Job \
+CP="job.jar:invaract-beam-adapter_2.12-0.1.0.jar:invaract-verification-core-0.4.0.jar"
+java -cp "$CP" com.example.Job \
   --runner=Invaract \
   --invaractContract=contracts/orders_report.yaml
 ```
@@ -47,7 +54,10 @@ java -cp job.jar:invaract-beam-adapter.jar com.example.Job \
 hands it to the real runner. By default that is the `DirectRunner`; name another with
 `--invaractDelegate=<runner>` and give it its own options as usual, for example
 `--invaractDelegate=FlinkRunner --flinkMaster=...` (`--runner=com.invaract.beamadapter.InvaractRunner`
-works too, if you prefer the full class name). The settings (`--invaractContract`, `--invaractLocationMap`,
+works too, if you prefer the full class name).
+
+A setting that names a file, such as the contract, takes a path on the machine that launches the
+job, not a `gs://` or `s3://` one. The settings (`--invaractContract`, `--invaractLocationMap`,
 `--invaractNotifyConfig`, `--invaractOrgPolicy`, `--invaractRejectUndeclaredInputs`, `--invaractTrustedSteps`,
 `--invaractRegistryUrl`, `--invaractJobId`, `--invaractJobAttributes`, `--invaractContractMetadata`,
 `--invaractRequireVerifiedVersions`, ...) are Beam options like any other, found by Beam without any code
@@ -95,7 +105,7 @@ What the contract expects:
   output 'report' at out/report: id: long, amount: long (optional)
 What the plan contains:
   Write(<job folder>/out/elsewhere, format=parquet)
-  ?? Read(<job folder>/in/orders)
+  └─ Read(<job folder>/in/orders)
 Why it violates the contract (1 violation):
   1. [OUTPUT_LOCATION_MISMATCH] contract declares output location 'out/report' but the plan writes to '<job folder>/out/elsewhere'
 How to correct it:
@@ -125,7 +135,7 @@ Add `--invaractCheckOnly=true` to the job's production command line and run the 
 in a CI build:
 
 ```bash
-java -cp job.jar:invaract-beam-adapter.jar com.example.Job \
+java -cp "$CP" com.example.Job \
   --runner=Invaract \
   --invaractContract=contracts/orders_report.yaml \
   --invaractDelegate=DataflowRunner --project=my-project --region=europe-west1 \
@@ -251,6 +261,10 @@ runs. Invaract checks before that, so a read from such a parameter is treated as
 cannot locate (as above), and a write to one is refused as unverifiable, naming the parameter.
 Use a Flex Template, or fixed paths, for a job whose writes a contract governs.
 
+The adapter's own tests hand pipelines to the `DirectRunner` and to Flink. They don't run on
+Dataflow, which needs a Google Cloud project, so try a template in a test project first, with a
+contract that is wrong on purpose.
+
 ## When the command line cannot reach the job
 
 A job that sets its runner in code after reading its arguments overrides `--runner`, and a job
@@ -286,6 +300,8 @@ and the summary are logged.
 
 ## Related
 
+- [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/): the step-by-step start.
+- [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/): for platform teams.
 - [What Each Engine Checks](/reference/what-each-engine-checks/): what each engine checks and what it cannot, in plain words.
 - [Engine Capabilities](/reference/engine-capabilities/): the same, per capability, with the adapters' own notes.
 - [Configuration Settings](/reference/configuration/): every `--invaract...` option, with its Spark and Python spelling.

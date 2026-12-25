@@ -28,10 +28,10 @@ download. The rest of this page describes the rolling release, which follows `ma
 Each time `main` passes Invaract's test suite (including the proof that
 enforcement actually blocks a bad write), CI rebuilds the engine's jars and republishes them to a
 single rolling GitHub Release tagged
-[`spark-jars-latest`](https://github.com/mlltx/Invaract/releases/tag/spark-jars-latest).
+[`jars-latest`](https://github.com/mlltx/Invaract/releases/tag/jars-latest).
 
 <Aside type="caution" title="Rolling, not versioned">
-`spark-jars-latest` is overwritten each time `main` passes — it always points
+`jars-latest` is overwritten each time `main` passes — it always points
 at the newest tested build, not a fixed version. If you need reproducible builds pinned to
 a specific Invaract commit, build that commit's jars yourself with `./dev/build` instead
 of depending on this release staying put.
@@ -49,7 +49,7 @@ run something from Invaract in plain Java, without Spark, use the
 `invaract-verification-core` jar.
 
 ```bash
-curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-jars-latest/invaract-spark-adapter-0.12.1.jar"
+curl -fLO "https://github.com/mlltx/Invaract/releases/download/jars-latest/invaract-spark-adapter-0.12.1.jar"
 ```
 
 Check the release page for the current filename if the version has moved — it follows
@@ -134,13 +134,14 @@ Maven:
 
 ## Picking up a new build
 
-Because `spark-jars-latest` is a rolling release, "updating" is just re-running the
+Because `jars-latest` is a rolling release, "updating" is just re-running the
 download and `install:install-file` steps above — the same filename gets replaced with
 whatever `main` most recently passed CI with. There's no version bump to track unless
 `spark-adapter`'s own `version` in `build.sbt` changes.
 
 ## Apache Beam
 
-The release holds Spark jars only. For Beam, build the adapter from source
-(`cd beam-adapter && sbt assembly`), as the [Java](/guides/using-invaract-with-apache-beam/#what-a-job-needs)
-and [Python](/guides/using-invaract-with-beam-python/#what-a-job-needs) guides show.
+The same release has the jars Beam needs: `invaract-beam-adapter` and
+`invaract-verification-core` for a Java pipeline, `invaract-beam-checker` for a Python one.
+[Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/#download-the-jars) shows the download and what to do
+with them.

@@ -5,6 +5,8 @@
 What the checker itself decides is tested on the Java side (beam-adapter's PortableCheckSpec, and the conformance kit's
 scenarios run as real Python pipelines in BeamPythonConformanceSpec)."""
 import os
+import subprocess
+import sys
 
 import apache_beam as beam
 import pytest
@@ -174,3 +176,27 @@ def test_the_delegate_defaults_to_the_direct_runner():
 
 def test_the_package_names_what_a_job_uses():
     assert invaract_beam.__all__ == ["InvaractRunner", "InvaractOptions", "ContractViolation", "CheckNotRun", "CheckedOnly"]
+
+
+#: A machine with Beam but not pandas, as `pip install apache-beam` leaves it: importing pandas fails.
+WITHOUT_PANDAS = """
+import sys
+sys.modules["pandas"] = None
+import apache_beam as beam
+from apache_beam.options.pipeline_options import PipelineOptions
+from invaract_beam import InvaractRunner
+p = beam.Pipeline(runner=InvaractRunner(), options=PipelineOptions(sys.argv[1:]))
+_ = p | "Make" >> beam.Create([1, 2]) | "Write" >> beam.io.WriteToText("out/numbers")
+assert p.run() == "ran"
+"""
+
+
+def test_a_pipeline_is_checked_where_pandas_is_not_installed(tmp_path):
+    java, record = fake_java(str(tmp_path), 0)
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.pathsep.join([here, os.path.dirname(here), os.environ.get("PYTHONPATH", "")])
+    done = subprocess.run(
+        [sys.executable, "-c", WITHOUT_PANDAS, "--invaract_delegate=fakes.RecordingRunner", f"--invaract_java={java}", "--invaract_checker_jar=checker.jar"],
+        env={**os.environ, "PYTHONPATH": path}, stderr=subprocess.PIPE, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "checker.jar" in recorded(record)

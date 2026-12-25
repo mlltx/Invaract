@@ -19,7 +19,8 @@ anything is read or written. The contract's author doesn't opt in, and can't opt
 | Checks | What the job reads and writes | What the contract says |
 
 This page covers one policy from first rule to enforcement. To put Invaract itself on many
-jobs, start with [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/).
+jobs, start with [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/),
+or [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/).
 
 ## Write, check and attach a policy
 
@@ -126,6 +127,8 @@ don't own, put `spark.invaract.orgPolicy` in the
 
 On other engines the same file attaches with `--invaractOrgPolicy` (Beam Java),
 `--invaract_org_policy` (Beam Python) or `INVARACT_ORG_POLICY` (Python jobs).
+Some rules would refuse every Beam pipeline, such as `require_format` with only `delta` and
+`iceberg`: see [Policy rules to be careful with on Beam](/guides/rolling-out-on-beam/#policy-rules-to-be-careful-with-on-beam).
 A Python platform has its own page, which rolls a policy out in stages: [Set Up Invaract for a Python
 Platform](/guides/python-platform-setup/).
 

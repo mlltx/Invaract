@@ -14,6 +14,8 @@ have seen Invaract let a good write through and stop a bad one.
 The order is: run the job once in **dry run**, which blocks nothing and drafts a **contract** (a
 YAML file saying what the job may read and write); review the draft; then **enforce** it.
 
+For an Apache Beam pipeline, follow [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/) instead.
+
 ## Before you start
 
 Check these four things.
@@ -57,7 +59,7 @@ job's test data.
 
    It must print `invaract-spark-adapter-0.12.1.jar: OK`. Then copy the jar into your own
    artifact store and use that copy from now on. A `spark-v` release is never changed once
-   published. (The `spark-jars-latest` release is, on every build: don't run production on it.)
+   published. (The `jars-latest` release is, on every build: don't run production on it.)
 
 2. ### Run your job in dry-run mode
 

@@ -1,0 +1,234 @@
+---
+title: Roll Out Invaract Across Beam Pipelines
+description: For platform teams. Attach Invaract to Beam pipelines you don't own, apply one organizational policy to all of them, and move from observing to blocking.
+sidebar:
+  order: 17.5
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+This guide is for a platform team that launches other teams' Beam pipelines and wants all of
+them checked, under one organizational policy, without editing any pipeline. Try Invaract on one
+pipeline first, with [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/): this
+guide assumes you have the jars and have seen a bad write blocked.
+
+## Who owns what
+
+| | Owned by | Says |
+|---|---|---|
+| **Contract**, one per pipeline | The team that owns the data | Where this pipeline reads and writes, and which columns come out |
+| **Organizational policy**, one for everyone | The platform team | What every contract must contain, such as an owner |
+| **Launch flags** | The platform team | Which contract and policy apply, and where events go |
+
+A policy checks the **contract**, before Invaract looks at the pipeline. The contract then
+checks the **pipeline**. A pipeline has to pass both.
+
+## Roll out in five steps
+
+<Steps>
+
+1. ### Lay out the files
+
+   Everything Invaract reads must be on the machine that launches the pipeline, such as the
+   Flex Template image, the Airflow worker or the CI runner. On Beam, the paths you give are
+   **local paths**: a `gs://` or `s3://` path is refused with `Contract file not found`. Bake the
+   files into the launcher image, copy them down before launching, or keep contracts in a
+   [contract registry](/guides/using-a-contract-registry/).
+
+   ```text
+   /opt/invaract/
+   ├── contracts/
+   │   └── orders_report.yaml
+   ├── org-policy.yaml
+   ├── notify.properties
+   └── the jars
+   ```
+
+2. ### Attach it in one place
+
+   Put the flags in the wrapper, operator or image your pipelines are already launched
+   through, not in each team's command. For Python pipelines, a launcher can be this small:
+
+   ```bash
+   #!/usr/bin/env bash
+   # Usage: JOB_ID=orders_report BEAM_RUNNER=DirectRunner run-beam-python.sh python orders_job.py --root=.
+   set -euo pipefail
+   exec "$@" \
+     --runner=invaract_beam.InvaractRunner \
+     --invaract_delegate="$BEAM_RUNNER" \
+     --invaract_contract="$INVARACT_HOME/contracts/$JOB_ID.yaml" \
+     --invaract_org_policy="$INVARACT_HOME/org-policy.yaml" \
+     --invaract_notify_config="$INVARACT_HOME/notify.properties" \
+     --invaract_job_id="$JOB_ID"
+   ```
+
+   The platform's flags go **last**. When a flag is given twice, Python keeps the last one
+   without a word, so a team's own `--invaract_org_policy` would win if it came after yours. Java
+   refuses a repeated flag with an error, so remove `--runner` from the team's own arguments
+   there.
+
+   For Java, add the two jars to the launch classpath and use the same flags in their Java
+   spelling: `--runner=Invaract`, `--invaractDelegate`, `--invaractContract`,
+   `--invaractOrgPolicy`, `--invaractNotifyConfig` and `--invaractJobId`.
+
+3. ### Collect a contract from each team
+
+   Launch each pipeline once in [dry-run and check-only mode](/getting-started/run-on-beam/#let-invaract-draft-the-contract),
+   which runs nothing, and give the team its draft to review. If you already know a fact your
+   policy will ask for, add it to the draft with a flag:
+   `--invaractContractMetadata=owner=orders-team` (Java) or
+   `--invaract_contract_metadata=owner=orders-team` (Python) puts `owner: orders-team` in the
+   draft's `extensions`.
+
+   A dry run does not check the policy: a pipeline whose draft breaks it still finishes normally.
+   Lint the draft instead (next step).
+
+4. ### Start the policy in warn mode
+
+   This policy fits Beam pipelines. Every rule only warns, so it blocks nothing yet:
+
+   ```yaml
+   # org-policy.yaml
+   version: "1.0"
+   policies:
+     - id: owner-required
+       type: require_extension
+       key: owner
+       mode: warn
+       description: "Every contract must name an owning team."
+     - id: outputs-described
+       type: require_dataset_description
+       scope: outputs
+       mode: warn
+       description: "Every output must say what it holds."
+     - id: approved-formats
+       type: require_format
+       formats: [parquet, avro, bigquery]
+       scope: outputs
+       mode: warn
+       description: "Outputs must keep their column types."
+   ```
+
+   Lint all your contracts against it. This needs only Java and a jar you already have, and is
+   worth running on every pull request to your contracts:
+
+   ```bash
+   java -cp invaract-verification-core-0.4.0.jar \
+     com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/
+   ```
+
+   For a draft fresh from a dry run it prints (real output):
+
+   ```text
+   [WARN] contracts/orders_report.yaml: [owner-required] organizational policy 'owner-required' (Every contract must name an owning team.) requires contract 'orders-report' to declare extensions.owner, but it does not.
+   [WARN] contracts/orders_report.yaml: [outputs-described] organizational policy 'outputs-described' (Every output must say what it holds.) requires dataset 'report' to declare a non-blank description, but it does not.
+   [ OK ] contracts/orders_report.yaml
+   ```
+
+   The checker jar for Python pipelines (`invaract-beam-checker-0.1.0.jar`) runs the same
+   command, if that is the one you have.
+
+   Pipelines report the same warnings when they launch: a `CONTRACT_VALIDATION` event with status
+   `PASSED`, whose `violations` name the rule.
+
+5. ### Turn on blocking, one rule at a time
+
+   When a rule no longer warns, delete its `mode: warn` line. From then on the lint exits with
+   status `1` for a contract that breaks it, and a pipeline with such a contract is refused before
+   anything runs:
+
+   ```text
+   Contract 'orders_report@1.0.0' does not meet the organizational policy, so Invaract will not run this job's queries.
+   ...
+   Why it violates the contract (1 violation):
+     1. [ORG_POLICY_VIOLATION] organizational policy 'owner-required' (Every contract must declare an owning team.) requires contract 'orders_report' to declare extensions.owner, but it does not.
+
+   How to correct it:
+     1. Add 'extensions: { owner: <value> }' to the contract.
+   ```
+
+   A contract that needs more time gets an
+   [exemption with a review date](/guides/enforcing-organizational-policy/#grant-an-exemption),
+   not a looser policy.
+
+</Steps>
+
+## Policy rules to be careful with on Beam
+
+A policy document is shared by every engine, but not every rule makes sense for a Beam
+pipeline. If Spark jobs use the same document, check it for these first:
+
+| Rule or setting | What happens on Beam | Instead |
+|---|---|---|
+| `require_catalog` on outputs | Only a BigQuery table is in a catalog. A pipeline that writes files, Kafka, JDBC or Pub/Sub can't satisfy both the policy and its contract | Put it in an [overlay](/guides/enforcing-organizational-policy/#add-stricter-rules-for-one-business-unit) for BigQuery pipelines only |
+| `require_format: [delta, iceberg]` | Refuses every Beam pipeline: the adapter recognizes no Delta or Iceberg write | List the formats your pipelines write |
+| `inject.minVerificationOptions` with `staticDataQuality: true` or `roleConsistency: true` | Refuses **every** Beam pipeline with `UNSUPPORTED_CONTRACT_FEATURE` | Keep them in a policy only Spark jobs use |
+| `inject.rules` with `forbid_cross_join` or a `required_...` rule | Refuses **every** Python pipeline. Java pipelines are checked [where they use Beam's schema transforms](/guides/enforcing-transformation-rules/#on-apache-beam) | Leave them to each contract |
+| `inject.rules` with row-level rules such as `forbid_unconditional_delete` | Nothing. Beam has no `DELETE`, `UPDATE` or `MERGE` | Safe to share |
+
+The simplest way to serve both engines is a small base policy with rules about the contract itself
+(owner, descriptions, naming), and an overlay per engine for the rest, named with
+`--invaractOrgPolicyOverlays` or `--invaract_org_policy_overlays`.
+
+Two strict settings do work on Beam, and are off there unless you turn them on:
+
+```yaml
+inject:
+  minVerificationOptions:
+    rejectUndeclaredInputs: true
+    rejectUndeclaredFields: true
+```
+
+With them in the policy, a pipeline that reads a dataset or writes a column its contract does
+not mention is refused, whatever the pipeline's own flags say.
+
+## Know which pipelines are covered
+
+A pipeline can escape the flags: it can choose its runner in code, ignore its command line, or be
+launched some other way. Beam has no equivalent of Spark's
+[locked settings](/guides/locking-settings-for-a-platform/), so on Beam you detect this rather
+than prevent it:
+
+- **Give every pipeline a job id** and compare the ids your scheduler launched with the ids in
+  your events (`job.jobId`). An id with no event was not checked. Send the events somewhere you
+  can query: see [Configure a Notification Sink](/guides/notification-sinks/).
+- **Require the event.** With `--invaractRequireEventDelivery=true` or
+  `--invaract_require_event_delivery=true`, a pipeline whose event can't be delivered is refused,
+  so a missing event means a missing check, not a sink that was down.
+- **Leave out CI runs.** Events from check-only runs have `"checkOnly": "true"` in
+  `job.engineDetails`.
+- **For a Java pipeline that sets its own runner**, ask its team to add
+  [one line](/guides/using-invaract-with-apache-beam/#when-the-command-line-cannot-reach-the-job).
+
+<Aside type="caution" title="A guard rail, not a security boundary">
+The check runs in the process that launches the pipeline, with that process's permissions. It
+catches mistakes and drift. It can't stop someone who can edit the launch command and means to
+avoid it: control who can launch pipelines for that.
+</Aside>
+
+## Dataflow templates
+
+With a **Flex Template**, the launcher container builds the pipeline, so Invaract goes into that
+image: the jars or the Python package, Java 11 or later, and the files from step 1. A **classic
+template** fixes its pipeline when the template is created, so a path given as a runtime
+parameter can't be checked. See
+[Dataflow templates](/guides/using-invaract-with-apache-beam/#dataflow-templates).
+
+This project doesn't test on Dataflow. Before you rely on a template, launch it with a contract
+that is wrong on purpose and check that it is refused.
+
+## Turn it off
+
+Launch the pipeline with its own runner again: put the value of `--invaractDelegate` or
+`--invaract_delegate` back in `--runner`, and drop the `--invaract` flags. Nothing in the pipeline,
+its workers or its output depends on Invaract. To keep the events but block nothing, use dry run
+instead. Agree beforehand who may do either.
+
+## What's next
+
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): exemptions,
+  overlays, ready-made patterns and your own rule types.
+- [Organizational Policy Format](/reference/org-policy-format/): every rule and field.
+- [Configuration Settings](/reference/configuration/): every flag in both spellings.
+- [Publish Lineage to OpenLineage](/guides/openlineage/): send runs and verdicts to Marquez,
+  DataHub or another OpenLineage backend.

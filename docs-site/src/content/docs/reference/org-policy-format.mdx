@@ -433,7 +433,7 @@ purpose of an organization-wide rule. Only whoever owns the policy document can.
 | Mechanism | How |
 |---|---|
 | A job | `--conf spark.invaract.orgPolicy=/path/to/org-policy.yaml`, on a job that already runs Invaract with a contract (`spark.plugins` and `spark.invaract.contract`). On its own the setting does nothing. Not checked in dry-run mode. |
-| Standalone lint | `java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/`: checks contract files without a Spark job, for a contracts repository's CI. |
+| Standalone lint | `java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml contracts/`: checks contract files without a Spark job, for a contracts repository's CI. With no Spark installed, `-cp invaract-verification-core-0.4.0.jar` is enough ([download it](/getting-started/run-on-beam/#download-the-jars)). |
 
 ### Standalone lint: exit codes and flags
 

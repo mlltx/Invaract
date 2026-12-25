@@ -1177,6 +1177,36 @@ jobs:
           export INVARACT_CONFORMANCE_STRICT=true
           cd beam-adapter && sbt "testOnly *PortablePipelineSpec *PythonStepsSpec *PortableCheckSpec *BeamAdviceSpec *BeamPythonConformanceSpec *BeamPythonAttachSpec *BeamPythonAttestedClaimsSpec"
 
+      # What a user does, with what a user gets: the jars publish-spark-jars.yml releases, and the package installed beside a
+      # plain `apache-beam`, with none of the extras the steps above install. One SDK release is enough for the packaging.
+      - name: Build and check the jars users download
+        if: strategy.job-index == 0
+        shell: bash
+        run: |
+          (cd verification-core && sbt assembly)
+          (cd beam-adapter && sbt package assembly)
+          python3 .github/scripts/check_beam_jars.py \
+            beam-adapter/target/scala-2.12/invaract-beam-adapter_2.12-*.jar \
+            verification-core/target/scala-2.12/invaract-verification-core-*.jar \
+            beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar \
+            beam-adapter/src/test/resources/portable/example_job.pb
+
+      - name: Check a pipeline from a clean install of the package
+        if: strategy.job-index == 0
+        shell: bash
+        env:
+          BEAM_VERSION: ${{ matrix.beam-python-version }}
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/python" -m pip install "apache-beam==$BEAM_VERSION" "$RUNNER_TEMP"/wheel/*.whl
+          INVARACT_BEAM_CHECKER_JAR=$(echo "$PWD"/beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar)
+          export INVARACT_BEAM_CHECKER_JAR
+          # Beam itself wants a file read's pattern to match a file, before any runner is handed the pipeline
+          mkdir -p "$RUNNER_TEMP/clean-job/in/orders"
+          "$RUNNER_TEMP/clean/bin/python" -c 'import sys, pyarrow as pa, pyarrow.parquet as pq; pq.write_table(pa.table({"id": [1], "amount": [2]}), sys.argv[1])' "$RUNNER_TEMP/clean-job/in/orders/a.parquet"
+          "$RUNNER_TEMP/clean/bin/python" beam-adapter/python/tests/example_job.py --root="$RUNNER_TEMP/clean-job" \
+            --runner=invaract_beam.InvaractRunner --invaract_dry_run=true --invaract_check_only=true
+
   version-matrix-drift-check:
     name: Version matrix drift check
     runs-on: ubuntu-latest
@@ -1346,6 +1376,10 @@ jobs:
       - name: Unit-test check_spark_jar.py
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_check_spark_jar
+
+      - name: Unit-test check_beam_jars.py
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_check_beam_jars
 
       - name: Unit-test spark-release.sh
         shell: bash

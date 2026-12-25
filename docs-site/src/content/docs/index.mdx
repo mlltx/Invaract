@@ -17,6 +17,10 @@ hero:
       link: /Invaract/getting-started/run-on-your-platform/
       icon: right-arrow
       variant: primary
+    - text: Start with Beam
+      link: /Invaract/getting-started/run-on-beam/
+      icon: right-arrow
+      variant: secondary
     - text: Start with Python
       link: /Invaract/getting-started/python-quick-start/
       icon: right-arrow
@@ -60,11 +64,14 @@ How to correct it:
 		Pandera, Great Expectations, Soda, Deequ, dbt contracts, Delta constraints, OpenLineage or Spline: what
 		overlaps and what to keep. [How it compares →](/introduction/how-it-compares/)
 	</Card>
-	<Card title="I use Beam or plain Python" icon="puzzle">
-		The same contracts for [Beam in Java](/guides/using-invaract-with-apache-beam/), [Beam in
-		Python](/guides/using-invaract-with-beam-python/), and [pandas, Polars or DuckDB
-		jobs](/getting-started/python-quick-start/). Running them for other teams? [Set up a Python
-		platform →](/guides/python-platform-setup/)
+	<Card title="I have a Beam pipeline" icon="puzzle">
+		Draft a contract from your Java or Python pipeline, then block a bad write before it reaches its
+		runner. [Run it on Beam →](/getting-started/run-on-beam/) For many pipelines: [roll out on Beam
+		→](/guides/rolling-out-on-beam/)
+	</Card>
+	<Card title="I have a plain Python job" icon="seti:python">
+		The same contracts for [pandas, Polars or DuckDB jobs](/getting-started/python-quick-start/).
+		Running them for other teams? [Set up a Python platform →](/guides/python-platform-setup/)
 	</Card>
 </CardGrid>
 

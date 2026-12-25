@@ -46,6 +46,7 @@ export default defineConfig({
 					label: 'Getting Started',
 					items: [
 						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
+						{ label: 'Run on Your Beam Pipelines', slug: 'getting-started/run-on-beam' },
 						{ label: 'Roll Out Across Your Platform', slug: 'getting-started/roll-out-across-your-platform' },
 						{ label: 'Quick Start for Python', slug: 'getting-started/python-quick-start' },
 						{ label: 'Build from Source', slug: 'getting-started/installation' },
@@ -97,6 +98,7 @@ export default defineConfig({
 							items: [
 								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
+								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
 								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
 							],

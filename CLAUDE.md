@@ -895,7 +895,7 @@ All created by `sbt assembly` (via `./dev/build`); used by Spark through
 `spark-submit --jars <plugin jar> <runner jar>`.
 
 The `contract`/`ir`/`spark-adapter` jars specifically are also republished as GitHub
-Release assets on the rolling `spark-jars-latest` tag by
+Release assets on the rolling `jars-latest` tag by
 `.github/workflows/publish-spark-jars.yml`, triggered once a push to `main` passes the
 full `Test and Build` suite (a new version's own `spark-v` release also waits for a nightly mutation run to have passed on its
 code). This exists for a Spark job built with a non-sbt toolchain
@@ -907,7 +907,9 @@ its own `compile test assembly publishLocal` step in that workflow now (`spark-a
 own compile step needs it resolvable, same as `contract`/`ir`), and its standalone jar is
 published as a release asset alongside `contract`/`ir`/`spark-adapter`'s — but per the
 bundling note above, a consumer who only installs `invaract-spark-adapter-*.jar` already
-gets `fingerprint`'s classes for free too.
+gets `fingerprint`'s classes for free too. The same release carries the Beam jars: `invaract-beam-adapter` (`sbt package`,
+thin: a Java pipeline puts `invaract-verification-core` beside it) and `invaract-beam-checker` (`sbt assembly`, what a Python
+pipeline runs); `.github/scripts/check_beam_jars.py` proves both usable before they are published, and in CI's `beam-python` job.
 
 - `notification-kafka/target/scala-2.12/invaract-notification-kafka-0.2.0.jar`
   — not built by `./dev/build` (opt-in, like `plugin`/`runner`): a user who

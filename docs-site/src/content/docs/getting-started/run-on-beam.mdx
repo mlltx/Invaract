@@ -1,0 +1,320 @@
+---
+title: Run Invaract on Your Beam Pipelines
+description: Step by step, from getting the jars to stopping a bad write, on your own Java or Python Beam pipeline.
+sidebar:
+  order: 0.5
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Follow this page top to bottom to put Invaract on one of your own Apache Beam pipelines. You
+don't write a contract by hand, and you don't change the pipeline's code: you add flags to the
+command that launches it. Until the last step nothing runs, and no data is read or written.
+
+Invaract checks a pipeline where it is **launched**, before it goes to Dataflow, Flink or any
+other runner. Your workers need nothing installed.
+
+## Before you start
+
+| You need | Why |
+|---|---|
+| Java 11 or later on the machine that launches the pipeline | The check is a Java program, for Python pipelines too |
+| A pipeline that builds its options from its command line and doesn't choose its runner in code | Otherwise the flags never reach it. See [When the command line cannot reach the job](/guides/using-invaract-with-apache-beam/#when-the-command-line-cannot-reach-the-job) |
+
+The examples use a small pipeline that reads Parquet files from `in/orders` and writes a report
+to `out/report`. Use your own pipeline's command in its place.
+
+## Get it running
+
+<Steps>
+
+1. ### Download the jars
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   A Java pipeline needs two:
+
+   ```bash
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
+   curl -fLO "$RELEASE/invaract-beam-adapter_2.12-0.1.0.jar"
+   curl -fLO "$RELEASE/invaract-verification-core-0.4.0.jar"
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   A Python pipeline needs one, the checker:
+
+   ```bash
+   RELEASE=https://github.com/mlltx/Invaract/releases/download/jars-latest
+   curl -fLO "$RELEASE/invaract-beam-checker-0.1.0.jar"
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   Copy them into your own artifact store and use those copies from now on: this release is
+   replaced on every tested build. If a file name has moved on, the
+   [release page](https://github.com/mlltx/Invaract/releases/tag/jars-latest) has the
+   current one. You can also [build them yourself](#build-the-jars-yourself).
+
+2. ### Put Invaract where the pipeline is launched
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   Add **both** jars to the classpath of the launch command, next to your own:
+
+   ```bash
+   CP="orders-job.jar:invaract-beam-adapter_2.12-0.1.0.jar:invaract-verification-core-0.4.0.jar"
+   ```
+
+   Then start the pipeline with `java -cp "$CP"` and its main class. `java -jar` ignores `-cp`,
+   so it works only if the two jars are built into your own.
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```bash
+   pip install "git+https://github.com/mlltx/Invaract#subdirectory=beam-adapter/python"
+   export INVARACT_BEAM_CHECKER_JAR=/path/to/invaract-beam-checker-0.1.0.jar
+   ```
+
+   </TabItem>
+   </Tabs>
+
+3. ### Let Invaract draft the contract
+
+   First create `notify.properties`, which says where to put what Invaract finds:
+
+   ```properties
+   sink.enabled=true
+   sink.class=com.invaract.verification.notification.FileNotificationSink
+   sink.property.path=events.jsonl
+   ```
+
+   Then launch the pipeline as you normally do, with the Invaract flags added. If your command
+   already has `--runner`, replace it.
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   ```bash
+   java -cp "$CP" com.example.OrdersJob --input=in/orders --output=out/report \
+     --jobName=orders-report \
+     --runner=Invaract \
+     --invaractDryRun=true \
+     --invaractCheckOnly=true \
+     --invaractNotifyConfig=notify.properties
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```bash
+   python orders_job.py --root=. \
+     --job_name=orders-report \
+     --runner=invaract_beam.InvaractRunner \
+     --invaract_dry_run=true \
+     --invaract_check_only=true \
+     --invaract_notify_config=notify.properties
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   Dry run drafts a contract instead of enforcing one. Check-only stops before the pipeline is
+   handed to a runner, so this creates no output. One thing still has to exist in Python: Beam itself
+   checks that a file read's pattern matches at least one file, so point the pipeline at real or
+   sample input.
+
+4. ### Take the drafted contract
+
+   `events.jsonl` now holds one event per line. The `DRY_RUN_SUMMARY` event has one contract for
+   everything the pipeline does. Pull it out:
+
+   ```bash
+   python3 -c 'import json, sys
+   for line in open(sys.argv[1]):
+       event = json.loads(line)
+       if event["eventType"] == "DRY_RUN_SUMMARY": print(event["mergedContractYaml"], end="")' \
+     events.jsonl > orders.yaml
+   ```
+
+   For the example Java pipeline, `orders.yaml` is:
+
+   ```yaml
+   id: orders-report
+   version: 0.1.0
+   status: draft
+   inputs:
+   - name: orders
+     location: in/orders
+     format: parquet
+     schema:
+       fields:
+       - name: id
+         type: long
+         required: true
+         nullable: false
+       - name: amount
+         type: long
+         required: true
+         nullable: true
+   outputs:
+   - name: report
+     location: out/report
+     format: parquet
+     schema:
+       fields:
+       - name: id
+         type: long
+         required: true
+         nullable: false
+       - name: amount
+         type: long
+         required: true
+         nullable: true
+     derivedFrom:
+     - orders
+   ```
+
+   A Python pipeline that reads plain dictionaries gets no `schema` for its input, because
+   nothing in the pipeline states it. Fill it in by hand, or leave the input's columns unchecked.
+
+5. ### Review the draft
+
+   The draft says what the pipeline **does**, not what it **should** do. Have someone who owns
+   the data check it:
+
+   - Is every input one the pipeline is meant to read, and every output one it is meant to write?
+   - Are the columns and types right? Should any output column not be there, such as personal data?
+   - Do the locations hold in production? A relative location like `out/report` matches any path
+     that ends with it. See [How locations are written](/guides/using-invaract-with-apache-beam/#how-locations-are-written-in-a-contract).
+
+   Then give it a real `id` and `version`, and set `status: active`.
+
+6. ### Prove it blocks a bad write
+
+   A pipeline that passes tells you nothing about whether Invaract is checking it. So first make
+   a copy that is wrong on purpose:
+
+   ```bash
+   sed 's#location: out/report#location: out/report_wrong#' orders.yaml > wrong.yaml
+   ```
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   ```bash
+   java -cp "$CP" com.example.OrdersJob --input=in/orders --output=out/report \
+     --runner=Invaract \
+     --invaractContract=wrong.yaml \
+     --invaractCheckOnly=true
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```bash
+   python orders_job.py --root=. \
+     --runner=invaract_beam.InvaractRunner \
+     --invaract_contract=wrong.yaml \
+     --invaract_check_only=true
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   It must **fail**, with this in the log:
+
+   ```text
+   Why it violates the contract (1 violation):
+     1. [OUTPUT_LOCATION_MISMATCH] contract declares output location 'out/report_wrong' but the plan writes to 'out/report'
+   ```
+
+   **If it succeeds instead, Invaract is not attached**: see
+   [The pipeline runs, but nothing is checked](/troubleshooting/common-problems/#beam-the-pipeline-runs-but-nothing-is-checked).
+
+   Now run the same command with `orders.yaml`. It must succeed. Keep that command: it is a
+   [CI check](/guides/using-invaract-with-apache-beam/#check-a-pipeline-in-ci-without-running-it)
+   you can run on every pull request.
+
+7. ### Run it for real
+
+   Take the check-only flag off, and name the runner the pipeline should go to once it passes,
+   with that runner's own options as usual:
+
+   <Tabs syncKey="beam-sdk">
+   <TabItem label="Java">
+
+   ```bash
+   java -cp "$CP" com.example.OrdersJob --input=in/orders --output=out/report \
+     --runner=Invaract \
+     --invaractContract=orders.yaml \
+     --invaractDelegate=DirectRunner
+   ```
+
+   </TabItem>
+   <TabItem label="Python">
+
+   ```bash
+   python orders_job.py --root=. \
+     --runner=invaract_beam.InvaractRunner \
+     --invaract_contract=orders.yaml \
+     --invaract_delegate=DirectRunner
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   In production, replace `DirectRunner` with `DataflowRunner`, `FlinkRunner` or your own.
+
+</Steps>
+
+<Aside type="caution" title="Try your own runner in a test environment first">
+This project's tests hand pipelines over to the `DirectRunner` and to Flink. Handing over to
+Dataflow is not tested, because it needs a Google Cloud project. The check happens before the
+hand-over, so it is the same whichever runner follows.
+</Aside>
+
+## When a pipeline is refused
+
+The log names each problem in square brackets, and says how to correct it.
+
+| You see | It means | What to do |
+|---|---|---|
+| `OUTPUT_..._MISMATCH`, `MISSING_...` | The pipeline and the contract disagree | Fix whichever is wrong |
+| `UNVERIFIABLE_WRITE` naming a step that only logs, counts or notifies | The pipeline ends in a step Invaract can't see into | [Name it as a trusted step](/guides/using-invaract-with-apache-beam/#steps-that-only-report) |
+| `UNVERIFIABLE_WRITE` naming a real write | The write doesn't state its columns, or its destination is computed while it runs | State the schema in the write, or leave `schema` out of that output if no contract governs its columns |
+| `UNSUPPORTED_CONTRACT_FEATURE` | The contract, a setting or a policy asks for a check Beam can't make | Take it out for this pipeline. See [What Each Engine Checks](/reference/what-each-engine-checks/) |
+| `ORG_POLICY_VIOLATION` | The contract breaks a rule of your organization | Follow the correction in the message, or ask the policy's owner |
+| `NoClassDefFoundError: scala/...` (Java) | The verification-core jar is not on the classpath | Add it, as in step 2 |
+| `CheckNotRun` (Python) | The check could not be made | [What each message means](/troubleshooting/common-problems/#beam-python-checknotrun) |
+
+## Build the jars yourself
+
+To pin the jars to a commit, or to avoid downloading them, build them with JDK 21 and
+[sbt](https://www.scala-sbt.org/download/):
+
+```bash
+git clone https://github.com/mlltx/Invaract.git
+cd Invaract
+for module in contract ir fingerprint verification-core adapter-testkit; do
+  (cd $module && sbt publishLocal) || break
+done
+(cd verification-core && sbt assembly)
+(cd beam-adapter && sbt package assembly)
+```
+
+The two Beam jars are then in `beam-adapter/target/scala-2.12/`, and
+`invaract-verification-core-0.4.0.jar` is in `verification-core/target/scala-2.12/`.
+
+## What's next
+
+- Setting this up for other teams' pipelines? [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/)
+  covers central attachment, organizational policy and monitoring.
+- The full guide for your SDK: [Java](/guides/using-invaract-with-apache-beam/) or
+  [Python](/guides/using-invaract-with-beam-python/).
+- [Write a Contract](/guides/writing-a-contract/) explains every field you can add to the draft.
