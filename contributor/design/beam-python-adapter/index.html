@@ -123,8 +123,8 @@ translation with: <a href="/Invaract/contributor/design/beam-adapter/">docs/BEAM
 </tr>
 <tr>
 <td>D10</td>
-<td><strong>Release later</strong>: the checker jar is <code dir="auto">sbt assembly</code> in <code dir="auto">beam-adapter</code>; the package installs from the repository.</td>
-<td>No release steps to maintain before there is a user; PyPI and a jar asset are a follow-up once the shape has settled.</td>
+<td><strong>The checker jar is a release asset; the package installs from the repository.</strong> The jar is <code dir="auto">sbt assembly</code> in <code dir="auto">beam-adapter</code>, published to the rolling <code dir="auto">jars-latest</code> release by <code dir="auto">publish-spark-jars.yml</code> after <code dir="auto">check_beam_jars.py</code> has run it.</td>
+<td>A user needs no build. PyPI and a versioned release are a follow-up once the shape has settled.</td>
 </tr>
 <tr>
 <td>D11</td>
