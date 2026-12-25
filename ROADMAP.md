@@ -4277,6 +4277,8 @@ Enable AI-ready verified metadata and platform integrations.
       on each write (`invaract_contract`, `dataQualityAssertions`), a refused write ending the run `FAIL`. Delivery is off
       the job's thread, bounded, retried and circuit-broken; the conformance kit holds every adapter to it
       (`reporting.openLineage`). See docs/OPENLINEAGE.md
+- [ ] MLflow integration: a promotion gate that lets a model go live only if the data it was trained on passed its contract,
+      and Spark ML training jobs under enforcement (saving a model is refused today). See docs/MLFLOW_INTEGRATION_PLAN.md
 - [ ] AI agent interfaces
 - [ ] Platform connectors (catalogues, lineage systems)
 

@@ -75,6 +75,13 @@ const PAGES = [
     order: 4,
   },
   {
+    src: 'docs/MLFLOW_INTEGRATION_PLAN.md',
+    slug: 'design/mlflow-integration-plan',
+    section: 'Design Docs',
+    label: 'MLflow Integration (plan)',
+    order: 4,
+  },
+  {
     src: 'docs/LINEAGE_PRODUCTION_PLAN.md',
     slug: 'design/lineage-production-plan',
     section: 'Design Docs',
