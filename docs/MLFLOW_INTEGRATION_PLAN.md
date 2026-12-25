@@ -7,8 +7,9 @@ This document has two jobs. It is the plan for connecting Invaract to MLflow, an
 the plan rests on, for a reader who knows data pipelines and has never used MLflow. Each idea is explained where it is first
 needed. Section 9 says how the rest of this work will be explained.
 
-**The plan in short:** Invaract already proves that a job wrote a table correctly. MLflow already records which table a model
-was trained on. We connect the two, so that a model goes live only if the data it learned from passed its contract.
+**The plan in short:** Invaract records how every column of a table was computed. MLflow records each model. We connect the two, so an
+ML engineer can ask "my model got worse; what changed in its data?", be warned *before* a change breaks a live model, and
+later prove what a model was trained on. (Revised after the review in section 2; it first led with the proof.)
 
 ---
 
@@ -35,9 +36,8 @@ Training on this table finds the pattern "price is 3 times size". Asked about a 
 - A **feature table** is a table prepared for training. An ordinary data pipeline builds it, which is where Invaract
   already works.
 
-**Why this matters to us:** a model has no rules anyone can read and check. If a pipeline bug put prices in pounds instead of
-thousands, training would still succeed, and the model would be confidently wrong. A bad table breaks a report visibly; it
-breaks a model silently. So the place to catch it is the table, before training.
+**Why this matters to us:** a model has no rules anyone can read and check. If a column's meaning changes, training and
+predicting still run, and the model is confidently wrong. Lab 2 shows it. So the place to catch it is the table, not the model.
 
 ### 1.2 What MLflow is
 
@@ -56,7 +56,7 @@ track of them. If you know Git and a package registry, you know most of its shap
 | **Signature** | the columns and types a model accepts and returns | a function's type |
 
 **Promotion** means moving the `production` alias to a new version. Applications load "whatever `production` points at", so
-that one small step puts a model live. It is the natural place for a check.
+that one small step puts a model live.
 
 ### 1.3 Lab 1: see all of it in one minute
 
@@ -109,183 +109,263 @@ trained on: house_sales {"uri": "sales.csv"} digest a29aab2d
 
 `mlflow ui --backend-store-uri sqlite:///lab.db` shows the same records in a browser.
 
-**What to notice:** the last lines walk backwards, from *alias* to *version* to *run* to *dataset*. The gate we will build
-walks exactly this path, then asks Invaract one more question: did that dataset pass its contract?
+**What to notice:** the last lines walk backwards, from *alias* to *version* to *run* to *dataset*. Everything
+we build walks this path, then asks Invaract one more question: how was that dataset computed?
+
+### 1.4 Lab 2: a model breaking in silence
+
+This is the problem the plan is now built around. A model learns prices from size and age **in years**. Later, someone changes
+the feature job to give age **in months**. The column keeps its name and type, so nothing fails. In the same environment as
+Lab 1, `lab2.py`:
+
+```python
+import random
+import pandas as pd
+from sklearn.linear_model import LinearRegression
+
+random.seed(1)
+houses = pd.DataFrame([{"size_m2": random.randint(40, 200), "age": random.randint(1, 75)} for _ in range(400)])
+houses["price"] = 3 * houses["size_m2"] - 1.5 * houses["age"] + [random.gauss(0, 15) for _ in range(400)]
+
+train, new = houses[:300], houses[300:]          # keep some houses back, to test on ones the model never saw
+features = ["size_m2", "age"]
+model = LinearRegression().fit(train[features], train["price"])
+
+def average_error(rows):
+    return round(abs(model.predict(rows[features]) - rows["price"]).mean(), 1)
+
+print("average error, age in years: ", average_error(new))
+print("average error, age in months:", average_error(new.assign(age=new["age"] * 12)))
+```
+
+It prints (measured):
+
+```
+average error, age in years:  10.8
+average error, age in months: 664.4
+```
+
+Every prediction is now badly wrong, and there was no error message. The usual way to find out is a complaint, days later.
 
 ---
 
-## 2. The gap
+## 2. The review: what a senior ML engineer would say
 
-Lab 1 tells us *which* data. It does not tell us whether the data was *right*. Measured:
+The first version of this plan led with a gate that blocks bad promotions. I then reviewed it as a senior ML engineer would, and
+tested what I doubted. **This is a reasoned view, not evidence from real users**; step A2 ends by asking some.
 
-| We tried | What MLflow did |
+### 2.1 What they would push back on
+
+| The first plan said | The objection | What we found |
+|---|---|---|
+| Lead with the promotion gate | "It tells me no *after* a day of training. That helps my platform team, not me" | Fair. The check belongs before training, and the gate comes later |
+| "Passed its contract" means the data is right | "My worst bugs have the right columns and types" | Correct. We ran Lab 2's change through a real Spark job: **the contract passed both versions** |
+| Training jobs need no change | "Nobody on my team records table versions" | Correct. MLflow's automatic logging names the *script* as the data's source, not the table |
+| Join the tools on MLflow's dataset record | "Can I trust that record?" | **No.** See 2.2 |
+| Walk back to the last full overwrite | "My feature table has been appended to daily for two years" | The walk may never end, and by default Delta keeps its change log for [about 30 days](https://docs.databricks.com/aws/en/tables/operations/vacuum.md) |
+
+### 2.2 The trap in MLflow's dataset record
+
+MLflow recognises a pandas dataset by its digest, which covers the first 10,000 rows, the row count and the column names. If
+it has seen that digest under that name in the experiment, it reuses the old record. Measured: we trained on version 7 of a
+table, then on version 8, where 5,000 later rows had changed. **For the second run, MLflow recorded version 7.**
+
+A **tag on the run's input** did keep the right version. So we record the version there. This does not contradict "a tag is
+a claim, not proof": the tag says *which* table version was used; whether that version was checked, and how it was computed,
+always comes from Invaract's own events.
+
+### 2.3 What they would value most
+
+| # | Their question | Can Invaract answer it? | Value to them | Effort |
+|---|---|---|---|---|
+| 1 | **"My model got worse. What changed in my features?"** | Yes, for Spark: the comparison exists (`./dev/fingerprint-diff`). It needs connecting to model versions | **Highest**: days of guessing become one command | **Low** |
+| 2 | **"Will this change to a feature job break a live model?"** | The same comparison, run before release | **Highest**: prevents the problem instead of explaining it | Low, after 1 |
+| 3 | **"Is the answer hidden in my features?"** (*leakage*, 2.4) | Column lineage already shows it; a rule is needed | High: hard to see, embarrassing to find late | Medium |
+| 4 | "Is old and new logic mixed in one table?" | Yes, from the history of events | High for append-only tables, where a formula changed and old rows were never recomputed | Medium |
+| 5 | "Is this data safe to train on?" before a long run | Partly: contract and logic, not value statistics | Medium | Low |
+| 6 | "Prove this model used checked data" | Yes: the gate | Low for them, **high for platform and regulated teams** | Medium |
+
+Here is the real report for Lab 2's change, from Invaract as it is today:
+
+```
+house_features: CHANGED - 1 column, datasets
+
+What changed
+  - Column age: its values are computed differently
+      sales.sold - sales.built
+        -> (sales.sold - sales.built) * 12
+
+Unchanged: columns id, price, rate and size_m2; the rows it keeps; configuration
+```
+
+(Shortened. The "datasets" change is only that our two test runs wrote to different folders.) **No statistics, no
+thresholds to tune, and it names the line of logic.** That matters: in [an interview study of 18 ML
+engineers](https://arxiv.org/abs/2209.09125), one of the pain points reported was alert fatigue from data checks.
+
+### 2.4 Leakage: the second opportunity
+
+**Leakage** is when training data contains the answer, or something computed from it, that will not exist when the model is
+used. The model looks excellent in testing and fails in use. Suppose someone adds a feature `rate = price / size_m2`. Price is
+what we are predicting! For a house not yet sold, there is no price, so there is no `rate`.
+
+Measured, on the same kind of data:
+
+| | Average error |
 |---|---|
-| Promoting a model whose run recorded no dataset | Allowed |
-| Registering a model with no run at all | Allowed; there is nothing to walk back to |
-| Overwriting a Parquet table with different data, then recording it again | Same digest (`1d0608d7`) both times |
-| Appending a row to a Delta table | New digest, and the table version is recorded |
-| Adding a tag `invaract.verdict=PASSED` by hand to a finished run | Allowed |
+| Without `rate`, in testing | 16.0 |
+| With `rate`, in testing | **6.7**, so it looks like a great improvement |
+| With `rate`, on unsold houses (`rate` filled with 0) | **68.8** |
 
-None of these is a fault in MLflow, which is a notebook, not an inspector. Two terms explain the middle rows:
+The contract passed that table too. But Invaract's lineage for the job already says `rate <- price, size_m2`. A contract rule
+could refuse it before anyone trains: "nothing but the label may be computed from `sales.price`". Leakage is common even among
+experts: [one survey](https://pmc.ncbi.nlm.nih.gov/articles/PMC10499856/) found it in 294 papers across 17 scientific fields.
 
-- A **digest** is a short fingerprint meant to show whether data is the same. For Spark data, MLflow computes it from the
-  *query*, not the rows, so a plain Parquet folder read the same way looks unchanged.
-- **Delta** is a table format that numbers every change: version 0, 1, 2 and so on. "Version 7 of this table" always means the
-  same rows, so it is a reliable name for training data. A Parquet folder has no such number.
+**The limits, stated plainly.** Some features come from past labels quite properly, such as last year's average price, so the rule
+needs named exceptions. It would not see leakage through *time* (using facts recorded after the moment of prediction) or
+through how rows are split between training and testing.
 
-The last row matters most: **a tag is a claim, not proof.** The gate must never decide from a tag.
+### 2.5 What Invaract should not claim
+
+- **It does not watch the data's values.** If the logic is the same but the incoming data changes, the fingerprint does not
+  move. Data-quality and drift tools cover that, and teams need both.
+- **It sees feature logic only in Spark.** Features computed in pandas, or by a separate online service, are opaque to it.
+- **A passed contract is not "good training data".** Say "contract checked" and "logic unchanged", never "data verified".
 
 ---
 
 ## 3. The design
 
-### 3.1 The whole picture
+### 3.1 One link, several uses
 
 ```
- feature job (Spark)             training job                    promotion
- ───────────────────             ────────────                    ─────────
- Invaract checks the write       reads table, version 7          gate: may version 3 of
- table becomes version 7   ───►  MLflow records                  house_price go live?
- Invaract publishes an           "trained on version 7"            1. model version ► run ► table, version 7
- event: "version 7 written       model version 3 registered        2. find Invaract's event for version 7
- under contract C"                                                 3. found: move the alias. Not found: refuse
-        │                                                                 ▲
-        └──────────────────────── Invaract's events ──────────────────────┘
+ feature job (Spark)              training job                   the uses
+ ───────────────────              ────────────                   ────────
+ Invaract records how each        records on its MLflow run      EXPLAIN  model 3 against model 4
+ column was computed, and         "trained on this table,        PROTECT  a new feature job against the live model
+ which table version it wrote ──► version 8"  (one line)    ──►  CHECK    before training starts
+                                                                 GATE     before a model goes live
 ```
 
-**The table's location and version number join the two systems.** Invaract's write event already carries both (`location` and
-`deltaVersion`, or `icebergSnapshotId`), and MLflow's Delta dataset records both. So the first useful version needs **no change
-to the training job**, provided it records its dataset as in Lab 1, and little or none to the engine.
+Everything rests on one chain: **model version → run → table version → how that version was computed.** The first version of the
+plan built the chain for the gate alone. Once built, *explain* and *protect* cost little more, and are worth more.
 
-An event for a version means it passed: Invaract blocks a failing write before it happens, so a refused write creates neither a
-table version nor a write event. The event must name a contract; in dry-run mode, which checks nothing, it names none.
+### 3.2 Recording the table version
 
-### 3.2 The trap: a version includes its history
-
-If version 7 *appended* rows, the table still holds everything from versions 0 to 6. Were version 5 written by an unchecked job,
-its bad rows are in version 7 too, although version 7 passed.
-
-So the gate walks back from the training version to the last write that replaced the whole table, and needs evidence for every
-write on the way:
-
-| Version | Write | Checked? | |
-|---|---|---|---|
-| 4 | overwrite (replaces everything) | yes | the walk stops here |
-| 5 | append | **no** | **refused: these rows were never checked** |
-| 6 | append | yes | |
-| 7 | append | yes | the model trained on this |
-
-Housekeeping commits that change no rows (Delta's `OPTIMIZE`) have no Invaract event; the gate recognises them from the table's
-own history. Anything it does not recognise counts as unchecked.
-
-### 3.3 The gate's rules
-
-It follows Invaract's own principle, **fail closed**: when it cannot tell, the answer is no.
-
-| Situation | Answer |
+| The training job | What it takes |
 |---|---|
-| Every dataset has evidence back to its last full overwrite | Promote |
-| A dataset version has no evidence | Refuse, naming the version |
-| The dataset has no version (Parquet, CSV) | Refuse: it cannot be identified |
-| The run recorded no dataset, or the model has no run | Refuse |
-| Invaract's events cannot be read | Refuse, as "could not check", not "failed" |
+| reads with pandas, Polars or DuckDB | one line: `invaract_mlflow.log_training_data("s3://lake/house_features", version=8)` |
+| reads with `invaract.read(...)` | nothing: a platform setting records it. (Building this includes making `invaract.read` report the version it read) |
+| records nothing | nothing breaks. Invaract answers "unknown", never a guess |
 
-What a user would see (a sketch, not real output):
+The middle row is how a platform turns this on without touching jobs, as the External Attachability Requirement (CLAUDE.md)
+asks. The first is for everyone else, and is honest about needing a line of code.
 
-```
-$ invaract-mlflow promote house_price 3 --alias production
-REFUSED  house_price version 3 was not promoted.
-  Trained on  s3://lake/house_features, version 7
-  Problem     version 5 (append, 3 Dec) has no Invaract check, and its rows are still in version 7
-  Fix         rebuild the table with a checked job, then train again
-```
+### 3.3 From a table version to its logic
 
-### 3.4 What the gate does not prove
-
-- **That the model is good.** It checks the data's contract, not the predictions. Metrics and human review still matter.
-- **That the run told the truth.** The training job says which table it used, and could say the wrong one. Track B's training
-  reads (section 5) narrow this.
-- **That nobody goes around it.** Anyone allowed to move the `production` alias can skip the gate. The platform must give that
-  permission to the gate's account only. This is an access setting in MLflow, not something Invaract can enforce.
+- **Joining the events.** The write event has the table version (`deltaVersion`); the validation event has the fingerprint. For a
+  job writing one table, the run and contract tie them. For several, nothing in the JSON does reliably, so the engine should put
+  the validation event's `writeKey` on the write event too.
+- **The right version.** Invaract looks up the version just *after* its write. If another job writes at the same moment, the event could
+  name that job's version (from reading the code, not measured). Settle this in A1.
+- **History.** An appended table's version 8 also holds the rows of versions 0 to 7, perhaps computed differently. So a table
+  version maps to a *set* of logics. More than one is question 4's finding: "rows written before 3 December have age in years;
+  later rows have it in months".
+- **Where history starts.** We keep it in Invaract's events, not Delta's 30-day log. For existing tables a platform declares a
+  starting version: "trusted from 412 on". Anything earlier is reported as "before Invaract", not hidden.
 
 ---
 
-## 4. Track A: the promotion gate
-
-A thin slice first: one Delta feature table, one scikit-learn model, one gate. The order puts learning before building.
+## 4. Track A: for the ML engineer first, then the platform
 
 | Step | We build | You learn | Done when |
 |---|---|---|---|
-| **A1. Walk-through** | A runnable demo: a checked Spark job writes a Delta table, a small job trains on it, and a script prints the join | How a model is traced to its data | The demo runs with one command and prints model, table version and contract |
-| **A2. The gate, check only** | `invaract-mlflow check <model> <version>`: section 3.3's rules, for tables that are fully overwritten | Model versions, aliases, why "no evidence" means no | Every row of section 3.3 has a test against a real MLflow and a real Delta table |
-| **A3. History** | The walk back through appends (section 3.2) | How versioned tables work | The version 5 example is refused, and passes once rebuilt |
-| **A4. Promotion** | `promote`, which moves the alias only after a pass, and a CI example | How teams release models | A refused model leaves `production` where it was |
-| **Stop and ask** | Show it to two or three ML platform teams | | They would use the *gate*, not only the labels |
+| **A1. The link** | `log_training_data`, and a one-command demo: Spark feature job, Delta table, model, and the chain printed | How a model is traced to its data | The right version is found even in section 2.2's trap |
+| **A2. Explain** | `invaract-mlflow explain house_price 3 4`: which features were computed differently between two model versions | Comparing models; why a score moves | Lab 2's change is named. When logic is the same, it says so, and suggests looking at the data's values |
+| **Stop and ask** | Show A2 to 3 to 5 ML engineers, on their own models if possible | | They would use it again. If not, stop here |
+| **A3. Protect** | `invaract-mlflow impact`: run in the feature job's CI, it lists the live models trained on the logic being changed. The same comparison works before training and before scoring | Training/serving mismatch: training on features computed one way, and using the model on another | Lab 2's change is reported before release, naming `house_price` |
+| **A4. Leakage rule** | The contract rule of section 2.4, checked in the feature job, with named exceptions | Labels, leakage | `rate` is refused before the table is written; last year's average price, once excepted, is allowed |
+| **A5. The gate** | `promote`: moves the alias only if every training table has evidence from its starting version on | How teams release models | Section 4.2's cases each have a test |
 
-If they want only the labels, we stop at recording evidence on the run and drop the rest.
+`explain` might look like this (a sketch, not real output):
 
-**Where it lives:** a separate, optional Python package, `invaract-mlflow`, because MLflow users work in Python and the engine
-should not depend on MLflow. A platform configures it with environment variables or in its CI, never in the training job, as
-the External Attachability Requirement (CLAUDE.md) asks.
+```
+$ invaract-mlflow explain house_price 3 4
+house_price: version 3 -> version 4
+  Trained on   s3://lake/house_features     version 7 -> version 8
+  Features     age   computed differently
+                       sold - built  ->  (sold - built) * 12
+               size_m2 unchanged
+  Not checked  whether the data's values changed
+```
 
-**A likely engine change.** The write event has the table version; the validation event has the verdict's details and the
-fingerprint. Nothing in their JSON reliably ties the two together when one job writes several tables. Putting the validation
-event's `writeKey` on the write event would. A2 does not need it; fingerprints (section 6) do.
+### 4.1 Where it lives
 
-**A detail to handle:** MLflow 3.19 leaves out the version when it is 0, a table's very first. The gate must treat a missing
-version as unknown, and refuse, rather than guess 0.
+An optional Python package, `invaract-mlflow`, because MLflow users work in Python and the engine should not depend on MLflow.
+The leakage rule belongs in the engine: it is useful without MLflow, and needs the plan.
+
+### 4.2 The gate's rules, when we reach it
+
+It **fails closed**: when it cannot tell, the answer is no.
+
+| Situation | Answer |
+|---|---|
+| Evidence for every write since the table's starting version | Promote |
+| A version with no evidence, or no version recorded | Refuse, naming what is missing |
+| The run recorded no dataset, or the model has no run | Refuse |
+| The events cannot be read | Refuse, as "could not check", not "failed" |
+
+A write event naming a contract means the write passed, because Invaract blocks a failing write before it happens. The gate does
+not prove the model is good, or that the training job named the right table. It works only if the platform lets nobody else
+move the `production` alias.
 
 ---
 
 ## 5. Track B: Spark training jobs
 
-Independent of Track A, and worth doing for any Spark ML user, with or without MLflow. **Spark ML** is Spark's own library for
-training on data too big for one machine.
+Independent of Track A. **Spark ML** is Spark's own library for training on data too big for one machine. Many teams use Spark
+only to build features and train elsewhere, which is why this is not first. **If you have Spark ML users under enforcement today,
+do B1 before anything else: it is a bug for them.**
 
 ### B1. Saving a model is blocked today
 
-Measured: under enforcement, `mlflow.spark.log_model` fails; without Invaract, the same script succeeds. Spark ML saves a model
-as a folder of small Parquet files. To Invaract that is an ordinary write to an undeclared place, so it is refused
-(`OUTPUT_LOCATION_MISMATCH`).
-
-Declaring the folder in the contract does not help: MLflow saves through a new random folder each time
-(`/tmp/mlflow/16276879-.../stages/...`), then copies it.
+Measured: under enforcement `mlflow.spark.log_model` fails; without Invaract, the same script succeeds. Spark ML saves a model as
+a folder of small Parquet files. To Invaract that is a write to an undeclared place (`OUTPUT_LOCATION_MISMATCH`). Declaring the
+folder does not help: MLflow saves through a new random folder each time (`/tmp/mlflow/16276879-.../`), then copies it.
 
 **Proposal:** let a contract declare a model as an output, and accept a write as part of it only when **both** hold:
 
 1. it is under the declared folder (MLflow's `MLFLOW_DFS_TMP` setting puts its random folders under one the platform picks);
 2. Spark ML's own save code is making it.
 
-The first alone would let any data through that folder. The second alone would let a model go anywhere. Rule 2 needs a spike (a
-short experiment to see if an idea works) before we commit: can the check reliably tell who is writing, on every Spark
-version we support? If not, we come back with a different design rather than ship rule 1 alone.
+The first alone would let any data through that folder; the second alone would let a model go anywhere. Rule 2 needs a spike (a
+short experiment) first: can the check reliably tell who is writing, on every supported Spark version? If not, we come
+back with a different design rather than ship rule 1 alone.
 
 ### B2. Training reads are not checked
 
-Measured: training on a table the contract never mentions succeeds silently, because Invaract checks *writes* and training only
-*reads*. A contract also must declare an output, so a job that only trains cannot be described. B1 solves that second part: the
-model becomes the output.
+Measured: training on a table the contract never mentions succeeds, because Invaract checks *writes* and training only *reads*.
+A contract also must declare an output, so a job that only trains cannot be described; with B1, the model is the output.
 
-**Proposal:** when a model is saved, compare everything the job has read so far with the contract's inputs, and refuse if one is
-undeclared. We cannot tell which read fed the model, so every read counts, the rule the Python adapter already uses. The cost is
-that a job reading an extra table for another reason must declare it.
+**Proposal:** when a model is saved, compare everything the job has read with the contract's inputs, and refuse an undeclared one.
+We cannot tell which read fed the model, so every read counts, as in the Python adapter.
 
-**Done when** (both): a real Spark ML job saves its declared model, directly and through MLflow; an undeclared model location,
-an undeclared read and an ordinary table written into the model folder are each refused; and `./dev/regression` covers them.
+**Done when** (both): a real Spark ML job saves its declared model, directly and through MLflow; an undeclared model location, an
+undeclared read, and an ordinary table written into the model folder are each refused; `./dev/regression` covers them.
 
 ---
 
 ## 6. Later, only if Track A earns it
 
-| Idea | In plain words | Depends on |
-|---|---|---|
-| **Model impact** | "The formula for `net_revenue` changed on Tuesday. These four live models learned from it." | Fingerprints tied to table versions (section 4) |
-| **Sensitive data policy** | "No column tagged `pii` may reach a model." Contracts already have the tags | B1, B2 |
-| **Training/serving mismatch** | A model is trained on features computed one way and used on features computed another: a common, silent ML bug, called *training-serving skew*. Comparing the two pipelines' fingerprints would catch it, in Spark, where Invaract sees the logic | Fingerprints tied to table versions |
-| **Signed evidence** | Events that cannot be altered unnoticed, for auditors | An owner for the signing keys |
+| Idea | In plain words |
+|---|---|
+| **Point-in-time rule** | Refuse a join that could give a training row facts from its own future: leakage through time. Probably the most valuable idea here, and the hardest |
+| **Whole-pipeline explain** | Follow the change through upstream jobs, not only the one that wrote the feature table |
+| **Sensitive data policy** | "No column tagged `pii` may reach a model." Contracts already have the tags |
+| **Repeatable training data** | Warn when a feature job uses unrepeatable logic, such as an unseeded random. The fingerprint already classifies it |
+| **Signed evidence** | Fingerprints can already be signed (`fingerprintSigningKeyEnv`); extend this to the verdict and table version, for auditors |
 
-**Not planned:** scoring models, detecting drift (live data slowly changing from the training data), tracking experiments, or
-tracing AI chat applications. MLflow and others do these, and none is contract verification.
+**Not planned:** scoring models, detecting drift (live data slowly moving away from the training data), experiment tracking, a
+feature store, or tracing AI chat applications. Other tools do these, and none is contract verification.
 
 ---
 
@@ -293,12 +373,11 @@ tracing AI chat applications. MLflow and others do these, and none is contract v
 
 | # | Question | Recommendation | Why |
 |---|---|---|---|
-| 1 | Which track first? | **A** | It tests whether anyone wants this. B is a real fix but teaches us less about demand. If you have Spark ML users now, do B1 first |
-| 2 | Where does the gate read Invaract's events from? | **The event files Invaract already writes**, then a service later | No new system to run while we learn |
-| 3 | Which table formats first? | **Delta**, then Iceberg | Both have version numbers; MLflow has built-in support for recording Delta's |
-| 4 | Open-source MLflow, or Databricks' version? | **Open source** | We can test it in CI with no account. Databricks' Unity Catalog may cover part of this for its customers, which we have not studied |
-
-Work can start on the recommendations; only decision 1 changes what happens first.
+| 1 | Who is this for first? | **The ML engineer** (A1, A2), then the platform team (A5) | Engineers adopt what saves them time; the gate needs the link they create |
+| 2 | Track A or B first? | **A**, unless you have Spark ML users today | Section 5 |
+| 3 | Where do we read events from? | **The event files Invaract already writes**, a service later | No new system to run while we learn |
+| 4 | Which tables first? | **Delta**, then Iceberg | Both number their versions |
+| 5 | Open-source MLflow, or Databricks'? | **Open source** | We can test it in CI with no account. We have not studied what Databricks' Unity Catalog already covers |
 
 ---
 
@@ -306,11 +385,15 @@ Work can start on the recommendations; only decision 1 changes what happens firs
 
 | Risk | What we do |
 |---|---|
-| Teams do not record datasets in MLflow, so the gate refuses everything | Ask this in the interviews. If common, let `invaract.read` record it for them |
-| Feature tables get many unchecked writes, so few models pass | Report what *would* be refused before refusing: `check` before `promote` |
-| An event names the wrong version. Invaract looks up a table's version just after its write, so if another job writes at the same moment, the event could name *that* job's version (from reading the code, not measured) | Settle this in A2, before the gate is trusted: match the event to the commit in the table's own history, or fix the lookup |
-| MLflow changes quickly | Use only its documented client; test the oldest and newest versions we claim |
-| The gate is taken as approval of the model itself | Say "data verified", never "model approved" |
+| Teams build features in pandas, where Invaract cannot see the logic | Ask first in the interviews. If common, this product fits fewer teams than we hope |
+| Nobody adds the one line | Measure it after A2; the `invaract.read` setting is the fallback |
+| `explain` says "logic unchanged" and the engineer hears "data is fine" | Every report ends with what was not checked |
+| `impact` becomes noise | Report only columns a live model was trained on, never every change |
+| The version race of section 3.3 | Settled in A1, before anything relies on it |
+| MLflow changes quickly | Use its documented client; test the oldest and newest versions we claim |
+
+**Questions for the interviews:** Where are your features computed? When a model last got worse, how did you find out why, and how
+long did it take? Do you know which table version your live model was trained on? Who can put a model live?
 
 ---
 
@@ -325,16 +408,16 @@ For everything on this topic (this document, pull requests, progress updates and
 
 ### Check your understanding
 
-1. A model scored 1.0 in training. Does that show its data was correct?
-2. Version 7 of a table passed its contract. What else must the gate look at?
-3. Why does the gate ignore a tag saying `PASSED`?
+1. A model scored almost perfectly in testing. Name two reasons to be suspicious.
+2. The feature table passed its contract, yet the model got worse. How?
+3. Why record the table version as a tag, when MLflow has its own dataset record?
 
 <details>
 <summary>Answers</summary>
 
-1. No. It shows the model matches the data it was given. If the data is wrong, the model matches the wrong data.
-2. How versions 0 to 6 were written, back to the last full overwrite, because their rows may still be there (section 3.2).
-3. Anyone who can edit the run can write it (section 2). Invaract's own event is the evidence.
+1. The answer may be hidden in the features (leakage, 2.4), or the data may be wrong in a way the model learned faithfully.
+2. The columns and types were right, but a column's meaning changed, like years to months (Lab 2).
+3. MLflow may reuse an older record when the data looks the same, and so name the wrong version (2.2).
 
 </details>
 
@@ -342,19 +425,20 @@ For everything on this topic (this document, pull requests, progress updates and
 
 ## 10. Evidence
 
-Run on 2026-12-25, locally. The first probe is Lab 1 in a longer form.
+Run on 2026-12-25, locally, on made-up house data.
 
 | Probe | Result |
 |---|---|
-| Train, register, promote, walk back | Alias to version to run to dataset works. A model version made with `create_model_version` from a saved folder has no run. A later version with no dataset was promoted unhindered |
-| Tags after the fact | `set_tag` on a finished run succeeded |
-| Dataset digests | Parquet overwritten with other rows: `1d0608d7` before and after. Delta, one row appended: `127f47fd`, then `6cda187c` |
-| Delta version recorded | Version 1 recorded as `delta_table_version: 1`. Version 0 left out, because `delta_dataset_source.py` tests `if self._delta_table_version:`, and 0 is false |
-| Spark ML's own `save`, enforced | Refused; the model's metadata files, already written, stayed behind |
-| `mlflow.spark.log_model`, enforced | Refused: `MISSING_INPUT`, `OUTPUT_LOCATION_MISMATCH`, `UNDECLARED_OUTPUT_COLUMN`. The same script without Invaract succeeded |
+| Lab 2's change as two real Spark jobs, enforced | Contract `PASSED` both. A linear model's average error: 13.0 on the first job's table, 628.5 on the second's. `fingerprint-diff` named `age`. The contract had no value rules; one limiting `age` might have caught it |
+| `rate = price / size_m2`, enforced | Contract `PASSED`; published lineage `rate <- price, size_m2`. Random forest errors as in 2.4 |
+| MLflow's scikit-learn autologging | Dataset source type `code`, naming the script. A plain `log_model` records no dataset |
+| Dataset record reuse | 20,000 rows recorded as Delta version 7; the last 5,000 changed and recorded as version 8: same digest, record says 7, input tag says 8 |
+| Spark dataset digests | Parquet overwritten with other rows: same digest. Delta with a row appended: new digest |
+| Delta version 0 | Left out of MLflow's record: `delta_dataset_source.py` tests `if self._delta_table_version:`, and 0 is false |
+| Promotion with no evidence | A version whose run had no dataset was promoted. A version made with `create_model_version` from a saved folder has no run |
+| Tags after the fact | `set_tag` on a finished run succeeded, so a tag is never a verdict |
+| `mlflow.spark.log_model`, enforced | Refused: `MISSING_INPUT`, `OUTPUT_LOCATION_MISMATCH`, `UNDECLARED_OUTPUT_COLUMN`. The same script without Invaract succeeded. Spark ML's own `save` was refused too, leaving part of the model behind |
 | Training on an undeclared table, enforced | Succeeded; no event published |
 
-Not yet verified: Iceberg and MLflow together; MLflow's permission settings for aliases; whether rule 2 of B1 is feasible;
-Databricks' managed MLflow.
-
-MLflow's own documentation: [dataset tracking](https://mlflow.org/docs/latest/ml/dataset/).
+Not yet verified: Iceberg with MLflow; MLflow's permissions for aliases; rule 2 of B1; the version race; Databricks' managed
+MLflow; and whether real ML engineers agree with section 2.
