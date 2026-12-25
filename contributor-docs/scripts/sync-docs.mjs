@@ -96,6 +96,13 @@ const PAGES = [
     order: 5,
   },
   {
+    src: 'docs/AI_PIPELINES_PROPOSAL.md',
+    slug: 'design/ai-pipelines-proposal',
+    section: 'Design Docs',
+    label: 'AI Pipelines (proposal)',
+    order: 9,
+  },
+  {
     src: 'docs/MULTI_ENGINE_ADAPTERS.md',
     slug: 'design/multi-engine-adapters',
     section: 'Design Docs',
