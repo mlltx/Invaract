@@ -16,7 +16,7 @@ private[pythonioadapter] object PythonIoDryRunEvents {
     val dir = Files.createTempDirectory("invaract-dry-run")
     val events = dir.resolve("events.jsonl")
     val notify = Files.write(dir.resolve("notify.properties"),
-      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=$events\n".getBytes(UTF_8))
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes(UTF_8))
     val all = Map("dryRun" -> "true", "notifyConfig" -> notify.toString) ++ settings
     val json = all.map { case (k, v) => s""""$k": "${v.replace("\\", "\\\\")}"""" }.mkString("{", ", ", "}")
     val run = new Run

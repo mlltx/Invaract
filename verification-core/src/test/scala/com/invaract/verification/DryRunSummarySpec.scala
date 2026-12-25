@@ -166,7 +166,7 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
 
   test("a policy that cannot be used never throws: a draft that would pass is ERROR with the reason, one that would fail is still FAILED") {
     val missing = DryRunPolicy.of(ConfigSource.fromMap(Map(InvaractConf.OrgPolicy -> "/no/such/policy.yaml")))
-    assert(missing.policy.layers.isEmpty && missing.problem.exists(p => p.contains("could not be used") && p.contains("/no/such/policy.yaml")))
+    assert(missing.policy.layers.isEmpty && missing.problem.exists(p => p.contains("could not be used") && p.contains("policy.yaml")))
     assert(held(missing) == ((SelfCheckStatus.Error, Nil, missing.problem.toList)))
     val failed = held(missing, out = "/out/elsewhere")
     assert(failed._1 == SelfCheckStatus.Failed && failed._3 == missing.problem.toList)
