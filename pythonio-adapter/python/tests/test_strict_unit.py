@@ -4,6 +4,7 @@
 about to do (``judges``), whose doing it is (``placing``), what the checker is sent (every request held to the protocol's
 schema, as in every test here), and that the readers and writers the installed libraries offer are the ones the lint's
 catalogue names (so a library's new writer is noticed)."""
+import functools
 import io
 import os
 import socket
@@ -966,3 +967,51 @@ def test_a_module_holding_a_wrapped_original_gets_the_wrapper_once_it_changes_or
     holder.write = original
     wrapping._rebind_modules()
     assert holder.write is wrapper
+
+
+def test_what_is_part_of_an_accounted_for_call_and_what_is_the_jobs_own(tmp_path):
+    """``quiet`` goes by whose code is nearest between the call and what is seen."""
+    def made(name, text, **scope):
+        exec(compile(text, name, "exec"), scope)
+        return scope["run"]
+
+    import json as library
+    import invaract as package
+
+    runs = "def run(then):\n    return then()\n"
+    of_library, of_package, of_job = (made(m, runs) for m in (library.__file__, package.__file__, __file__))
+    from_text = made("<string>", runs)
+    text_of_library = made("<string>", runs, __file__=library.__file__)
+    text_of_job = made("<string>", runs, __file__=__file__)
+    a_notebooks = made("<cell>", runs, __name__="__main__")
+
+    def ask(*through):
+        # what asks stands in a library, so that this test's own frames (the job's) do not decide
+        then = made(library.__file__, "def run():\n    return quiet()\n", quiet=placing.quiet)
+        for run in reversed(through):
+            then = functools.partial(run, then)
+        with _state.inside(sys._getframe()):
+            return then()
+
+    seen = {"library": ask(of_library), "text of a library": ask(text_of_library), "job": ask(of_job), "text": ask(from_text),
+            "text of the job": ask(text_of_job), "a notebook's": ask(a_notebooks), "package for the job": ask(of_job, of_package), "job for the package": ask(of_package, of_job)}
+    assert seen == {"library": True, "text of a library": True, "job": False, "text": False, "text of the job": False,
+                    "a notebook's": False, "package for the job": True, "job for the package": False}
+    assert placing.quiet() is False
+    with _state.working():
+        assert placing.quiet() is True
+
+    def placed(*through):
+        then = made(library.__file__, "def run():\n    return place(frame())\n", place=placing.place, frame=sys._getframe)
+        for run in reversed(through):
+            then = functools.partial(run, then)
+        with _state.inside(sys._getframe()):
+            whose, frame = then()
+        return whose, frame and frame.f_code
+    # and it is placed there, not at the line that made the call, whose marker is not for it, nor as the package's
+    assert placed(text_of_job) == (placing.JOB, text_of_job.__code__)
+    assert placed(of_package, text_of_job) == (placing.JOB, text_of_job.__code__)
+    assert placed(a_notebooks) == (placing.JOB, a_notebooks.__code__)
+    assert placed(of_job, text_of_job) == (placing.JOB, of_job.__code__), "at the job's line that ran it, where there is one"
+    assert placed(of_package, text_of_library) == (placing.INVARACT, None)
+    assert placed(of_package, from_text) == (placing.INVARACT, None), "libraries make code that says nothing of whose it is too"

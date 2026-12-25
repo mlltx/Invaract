@@ -277,7 +277,9 @@ What the invaract package reads or writes for the job is the package's own, and 
 Beyond that:
 
 - a `# invaract: allow - <why>` marker on the call keeps it, as it does for the scan; it is reported as an exception,
-  with the reason;
+  with the reason. It covers that call and the files the library opens to make it, not what your own functions do when the
+  library runs them: with `pd.read_csv("lookup.csv", converters={"name": tidy})  # invaract: allow - a lookup table`, a file
+  `tidy` writes is a finding of its own;
 - `INVARACT_STRICT_ALLOW` names what the platform lets through for every job, as comma-separated patterns (`*` matches
   anything) matched against what was reached: a file by its full path or its path from the working folder (`logs/*`,
   `*.log`), a connection as `host:port` (`metrics.internal:*`), a database as `driver:host` (`psycopg2:db.internal`), a

@@ -662,8 +662,9 @@ partitioned write leaves 4 files. Decided on the way:
 - *What is told of a write is read from what was written*: rows and empty values from the staged footers, data checks over the
   staged files' checked columns. A partition key is not in the files, so checks on one take the batch path. `test_polars.py`
   holds every request, row, folder and nullable flag to what the batch path gives.
-- *The original `sink_parquet` is called, not strict mode's wrapper*, which would account for whatever runs on the calling
-  thread until it returns: a job's `map_elements` function writing a file of its own must still be seen.
+- *A job's function inside the query is still watched*: a `map_elements` function writing a file of its own must be seen while
+  the package's own sink runs. At first the package called the original `sink_parquet`, around strict mode's wrapper; strict
+  mode has since told the two apart itself (next).
 - *Types are converted as for pandas, within narrower rules* (`_polars._as_declared`), because a LazyFrame's values cannot be
   converted back and compared before it is written: only where the declared type holds every value, or Polars' strict cast
   fails on one that does not fit. This revises "Polars frames are untouched" above: Polars does not hold the declared type for
@@ -680,6 +681,13 @@ and `serialize(file)` were not seen by the watch; a Delta output with a struct c
 Delta's own reader refuses; and a streamed frame that failed part-way left its half-written file in the Delta table's folder.
 Polars raises from a failed sink while its other threads may still be about to open a file they were given the path of, so the
 clean-up stops giving paths out and waits, up to a second, for those (`_polars._remove_late`).
+
+**The job's functions inside an accounted-for call (2026-12-25).** Once strict mode had accounted for a call, it left everything
+else on that thread alone until the call returned, so that one read is one finding. Libraries also run the job's own functions
+there, and what those did was neither reported nor refused: a file written by a pandas converter, or by a function in a Polars
+`map_batches` or a DuckDB query, under a call that was marked as allowed (or under any call when only reporting). The thread now
+remembers which call it is inside (the wrapper's frame), and what is seen is part of that call only when no code of the job's
+stands between the two (`placing.quiet`). The walk costs about 0.04 ms a call at worst (3,000 one-row `read_csv` calls).
 
 **pandas, second pass (2026-11-06).** The user asked for every remaining pandas gap, and chose: a dry run writes named index
 levels as pandas' `to_parquet` does (it dropped them, so a migrated `groupby` job lost its keys and the draft never declared

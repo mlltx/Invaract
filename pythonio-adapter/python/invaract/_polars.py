@@ -165,9 +165,7 @@ class Frame:
             target = os.path.join(folder, f"{prefix}.parquet")
             partitions[f"{prefix}.parquet"] = {}
         try:
-            # Polars' own method, not strict mode's wrapper around it: that would account for whatever runs on this thread
-            # until it returns, and a function of the job's inside the query may write on its own account
-            _original(pl.LazyFrame.sink_parquet)(self.frame.lazy(), target, arrow_schema=data, mkdir=bool(keys))
+            self.frame.lazy().sink_parquet(target, arrow_schema=data, mkdir=bool(keys))
             return self._sunk(folder, partitions, keys, nulls)
         except BaseException as e:
             with given:
@@ -211,13 +209,6 @@ def _remove_late(paths, wait=1.0):
         if not left or time.monotonic() >= until:
             return
         time.sleep(0.01)
-
-
-def _original(method):
-    """``method`` itself, when strict mode has wrapped it."""
-    from ._strict import wrapping
-
-    return wrapping.original_of(method) or method
 
 
 def _local(folder, path):
