@@ -588,6 +588,9 @@ coverageHighlighting := true
 // under a real whole-module run; new code in this module is held to 70% when you touch it.
 strykerMutate := Seq("src/main/scala/**/*.scala")
 strykerExcludedMutations := Seq("StringLiteral")
+// LargePipelineSpec holds the check's time, not its answers, and walks nearly all of the module's code: it would add its seven
+// seconds to most mutants, and a minute of a runner's core to each that never ends. It runs, and gates, in every `sbt test`.
+strykerTestFilter := Seq("!com.invaract.beamadapter.LargePipelineSpec")
 // Stryker requires high > low > break, and the module's break is pinned high (below), so the bands sit above it.
 strykerThresholdsHigh := 95
 strykerThresholdsLow := 92

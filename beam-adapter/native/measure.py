@@ -12,6 +12,7 @@ resident memory. With `--launch` it times whole commands instead, such as one pi
 flags, taking them in turn so that a machine that slows down slows them all. Each run is a new process, as a real launch is.
 """
 import argparse
+import multiprocessing
 import os
 import shlex
 import statistics
@@ -96,18 +97,15 @@ def main():
     parser.add_argument("--native")
     parser.add_argument("--java", default="java")
     parser.add_argument("--runs", type=int, default=5)
-    parser.add_argument("--build", nargs=3, metavar=("SHAPE", "SIZE", "PATH"), help=argparse.SUPPRESS)
     parser.add_argument("--launch", action="append", default=[], metavar="LABEL=COMMAND")
     args = parser.parse_args()
 
-    if args.build:
-        return build(args.build[0], int(args.build[1]), args.build[2])
     if args.launch:
         launches = [launch.split("=", 1) for launch in args.launch]
         print("| Launch | Time | Peak memory |\n|---|---|---|")
         for (label, _), (seconds, mb) in zip(launches, median([shlex.split(command) for _, command in launches], args.runs)):
             print(f"| {label} | {seconds:.2f} s | {mb:.0f} MB |")
-        return None
+        return
     if not (args.jar and args.native):
         parser.error("give --jar and --native, or --launch")
     print("| Pipeline | Native: time | Native: memory | With Java: time | With Java: memory |\n|---|---|---|---|---|")
@@ -115,15 +113,12 @@ def main():
         # Built by processes of their own, at once: Linux counts what this process held before it started a program as that
         # program's peak memory, so this one must never load Beam.
         paths = [os.path.join(folder, f"{shape}{size}") for _, shape, size in PIPELINES]
-        building = [subprocess.Popen([sys.executable, os.path.abspath(__file__), "--build", shape, str(size), path])
-                    for (_, shape, size), path in zip(PIPELINES, paths)]
-        if any([process.wait() for process in building]):
-            sys.exit("a pipeline could not be built: does this Python have apache-beam and pyarrow?")
+        with multiprocessing.get_context("spawn").Pool() as pool:
+            pool.starmap(build, [(shape, size, path) for (_, shape, size), path in zip(PIPELINES, paths)])
         for (label, _, _), path in zip(PIPELINES, paths):
             check = [f"--pipeline={path}.pb", f"--invaract_contract={path}.yaml"]
             (native, native_mb), (java, java_mb) = median([[args.native, *check], [args.java, "-jar", args.jar, *check]], args.runs)
             print(f"| {label} | {native:.2f} s | {native_mb:.0f} MB | {java:.2f} s | {java_mb:.0f} MB |", flush=True)
-    return None
 
 
 if __name__ == "__main__":

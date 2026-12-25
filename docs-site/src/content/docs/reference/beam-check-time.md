@@ -46,9 +46,8 @@ with Java.
 Steps cost little. Outputs cost more, because every write is compared with the whole contract. A pipeline that splits and
 joins its data many times is checked once per step, not once for every path through it.
 
-For Java pipelines, the project's tests check a pipeline of 1,000 steps in a row, one with 200 outputs and one that splits and rejoins 200
-times. For Python, they check one of 2,000 steps. Each must be checked and refused within a time limit on every change to
-Invaract.
+The project's tests check a pipeline of 2,000 steps in a row for both Java and Python, and for Java one with 200 outputs and one
+that splits and rejoins 200 times. Each must be checked and refused within a time limit on every change to Invaract.
 
 ## Measure it yourself
 

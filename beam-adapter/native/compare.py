@@ -57,7 +57,8 @@ VARIES = [(re.compile(r'"(timestamp|startTimeMs|durationMs)": \d+'), r'"\1": 0')
           (re.compile(r'"eventId": "[^"]*"'), '"eventId": ""'),
           (re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"), "UUID")]
 
-Case = collections.namedtuple("Case", "name pipeline flags files")
+# status: what the jar must exit with, for a case that shows nothing otherwise
+Case = collections.namedtuple("Case", "name pipeline flags files status", defaults=(None,))
 Outcome = collections.namedtuple("Outcome", "status verdict events")
 
 
@@ -94,7 +95,8 @@ class Services:
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        # close() waits for the next poll, and there is a server for every check
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
 
     def close(self):
         self.server.shutdown()
@@ -161,7 +163,7 @@ def settings():
     contract = "--invaract_contract=${HERE}/contract.yaml"
     return [
         Case("settings: registry", job, ["--invaract_contract=registry://orders_report@1.0.0", "--invaract_registry_url=${URL}"], {}),
-        Case("settings: not in the registry", job, ["--invaract_contract=registry://orders_report@9.0.0", "--invaract_registry_url=${URL}"], {}),
+        Case("settings: not in the registry", job, ["--invaract_contract=registry://orders_report@9.0.0", "--invaract_registry_url=${URL}"], {}, 2),
         Case("settings: location map", job, [contract, "--invaract_location_map=${HERE}/map.properties"],
              {"contract.yaml": refs, "map.properties": "orders_dir=data/in/orders\nreport_dir=data/out/report\n"}),
         Case("settings: location service", job, [contract, "--invaract_location_url=${URL}"], {"contract.yaml": refs}),
@@ -171,17 +173,17 @@ def settings():
              {"contract.yaml": kept, "sink.properties": f"sink.enabled=true\nsink.class={SINKS}LoggingNotificationSink\n"}),
         Case("settings: OpenLineage", job, [contract, "--invaract_open_lineage_url=${URL}", "--invaract_job_id=orders"], {"contract.yaml": kept}),
         Case("settings: organizational policy", job, [contract, "--invaract_org_policy=${HERE}/policy.yaml"],
-             {"contract.yaml": kept, "policy.yaml": POLICY}),
+             {"contract.yaml": kept, "policy.yaml": POLICY}, 1),
         Case("settings: strict", job, [contract, "--invaract_reject_undeclared_inputs=true", "--invaract_reject_undeclared_fields=true",
                                        "--invaract_require_event_delivery=true", "--invaract_job_attributes=team=orders", "--check_only=true"],
              {"contract.yaml": kept}),
         Case("settings: a fingerprint, which is not supported", job, [contract, "--invaract_compute_fingerprint=true"], {"contract.yaml": kept}),
-        Case("not checked: no contract", job, [], {}),
-        Case("not checked: a contract that is not there", job, [contract], {}),
-        Case("not checked: a contract that is not one", job, [contract], {"contract.yaml": "id: [\n"}),
-        Case("not checked: an invalid contract", job, [contract], {"contract.yaml": kept.replace("version: 1.0.0\n", "")}),
-        Case("not checked: an unknown setting", job, [contract, "--invaract_contrcat=x"], {"contract.yaml": kept}),
-        Case("not checked: not a pipeline", os.path.abspath(__file__), [contract], {"contract.yaml": kept}),
+        Case("not checked: no contract", job, [], {}, 2),
+        Case("not checked: a contract that is not there", job, [contract], {}, 2),
+        Case("not checked: a contract that is not one", job, [contract], {"contract.yaml": "id: [\n"}, 2),
+        Case("not checked: an invalid contract", job, [contract], {"contract.yaml": kept.replace("version: 1.0.0\n", "")}, 2),
+        Case("not checked: an unknown setting", job, [contract, "--invaract_contrcat=x"], {"contract.yaml": kept}, 2),
+        Case("not checked: not a pipeline", os.path.abspath(__file__), [contract], {"contract.yaml": kept}, 2),
     ]
 
 
@@ -203,8 +205,8 @@ def main(argv=None):
         enforced = []
         for name, (_, outcome) in zip(pipelines, by_jar):
             contract = draft(outcome)
-            for how, text in (("its own contract", contract), ("its outputs moved", moved(contract))):
-                enforced.append(Case(f"{name}: {how}", recorded(name), ["--invaract_contract=${HERE}/contract.yaml"], {"contract.yaml": text}))
+            for how, text, status in (("its own contract", contract, None), ("its outputs moved", moved(contract), 1)):
+                enforced.append(Case(f"{name}: {how}", recorded(name), ["--invaract_contract=${HERE}/contract.yaml"], {"contract.yaml": text}, status))
         rest = enforced + settings()
         by_jar.extend(zip(rest, pool.map(lambda case: run(jar, case)[0], rest)))
 
@@ -218,10 +220,8 @@ def main(argv=None):
             problems.append(f"{case.name}: the native checker does not do what the jar does\n  jar:    {expected}\n  native: {actual}\n{log[-2000:]}")
         elif args.max_seconds and took > args.max_seconds:
             problems.append(f"{case.name}: took {took:.2f} s, over {args.max_seconds:g} s")
-        expected_status = 2 if case.name.startswith("not checked") or case.name.endswith("not in the registry") else \
-            1 if case.name.endswith(("moved", "policy")) else None
-        if expected_status is not None and expected.status != expected_status:
-            problems.append(f"{case.name}: the jar exits with {expected.status}, not {expected_status}, so this case shows nothing")
+        if case.status is not None and expected.status != case.status:
+            problems.append(f"{case.name}: the jar exits with {expected.status}, not {case.status}, so this case shows nothing")
     for problem in problems:
         print(problem, file=sys.stderr)
     times.sort()

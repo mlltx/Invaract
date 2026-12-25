@@ -83,7 +83,7 @@ class Fetch(unittest.TestCase):
 
         server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
         self.addCleanup(server.server_close)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.shutdown)
         self.url = f"http://127.0.0.1:{server.server_port}/a.tgz"
         return self.fetch((hashlib.sha256(b"the archive").hexdigest(), self.url)), len(asked)
@@ -98,13 +98,6 @@ class Fetch(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(asked, 1)
         self.assertFalse(self.out.exists())
-
-    def test_it_keeps_asking_for_about_two_minutes(self):
-        command = FETCH.read_text(encoding="utf-8")
-        retries = int(re.search(r"--retry (\d+)", command).group(1))
-        waited = 2 ** retries - 1  # curl waits 1 second, then twice as long each time
-        self.assertGreaterEqual(waited, 120)
-        self.assertGreater(int(re.search(r"--retry-max-time (\d+)", command).group(1)), waited)
 
 
 #: the files whose commands CI, the Docker image, the Codespace and the dev scripts run

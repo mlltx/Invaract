@@ -114,6 +114,14 @@ jobs:
           beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
           beam-adapter/src/test/resources/portable/example_job.pb
 
+      # beam-python-wheels.yml, which test.yml runs next, builds the wheels from this very jar
+      - name: Keep the checker jar for the Python wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: beam-checker-jar
+          path: beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
+          if-no-files-found: error
+
       # The tag is a fixed, non-version one on purpose: this is a rolling
       # "latest known-good build" release, not a versioned one. Re-running
       # against the same tag updates the existing release in place and

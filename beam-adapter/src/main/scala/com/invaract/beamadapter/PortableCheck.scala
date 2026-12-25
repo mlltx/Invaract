@@ -45,19 +45,7 @@ object PortableCheck {
   }
 
   /** Checks the pipeline `args` name, printing the reason to `out` when it is not let through; returns the exit status. */
-  def run(args: Array[String], out: PrintStream): Int = {
-    // The check walks the pipeline step by step from each write to its reads, so a job of thousands of steps in a row needs more
-    // stack than a thread has by default. The size is a limit, not a cost: memory is used only as far as the walk goes.
-    var status = NotChecked
-    val thread = new Thread(null, () => status = check(args, out), "invaract-check", StackBytes)
-    thread.start()
-    thread.join()
-    status
-  }
-
-  private val StackBytes = 64L * 1024 * 1024
-
-  private def check(args: Array[String], out: PrintStream): Int =
+  def run(args: Array[String], out: PrintStream): Int =
     try {
       val given = arguments(args)
       val settings = given.collect { case (k, v) if k.startsWith(PythonConfigSource.Prefix) => k.stripPrefix(PythonConfigSource.Prefix) -> v }
@@ -73,8 +61,10 @@ object PortableCheck {
       }
       val check = python.check(new PythonConfigSource(settings), python.jobInfo(given.get("job_name"), given.get("sdk_version"), given.get("runner"), checkOnly))
       // the checker's run is the job's run as far as Invaract is concerned: it ends here, refused or let through to be submitted
-      try check.verifyTranslation(BeamTranslator.translate(PortablePipeline.steps(Files.readAllBytes(Paths.get(pipeline))), python.steps))
-      finally check.endRun()
+      try {
+        val steps = PortablePipeline.steps(Files.readAllBytes(Paths.get(pipeline)))
+        check.verifyTranslation(BeamTranslator.translate(steps, python.steps))
+      } finally check.endRun()
       Passed
     } catch {
       case e: ContractViolationException =>

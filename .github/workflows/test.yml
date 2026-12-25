@@ -316,19 +316,11 @@ jobs:
           INVARACT_CONFORMANCE_STRICT: "true"
         run: cd pythonio-adapter && sbt test assembly
 
-      - name: Set up GraalVM
-        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
-        with:
-          java-version: '21'
-          distribution: 'graalvm-community'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Build the native checker
-        shell: bash
-        run: |
-          cd pythonio-adapter
-          mkdir -p target/native
-          native-image -jar target/scala-2.12/invaract-pythonio-checker-*.jar -o target/native/invaract-pythonio-checker
+        uses: $/.github/actions/build-native-checker
+        with:
+          jar: pythonio-adapter/target/scala-2.12/invaract-pythonio-checker-*.jar
+          output: pythonio-adapter/target/native/invaract-pythonio-checker
 
       - name: Run the protocol cases against the native checker
         shell: bash
@@ -1245,18 +1237,11 @@ jobs:
         shell: bash
         run: cd beam-adapter && sbt -batch assembly
 
-      - name: Set up GraalVM
-        uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
-        with:
-          java-version: '21'
-          distribution: 'graalvm-community'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Build the native checker where the package looks for the one it carries
-        shell: bash
-        run: |
-          mkdir -p beam-adapter/python/invaract_beam/bin
-          native-image -jar beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar -o beam-adapter/python/invaract_beam/bin/invaract-beam-checker
+        uses: $/.github/actions/build-native-checker
+        with:
+          jar: beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
+          output: beam-adapter/python/invaract_beam/bin/invaract-beam-checker
 
       - name: Hold the native checker to the jar's answers
         shell: bash

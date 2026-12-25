@@ -314,9 +314,9 @@ place, and the ones marked **decision needed** are for a reviewer to confirm or 
 ### How long a check takes
 
 A check walks each step once and draws at most 50 levels of the plan (`PlanPrinter.MaxDepth`), so its cost grows with the steps and
-the outputs. `LargePipelineSpec` holds that: 1,000 steps in a row, 200 outputs, 200 splits that rejoin, and 2,000 steps of a Python
-pipeline, each checked and refused within a limit a slow CI machine clears easily. The Python checker runs its check on a thread
-with a 64 MB stack, since the walks recurse along the pipeline. The user page "Beam Check Time" is written from
+the outputs. `LargePipelineSpec` holds that: 2,000 steps in a row, 200 outputs, 200 splits that rejoin, and 2,000 steps of a Python
+pipeline, each checked and refused within a limit a slow CI machine clears easily. The check runs on a thread with a 64 MB stack
+(`DeepPlans`, shared with the Spark adapter), since the walks recurse along the pipeline. The user page "Beam Check Time" is written from
 `python beam-adapter/native/measure.py`; run it again when the translation or the checker's build changes, and update the page.
 
 ## Friction log

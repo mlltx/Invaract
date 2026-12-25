@@ -230,18 +230,25 @@ def beam_version(root=ROOT):
         root, "beam-adapter", "src", "main", "resources", "supported-beam-versions.properties")), "beam.python.primary")
 
 
-def smoke_beam(wheel, expect):
-    """Installs ``wheel`` beside Beam in a new virtual environment and, naming no checker, runs the example pipeline: checked by
+def _installed(work, which_checker, expect, *requirements):
+    """A new virtual environment in ``work`` with ``requirements`` installed, whose package must run the checker its wheel carries
+    (``which_checker``, a program given ``expect``): its Python, and an environment that names no checker and no other package."""
+    folder = os.path.join(work, "venv")
+    venv.create(folder, with_pip=True)
+    python = os.path.join(folder, "Scripts" if os.name == "nt" else "bin", "python")
+    subprocess.run([python, "-m", "pip", "install", "--quiet", *requirements], check=True)
+    environ = {k: v for k, v in os.environ.items() if not k.startswith("INVARACT_") and k != "PYTHONPATH"}
+    subprocess.run([python, "-c", which_checker, expect], check=True, env=environ, cwd=work)
+    return python, environ
+
+
+def smoke_beam(wheel, expect, extras):
+    """Installs ``wheel`` (with ``extras``) beside Beam in a new virtual environment and, naming no checker, runs the example pipeline: checked by
     the checker the wheel carries (``expect``), written by Beam's own runner when it keeps to its contract, and refused,
     writing nothing, when it does not."""
     tests = os.path.join(ROOT, PACKAGES["invaract-beam"].folder, "tests")
     with tempfile.TemporaryDirectory() as work:
-        env_dir = os.path.join(work, "venv")
-        venv.create(env_dir, with_pip=True)
-        python = os.path.join(env_dir, "Scripts" if os.name == "nt" else "bin", "python")
-        subprocess.run([python, "-m", "pip", "install", "--quiet", wheel, f"apache-beam=={beam_version()}"], check=True)
-        environ = {k: v for k, v in os.environ.items() if not k.startswith("INVARACT_") and k != "PYTHONPATH"}
-        subprocess.run([python, "-c", _SMOKE_BEAM, expect], check=True, env=environ, cwd=work)
+        python, environ = _installed(work, _SMOKE_BEAM, expect, wheel, f"apache-beam=={beam_version()}", *extras)
         orders = os.path.join(work, "in", "orders")
         os.makedirs(orders)
         subprocess.run([python, "-c", _ORDERS, os.path.join(orders, "a.parquet")], check=True, env=environ, cwd=work)
@@ -265,12 +272,7 @@ def smoke(wheel, expect, extras):
     job: it must run the checker the wheel carries (``expect``: ``native`` or ``java``), publish both outputs, and refuse a
     broken report."""
     with tempfile.TemporaryDirectory() as work:
-        env_dir = os.path.join(work, "venv")
-        venv.create(env_dir, with_pip=True)
-        python = os.path.join(env_dir, "Scripts" if os.name == "nt" else "bin", "python")
-        subprocess.run([python, "-m", "pip", "install", "--quiet", wheel, *extras], check=True)
-        environ = {k: v for k, v in os.environ.items() if not k.startswith("INVARACT_")}
-        subprocess.run([python, "-c", _SMOKE, expect], check=True, env=environ, cwd=work)
+        python, environ = _installed(work, _SMOKE, expect, wheel, *extras)
         # the start-up hook: idle unless the platform asks for Invaract, and attached before the job's code when it does
         attached = "import sys; print('invaract' in sys.modules)"
         for asked, expected in (({}, "False"), ({"INVARACT_STRICT": "report"}, "True")):
@@ -325,10 +327,8 @@ def main(argv=None):
     elif args.command == "java":
         release_version(package=package)
         print(build(package, args.out, args.jar, os.path.join("lib", package.checker + ".jar"), 0o644))
-    elif package is PACKAGES["invaract-beam"]:
-        smoke_beam(os.path.abspath(args.wheel), args.expect)
     else:
-        smoke(os.path.abspath(args.wheel), args.expect, args.extra)
+        {"invaract": smoke, "invaract-beam": smoke_beam}[args.package](os.path.abspath(args.wheel), args.expect, args.extra)
 
 
 if __name__ == "__main__":

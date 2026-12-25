@@ -47,9 +47,9 @@ class LargePipelineSpec extends AnyFunSuite {
   private def refusal(p: Pipeline, outputs: Seq[String]): ContractViolationException =
     intercept[ContractViolationException](InvaractBeam.enforce(contract(outputs)).verify(p))
 
-  test("a thousand steps in a row are checked, and a refusal of them stays short enough to read") {
+  test("two thousand steps in a row are checked, and a refusal of them stays short enough to read") {
     val p = pipeline
-    write((1 to 1000).foldLeft(read(p))((rows, i) => step(rows, s"Step$i")), "WriteReport", "/data/out/report")
+    write((1 to 2000).foldLeft(read(p))((rows, i) => step(rows, s"Step$i")), "WriteReport", "/data/out/report")
     within(LimitSeconds) {
       InvaractBeam.enforce(contract(Seq("/data/out/report"))).verify(p)
       val e = refusal(p, Seq("/data/out/elsewhere"))

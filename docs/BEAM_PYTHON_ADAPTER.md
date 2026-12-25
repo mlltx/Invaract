@@ -106,7 +106,8 @@ every platform's program, compares each, installs each wheel and checks pipeline
 
 To find what a new lookup needs, run the jar with GraalVM's agent
 (`java -agentlib:native-image-agent=config-output-dir=<dir> -jar ...`) on the case that differs, and add the entry to
-`reflect-config.json` or `resource-config.json` beside `native-image.properties`. A Beam release that ships another gRPC renames
+`reflect-config.json` or `resource-config.json` beside `native-image.properties`. A notification sink or registry client is listed
+beside its own class (`verification-core`, `registry-client`), where every native checker finds it. A Beam release that ships another gRPC renames
 the protocol buffer classes listed there (`v1p69p0`).
 
 A native program cannot load a class it was not built with. A job that names a sink or registry client of its own runs the jar,

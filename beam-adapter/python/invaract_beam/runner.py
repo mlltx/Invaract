@@ -145,17 +145,18 @@ def checker_command(settings):
     the environment variable), then the checker's main class on the classpath ``--invaract_java_options`` gives. Otherwise
     what this package carries: the native checker, else the jar. A source checkout carries neither."""
     java_options = shlex.split(settings.invaract_java_options or "")
+    java = [_java(settings), *java_options]
     jar = settings.invaract_checker_jar or os.environ.get(CHECKER_JAR_ENV)
-    if not jar:
-        if _gives_classpath(java_options):
-            return [_java(settings), *java_options, CHECKER_MAIN]
-        if os.access(BUNDLED, os.X_OK):
-            return [BUNDLED]
-        if not os.path.isfile(BUNDLED_JAR):
-            raise CheckNotRun("Invaract has no checker to run, so the pipeline is not submitted: install the invaract-beam wheel, "
-                              f"which carries one, or give the checker jar (--invaract_checker_jar, or {CHECKER_JAR_ENV}).")
-        jar = BUNDLED_JAR
-    return [_java(settings), *java_options, "-jar", jar]
+    if jar:
+        return [*java, "-jar", jar]
+    if _gives_classpath(java_options):
+        return [*java, CHECKER_MAIN]
+    if os.access(BUNDLED, os.X_OK):
+        return [BUNDLED]
+    if os.path.isfile(BUNDLED_JAR):
+        return [*java, "-jar", BUNDLED_JAR]
+    raise CheckNotRun("Invaract has no checker to run, so the pipeline is not submitted: install the invaract-beam wheel, "
+                      f"which carries one, or give the checker jar (--invaract_checker_jar, or {CHECKER_JAR_ENV}).")
 
 
 def _java(settings):
