@@ -241,9 +241,7 @@ class _FileOutput(_outputs.Output):
         self._writes = 0
 
     def stage(self, schema, batches, required):
-        self._staged_on.make_dir(self.staging)
-        self._writes += 1
-        prefix = self._prefix()
+        prefix = self._next_write()
         target = _frames.with_required(schema, required)
         if self.layout.keys:
             return self._stage_partitioned(prefix, schema, target, batches, required)
@@ -255,15 +253,15 @@ class _FileOutput(_outputs.Output):
         _outputs.require_columns(frame.schema, self.layout.keys)
         if not frame.can_sink(self.layout.keys):
             return None
-        self._staged_on.make_dir(self.staging)
-        self._writes += 1
-        return frame.sink(self.staging, self._prefix(), required, self.layout.keys)
+        return frame.sink(self.staging, self._next_write(), required, self.layout.keys)
 
     def staged_path(self, path):
         return self._staged_on.join(self.staging, path)
 
-    def _prefix(self):
-        """How the names of the current write's files start."""
+    def _next_write(self):
+        """Begins a write into ``staging``, and returns how the names of its files start."""
+        self._staged_on.make_dir(self.staging)
+        self._writes += 1
         return f"part-{self.run_id}-{self._writes:05d}"
 
     def _stage_file(self, name, schema, target, batches, required):

@@ -22,14 +22,11 @@ import inspect
 import os
 import threading
 import time
-import urllib.parse
 
 import pyarrow as pa
 
-from . import _types
+from . import _outputs, _types
 
-#: How a null partition value is spelt in a folder name, as Hive, Spark and pyarrow spell it.
-NULL_PARTITION = "__HIVE_DEFAULT_PARTITION__"
 #: How many files' footers are read at once.
 _FOOTERS_AT_ONCE = 16
 
@@ -47,8 +44,8 @@ def _current():
 
 # ---- a frame a job writes -----------------------------------------------------------------------------------------------
 
-#: One staged file: its path under the staging folder (``/``-separated), its rows, the empty values of the columns it holds,
-#: and the text of each partition key's value (``None`` for a null).
+#: One staged file: its path under the staging folder (``/``-separated), its rows, the empty values of the columns its footer
+#: says them of, and the text of each partition key's value (``None`` for a null).
 File = collections.namedtuple("File", ["path", "rows", "nulls", "partition"])
 #: What a sink staged: its files, and the empty values each column held.
 Sunk = collections.namedtuple("Sunk", ["files", "nulls"])
@@ -62,8 +59,9 @@ class Frame:
     def __init__(self, frame, fields=(), dry_run=False):
         self._given = frame.lazy()
         self._lazy = type(frame).__name__ == "LazyFrame"
-        schema = frame.collect_schema() if self._lazy else frame.schema
+        schema = frame.collect_schema()
         self.notes, casts = [], {}
+        self._types = {f["name"]: f["type"] for f in fields}
         if dry_run:
             casts = {name: _signed(dtype) for name, dtype in schema.items() if _signed(dtype) != dtype}
         for field in fields:
@@ -75,29 +73,28 @@ class Frame:
             if target is not None and not _holds_all(target, dtype) and not _current():
                 target = None
             if target is None:
-                self.notes.append(f"'{name}' ({dtype} in Polars) is not written as {field['type']}: {_advice(name, dtype, wanted)}")
+                self.notes.append(_unwritten(name, dtype, field["type"], _advice(name, dtype, wanted)))
             elif target != dtype:
                 casts[name] = target
-        if not self._lazy:
-            frame, casts = self._cast_now(frame, casts, fields)
-        self._casts = casts
-        self._types = {f["name"]: f["type"] for f in fields}
-        #: the frame as it is written: a DataFrame or a LazyFrame
-        self.frame = frame.cast(casts) if self._lazy and casts else frame
-        self._arrives = {**schema, **casts} if self._lazy else frame.schema
+        #: the frame as it is written, a DataFrame or a LazyFrame, and the columns converted in it
+        self.frame, self._casts = (frame.cast(casts) if casts else frame, casts) if self._lazy else self._cast_now(frame, casts)
+        self._arrives = {**schema, **self._casts}
         self.schema = _arrow_schema(self._arrives)
 
-    def _cast_now(self, frame, casts, fields):
+    def _cast_now(self, frame, casts):
         """``(frame, casts)`` of a DataFrame converted here and now: a column with a value its declared type cannot hold is
         left as it is, with a note."""
         from polars.exceptions import PolarsError
 
-        types, done = {f["name"]: f["type"] for f in fields}, {}
+        try:
+            return frame.cast(casts) if casts else frame, casts  # all at once, which Polars does in parallel
+        except PolarsError:
+            done = {}  # one by one, to find which
         for name, target in casts.items():
             try:
                 frame, done[name] = frame.with_columns(frame.get_column(name).cast(target)), target
             except PolarsError as e:
-                self.notes.append(_unheld(name, frame.schema[name], types.get(name, target), e))
+                self.notes.append(_unheld(name, frame.schema[name], self._types.get(name, target), e))
         return frame, done
 
     def batches(self):
@@ -137,11 +134,7 @@ class Frame:
     def can_sink(self, keys):
         """Whether this Polars release writes Parquet with the not-null columns a contract requires, and there is a column to
         write beside the partition ``keys``."""
-        import polars as pl
-
-        if all(name in keys for name in self.schema.names):
-            return False
-        return _current() and (not keys or hasattr(pl, "PartitionBy"))
+        return _current() and any(name not in keys for name in self.schema.names)
 
     def sink(self, folder, prefix, required, keys=()):
         """Writes the frame as Parquet under the local ``folder``: ``<prefix>.parquet``, or, with partition ``keys``, files
@@ -151,16 +144,15 @@ class Frame:
         import polars as pl
         from polars.exceptions import SchemaError
 
-        if not self._lazy:
-            nulls = _counts(self.frame.null_count())
-            if any(nulls[name] for name in required if name in nulls):
-                return Sunk([], nulls)
+        nulls = None if self._lazy else _counts(self.frame.null_count())
+        if nulls is not None and any(nulls[name] for name in required if name in nulls):
+            return Sunk([], nulls)
         data = pa.schema([f.with_nullable(f.name not in required) for f in self.schema if f.name not in keys])
         partitions, given, failed = {}, threading.Lock(), []
 
         def place(file):
-            values = {k: file.partition_keys.get_column(k).to_arrow().cast(pa.string())[0].as_py() for k in keys}
-            path = f"{partition_folder(values)}/{prefix}-{file.index_in_partition:05d}.parquet"
+            values = {k: _outputs.partition_text(file.partition_keys.get_column(k).to_arrow()[0]) for k in keys}
+            path = f"{_outputs.partition_folder(values)}/{prefix}-{file.index_in_partition:05d}.parquet"
             with given:
                 if failed:
                     raise RuntimeError("the write has ended")
@@ -176,37 +168,38 @@ class Frame:
             # Polars' own method, not strict mode's wrapper around it: that would account for whatever runs on this thread
             # until it returns, and a function of the job's inside the query may write on its own account
             _original(pl.LazyFrame.sink_parquet)(self.frame.lazy(), target, arrow_schema=data, mkdir=bool(keys))
-            return self._sunk(folder, partitions, keys)
+            return self._sunk(folder, partitions, keys, nulls)
         except BaseException as e:
             with given:
                 failed.append(e)
             _remove_late([_local(folder, path) for path in partitions])
-            if isinstance(e, SchemaError) and any(f.name in required for f in self.schema):
+            held = [n for n in self.schema.names if n in required]
+            if isinstance(e, SchemaError) and held:
                 # a required column's empty value, which Polars will not write: counted, for the checker to refuse
-                nulls = _counts(self.frame.lazy().null_count().collect())
-                if any(nulls[name] for name in required if name in nulls):
-                    return Sunk([], nulls)
+                found = _counts(self.frame.lazy().select(held).null_count().collect())
+                if any(found.values()):
+                    return Sunk([], {**dict.fromkeys(self.schema.names, 0), **found})
             raise
 
-    def _sunk(self, folder, partitions, keys):
+    def _sunk(self, folder, partitions, keys, nulls):
+        """What was staged, from the files' own footers; ``nulls``, each column's empty values where they are known."""
         import polars as pl
         import pyarrow.parquet as pq
 
-        files, nulls = [], collections.Counter()
+        files, found, unsaid = [], collections.Counter(), set()
         for path, values in sorted(partitions.items()):
             footer = pq.read_metadata(_local(folder, path))
-            counted, unsaid = _footer_nulls(footer, [n for n in self.schema.names if n not in keys])
-            if unsaid:
-                counted.update(_counts(pl.scan_parquet(_local(folder, path), glob=False).select(unsaid).null_count().collect()))
+            counted, missing = _footer_nulls(footer, [n for n in self.schema.names if n not in keys])
             files.append(File(path, footer.num_rows, counted, values))
-            nulls.update(counted)
-            nulls.update({k: footer.num_rows for k in keys if values[k] is None})
-        return Sunk(files, {name: nulls[name] for name in self.schema.names})
-
-
-def partition_folder(values):
-    """The Hive-style folder of a partition: ``region=north/day=2026-11-04`` for the text of each key's value."""
-    return "/".join(f"{k}={NULL_PARTITION if v is None else urllib.parse.quote(v, safe='')}" for k, v in values.items())
+            unsaid.update(missing)
+            found.update(counted)
+            found.update({k: footer.num_rows for k in keys if values[k] is None})
+        if nulls is None:
+            if unsaid:
+                staged = pl.scan_parquet([_local(folder, f.path) for f in files], glob=False, hive_partitioning=False)
+                found.update(_uncounted(staged, unsaid, found))
+            nulls = {name: found[name] for name in self.schema.names}
+        return Sunk(files, nulls)
 
 
 def _remove_late(paths, wait=1.0):
@@ -249,6 +242,11 @@ def _arrow_schema(schema):
 def _counts(frame):
     """The one row of a Polars ``null_count()``, by column."""
     return frame.row(0, named=True)
+
+
+def _uncounted(frame, columns, counted):
+    """The empty values in ``columns`` of a LazyFrame, beyond those already ``counted`` (some files' footers say it, others not)."""
+    return {n: c - counted[n] for n, c in _counts(frame.select(sorted(columns)).null_count().collect()).items()}
 
 
 # ---- what a column can become -------------------------------------------------------------------------------------------
@@ -373,9 +371,13 @@ def _name(dtype):
     return repr(dtype) if dtype.is_decimal() or dtype.is_temporal() else str(dtype)
 
 
+def _unwritten(name, source, declared, why):
+    return f"'{name}' ({source} in Polars) is not written as {declared}: {why}"
+
+
 def _unheld(name, source, declared, error=None):
     said = f" ({str(error).splitlines()[0]})" if error is not None else ""
-    return f"'{name}' ({source} in Polars) is not written as {declared}: it holds a value that does not fit{said}"
+    return _unwritten(name, source, declared, f"it holds a value that does not fit{said}")
 
 
 # ---- a dataset a job reads lazily -----------------------------------------------------------------------------------------
@@ -388,7 +390,7 @@ def scan(dataset, columns, root=None, delta=None):
     """The ``columns`` of a pyarrow ``dataset`` of Parquet files as a LazyFrame nothing has been read of yet but the files'
     footers, which say how many empty values each column holds (a column they do not say it of, a nested one, is counted).
 
-    Polars reads local files itself: those under ``root``, or the Delta table ``delta`` (its location and version). Files
+    Polars reads local files itself: those under ``root``, or the open Delta table ``delta``. Files
     anywhere else, or that Polars would not read as pyarrow does, are read through ``dataset``, a batch at a time. Either way
     the frame's types are the ones reading the dataset whole gives; ``None`` when they cannot be."""
     schema = dataset.scanner(columns=columns).projected_schema
@@ -399,25 +401,30 @@ def scan(dataset, columns, root=None, delta=None):
     if not footers:
         return None
     physical = footers[0][0]
-    same = all(s.equals(physical) for s, _ in footers)
+    same = all(s.equals(physical) for s, _, _ in footers)
     expected = _polars_types(schema)
-    frame = _of_types(expected, lambda: _native(dataset, physical, root, delta, expected)) if same else None
+    frame = _of_types(expected, lambda: _native(dataset, physical, root, delta)) if same else None
     if frame is None and not any(pa.types.is_dictionary(f.type) for f in schema):
         frame = _of_types(expected, lambda: _through_pyarrow(dataset))
     if frame is None:
         return None
     nulls, unsaid = collections.Counter(), set()
-    for of_file, footer in footers:
-        counted, missing = _footer_nulls(footer, columns, of_file.names)
+    for of_file, footer, keys in footers:
+        counted, missing = _footer_nulls(footer, [n for n in columns if n in of_file.names])
         nulls.update(counted)
         unsaid.update(missing)
+        # a column the file does not hold has one value in all its rows: its partition's, or none
+        nulls.update({n: footer.num_rows for n in columns if n not in of_file.names and keys.get(n) is None})
     if unsaid:
-        nulls.update({n: c - nulls[n] for n, c in _counts(frame.select(sorted(unsaid)).null_count().collect()).items()})
+        nulls.update(_uncounted(frame, unsaid, nulls))
     return Scanned(schema, {n: nulls[n] for n in columns}, frame)
 
 
 def _footer(fragment):
-    return fragment.physical_schema.remove_metadata(), fragment.metadata
+    """A file's schema, its footer, and the value of each partition key it is under."""
+    import pyarrow.dataset as ds
+
+    return fragment.physical_schema.remove_metadata(), fragment.metadata, ds.get_partition_keys(fragment.partition_expression)
 
 
 def _of_types(expected, make):
@@ -433,14 +440,13 @@ def _same_types(found, expected):
     return all(found.get(name) == dtype for name, dtype in expected.items())
 
 
-def _native(dataset, physical, root, delta, expected):
+def _native(dataset, physical, root, delta):
     import polars as pl
 
     if not _current():
         return None
     if delta is not None:
-        location, version = delta
-        return pl.scan_delta(location, version=version)
+        return pl.scan_delta(delta)
     if root is None:
         return None
     files = dataset.files
@@ -452,7 +458,7 @@ def _native(dataset, physical, root, delta, expected):
         return pl.scan_parquet(files, glob=False, hive_partitioning=False)
     if "=" in root or set(keys) & set(physical.names):
         return None  # Polars would take a folder above the dataset for a key, or a key for the files' own column
-    types = {k: _polars_types(pa.schema([dataset.schema.field(k)]))[k] for k in keys}
+    types = dict(_polars_types(pa.schema([dataset.schema.field(k) for k in keys])))
     return pl.scan_parquet(files, glob=False, hive_partitioning=True, hive_schema=types)
 
 
@@ -468,25 +474,21 @@ def _through_pyarrow(dataset):
     return pl.scan_pyarrow_dataset(dataset, allow_pyarrow_filter=False)
 
 
-def _footer_nulls(footer, columns, held=None):
-    """``(nulls, unsaid)``: the empty values a Parquet file's footer records of each of ``columns``, and the columns it does not
-    say it of: a nested column (whose parts' empty values it records, not its own), one written without statistics, or one
-    the file does not hold (a partition key; ``held``, what it holds)."""
+def _footer_nulls(footer, columns):
+    """``(nulls, unsaid)``: the empty values a Parquet file's footer records of each of ``columns``, all of which it holds, and
+    the columns it does not say it of: a nested one (whose parts' empty values it records, not its own), or one written
+    without statistics."""
     leaves = {}
     for i in range(footer.num_columns):
-        path = footer.schema.column(i).path
-        leaves[path] = None if footer.schema.column(i).max_repetition_level or path in leaves else i
+        leaf = footer.schema.column(i)
+        leaves[leaf.path] = None if leaf.max_repetition_level or leaf.path in leaves else (i, leaf.max_definition_level)
+    groups = [footer.row_group(g) for g in range(footer.num_row_groups)]
     nulls, unsaid = {}, []
     for name in columns:
-        leaf = leaves.get(name)
-        if leaf is None or (held is not None and name not in held):
+        index, optional = leaves.get(name) or (None, None)
+        found = [group.column(index).statistics for group in groups] if optional else []
+        if index is None or not all(s is not None and s.has_null_count for s in found):
             unsaid.append(name)
-        elif footer.schema.column(leaf).max_definition_level == 0:
-            nulls[name] = 0  # the file cannot hold an empty value in it
         else:
-            found = [footer.row_group(g).column(leaf).statistics for g in range(footer.num_row_groups)]
-            if all(s is not None and s.has_null_count for s in found):
-                nulls[name] = sum(s.null_count for s in found)
-            else:
-                unsaid.append(name)
+            nulls[name] = sum(s.null_count for s in found)  # none in a column the file marks not-null
     return nulls, unsaid
