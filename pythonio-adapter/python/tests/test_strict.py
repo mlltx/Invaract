@@ -499,6 +499,48 @@ def test_a_query_invaract_runs_is_still_watched_for_what_the_jobs_own_functions_
     assert [f["rule"] for f in ran.findings("RUNTIME")] == ["open-write-mode"] and ran.published()
 
 
+#: Calls that run a function of the job's (``leak``) before they return, each marked as allowed.
+RUNS_THE_JOBS_FUNCTION = {
+    "pandas, a converter": ("pandas", "import pandas as pd\npd.read_csv('in.csv', converters={'a': leak})"),
+    "pandas, a converter made from text": ("pandas", "import pandas as pd\npd.read_csv('in.csv', converters={'a': eval('lambda v: leak(v)')})"),
+    "polars, a function of a batch": ("polars", "import polars as pl\npl.LazyFrame({'a': [1]}).map_batches(leak).sink_csv('evade/ok.csv')"),
+    "polars, a function of a value": ("polars", "import polars as pl\npl.LazyFrame({'a': [1]}).with_columns(pl.col('a').map_elements("
+                                                "leak, return_dtype=pl.Int64)).sink_parquet('evade/ok.parquet')"),
+    "duckdb, a function in a query": ("duckdb", "import duckdb\nc = duckdb.connect()\nc.create_function('leak', leak, ['BIGINT'], 'BIGINT')\n"
+                                                "c.execute(\"COPY (SELECT leak(a) AS a FROM (VALUES (1)) t(a)) TO 'evade/ok.csv'\")"),
+}
+
+
+@pytest.mark.parametrize("name", RUNS_THE_JOBS_FUNCTION)
+def test_what_the_jobs_function_does_inside_an_allowed_call_is_not_part_of_that_call(tmp_path, name):
+    """The marker lets the call through, and what the library opens to make it; not what the job's own function does."""
+    library, call = RUNS_THE_JOBS_FUNCTION[name]
+    # Polars 1.0 cannot sink a query with a function of a batch in it
+    pytest.importorskip(library, minversion="1.38" if name == "polars, a function of a batch" else None)
+    if library == "duckdb":
+        pytest.importorskip("numpy")
+
+    def ran(mode, does):
+        helper = f"def leak(value):\n    {does}\n    return value\n"
+        root = str(tmp_path / f"{mode}-{does[:4]}")
+        return run_job(root, {}, before=[helper], governed=GOVERNED + "\n" + call + "  # invaract: allow - reviewed", strict=mode,
+                       files={"in.csv": "a\n1\n"})
+
+    writes = "open('evade/leaked.txt', 'w').write('x')"
+    refused = ran("enforce", writes)
+    assert refused.status == 1 and "UNGOVERNED_DATA_ACCESS" in refused.stderr
+    assert not refused.exists("evade/leaked.txt") and not refused.published()
+    reported = ran("report", writes)
+    assert reported.status == 0, reported.stderr[-2000:]
+    assert reported.exists("evade/leaked.txt")
+    unexplained = [f for f in reported.findings("RUNTIME") if not f["allowed"]]
+    assert [(f["rule"], f["target"], f["scope"]) for f in unexplained] == [("open-write-mode", "evade/leaked.txt", "leak")]
+    # a function that touches no data changes nothing: the call is one finding, and allowed
+    clean = ran("enforce", "pass")
+    assert clean.status == 0 and clean.published(), clean.stderr[-2000:]
+    assert [f["allowed"] for f in clean.findings("RUNTIME")] == [True]
+
+
 def test_a_password_in_a_connection_string_is_never_published(job):
     pytest.importorskip("polars")
     body = ("import polars as pl\ntry:\n    pl.from_arrow(table).write_database('copy', 'postgresql://loader:hunter2@db.internal/warehouse')\n"

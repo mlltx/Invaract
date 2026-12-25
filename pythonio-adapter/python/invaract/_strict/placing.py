@@ -93,6 +93,37 @@ def place(frame, direct=None):
     return (JOB, unplaced) if unplaced is not None else (LIBRARY, None)
 
 
+def quiet():
+    """Whether what this thread is doing now is to be left alone: it is working out a finding (what that itself opens is not
+    the job's), or it is part of a watched call that has been accounted for (what that opens on the way is the same read or
+    write). What the job's own code does inside such a call is not part of it: a library runs the job's functions (a
+    converter, a function in a query, a file visitor), and those are the job's to answer for."""
+    if _state.is_working():
+        return True
+    call = _state.call_inside()
+    if call is None:
+        return False
+    with _state.working():
+        frame = sys._getframe(1)
+        while frame is not None and frame is not call:
+            filename = frame.f_code.co_filename
+            if os.path.dirname(filename) != _HERE and not filename.startswith("<invaract"):
+                found = whose(filename)
+                if found == UNPLACED:
+                    found = _who_made(frame)
+                if found != LIBRARY:
+                    return found == INVARACT
+            frame = frame.f_back
+    return True
+
+
+def _who_made(frame):
+    """Whose code compiled from text is: that of the module it runs in, and the job's where nothing says."""
+    module = frame.f_globals.get("__file__")
+    found = whose(module) if isinstance(module, str) else JOB
+    return JOB if found == UNPLACED else found
+
+
 #: Python's own modules that start a program only to ask the system about itself, each with the programs it asks: no data
 #: moves, and a job starts them by importing a library (``platform.uname`` runs ``uname``). Any other program started
 #: from one of them is reported like any other.

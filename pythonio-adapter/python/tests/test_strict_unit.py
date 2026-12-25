@@ -966,3 +966,35 @@ def test_a_module_holding_a_wrapped_original_gets_the_wrapper_once_it_changes_or
     holder.write = original
     wrapping._rebind_modules()
     assert holder.write is wrapper
+
+
+def test_what_is_part_of_an_accounted_for_call_and_what_is_the_jobs_own(tmp_path):
+    """``quiet`` goes by whose code is nearest between the call and what is seen."""
+    def made(name, text, **scope):
+        exec(compile(text, name, "exec"), scope)
+        return scope["run"]
+
+    import json as library
+    import invaract as package
+
+    runs = "def run(then):\n    return then()\n"
+    of_library, of_package, of_job = (made(m, runs) for m in (library.__file__, package.__file__, __file__))
+    from_text = made("<string>", runs)
+    text_of_library = made("<string>", runs, __file__=library.__file__)
+    text_of_job = made("<string>", runs, __file__=__file__)
+
+    def ask(*through):
+        # what asks stands in a library, so that this test's own frames (the job's) do not decide
+        then = made(library.__file__, "def run():\n    return quiet()\n", quiet=placing.quiet)
+        for run in reversed(through):
+            then = (lambda run, then: made(library.__file__, "def run():\n    return go(then)\n", go=run, then=then))(run, then)
+        with _state.inside(sys._getframe()):
+            return then()
+
+    seen = {"library": ask(of_library), "text of a library": ask(text_of_library), "job": ask(of_job), "text": ask(from_text),
+            "text of the job": ask(text_of_job), "package for the job": ask(of_job, of_package), "job for the package": ask(of_package, of_job)}
+    assert seen == {"library": True, "text of a library": True, "job": False, "text": False, "text of the job": False,
+                    "package for the job": True, "job for the package": False}
+    assert placing.quiet() is False
+    with _state.working():
+        assert placing.quiet() is True

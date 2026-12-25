@@ -101,6 +101,11 @@ the write happened when reported, and that it did not when enforced.
 | `watcher.py` | One watch: leaves out what is no finding, keeps one finding per call site, refuses when enforced. |
 | `_state.py` | What the parts share: who is watching now. |
 
+**What is part of a call.** While a call that has been accounted for runs, what the library opens on that thread is the same
+read or write and is no second finding. What the job's own code does there is: a library runs the job's functions (a pandas
+converter, a function in a Polars or DuckDB query), and `placing.quiet` goes by whose code is nearest between the wrapper
+and what is seen. Code made from text counts as the job's unless the module it runs in is a library's.
+
 A wrapper never leads to the function it wraps (it has no `__wrapped__`), so code that unwraps functions as a matter of
 course does not step around the watch. `wrapping.original_of` is how the package's own tests get to it.
 
