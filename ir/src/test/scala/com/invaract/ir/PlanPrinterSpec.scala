@@ -292,14 +292,15 @@ class PlanPrinterSpec extends AnyFunSuite {
   }
 
   test("branches that rejoin many times in a row render in lines proportional to the nodes, not the paths") {
-    // each step: a node feeding two branches that rejoin - 3 nodes, but twice the paths of the step below
-    val plan = (1 to 60).foldLeft[Plan](Read(DatasetRef("a"))) { (below, i) =>
+    // each step: a node feeding two branches that rejoin - 3 nodes, but twice the paths of the step below;
+    // 24 steps are 48 levels, all of them drawn
+    val plan = (1 to 24).foldLeft[Plan](Read(DatasetRef("a"))) { (below, i) =>
       Union(List(Filter(below, Literal(true, "boolean")), Project(below, Nil)))
     }
     val lines = PlanPrinter.render(plan).split("\n")
-    assert(lines.count(_.endsWith(PlanPrinter.ShownAbove)) == 59)
+    assert(lines.count(_.endsWith(PlanPrinter.ShownAbove)) == 23)
     // per step: the Union, the Filter, the Project and the line under the Project; then the read under the lowest Filter
-    assert(lines.length == 60 * 4 + 1)
+    assert(lines.length == 24 * 4 + 1)
   }
 
   test("render shows a generator, OUTER when it is one, and an expansion's projection count and columns") {
@@ -375,5 +376,39 @@ class PlanPrinterSpec extends AnyFunSuite {
     assert(PlanPrinter.render(plan) == PlanPrinter.render(plan, PlanPrinter.AsWritten))
     assert(PlanPrinter.render(plan).contains("Filter(a = x AND b = NULL)"))
     assert(PlanPrinter.AsWritten(Literal(1, "integer"), Literal(1, "integer")) == "1")
+  }
+
+  /** `steps` steps in a row over `source`, the last of them the plan. */
+  private def inARow(steps: Int, source: Plan): Plan = (steps to 1 by -1).foldLeft(source)((p, i) => UnknownPlan(s"step $i", children = List(p)))
+
+  test("a plan as deep as the limit is drawn to its last level") {
+    // the root, 49 steps, and the read at level 50
+    val lines = PlanPrinter.render(inARow(50, Read(DatasetRef("in")))).linesIterator.toList
+    assert(PlanPrinter.MaxDepth == 50)
+    assert(lines.size == 51)
+    assert(lines.last == "   " * 49 + "└─ Read(in)")
+  }
+
+  test("what is under the last level drawn is one line: how many steps, and what they read") {
+    val lines = PlanPrinter.render(inARow(51, Read(DatasetRef("in")))).linesIterator.toList
+    assert(lines.takeRight(2) == List("   " * 49 + "└─ UnknownPlan(step 51)", "   " * 50 + "└─ ... 1 more step, reading in"))
+    val deeper = PlanPrinter.render(inARow(60, Read(DatasetRef("in")))).linesIterator.toList
+    assert(deeper.size == 52 && deeper.last == "   " * 50 + "└─ ... 10 more steps, reading in")
+    val noRead = PlanPrinter.render(inARow(60, UnknownPlan("made by the job"))).linesIterator.toList
+    assert(noRead.last == "   " * 50 + "└─ ... 10 more steps")
+  }
+
+  test("a step under the last level drawn is counted once however many it feeds, and five of the datasets read are named") {
+    val shared = Limit(Read(DatasetRef("e")), 1)
+    def under(reads: String*) =
+      PlanPrinter.render(inARow(51, Union(shared :: Limit(shared, 2) :: reads.toList.map(r => Read(DatasetRef(r)))))).linesIterator.toList.last.trim
+    // the union, the two limits and the read they share, and the reads given
+    assert(under("b", "a", "c", "d") == "└─ ... 8 more steps, reading a, b, c, d, e")
+    assert(under("b", "a", "c", "d", "f", "b") == "└─ ... 10 more steps, reading a, b, c, d, e and 1 more")
+  }
+
+  test("a plan of tens of thousands of steps is drawn without overflowing the stack") {
+    val rendered = PlanPrinter.render(inARow(50000, Read(DatasetRef("in"))))
+    assert(rendered.endsWith("└─ ... 49950 more steps, reading in\n") && rendered.length < 10000)
   }
 }

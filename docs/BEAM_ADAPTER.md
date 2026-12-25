@@ -311,6 +311,14 @@ place, and the ones marked **decision needed** are for a reviewer to confirm or 
   write: what an overwrite replaces is not stated); the kit accepts that refusal from a partial adapter
   (`Scenarios.partialRefusals`). Not a reader-side layout: unlike Spark's, the files keep the key columns. `BeamPartitioningSpec`.
 
+### How long a check takes
+
+A check walks each step once and draws at most 50 levels of the plan (`PlanPrinter.MaxDepth`), so its cost grows with the steps and
+the outputs. `LargePipelineSpec` holds that: 1,000 steps in a row, 200 outputs, 200 splits that rejoin, and 2,000 steps of a Python
+pipeline, each checked and refused within a limit a slow CI machine clears easily. The Python checker runs its check on a thread
+with a 64 MB stack, since the walks recurse along the pipeline. The user page "Beam Check Time" is written from
+`python beam-adapter/native/measure.py`; run it again when the translation or the checker's build changes, and update the page.
+
 ## Friction log
 
 Every undocumented decision, surprise, or guess made while building this adapter, as it happened. It is the input to improving

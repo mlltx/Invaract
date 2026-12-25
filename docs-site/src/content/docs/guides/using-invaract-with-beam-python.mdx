@@ -143,7 +143,8 @@ Under "What the plan contains", a collection that feeds more than one step (a br
 merged again later, or used on both sides of a join) is drawn in full, with the steps that
 produce it, the first time. Each later place it feeds is a single line ending `(shown above)`,
 so the explanation stays short however many times a pipeline splits and rejoins. A read on its
-own is one line, so it is simply repeated.
+own is one line, so it is simply repeated. A plan more than 50
+levels deep is drawn that far, and one last line says how many more steps there are and what they read.
 
 ## The settings
 
@@ -343,6 +344,12 @@ without the package does not start (`ModuleNotFoundError: No module named 'invar
 run unchecked. When a flag is given twice, the last one wins, so a platform
 puts its own flags at the end of the command: see
 [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#attach-it-in-one-place).
+
+## What the check costs
+
+The check runs once, where the pipeline is launched, and never on a worker. The native program takes about 0.02 seconds for a
+pipeline of 100 steps, and the same checker run with Java about a second.
+[Beam Check Time](/reference/beam-check-time/) has the measurements, up to 2,000 steps.
 
 ## Related
 

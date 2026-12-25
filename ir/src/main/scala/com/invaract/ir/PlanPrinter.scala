@@ -14,11 +14,21 @@ package com.invaract.ir
   * one line, its label marked `(shown above)`. Drawn as a tree, `k` branches
   * that rejoin in a row would be `2^k` copies. Nodes are told apart by
   * reference: two equal plans that are not the same object are both drawn.
+  *
+  * A plan is drawn `MaxDepth` levels deep. Each level is indented further than the last, so a job of hundreds of steps in
+  * a row would otherwise be mostly spaces (400 KB of them for 500 steps); what is under the last level drawn is one line
+  * that says how many more steps there are and what they read.
   */
 object PlanPrinter {
 
   /** The mark on a node drawn earlier in the same rendering. */
   val ShownAbove = "(shown above)"
+
+  /** How many levels below the plan's own are drawn. */
+  val MaxDepth = 50
+
+  /** How many of the datasets read below the last level drawn are named. */
+  private val MaxReadsNamed = 5
 
   def render(plan: Plan): String = render(plan, AsWritten)
 
@@ -39,7 +49,7 @@ object PlanPrinter {
       val drawn = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
       drawn.add(plan)
       sb.append(label(plan)).append("\n")
-      renderChildren(contentOf(plan), sb, "", drawn)
+      renderChildren(contentOf(plan), sb, "", drawn, 1)
       sb.toString()
     }
 
@@ -69,7 +79,7 @@ object PlanPrinter {
       case other => other.children.map(Right(_))
     }
 
-    private def renderChildren(items: List[Either[String, Plan]], sb: StringBuilder, prefix: String, drawn: java.util.Set[Plan]): Unit =
+    private def renderChildren(items: List[Either[String, Plan]], sb: StringBuilder, prefix: String, drawn: java.util.Set[Plan], depth: Int): Unit =
       items.zipWithIndex.foreach { case (item, idx) =>
         val isLast = idx == items.length - 1
         val branch = if (isLast) "└─ " else "├─ "
@@ -82,10 +92,33 @@ object PlanPrinter {
             // a node with nothing under it is the same line either way
             if (drawn.add(child) || content.isEmpty) {
               sb.append(prefix).append(branch).append(label(child)).append("\n")
-              renderChildren(content, sb, childPrefix, drawn)
+              if (depth < MaxDepth) renderChildren(content, sb, childPrefix, drawn, depth + 1)
+              else if (content.nonEmpty) sb.append(childPrefix).append("└─ ").append(notDrawn(child)).append("\n")
             } else sb.append(prefix).append(branch).append(label(child)).append(" ").append(ShownAbove).append("\n")
         }
       }
+
+    /** The line in place of everything under `plan`. Counted without recursion: this is the plan too deep to draw. */
+    private def notDrawn(plan: Plan): String = {
+      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
+      val toVisit = new java.util.ArrayDeque[Plan]()
+      var reads = List.empty[String]
+      plan.children.foreach(toVisit.add)
+      while (!toVisit.isEmpty) {
+        val next = toVisit.remove()
+        if (seen.add(next)) {
+          next match {
+            case Read(dataset, _, _) => reads = dataset.location +: reads
+            case _                   => ()
+          }
+          next.children.foreach(toVisit.add)
+        }
+      }
+      val steps = if (seen.size == 1) "1 more step" else s"${seen.size} more steps"
+      val named = reads.distinct.sorted
+      val others = if (named.size > MaxReadsNamed) s" and ${named.size - MaxReadsNamed} more" else ""
+      s"... $steps${if (named.isEmpty) "" else named.take(MaxReadsNamed).mkString(", reading ", ", ", others)}"
+    }
 
     /** `expr`, each literal in it shown in the context of `whole`. */
     private def renderIn(whole: Expr)(expr: Expr): String = {
