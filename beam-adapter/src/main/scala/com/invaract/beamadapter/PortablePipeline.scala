@@ -41,7 +41,7 @@ private[beamadapter] object PortablePipeline {
       // a coder Java does not know (a pickled Python object) leaves the collection with no coder, and so with no columns
       // (filtered as an Option: a Try that fails its filter puts the coder's text in the exception it makes, and a row coder's text
       // makes Beam generate code, which the native checker cannot do)
-      val coder = Try(rehydrated.getCoder(pc.getCoderId): Coder[_]).toOption.filter(known)
+      val coder: Option[Coder[_]] = Try[Coder[_]](rehydrated.getCoder(pc.getCoderId)).toOption.filter(known)
       BeamCollection(
         name = id,
         bounded = pc.getIsBounded != RunnerApi.IsBounded.Enum.UNBOUNDED,
