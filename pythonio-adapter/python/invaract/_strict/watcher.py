@@ -47,6 +47,20 @@ class Entry:
     times: int = 1
     sent: bool = False
     refusal: object = None
+    #: unset while the checker is asked whether this may go on, by the process ``asked_by``
+    decided: threading.Event = dataclasses.field(default_factory=threading.Event)
+    asked_by: object = None
+
+    def meet(self):
+        """What the same call meets when it is made again: the refusal it met before, once that is known. Another thread may
+        have made it first and still be waiting for the checker's answer (Polars runs a job's function on several threads
+        at once): this one waits for the answer too, and never goes ahead of it."""
+        if self.asked_by == os.getpid():
+            self.decided.wait()
+        if isinstance(self.refusal, ContractViolation):
+            raise ContractViolation(self.refusal.violations, self.refusal.explanation)
+        if self.refusal is not None:
+            raise CheckNotRun(str(self.refusal))
 
     def to_send(self):
         """The finding as it is sent: with how many times it was seen, when more than once."""
@@ -264,26 +278,34 @@ class Watcher:
         key = (path, line, column, seen.rule, None if frame is not None else seen.target)
         with self._lock:
             entry = self._found.get(key)
-            if entry is not None:
+            again = entry is not None
+            if again:
                 entry.times += 1
-                if entry.refusal is not None:
-                    # refused once, refused every time: a library that tries again (zipfile, shutil.copytree) gets no further
-                    raise ContractViolation(entry.refusal.violations, entry.refusal.explanation)
-                return
-            allowed, reason = self._explained(seen, frame, line, end_line)
-            # what it reached may be a connection string: its password is never kept
-            did = f"seen {self._when}: {self._lint.short(seen.did)}" + (f", {note}" if note else "")
-            finding = self._lint.Finding(
-                path, line, column, seen.code, seen.call, end_line=end_line, end_col=end_column, resolved=seen.call, scope=scope,
-                rule=seen.rule, snippet=self._lint.short(snippet or seen.call, code=True), target=self._lint.short(seen.target) if seen.target else None,
-                detail=did, allowed=allowed, reason=reason)
-            entry = self._found[key] = Entry(finding)
-            if self._child:
-                self._leave(finding)
-        if self.enforce and not allowed:
+            else:
+                entry = self._new_entry(key, seen, frame, note, (path, line, column, end_line, end_column, scope, snippet))
+        if again:
+            # refused once, refused every time: a library that tries again (zipfile, shutil.copytree) gets no further
+            entry.meet()
+        elif entry.asked_by is not None:
             self._refuse(entry)
-        elif not allowed and self.on_unexplained is not None and self._run is None:
+        elif not entry.finding.allowed and self.on_unexplained is not None and self._run is None:
             self.on_unexplained()
+
+    def _new_entry(self, key, seen, frame, note, position):
+        """The first finding at a place, kept (and, in a child process, left for the job's run). One that is to be refused is
+        marked as being asked about before any other thread can find it."""
+        path, line, column, end_line, end_column, scope, snippet = position
+        allowed, reason = self._explained(seen, frame, line, end_line)
+        # what it reached may be a connection string: its password is never kept
+        did = f"seen {self._when}: {self._lint.short(seen.did)}" + (f", {note}" if note else "")
+        finding = self._lint.Finding(
+            path, line, column, seen.code, seen.call, end_line=end_line, end_col=end_column, resolved=seen.call, scope=scope,
+            rule=seen.rule, snippet=self._lint.short(snippet or seen.call, code=True), target=self._lint.short(seen.target) if seen.target else None,
+            detail=did, allowed=allowed, reason=reason)
+        entry = self._found[key] = Entry(finding, asked_by=os.getpid() if self.enforce and not allowed else None)
+        if self._child:
+            self._leave(finding)
+        return entry
 
     def _explained(self, seen, frame, line, end_line):
         """Whether a marker on one of the call's lines keeps it, or ``INVARACT_STRICT_ALLOW`` names what it reached; and the
@@ -324,9 +346,11 @@ class Watcher:
                                                                   f"{finding.detail} ({finding.path}:{finding.line})")
             entry.sent = self._sent_any = True
             self._run._ask(_protocol.scan("runtime", True, self.scanner, [], [entry.to_send()], [], 0))
-        except ContractViolation as refusal:
+        except (ContractViolation, CheckNotRun) as refusal:
             entry.refusal = refusal
             raise
+        finally:
+            entry.decided.set()
 
     def _leave(self, finding):
         """Appends one finding to the parent's spill file in one write, so the lines of processes writing at once never

@@ -21,6 +21,7 @@ logic, check the tables below first.
 | Report a library's reader, writer or `connect` | `MODULE_RULES` in the catalogue: add the name to the rule's pattern | `lint/tests/test_evasions.py`, `python/tests/strict_matrix.py` |
 | Report a function that opens a file by name and mode | `OPENERS` (where its mode is, and the letters that write); `DATA_OPENERS` too if opening it to read is a read of data | the same two |
 | Report a method of a frame that writes | `FRAME_WRITES` | the same two |
+| Watch such a method whose name is too common for the scan (`serialize`) | `CLASS_WRITES` (the watch alone, on the classes in `FRAME_CLASSES`) | the same two |
 | Watch a library that writes from compiled code | the above, then add its top-level name to `COMPILED` | `python/tests/strict_matrix.py` |
 | Watch a database driver | `DRIVERS` | `strict_matrix.py` (needs the driver installed) |
 | Name the parameter a reader or writer takes its path in | `SOURCES` or `DESTINATIONS` | `test_strict_unit.py` fails and names it when a library adds one |

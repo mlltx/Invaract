@@ -11,7 +11,7 @@ import os
 
 import pyarrow as pa
 
-from . import _csv, _files, _formats, _jdbc, _postgres, _sqlite, _storage, _tables, _types
+from . import _csv, _files, _formats, _jdbc, _polars, _postgres, _sqlite, _storage, _tables, _types
 from .errors import CheckNotRun
 
 #: Every format a run reads and writes.
@@ -52,6 +52,21 @@ def read_table(location, fmt, fields, partition_by=(), csv=None):
         return _tables.read_iceberg(location, _names(fields))
     dataset, finish = _dataset(location, fmt, fields, partition_by, csv)
     return finish(dataset.to_table(columns=_present(fields, dataset.schema.names) or None))
+
+
+def scan(location, fmt, fields, partition_by=()):
+    """The dataset at ``location``, as ``read_table`` reads it, as a Polars LazyFrame whose data is read only when the job
+    collects it (``_polars.scan``). ``None`` for what is read whole: a format other than Parquet and Delta, or files Polars
+    would give other types than ``read_table`` does."""
+    fmt = fmt.lower()
+    if fmt == "delta":
+        return _tables.scan_delta(location, _names(fields))
+    if fmt != "parquet":
+        return None
+    dataset, _ = _dataset(location, fmt, fields, partition_by)
+    local = _storage.scheme(location) in (None, "file")
+    return _polars.scan(dataset, _present(fields, dataset.schema.names) or dataset.schema.names,
+                        root=_storage.filesystem(location)[1] if local else None)
 
 
 def read_batches(location, fmt, fields, partition_by=(), csv=None):

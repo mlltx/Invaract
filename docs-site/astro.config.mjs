@@ -72,6 +72,7 @@ export default defineConfig({
 							items: [
 								{ label: 'Move a Python Job to Invaract', slug: 'guides/using-invaract-with-python' },
 								{ label: 'Write pandas Frames', slug: 'guides/python-pandas-frames' },
+								{ label: 'Use Polars Frames', slug: 'guides/python-polars-frames' },
 								{ label: 'Check Data Values at Run Time', slug: 'guides/checking-data-values-at-run-time' },
 								{ label: 'Catch Reads and Writes Around Invaract', slug: 'guides/python-unchecked-reads-and-writes' },
 								{ label: 'Set Up a Python Platform', slug: 'guides/python-platform-setup' },

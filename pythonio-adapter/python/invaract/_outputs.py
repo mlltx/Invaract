@@ -61,6 +61,15 @@ class Output:
         returns the empty values each column held (``_frames.take``)."""
         raise NotImplementedError
 
+    def sink(self, frame, required):
+        """``stage`` for a Polars frame (``_polars.Frame``) that writes its own files, where this output is staged as such files:
+        what it staged (``_polars.Sunk``), or ``None``, with nothing staged, for an output it cannot write."""
+        return None
+
+    def staged_path(self, path):
+        """The local path of a file ``sink`` staged."""
+        raise NotImplementedError
+
     def publish(self):
         """Makes what is staged the output's data, as its save mode says, and returns what it put in place (``Published``),
         or ``None`` when it put nothing there (nothing staged, or ``ignore`` on an output that holds data)."""

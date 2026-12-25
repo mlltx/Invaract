@@ -637,14 +637,48 @@ value reads as `float64`). pandas cannot hold several contract types (integers w
 precision, an empty column's type), so the package now writes a pandas frame's declared columns as the declared type when no
 value changes (`_pandas.conform`): Arrow's checked conversion (a decimal's precision, an integer's range), then a conversion
 back that must give every value as it was (a float as a decimal goes back by way of its text, since Arrow's own conversion is
-not exact). Only within one kind of value (numbers, text, times), never adding or dropping a time zone; Polars, DuckDB and
-Arrow frames are untouched, since they can hold the declared types and a mismatch there is the job's. A column left as it was
+not exact). Only within one kind of value (numbers, text, times), never adding or dropping a time zone; Polars (until
+2026-12-25, below), DuckDB and Arrow frames are untouched, since they can hold the declared types and a mismatch there is the job's. A column left as it was
 gets a note in pandas' terms, added to the refusal's explanation (`ContractViolation.add_notes`); a named index level the
 contract declares is written as a column (a `groupby` result); an `object` column of mixed values raises a `TypeError` naming
 it; `invaract.read(..., dtype_backend=)` takes pandas' own `numpy_nullable`/`pyarrow`. Nothing changes for the checker or the
 protocol: it is told the converted schema, and judges it as before. Found on the way, and left as documented then: a bare
 top-level `type: int` was not `integer`. It is now, for every engine (the scalar aliases the type parser knows match the type
 they name; docs/SPARK_ADAPTER_HARDENING_PLAN.md, H-17f).
+
+**Polars frames (2026-12-25).** A review measured what the package cost a Polars job. The watch (`INVARACT_STRICT`) costs next to
+nothing; the data path was the cost: `as_="polars-lazy"` read the whole input before calling `.lazy()`, and every write went
+through one pyarrow thread, in small batches. On a 20-million-row, 915 MB file, a lazy filter and write took 10.9 s and 3.6 GB
+where Polars alone took 2 s and 0.3 GB, and a write partitioned four ways left 664 files. `_polars` now hands over a scan and
+writes with Polars' own sink: the same job takes 3.1 to 3.5 s (about 1 s of it the JVM checker starting) and 0.4 GB, and the
+partitioned write leaves 4 files. Decided on the way:
+
+- *A lazy read is checked by the files' own footers.* The `read` request carries each column's empty values, which a Parquet
+  footer records; a nested column, a partition key, or a column without statistics is counted by a query over it alone. The
+  files are scanned by Polars only when they are local, all of one schema, and give exactly the types an eager read gives
+  (compared before the frame is handed over); otherwise through pyarrow's dataset, a batch at a time, with Polars applying the
+  filters (pyarrow compares nulls otherwise).
+- *What is told of a write is read from what was written*: rows and empty values from the staged footers, data checks over the
+  staged files' checked columns. A partition key is not in the files, so checks on one take the batch path. `test_polars.py`
+  holds every request, row, folder and nullable flag to what the batch path gives.
+- *The original `sink_parquet` is called, not strict mode's wrapper*, which would account for whatever runs on the calling
+  thread until it returns: a job's `map_elements` function writing a file of its own must still be seen.
+- *Types are converted as for pandas, within narrower rules* (`_polars._as_declared`), because a LazyFrame's values cannot be
+  converted back and compared before it is written: only where the declared type holds every value, or Polars' strict cast
+  fails on one that does not fit. This revises "Polars frames are untouched" above: Polars does not hold the declared type for
+  a count (`UInt32`) or a sum of decimals (`Decimal(38,s)`).
+- *All of it needs the release whose sink writes not-null columns* (`_current`, 1.38). Running the tests on Polars 1.0 found that it
+  reads the partition folder `region=n%2Fw` as `n`, and that some of its strict casts let a value that does not fit through.
+- Before 1.44 Polars exports a struct column with an empty value as invalid Arrow; the batch path gathers such rows anew first.
+- Batches still written by pyarrow (DuckDB and Arrow streams, an older Polars) are gathered into row groups of about a
+  million rows, and one file per partition for each.
+
+Found on the way: two threads reaching one unallowed call together could let the second through while the first still waited
+for the checker's refusal (`watcher.Entry.meet`; Polars runs `map_elements` on several threads); `sink_parquet(pl.PartitionBy(...))`
+and `serialize(file)` were not seen by the watch; a Delta output with a struct column was committed with statistics that
+Delta's own reader refuses; and a streamed frame that failed part-way left its half-written file in the Delta table's folder.
+Polars raises from a failed sink while its other threads may still be about to open a file they were given the path of, so the
+clean-up stops giving paths out and waits, up to a second, for those (`_polars._remove_late`).
 
 **pandas, second pass (2026-11-06).** The user asked for every remaining pandas gap, and chose: a dry run writes named index
 levels as pandas' `to_parquet` does (it dropped them, so a migrated `groupby` job lost its keys and the draft never declared

@@ -10,6 +10,7 @@ import socket
 import sqlite3
 import sys
 import textwrap
+import threading
 
 import pyarrow as pa
 import pyarrow.csv
@@ -710,7 +711,83 @@ def test_every_frame_writer_polars_offers_is_wrapped():
     for cls in (pl.DataFrame, pl.LazyFrame):
         offered = [n for n in dir(cls) if n.startswith(("write_", "sink_"))]
         assert offered and [n for n in offered if not is_wrapped(getattr(cls, n)) and n != "write_clipboard"] == []
-    assert catalogue.frame_writer_names(dir(pl.LazyFrame)) == sorted(n for n in dir(pl.LazyFrame) if n.startswith("sink_"))
+    assert catalogue.frame_writer_names(dir(pl.LazyFrame)) == ["serialize"] + sorted(n for n in dir(pl.LazyFrame) if n.startswith("sink_"))
+
+
+@pytest.mark.parametrize("answer", ["refused", "not checked", "ok"])
+def test_a_thread_that_makes_the_same_call_waits_for_the_answer_to_the_first(answer):
+    """Polars runs a job's function on several threads at once: the second to reach a call must not go ahead of the refusal
+    the first is still waiting for."""
+    asked, answered, came = threading.Event(), threading.Event(), {}
+    failure = {"refused": invaract.ContractViolation(["UNGOVERNED_DATA_ACCESS"], "refused"),
+               "not checked": invaract.CheckNotRun("the checker stopped"), "ok": None}[answer]
+
+    class Run:
+        _failure = None
+
+        def _ask(self, request):
+            asked.set()
+            assert answered.wait(10)
+            if failure is not None:
+                raise failure
+
+    watching = watcher.Watcher(invaract_lint, True)
+    watching._run = Run()
+    seen = _state.Seen("IVR002", "open-write-mode", "open", "wrote a.txt", "/data/a.txt", ("/data/a.txt",))
+
+    def act(name):
+        try:
+            watching._record(seen, sys._getframe())
+            came[name] = None
+        except (invaract.ContractViolation, invaract.CheckNotRun) as e:
+            came[name] = (type(e), str(e))
+
+    first = threading.Thread(target=act, args=("first",))
+    first.start()
+    assert asked.wait(10)
+    second = threading.Thread(target=act, args=("second",))
+    second.start()
+    second.join(0.2)
+    assert second.is_alive() and came == {}, "it went ahead of the checker's answer"
+    answered.set()
+    first.join(10), second.join(10)
+    expected = None if failure is None else (type(failure), str(failure))
+    assert came == {"first": expected, "second": expected}
+
+
+def test_a_frame_polars_reads_back_from_a_file_it_serialized_is_judged_by_where_it_is():
+    pl = pytest.importorskip("polars")
+    frame = pl.DataFrame({"a": [1]})
+    for cls, one in ((pl.DataFrame, frame), (pl.LazyFrame, frame.lazy())):
+        assert is_wrapped(cls.deserialize) and is_wrapped(cls.serialize)
+        assert one.serialize() and isinstance(cls.deserialize(io.BytesIO(one.serialize())), cls)
+    watch = next(w for _, attribute, w in wrapping.plan(sys.modules["polars"]) if attribute == "deserialize")
+    assert (watch.code, watch.rule) == ("IVR001", "polars-read")
+    assert watch.judge(("frame.bin",), {}, ["source"]).target == "frame.bin"
+    assert watch.judge((io.BytesIO(b""),), {}, ["source"]) is None
+
+
+def test_a_polars_partitioned_sink_is_a_write_of_its_folder_and_scratch_only_when_polars_names_its_files():
+    pl = pytest.importorskip("polars")
+    kind = getattr(pl, "PartitionBy", None) or getattr(pl, "PartitionByKey", None)
+    if kind is None:
+        pytest.skip("this Polars release has no partitioned sink")
+
+    def judged(*args, **kwargs):
+        by = {"key": "k"} if kind.__name__ == "PartitionBy" else {"by": "k"}
+        return judges.destination((kind(*args, **by, **kwargs),), {}, ["path"])
+
+    found = judged("out/leak")
+    assert found.did.startswith("wrote ")
+    if kind.__name__ == "PartitionBy":
+        assert (found.target, found.paths) == ("out/leak", ("out/leak",))
+        assert judged("out/leak", file_path_provider=lambda file: "/elsewhere/a").paths == ()
+
+    class Unknown:
+        pass
+    Unknown.__module__ = "polars.io.partition"
+    unknown = judges.destination((Unknown(),), {}, ["path"])
+    assert unknown.paths == () and "partitions" in unknown.did
 
 
 def test_everything_that_runs_sql_or_writes_in_duckdb_is_wrapped():

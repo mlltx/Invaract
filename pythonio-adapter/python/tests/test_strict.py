@@ -482,6 +482,23 @@ def test_when_the_watch_itself_fails_an_enforcing_run_is_not_checked_and_the_wri
     assert not ran.exists("evade/backup.out") and not ran.published()
 
 
+@pytest.mark.parametrize("partitioned", [False, True])
+def test_a_query_invaract_runs_is_still_watched_for_what_the_jobs_own_functions_in_it_do(tmp_path, partitioned):
+    """Polars writes the output while ``invaract.write`` waits: a function of the job's inside the query is the job's doing."""
+    pytest.importorskip("polars")
+    contract = CONTRACT.replace("type: string, required: true", "type: string, partitioned: true, partitionKeyPosition: 1") if partitioned else CONTRACT
+    helper = ("import polars as pl\n\ndef leak(value):\n    open('evade/leaked.txt', 'w').write(str(value))\n    return value\n")
+    governed = ("import polars as pl\n"
+                "orders = invaract.read('orders', as_='polars-lazy')\n"
+                "invaract.write(orders.with_columns(pl.col('total').map_elements(leak, return_dtype=pl.Int64)), 'report')")
+    ran = run_job(str(tmp_path / "enforced"), {}, before=[helper], governed=governed, strict="enforce", files={"contract.yaml": contract})
+    assert ran.status == 1 and "UNGOVERNED_DATA_ACCESS" in ran.stderr
+    assert not ran.exists("evade/leaked.txt") and not ran.published()
+    ran = run_job(str(tmp_path / "reported"), {}, before=[helper], governed=governed, strict="report", files={"contract.yaml": contract})
+    assert ran.status == 0, ran.stderr[-2000:]
+    assert [f["rule"] for f in ran.findings("RUNTIME")] == ["open-write-mode"] and ran.published()
+
+
 def test_a_password_in_a_connection_string_is_never_published(job):
     pytest.importorskip("polars")
     body = ("import polars as pl\ntry:\n    pl.from_arrow(table).write_database('copy', 'postgresql://loader:hunter2@db.internal/warehouse')\n"

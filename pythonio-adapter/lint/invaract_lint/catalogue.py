@@ -70,7 +70,7 @@ _DRIVERS = "|".join(re.escape(driver) for driver in DRIVERS) + "|" + _ADBC
 MODULE_RULES = [
     # reads
     _rule("pandas-read", READ, _PANDAS + r"\.(?:read_\w+|ExcelFile)"),
-    _rule("polars-read", READ, r"polars(?:\.\w+)*\.(?:read|scan)_\w+"),
+    _rule("polars-read", READ, r"polars(?:\.\w+)*\.(?:(?:read|scan)_\w+|(?:DataFrame|LazyFrame)\.deserialize)"),
     _rule("pyarrow-read", READ, _PYARROW_IO + r"\.(?:read_\w+|open_\w+|dataset|parquet_dataset|ParquetFile|ParquetDataset|ORCFile"
                                               r"|RecordBatchFileReader|RecordBatchStreamReader)|pyarrow\.input_stream"),
     _rule("duckdb-read", READ, r"duckdb\.(?:read_\w+|from_csv_auto|from_parquet)"),
@@ -92,6 +92,7 @@ MODULE_RULES = [
     _rule("sqlalchemy-engine", CONNECT, r"(?:sqlalchemy|sqlmodel)(?:\.\w+)*\.create_(?:async_)?engine"),
     _rule("cloud-client", CONNECT, r"google\.cloud\.(?:bigquery|storage)\.Client(?:\.from_\w+)?"
                                    r"|azure\.storage\.(?:blob|filedatalake)(?:\.aio)?\.\w+Client(?:\.from_\w+)?"
+                                   r"|polars(?:\.\w+)*\.Catalog"
                                    r"|clickhouse_connect\.get_client|clickhouse_driver\.Client|pymongo\.MongoClient"
                                    r"|redis\.(?:Redis|StrictRedis)(?:\.from_\w+)?|redis\.from_url|elasticsearch\.Elasticsearch|cassandra\.cluster\.Cluster"
                                    r"|kafka\.Kafka(?:Producer|Consumer)|confluent_kafka\.(?:Producer|Consumer)"
@@ -148,6 +149,9 @@ FRAME_WRITES = frozenset({
     "write_csv", "write_parquet", "write_json", "write_ndjson", "write_ipc", "write_ipc_stream", "write_avro", "write_excel",
     "write_database", "write_delta", "write_iceberg", "write_ods",
 })
+#: Methods of a frame's class that write once they are given somewhere to, under a name too common for the scan to take for
+#: a frame's (``serializer.serialize(value)``): the watch, which knows the class, is what sees them.
+CLASS_WRITES = frozenset({"serialize"})
 #: Keyword arguments that name a destination.
 DESTINATIONS = frozenset({
     "path", "path_or_buf", "excel_writer", "buf", "con", "name", "file", "target", "table_name", "connection", "uri",
@@ -170,7 +174,8 @@ PATH_MOVES = frozenset({"rename", "replace"})
 SQL_METHODS = frozenset({"sql", "execute", "executemany", "executescript", "query", "from_query"})
 #: A DuckDB connection's methods that read files.
 DUCKDB_READS = frozenset({"read_parquet", "read_csv", "read_json", "from_parquet", "from_csv_auto"})
-READ_METHODS = DUCKDB_READS
+#: Every method of a class in ``READER_CLASSES`` that reads files (Polars' ``deserialize`` reads a frame ``serialize`` wrote).
+READ_METHODS = DUCKDB_READS | {"deserialize"}
 
 #: The libraries the rules are about, by the first part of their name. A module that is certainly none of them
 #: (``import helpers``) is the job's own: its ``helpers.to_csv(rows)`` is a function of the job's, not a frame's method.
@@ -239,7 +244,7 @@ FRAME_CLASSES = {"polars": ("DataFrame", "LazyFrame"), "duckdb": ("DuckDBPyRelat
 #: same names run it too.
 SQL_RUNNERS = {"duckdb": ("DuckDBPyConnection", "DuckDBPyRelation"), "polars": ("SQLContext",)}
 #: The classes whose methods read files by name (``READ_METHODS``), by module.
-READER_CLASSES = {"duckdb": ("DuckDBPyConnection",)}
+READER_CLASSES = {"duckdb": ("DuckDBPyConnection",), "polars": ("DataFrame", "LazyFrame")}
 #: The modules whose classes are filesystems: reads and writes are their methods (``FILESYSTEM_READS``, ``FILESYSTEM_WRITES``).
 FILESYSTEMS = frozenset({"pyarrow.fs"})
 FILESYSTEM_READS = frozenset({"open_input_stream", "open_input_file"})
@@ -293,6 +298,6 @@ def opener_names(module, names):
 
 
 def frame_writer_names(names):
-    """Of ``names`` (a frame class's attributes), the methods that write once given somewhere to: ``FRAME_WRITES``, and
-    the sinks."""
-    return sorted(name for name in names if name in FRAME_WRITES or name.startswith(SINK_PREFIX))
+    """Of ``names`` (a frame class's attributes), the methods that write once given somewhere to: ``FRAME_WRITES``,
+    ``CLASS_WRITES`` and the sinks."""
+    return sorted(name for name in names if name in FRAME_WRITES or name in CLASS_WRITES or name.startswith(SINK_PREFIX))

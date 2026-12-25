@@ -243,11 +243,28 @@ class _FileOutput(_outputs.Output):
     def stage(self, schema, batches, required):
         self._staged_on.make_dir(self.staging)
         self._writes += 1
-        prefix = f"part-{self.run_id}-{self._writes:05d}"
+        prefix = self._prefix()
         target = _frames.with_required(schema, required)
         if self.layout.keys:
             return self._stage_partitioned(prefix, schema, target, batches, required)
         return self._stage_file(f"{prefix}.{_formats.extension(self.fmt)}", schema, target, batches, required)
+
+    def sink(self, frame, required):
+        if self.fmt != "parquet" or not isinstance(self._staged_on, LocalFiles):
+            return None
+        _outputs.require_columns(frame.schema, self.layout.keys)
+        if not frame.can_sink(self.layout.keys):
+            return None
+        self._staged_on.make_dir(self.staging)
+        self._writes += 1
+        return frame.sink(self.staging, self._prefix(), required, self.layout.keys)
+
+    def staged_path(self, path):
+        return self._staged_on.join(self.staging, path)
+
+    def _prefix(self):
+        """How the names of the current write's files start."""
+        return f"part-{self.run_id}-{self._writes:05d}"
 
     def _stage_file(self, name, schema, target, batches, required):
         """Writes the batches to a new file ``name`` in ``staging``, as ``target`` (``schema`` with each required column not
@@ -257,7 +274,7 @@ class _FileOutput(_outputs.Output):
         try:
             out = writer(path, self.fmt, target, files, self.csv)
             try:
-                return _frames.take(schema, target, batches, required, out.write_batch)
+                return _frames.take(schema, target, batches, required, out.write_batch, gather=self.fmt == "parquet")
             finally:
                 out.close()
         except BaseException:
@@ -265,7 +282,7 @@ class _FileOutput(_outputs.Output):
             raise
 
     def _stage_partitioned(self, prefix, schema, target, batches, required):
-        """``_stage_file`` for a partitioned output: each batch written in Hive-style folders by the layout's keys, as files
+        """``_stage_file`` for a partitioned output: each gathered batch written in Hive-style folders by the layout's keys, as files
         named ``<prefix>-<batch>-<n>.<extension>``; a write that fails part way leaves none of them."""
         import pyarrow.dataset as ds
 
@@ -286,7 +303,7 @@ class _FileOutput(_outputs.Output):
                              existing_data_behavior="overwrite_or_ignore")
 
         try:
-            nulls = _frames.take(schema, target, batches, required, write)
+            nulls = _frames.take(schema, target, batches, required, write, gather=True)
             if not direct:
                 _convert(into, self.staging, fmt, self.csv, files)
             return nulls
