@@ -210,7 +210,7 @@ the write happened when reported, and that it did not when enforced.</p>
 </tr>
 <tr>
 <td><code dir="auto">wrapping.py</code></td>
-<td>Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later.</td>
+<td>Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later. Each module wraps only itself as it loads, and the outermost import then goes once through what changed (<code dir="auto">WrapAfterLoad.exec_module</code>): importing pandas loads over 300 modules, and going through everything after each one took half a minute. A run opening looks into everything.</td>
 </tr>
 <tr>
 <td><code dir="auto">placing.py</code></td>

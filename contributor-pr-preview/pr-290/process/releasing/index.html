@@ -269,7 +269,9 @@ and <code dir="auto">ThisBuild / version</code> in <code dir="auto">pythonio-ada
 <li>The workflow builds the checker jar, a native checker and wheel on each platform, the pure-Python
 wheel and the lint, installs each wheel in a new virtual environment and runs the example job with
 it (<code dir="auto">python_wheel.py smoke</code>: it must run the checker the wheel carries, publish a passing run and
-refuse a failing one), then publishes to PyPI and creates the GitHub release.</li>
+refuse a failing one), then publishes to PyPI and creates the GitHub release.
+After the <strong>first</strong> release, take the “Not on PyPI yet” notes out of the user documentation: <code dir="auto">grep -rn "PyPI" docs-site/src pythonio-adapter/*/README.md</code> lists them, and the quick start’s build steps (<code dir="auto">getting-started/python-quick-start.mdx</code>) become
+<code dir="auto">pip install "invaract[pandas,lint]"</code>.</li>
 <li>PyPI refuses a version that already exists, as Central does. If the workflow fails after publishing
 one package and not the other, re-run the failed jobs; to change what a published version contains,
 release a new version.</li>
