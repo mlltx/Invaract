@@ -41,7 +41,7 @@ code changes:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.1.jar \
+  --jars invaract-spark-adapter-0.12.2.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \
   --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \
@@ -377,7 +377,7 @@ upgrade explains apart from the job's own
 ([details](/guides/finding-what-changed/#when-the-two-runs-used-different-invaract-releases)).
  Invaract's own build
 holds a corpus of real Spark and PySpark jobs to their fingerprints and fails when one moves
-under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7 and 3.5.9
+under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7, 3.5.9 and 3.5.10
 give every job the same fingerprints), so a matching `version` means two fingerprints are
 comparable, whichever release took them and whichever of those Spark versions ran the job.
 

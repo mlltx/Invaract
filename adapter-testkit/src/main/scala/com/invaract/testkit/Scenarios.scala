@@ -336,6 +336,16 @@ object Scenarios {
       operations = Set(Capability.WriteRowLevelDml)
     ),
     Scenario(
+      "always-true-delete-forbidden",
+      "a DELETE whose predicate is true of every row (WHERE 1 = 1) is blocked like one with no predicate",
+      "The contract forbids deleting every row at once, and a job's delete has a condition that is always true, so it still deletes everything. Invaract stops it.",
+      Set(Capability.RulesDml, Capability.WriteRowLevelDml),
+      contract(outputFields = dmlOutputFields, inputs = "", rules = "  - type: forbid_unconditional_delete"),
+      job(output = ScenarioOutput("out/report", format = "delta"), rowChange = Some(RowChange.AlwaysTrueDelete)),
+      defaults, Expectation.Reject(Set(ViolationType.RuleUnconditionalDelete)),
+      operations = Set(Capability.WriteRowLevelDml)
+    ),
+    Scenario(
       "filtered-delete-allowed",
       "a DELETE with a predicate passes a contract that carries forbid_unconditional_delete",
       "Same contract, but the job deletes only the rows matching a condition. Invaract lets it through.",

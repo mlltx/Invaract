@@ -29,7 +29,7 @@ Attach Invaract as usual, with `spark.invaract.dryRun=true` in place of a contra
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.1.jar \
+  --jars invaract-spark-adapter-0.12.2.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.dryRun=true \
   my-job.jar
@@ -68,7 +68,7 @@ spark-submit \
   --conf spark.invaract.jobId=orders_nightly \
   --conf spark.invaract.job.metadata.team=orders \
   --files /etc/invaract/dry-run.properties \
-  --jars invaract-spark-adapter-0.12.1.jar \
+  --jars invaract-spark-adapter-0.12.2.jar \
   my-job.jar
 ```
 
@@ -106,6 +106,21 @@ that doesn't pass its own write isn't something to promote.
 A write of a DataFrame built from an RDD (`createDataFrame(rdd)`, `rdd.toDF`) is `FAILED` with an
 `UNVERIFIABLE_WRITE`: Invaract can't see what the RDD was computed from, so enforcement refuses it
 unless `spark.invaract.rejectUndeclaredInputs=false`.
+
+If the job has an [organizational policy](/guides/enforcing-organizational-policy/)
+(`spark.invaract.orgPolicy`), the self-check holds the draft to it as well:
+
+- A rule that enforcement would block on makes the `selfCheck` `FAILED`, with an
+  `ORG_POLICY_VIOLATION` in `selfCheckViolations`.
+- A rule in `mode: warn` adds a line to `diagnostics`, and the `selfCheck` can still be `PASSED`.
+- The rules and options the policy adds to every contract are checked against the write.
+- A policy file that is missing or invalid never stops a dry run. The log says so once, and a draft
+  that would otherwise pass is `ERROR`, because enforcement would refuse to start.
+
+Many policies ask for a fact no plan contains, such as an owner. Give it with
+`spark.invaract.contractMetadata=owner=orders-team`, and the draft carries it. Without a sink, what
+the policy's rules find in the draft follows it in the log. The rules and options the policy adds are
+only checked when there is a sink.
 
 ### What's in an event
 
@@ -343,7 +358,8 @@ through the answer like this.
    - `INFERRED_DEGRADED`: read `diagnostics`. An unresolved `.checkpoint()` means a draft's
      inputs are incomplete; row-level DML means the draft describes only the target's current schema.
    - `selfCheck` of `FAILED`, `INVALID` or `ERROR`: the draft doesn't pass its own write, so don't
-     promote it. `selfCheckViolations` and `diagnostics` say why.
+     promote it. `selfCheckViolations` and `diagnostics` say why. An `ORG_POLICY_VIOLATION` is about
+     what the contract says, not what the job does: fix it when you review the draft.
    - `NO_WRITES_OBSERVED`: Invaract saw no write it recognizes. Either that run never wrote,
      or the write shape isn't recognized; don't read it as "safe".
    - `CONFLICT`: two writes disagree about one location's schema. `mergeConflicts` names it.
@@ -480,7 +496,7 @@ A job with several writes prints one draft per write. Save each draft to its own
 from the Invaract jar. No Spark job is run:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.2.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.MergeDraftsCli \
   --id customer_pipeline --version 1.0.0 drafts/
 ```

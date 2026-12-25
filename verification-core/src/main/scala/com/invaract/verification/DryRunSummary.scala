@@ -51,11 +51,15 @@ private[invaract] object DryRunSummary {
 
 /** A dry run's check of a draft against the very write it was inferred from (`ContractInferenceEvent.selfCheck`): a draft that
   * is not valid, or that its own write would not pass, describes the write wrongly, and says so rather than being published as
-  * if it were sound. Both adapters run it; the arguments are those the adapter's enforcement passes `StructuralVerifier`. */
+  * if it were sound. Every adapter runs it; the arguments are those the adapter's enforcement passes `StructuralVerifier`. The
+  * organizational policy is held against the draft too (`DryRunPolicy`), with the rules it adds to every contract. */
 private[invaract] object DryRunSelfCheck {
 
   /** `(status, violations, diagnostics)`: a `SelfCheckStatus`, the violations behind `FAILED` or `INVALID`, and what went wrong
-    * for `ERROR`. `outputSchema` is taken by name, so an adapter's conversion of the write's schema that throws is an `ERROR` too. */
+    * for `ERROR` or what a `warn` policy found. A draft that would pass, had the configured policy been usable, is an `ERROR`:
+    * nothing says enforcement would accept it. `outputSchema` is taken by name, so an adapter's conversion of the write's schema
+    * that throws is an `ERROR` too. `refusal`, given the options enforcement would run under, is why the adapter would refuse this
+    * write whatever its contract says: it takes the place of what the write itself breaks, as enforcement reports it. */
   def of(
       draft: Contract,
       plan: Plan,
@@ -63,18 +67,33 @@ private[invaract] object DryRunSelfCheck {
       outputSchema: => LogicalSchema,
       options: VerificationOptions,
       caseSensitive: Boolean,
-      lineageBoundaryTypes: Set[String]
+      lineageBoundaryTypes: Set[String],
+      dryRunPolicy: DryRunPolicy,
+      rowMutation: Option[MutationClassification] = None,
+      refusal: VerificationOptions => Option[UnverifiableOperation] = _ => None
   ): (String, List[Violation], List[String]) =
     try {
-      val validation = ContractValidator.validate(draft)
+      val policy = dryRunPolicy.policy
+      val governed = policy.govern(draft)
+      val validation = ContractValidator.validate(governed)
       if (!validation.isValid) (SelfCheckStatus.Invalid, validation.errors.map(i => Violations.invalidInferredContract(i.path, i.message)), Nil)
       else {
-        val result = StructuralVerifier.verify(draft, plan, inputSchemas, outputSchema, options, caseSensitive, lineageBoundaryTypes)
-        (if (result.passed) SelfCheckStatus.Passed else SelfCheckStatus.Failed, result.violations, Nil)
+        val (refused, warned) = policy.evaluate(governed)
+        val enforced = policy.govern(options)
+        val facts = PlanFacts.of(plan)
+        val found = StructuralVerifier.verify(governed, facts, inputSchemas, outputSchema, enforced, caseSensitive, lineageBoundaryTypes).violations ++
+          VerificationPipeline.ruleViolations(governed, facts, rowMutation)
+        val violations = refused ++ refusal(enforced).fold(found)(op => List(Violations.unverifiableWrite(op, s"${draft.id}@${draft.version}")))
+        val status =
+          if (violations.nonEmpty) SelfCheckStatus.Failed else if (dryRunPolicy.problem.isDefined) SelfCheckStatus.Error else SelfCheckStatus.Passed
+        (status, violations, dryRunPolicy.problem.toList ++ policyWarnings(warned))
       }
     } catch {
       case NonFatal(e) => (SelfCheckStatus.Error, Nil, List(s"self-check threw ${e.getClass.getSimpleName}: ${e.getMessage}"))
     }
+
+  /** What a `warn` policy found, as notes. */
+  def policyWarnings(warned: List[Violation]): List[String] = warned.map(v => s"organizational policy warning: ${v.message}")
 }
 
 /** How an adapter that sees each write as it is judged (Beam's pipeline, the Python I/O adapter's run) reports its dry run: each
@@ -112,8 +131,15 @@ private[invaract] object DryRunReporting {
           )
         )
       case None =>
-        logger.info(s"Invaract dry run: $status ${location.getOrElse("")}${yaml.map("\n" + _).getOrElse(reason.map(" - " + _).getOrElse(""))}")
+        logger.info(s"Invaract dry run: $status ${location.getOrElse("")}${yaml.map("\n" + _).getOrElse(reason.map(" - " + _).getOrElse(""))}" +
+          selfCheck.fold("") { case (outcome, violations, notes) => findingsText(s"Enforcing this contract as it is: $outcome", violations, notes) })
     }
+
+  /** `violations` and `notes` as a list under `heading`, to follow a draft in the log: nothing when there are none. */
+  def findingsText(heading: String, violations: List[Violation], notes: List[String]): String = {
+    val found = violations.map(v => s"[${v.violationType}] ${v.message}") ++ notes
+    if (found.isEmpty) "" else s"\n$heading" + found.map("\n  - " + _).mkString
+  }
 
   /** What a dry run's write read and wrote, for its `ContractInferenceEvent`: the lineage enforcement under `draft` would
     * publish for it. `None` for a plan that is not a write. */

@@ -266,7 +266,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       new Variant(rewriteChecked = c => c.copy(formatOptions = c.formatOptions.map { case (l, o) => l -> (o + ("delimiter" -> ",")) })),
       Set("csv-options-match")),
     Mistake("cannot classify a row-level change", new Variant(rewriteChecked = _.copy(rowMutation = None)),
-      Set("unconditional-delete-forbidden")),
+      Set("unconditional-delete-forbidden", "always-true-delete-forbidden")),
     Mistake("flattens nested types to strings",
       new Variant(rewriteChecked = c => c.copy(outputSchema = c.outputSchema.copy(fields = c.outputSchema.fields.map { f =>
         f.dataType match {

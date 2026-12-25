@@ -42,7 +42,7 @@ repository's own CI. They are in the released Spark jar, so you don't need a clo
 repository. Put this before each command below:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.2.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.<command>
 ```
 

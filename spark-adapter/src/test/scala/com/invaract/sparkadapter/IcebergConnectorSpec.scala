@@ -756,6 +756,8 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
     }
 
     assert(ex.result.violations.exists(_.violationType == ViolationType.RuleUnconditionalDelete))
+    val alwaysTrue = withContract(yaml)(intercept[ContractViolationException](spark.sql(s"DELETE FROM $tableName WHERE 1 = 1").collect()))
+    assert(alwaysTrue.result.violations.map(_.violationType) == List(ViolationType.RuleUnconditionalDelete))
     assert(spark.table(tableName).collect().toSet == beforeRows, "the DELETE must be aborted before touching the table")
   }
 

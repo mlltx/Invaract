@@ -65,7 +65,7 @@ change, so a platform team can set it for jobs it doesn't own:
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.12.1.jar \
+  --jars invaract-spark-adapter-0.12.2.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.locationMap=/path/to/location-map.properties \
@@ -83,7 +83,7 @@ small internal service — point Invaract at it instead of maintaining a mapping
 ```bash
 spark-submit \
   --class com.example.MyRealJob \
-  --jars invaract-spark-adapter-0.12.1.jar \
+  --jars invaract-spark-adapter-0.12.2.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.locationUrl=https://locations.corp.internal/v1 \

@@ -899,7 +899,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spark-version: ["3.5.6", "3.5.7"]
+        spark-version: ["3.5.6", "3.5.7", "3.5.10"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1858,10 +1858,22 @@ jobs:
         shell: bash
 
   lineage-crosscheck:
-    name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    # Two legs side by side: one after the other they were the longest check of a pull request. Everything but the memory
+    # check runs in the first, so a new spec runs there without being named.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
+            tests: "* -com.invaract.crosscheck.DriverMemorySpec"
+          # each workload in a Spark driver of its own, Invaract's memory held to the driver's with no lineage tool
+          # (docs/OPENLINEAGE.md, section 5)
+          - name: Driver memory (Invaract vs no lineage tool)
+            tests: "com.invaract.crosscheck.DriverMemorySpec"
     # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark, Spline's agent and
     # DataHub's agent all capturing each, and fails when Invaract's lineage of any job, or how it differs from any reference, is not
     # what the checked-in baseline (lineage-crosscheck/src/test/resources/crosscheck-baseline.txt) records, when a
@@ -1887,7 +1899,9 @@ jobs:
 
       - name: Run the cross-check
         shell: bash
-        run: cd lineage-crosscheck && sbt test
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: cd lineage-crosscheck && sbt "testOnly $TESTS"
 
   fingerprint-spark-matrix:
     name: Fingerprint stability across Spark versions (${{ matrix.spark-version }})
@@ -1905,7 +1919,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        spark-version: ["3.5.6", "3.5.7"]
+        spark-version: ["3.5.6", "3.5.7", "3.5.10"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

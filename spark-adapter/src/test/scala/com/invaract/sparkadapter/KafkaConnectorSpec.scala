@@ -8,6 +8,7 @@ import com.invaract.ir
 import com.invaract.verification.{ContractViolationException, VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractValidationEvent, TestNotificationSink}
 import com.invaract.verification.openlineage.OpenLineageNaming
+import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.functions._
@@ -258,10 +259,10 @@ class KafkaConnectorSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sink = new TestNotificationSink
     val reporter = new StreamingProgressReporter(spark, sink, None, 0L)
     spark.streams.addListener(reporter)
-    try stream("out", Files.createTempDirectory("kafka-cp").toString)
-    finally spark.streams.removeListener(reporter)
-    val deadline = System.currentTimeMillis() + 20000
-    while (sink.events.isEmpty && System.currentTimeMillis() < deadline) Thread.sleep(200)
+    try {
+      stream("out", Files.createTempDirectory("kafka-cp").toString)
+      TestListenerBus.drain(spark.sparkContext)
+    } finally spark.streams.removeListener(reporter)
     val reported = sink.events.collect { case w: com.invaract.verification.notification.WriteEvent => w }
     assert(reported.nonEmpty && reported.forall(w => w.location == at("out") && w.format.contains("kafka")), reported)
     assert(reported.flatMap(_.rowCount).sum == 2L, "the two orders")

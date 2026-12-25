@@ -8,6 +8,7 @@ extended-type-not-produced
 row-level-delete-checked-as-write
 row-level-delete-own-table-is-not-an-input
 unconditional-delete-forbidden
+always-true-delete-forbidden
 filtered-delete-allowed
 catalog-required-output-unregistered
 catalog-required-output-registered

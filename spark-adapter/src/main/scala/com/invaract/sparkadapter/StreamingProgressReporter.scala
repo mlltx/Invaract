@@ -6,7 +6,7 @@ package com.invaract.sparkadapter
 import com.invaract.verification.notification.{NotificationSink, WriteEvent, WriteFieldInfo}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.streaming.WriteToStream
-import org.apache.spark.sql.streaming.StreamingQueryListener
+import org.apache.spark.sql.streaming.{StreamingQuery, StreamingQueryListener}
 
 import java.util.concurrent.ConcurrentHashMap
 import scala.util.Try
@@ -32,20 +32,25 @@ private[sparkadapter] final class StreamingProgressReporter(
     clock: () => Long = () => System.currentTimeMillis()
 ) extends StreamingQueryListener {
 
-  /** Per query: where it writes, when it was last reported, and the rows written since. */
-  private final class Progress(val target: Option[StreamingProgressReporter.Target]) {
+  /** Per run of a query: where it writes, when it was last reported, and the rows written since. */
+  private final class Progress(query: StreamingQuery) {
+    // read at its first report, on Spark's listener thread, with this reporter's session active (SparkAdapterListener.onSuccess)
+    lazy val target: Option[StreamingProgressReporter.Target] =
+      SparkAdapterListener.withActiveSession(session)(StreamingProgressReporter.targetOf(query))
     var reportedAt: Option[Long] = None
     var rows: Long = 0L
   }
 
   private val queries = new ConcurrentHashMap[java.util.UUID, Progress]()
 
-  override def onQueryStarted(event: StreamingQueryListener.QueryStartedEvent): Unit = ()
+  /** Spark calls this while the query starts, and the others later, on a thread of its own: by then a short query can have
+    * ended, and Spark no longer knows it. So the query is kept here, from its start to its end. */
+  override def onQueryStarted(event: StreamingQueryListener.QueryStartedEvent): Unit =
+    Try(queries.put(event.runId, new Progress(session.streams.get(event.id))))
 
   override def onQueryProgress(event: StreamingQueryListener.QueryProgressEvent): Unit = Try {
     val p = event.progress
-    // on Spark's listener thread: the target is read with this reporter's session active (SparkAdapterListener.onSuccess)
-    val progress = queries.computeIfAbsent(p.id, id => new Progress(SparkAdapterListener.withActiveSession(session)(StreamingProgressReporter.targetOf(session, id))))
+    val progress = queries.computeIfAbsent(p.runId, _ => new Progress(session.streams.get(p.id))) // started before this listened
     progress.synchronized {
       progress.rows += math.max(0L, Option(p.sink).map(_.numOutputRows).filter(_ >= 0).getOrElse(p.numInputRows))
       val due = progress.reportedAt.forall(at => clock() - at >= interval)
@@ -54,7 +59,7 @@ private[sparkadapter] final class StreamingProgressReporter(
   }
 
   override def onQueryTerminated(event: StreamingQueryListener.QueryTerminatedEvent): Unit = Try {
-    Option(queries.remove(event.id)).foreach(progress => progress.synchronized(if (progress.rows > 0) report(progress)))
+    Option(queries.remove(event.runId)).foreach(progress => progress.synchronized(if (progress.rows > 0) report(progress)))
   }
 
   private def report(progress: Progress): Unit = {
@@ -91,10 +96,10 @@ private[sparkadapter] object StreamingProgressReporter {
   def installFor(session: SparkSession, sink: NotificationSink, contract: Option[String]): Unit =
     if (registered.synchronized(registered.add(session))) session.streams.addListener(new StreamingProgressReporter(session, sink, contract))
 
-  /** Where the query `id` of `session` writes: its write plan's target, or its Kafka topic; `None` for a `foreachBatch`
-    * stream, a sink Invaract cannot place, or a query it cannot reach. */
-  def targetOf(session: SparkSession, id: java.util.UUID): Option[Target] = Try {
-    val execution = session.streams.get(id) match {
+  /** Where `query` writes: its write plan's target, or its Kafka topic; `None` for a `foreachBatch` stream, a sink
+    * Invaract cannot place, or a query it cannot reach. */
+  def targetOf(query: StreamingQuery): Option[Target] = Try {
+    val execution = query match {
       case w: org.apache.spark.sql.execution.streaming.StreamingQueryWrapper => w.streamingQuery
       case other                                                             => other
     }

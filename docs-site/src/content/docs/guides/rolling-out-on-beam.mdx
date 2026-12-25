@@ -80,8 +80,9 @@ checks the **pipeline**. A pipeline has to pass both.
    `--invaract_contract_metadata=owner=orders-team` (Python) puts `owner: orders-team` in the
    draft's `extensions`.
 
-   A dry run does not check the policy: a pipeline whose draft breaks it still finishes normally.
-   Lint the draft instead (next step).
+   Give the dry run your policy too (`--invaractOrgPolicy` or `--invaract_org_policy`), and it says
+   what the policy finds in the draft. It blocks nothing: a pipeline whose draft breaks the policy
+   still finishes normally. The next step checks a draft without running anything.
 
 4. ### Start the policy in warn mode
 

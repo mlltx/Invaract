@@ -7,7 +7,7 @@ import com.invaract.contract.{Contract, ContractParser, Dataset, LogicalField, L
 import com.invaract.ir
 import com.invaract.ir.{CatalogIdentity, DatasetRef, UnknownPlan}
 import com.invaract.verification.{
-  AttachPlan, AttachSetup, CatalogChecker, CheckedWrite, CsvOptionsChecker, ContractInference, InputChecker, ContractViolationException, DataCheckResult, DryRunReporting, DryRunSelfCheck,
+  AttachPlan, AttachSetup, CatalogChecker, CheckedWrite, CsvOptionsChecker, ContractInference, InputChecker, ContractViolationException, DataCheckResult, DryRunPolicy, DryRunReporting, DryRunSelfCheck,
   InferredWrite, LocationMatching, RuntimeDataQuality, SchemaChecker, UnverifiableOperation, VerificationOptions, VerificationPipeline, VerificationResult,
   VerificationSetup, Violations
 }
@@ -131,7 +131,8 @@ private[pythonioadapter] final class Run {
       AttachSetup.select(config) match {
         case AttachPlan.DryRun(_) if o.check => notChecked("a check needs a contract to judge the frame against")
         case AttachPlan.DryRun(sink) =>
-          state = Opened(None, VerificationOptions(), sink.map(new RunTally(_)), job, VerificationSetup.contractMetadata(config))
+          state = Opened(None, VerificationOptions(), sink.map(new RunTally(_)), job, VerificationSetup.contractMetadata(config),
+            policy = DryRunPolicy.of(config))
           Map("ok" -> true, "protocol" -> Requests.Version, "mode" -> DryRunMode)
         case AttachPlan.Enforce(contract, sink) =>
           val located = VerificationSetup.resolveContractLocations(contract, config)
@@ -437,7 +438,7 @@ private[pythonioadapter] final class Run {
           ContractInference.infer(InferredWrite(location, w.format, w.saveMode, schema, Some(w.partitioning), formatOptions(location, w.csv), readFormats), reads, plan),
           run.contractMetadata
         )
-        val selfCheck = DryRunSelfCheck.of(draft, plan, reads, schema, run.options, caseSensitive = true, Set.empty)
+        val selfCheck = DryRunSelfCheck.of(draft, plan, reads, schema, run.options, caseSensitive = true, Set.empty, run.policy)
         DryRunReporting.inference(
           run.sink, logger, run.job, InferenceStatus.Inferred, None, Some(location), Some(ContractParser.write(draft)), Some(selfCheck), run.contractMetadata,
           DryRunReporting.lineage(draft, plan, reads, schema)
@@ -470,14 +471,15 @@ private[pythonioadapter] object Run {
   case object NotOpen extends State
   case object Finished extends State
   /** An open run; `contractMetadata` is what a dry run writes into its drafts (`VerificationSetup.contractMetadata`);
-    * `observing`, a report of a job that opened no run (`Request.Open.observe`). */
+    * `policy` what a dry run holds them to; `observing`, a report of a job that opened no run (`Request.Open.observe`). */
   final case class Opened(
       contract: Option[Contract],
       options: VerificationOptions,
       sink: Option[RunTally],
       job: JobInfo,
       contractMetadata: Map[String, String] = Map.empty,
-      observing: Boolean = false
+      observing: Boolean = false,
+      policy: DryRunPolicy = DryRunPolicy.Unset
   ) extends State
   final case class Publishing(run: Opened) extends State
 

@@ -8,8 +8,8 @@ import com.invaract.verification.LogText
 import com.invaract.contract.{Contract, ContractParser, Dataset, Formats, LogicalSchema, RuleType}
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{
-  AdapterCapabilities, CheckedWrite, ContractInference, DeepPlans, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker, LocationMatching, OutputChecker,
-  TrustedSteps, VerificationOptions, VerificationPipeline, Violation
+  AdapterCapabilities, CheckedWrite, ContractInference, DeepPlans, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker,
+  LocationMatching, OutputChecker, TrustedSteps, VerificationOptions, VerificationPipeline, Violation
 }
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 import org.apache.beam.sdk.Pipeline
@@ -24,7 +24,8 @@ import scala.util.control.NonFatal
   * It owns the engine-specific half only: translating the pipeline (`BeamTranslator`) and handing each write over, as a
   * `CheckedWrite`, to `VerificationPipeline.verifyWrite`, which does the validation, the verifier order, the events and the
   * rejection text for every engine alike. In dry-run mode it infers a draft contract from each write instead and enforces nothing;
-  * `contractMetadata` (the platform's `contractMetadata` setting) goes into every draft's `extensions` and every dry-run event.
+  * `contractMetadata` (the platform's `contractMetadata` setting) goes into every draft's `extensions` and every dry-run event, and
+  * `policy` (the organizational policy) is held against every draft.
   */
 final class BeamCheck private[beamadapter] (
     contract: Option[Contract],
@@ -34,7 +35,8 @@ final class BeamCheck private[beamadapter] (
     capabilities: Option[AdapterCapabilities],
     trusted: TrustedSteps = TrustedSteps.Nobody,
     advice: BeamAdvice = BeamAdvice.Java,
-    contractMetadata: Map[String, String] = Map.empty
+    contractMetadata: Map[String, String] = Map.empty,
+    policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   private val logger = LoggerFactory.getLogger(classOf[BeamCheck])
   private def runId: Option[String] = job.runId
@@ -136,7 +138,7 @@ final class BeamCheck private[beamadapter] (
           if (degradations.isEmpty) (InferenceStatus.Inferred, None) else (InferenceStatus.InferredDegraded, Some(degradations.mkString("; ")))
         // the draft checked against the write it describes, as enforcement would check it
         val declared = BeamCheck.asDeclared(draft, w)
-        val selfCheck = DryRunSelfCheck.of(draft, declared, w.inputSchemas, schema, options, caseSensitive = true, Set(BeamTranslator.UnlocatedSourceType))
+        val selfCheck = DryRunSelfCheck.of(draft, declared, w.inputSchemas, schema, options, caseSensitive = true, Set(BeamTranslator.UnlocatedSourceType), policy)
         report(status, reason, Some(w.location), Some(ContractParser.write(draft)), Some(selfCheck),
           DryRunReporting.lineage(draft, declared, w.inputSchemas, schema))
         status -> Some(draft)

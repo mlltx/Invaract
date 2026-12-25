@@ -202,6 +202,7 @@ class SparkConformanceAdapter extends ConformanceAdapter with AutoCloseable {
     spark.sql(s"CREATE TABLE IF NOT EXISTS $table USING delta LOCATION '${target.replace('\\', '/')}'")
     val where = change match {
       case RowChange.UnconditionalDelete => ""
+      case RowChange.AlwaysTrueDelete    => " WHERE 1 = 1"
       case RowChange.FilteredDelete      => " WHERE id > 0"
     }
     enforced(contract, options)(spark.sql(s"DELETE FROM $table$where").collect())

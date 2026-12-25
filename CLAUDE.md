@@ -101,7 +101,7 @@ don't present it as something external consumers would bind to.
   `INVARACT_CROSSCHECK_PYTHON` (a Python with `python/requirements.txt`) and `INVARACT_CROSSCHECK_JAVA_HOME` (Java 17). A change to how Spark plans are translated or traced shows up there:
   explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). `DriverMemorySpec` (same module)
   measures the driver's memory with each tool attached, in a JVM of its own per run: CI holds Invaract's live heap and the
-  heap a 300-step `withColumn` job needs to the driver with no lineage tool's, and `CROSSCHECK_UPDATE=true` regenerates
+  heap a 300-step `withColumn` job needs to the driver with no lineage tool's (a CI job of its own), and `CROSSCHECK_UPDATE=true` regenerates
   docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). The run also pins every job's
   fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
   needs `FingerprintHasher.CurrentVersion` bumped
@@ -248,7 +248,10 @@ copy the `testTmpDir` block from `adapter-scaffold/build.sbt.tmpl` into a new fo
 `-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}` (or the test JVM's own flags, which carry it). A module whose
 tests run in sbt's own JVM (`contract`) deletes what it makes itself (`TempDirs` in its tests). Without this the suites
 filled the machine's temp directory: a mutation run reruns the suite once per mutant, and each run left dozens of
-directories behind.
+directories behind. `spark-adapter` runs its suites in several JVMs at once (`Test / testGrouping`, one per core and at most
+four): each has a directory of its own there, and it is emptied
+before the first starts and when the last ends. So two suites may run at the same time, and a suite must not use a fixed
+port or a fixed path outside its temporary directory.
 
 ## Coverage Gating Requirement
 
@@ -881,7 +884,7 @@ If `./dev/test` fails:
   the engine-neutral verification code; `spark-adapter`'s fat jar bundles it
   (same `sbt-assembly` dependency bundling as `fingerprint`), so a consumer
   installing only the spark-adapter jar needs nothing extra
-- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar` — via
+- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar` — via
   `sbt-assembly`'s ordinary dependency-bundling (not `unmanagedJars`, the
   same as `contract`/`ir`), this fat jar already contains
   `com.invaract.fingerprint`'s compiled classes too (confirmed directly:
@@ -1023,7 +1026,7 @@ To modify it:
 |-----------|---------|--------|
 | JDK       | 21      | Latest LTS, Spark 3.5 compatible |
 | Scala     | 2.12.18 | Spark 3.5 standard binary |
-| Spark     | 3.5.9   | `spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`; CI also tests 3.5.6 and 3.5.7 |
+| Spark     | 3.5.9   | `spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`; CI also tests 3.5.6, 3.5.7 and 3.5.10 |
 | sbt       | 1.9.8 (`contract`/`plugin`/`runner`), 1.11.7 (`ir`/`spark-adapter`) | Stryker4s 1.1.1 needs sbt ≥ 1.11.2; the other three modules stayed on the older, more broadly-tested version |
 | Node.js   | 22      | LTS, for the documentation sites (Astro needs 22.12 or later) |
 
@@ -1192,7 +1195,7 @@ versioned API — see "Build Artifacts and Outputs" above). To add fields:
 Built against Spark 3.5.9 (`spark.primary` in
 `spark-adapter/src/main/resources/supported-versions.properties`, the one source every other
 copy derives from). CI's `spark-version-matrix` job runs `spark-adapter`'s suite against each
-version that file lists as verified (3.5.6, 3.5.7, 3.5.9), catching Catalyst plan-shape drift
+version that file lists as verified (3.5.6, 3.5.7, 3.5.9, 3.5.10), catching Catalyst plan-shape drift
 the adapter would otherwise silently mistranslate.
 
 ## Common Development Tasks
@@ -1235,7 +1238,7 @@ Edit `demo/input/sample.csv` and run `./dev/test`.
 
 ```bash
 # Start Spark shell with the engine + plugin JARs
-spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar
+spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar
 
 # Then in shell:
 // scala> val df = spark.read.csv("demo/input/sample.csv", header=true, inferSchema=true)
