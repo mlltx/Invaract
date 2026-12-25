@@ -558,7 +558,10 @@ way and is left unmarked. Drawn as a tree, <code dir="auto">k</code> branches th
 would be <code dir="auto">2^k</code> copies. Nodes are told apart by reference, never by equality:
 two equal plans that are separate objects are both drawn, and a case class’s
 <code dir="auto">equals</code>/<code dir="auto">hashCode</code> would itself walk every path. <code dir="auto">PlanPrinterSpec</code> holds the
-exact rendering and a 60-step chain (2^60 paths) drawn in 241 lines.</p>
+exact rendering and a 24-step chain (2^24 paths) drawn in 97 lines.</p>
+<p>A plan is drawn 50 levels deep (<code dir="auto">PlanPrinter.MaxDepth</code>). Every level is indented further, so 500 steps in a row used to print
+400 KB, and 2,000 overflowed the stack; what lies deeper is one line, <code dir="auto">... 450 more steps, reading data/in/orders</code>, counted
+without recursion.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="what-phase-2-does-not-do-yet">What Phase 2 does <em>not</em> do yet</h2><a class="sl-anchor-link" href="#what-phase-2-does-not-do-yet"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “What Phase 2 does not do yet”</span></a></div>
 <ul>
 <li><strong>No translator from a real Spark logical plan into this IR.</strong> That’s the

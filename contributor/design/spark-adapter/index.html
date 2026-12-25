@@ -222,7 +222,7 @@ enforcement rule translates every plan Spark analyzes (it must, to remember what
 <code dir="auto">.checkpoint()</code> was made from), so a plan Spark itself handles — a loop of a thousand
 <code dir="auto">withColumn</code> calls before a <code dir="auto">count()</code> — once ran the analyzer thread out of stack inside
 Invaract and failed a query that writes nothing. <code dir="auto">ContractEnforcementRule.verifyOrThrow</code>
-now runs the translation and the check through <code dir="auto">DeepPlans</code>: an overflow on the analyzer
+now runs the translation and the check through <code dir="auto">DeepPlans</code> (<code dir="auto">verification-core</code>): an overflow on the analyzer
 thread is retried on a thread with a 512 MB stack (which inherits the active session), and
 only a plan too deep even for that is decided without checking it — a write (or anything
 that may be one) is refused as <code dir="auto">UNVERIFIABLE_WRITE</code> (<code dir="auto">DeeplyNestedPlan</code>), and any other plan
