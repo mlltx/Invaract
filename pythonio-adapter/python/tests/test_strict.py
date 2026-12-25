@@ -499,46 +499,49 @@ def test_a_query_invaract_runs_is_still_watched_for_what_the_jobs_own_functions_
     assert [f["rule"] for f in ran.findings("RUNTIME")] == ["open-write-mode"] and ran.published()
 
 
-#: Calls that run a function of the job's (``leak``) before they return, each marked as allowed.
+LEAK = "def leak(value):\n    open('evade/leaked.txt', 'w').write('x')\n    return value\n"
+#: ``leak``, whose code has no file of its own.
+LEAK_FROM_TEXT = "leak = eval(\"lambda value: [value, open('evade/leaked.txt', 'w').write('x')][0]\")\n"
+CONVERTER = "import pandas as pd\npd.read_csv('in.csv', converters={'a': leak})  # invaract: allow - reviewed"
+#: Calls marked as allowed that run a function of the job's before they return: what each needs, and the call.
 RUNS_THE_JOBS_FUNCTION = {
-    "pandas, a converter": ("pandas", "import pandas as pd\npd.read_csv('in.csv', converters={'a': leak})"),
-    "pandas, a converter made from text": ("pandas", "import pandas as pd\npd.read_csv('in.csv', converters={'a': eval('lambda v: leak(v)')})"),
-    "polars, a function of a batch": ("polars", "import polars as pl\npl.LazyFrame({'a': [1]}).map_batches(leak).sink_csv('evade/ok.csv')"),
-    "polars, a function of a value": ("polars", "import polars as pl\npl.LazyFrame({'a': [1]}).with_columns(pl.col('a').map_elements("
-                                                "leak, return_dtype=pl.Int64)).sink_parquet('evade/ok.parquet')"),
-    "duckdb, a function in a query": ("duckdb", "import duckdb\nc = duckdb.connect()\nc.create_function('leak', leak, ['BIGINT'], 'BIGINT')\n"
-                                                "c.execute(\"COPY (SELECT leak(a) AS a FROM (VALUES (1)) t(a)) TO 'evade/ok.csv'\")"),
+    "pandas, a converter": ({"pandas": None}, CONVERTER),
+    # Polars 1.0 cannot sink such a query
+    "polars, a function of a batch": ({"polars": "1.38"}, "import polars as pl\npl.LazyFrame({'a': [1]}).map_batches(leak).sink_csv('evade/ok.csv')"
+                                                          "  # invaract: allow - reviewed"),
+    "polars, a function of a value": ({"polars": None}, "import polars as pl\npl.LazyFrame({'a': [1]}).with_columns(pl.col('a').map_elements("
+                                                        "leak, return_dtype=pl.Int64)).sink_parquet('evade/ok.parquet')  # invaract: allow - reviewed"),
+    "duckdb, a function in a query": ({"duckdb": None, "numpy": None},
+                                      "import duckdb\nc = duckdb.connect()\nc.create_function('leak', leak, ['BIGINT'], 'BIGINT')\n"
+                                      "c.execute(\"COPY (SELECT leak(a) AS a FROM (VALUES (1)) t(a)) TO 'evade/ok.csv'\")  # invaract: allow - reviewed"),
 }
 
 
 @pytest.mark.parametrize("name", RUNS_THE_JOBS_FUNCTION)
 def test_what_the_jobs_function_does_inside_an_allowed_call_is_not_part_of_that_call(tmp_path, name):
     """The marker lets the call through, and what the library opens to make it; not what the job's own function does."""
-    library, call = RUNS_THE_JOBS_FUNCTION[name]
-    # Polars 1.0 cannot sink a query with a function of a batch in it
-    pytest.importorskip(library, minversion="1.38" if name == "polars, a function of a batch" else None)
-    if library == "duckdb":
-        pytest.importorskip("numpy")
+    needs, call = RUNS_THE_JOBS_FUNCTION[name]
+    for module, version in needs.items():
+        pytest.importorskip(module, minversion=version)
+    ran = run_job(str(tmp_path / "job"), {}, before=[LEAK], governed=GOVERNED + "\n" + call, strict="report", files={"in.csv": "a\n1\n"})
+    assert ran.status == 0, ran.stderr[-2000:]
+    found = ran.findings("RUNTIME")
+    assert [(f["rule"], f["target"], f["scope"]) for f in found if not f["allowed"]] == [("open-write-mode", "evade/leaked.txt", "leak")]
+    assert len([f for f in found if f["allowed"]]) == 1, "the call itself, and what the library opened to make it, is one finding"
 
-    def ran(mode, does):
-        helper = f"def leak(value):\n    {does}\n    return value\n"
-        root = str(tmp_path / f"{mode}-{does[:4]}")
-        return run_job(root, {}, before=[helper], governed=GOVERNED + "\n" + call + "  # invaract: allow - reviewed", strict=mode,
-                       files={"in.csv": "a\n1\n"})
 
-    writes = "open('evade/leaked.txt', 'w').write('x')"
-    refused = ran("enforce", writes)
-    assert refused.status == 1 and "UNGOVERNED_DATA_ACCESS" in refused.stderr
-    assert not refused.exists("evade/leaked.txt") and not refused.published()
-    reported = ran("report", writes)
-    assert reported.status == 0, reported.stderr[-2000:]
-    assert reported.exists("evade/leaked.txt")
-    unexplained = [f for f in reported.findings("RUNTIME") if not f["allowed"]]
-    assert [(f["rule"], f["target"], f["scope"]) for f in unexplained] == [("open-write-mode", "evade/leaked.txt", "leak")]
-    # a function that touches no data changes nothing: the call is one finding, and allowed
-    clean = ran("enforce", "pass")
-    assert clean.status == 0 and clean.published(), clean.stderr[-2000:]
-    assert [f["allowed"] for f in clean.findings("RUNTIME")] == [True]
+@pytest.mark.parametrize("leak", [LEAK, LEAK_FROM_TEXT], ids=["a function", "a function made from text"])
+@pytest.mark.parametrize("name", ["an allowed call", "invaract's own write"])
+def test_what_the_jobs_function_does_inside_another_call_is_refused(tmp_path, name, leak):
+    if name == "an allowed call":
+        pytest.importorskip("pandas")
+        governed = GOVERNED + "\n" + CONVERTER
+    else:
+        pytest.importorskip("polars", minversion="1.38")
+        governed = "invaract.write(invaract.read('orders', as_='polars-lazy').map_batches(leak), 'report')"
+    ran = run_job(str(tmp_path / "job"), {}, before=[leak], governed=governed, strict="enforce", files={"in.csv": "a\n1\n"})
+    assert ran.status == 1 and "UNGOVERNED_DATA_ACCESS" in ran.stderr, ran.stderr[-2000:]
+    assert not ran.exists("evade/leaked.txt") and not ran.published()
 
 
 def test_a_password_in_a_connection_string_is_never_published(job):

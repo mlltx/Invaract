@@ -96,10 +96,10 @@ def install(lint):
 
 def _audit(event, args):
     watcher = _state.watcher
-    if watcher is None or event not in events.EVENTS or placing.quiet():
+    if watcher is None or event not in events.EVENTS or _state.is_working():
         return
     seen = events.describe(event, args)
-    if seen is not None:
+    if seen is not None and not placing.quiet():  # asked last: most events are nothing to report, and this walks the stack
         watcher.saw(seen)
 
 

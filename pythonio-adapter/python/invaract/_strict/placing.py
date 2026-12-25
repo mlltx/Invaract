@@ -18,7 +18,7 @@ from .. import _codescan
 from . import _state
 from ._state import Seen
 
-INVARACT, JOB, LIBRARY, UNPLACED = "invaract", "job", "library", "unplaced"
+INVARACT, JOB, LIBRARY, UNPLACED, WATCH = "invaract", "job", "library", "unplaced", "watch"
 
 #: This package's own folder: its frames are how a thing was seen, never who did it.
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,22 +33,49 @@ _library_roots = None
 
 def whose(filename):
     """Whose code a file is: the package's own (and invaract-lint's), the job's, a library's (Python's and every installed
-    package's), or not placed (code compiled from text, which has no file)."""
+    package's), the watch's (this folder's, and what it compiles), or not placed (code compiled from text, which has no file)."""
     found = _whose_file.get(filename)
     if found is None:
-        if filename.startswith("<"):
-            found = LIBRARY if filename.startswith(("<frozen", "<built-in", "<invaract")) else UNPLACED
-        elif not os.path.isfile(filename):
-            found = UNPLACED  # code compiled under a name that is no file
-        else:
-            real = os.path.realpath(filename)
-            ours = [_INVARACT, _FIRST_STAGE] + ([os.path.dirname(os.path.abspath(_state.lint.__file__))] if getattr(_state.lint, "__file__", None) else [])
-            if any(_codescan._inside(real, os.path.realpath(root)) for root in ours):
-                found = INVARACT
-            else:
-                found = LIBRARY if is_a_librarys(real) else JOB
-        _whose_file[filename] = found
+        with _state.working():  # what this opens is not the job's
+            found = _whose_file[filename] = _look_up(filename)
     return found
+
+
+def _look_up(filename):
+    if filename.startswith("<invaract") or os.path.dirname(filename) == _HERE:
+        return WATCH
+    if filename.startswith("<"):
+        return LIBRARY if filename.startswith(("<frozen", "<built-in")) else UNPLACED
+    if not os.path.isfile(filename):
+        return UNPLACED  # code compiled under a name that is no file
+    real = os.path.realpath(filename)
+    ours = [_INVARACT, _FIRST_STAGE] + ([os.path.dirname(os.path.abspath(_state.lint.__file__))] if getattr(_state.lint, "__file__", None) else [])
+    if any(_codescan._inside(real, os.path.realpath(root)) for root in ours):
+        return INVARACT
+    return LIBRARY if is_a_librarys(real) else JOB
+
+
+def _outwards(frame):
+    """``(frame, whose, has a file)`` from ``frame`` out. Of the watch's own frames, only that of the accounted-for call this
+    is inside is there (``WATCH``). Code compiled from text is whose the module it runs in is; ``UNPLACED`` where nothing
+    says (``exec`` given names of its own)."""
+    call = _state.call_inside()
+    while frame is not None:
+        found = whose(frame.f_code.co_filename)
+        if frame is call:
+            yield frame, WATCH, True
+        elif found == UNPLACED:
+            yield frame, _whose_text(frame.f_globals), False
+        elif found != WATCH:
+            yield frame, found, True
+        frame = frame.f_back
+
+
+def _whose_text(names):
+    module = names.get("__file__")
+    found = whose(module) if isinstance(module, str) else UNPLACED
+    # a notebook's cells have no file, and nor has the module they run in
+    return JOB if found == UNPLACED and names.get("__name__") == "__main__" else found
 
 
 def is_a_librarys(path):
@@ -70,27 +97,31 @@ def compiled_module(name, filename):
 
 def place(frame, direct=None):
     """``(whose, frame)`` for something that happened under ``frame``: ``INVARACT`` when the package did it, ``JOB`` and
-    the job's frame that led to it, or ``LIBRARY`` and no frame when none of the job's code is on the stack. Code with no
-    file (``exec``) is placed at the job's frame that ran it, or, with none, where it is.
+    the job's frame that led to it, or ``LIBRARY`` and no frame when none of the job's code is on the stack. The job's code
+    with no file (``exec``) is placed at the job's frame that ran it, or, with none before the package's or the accounted-for
+    call this is inside, where it is.
 
     ``direct`` names a package (``ctypes``): the thing then counts as the job's only when the job's own code called that
     package itself, so the frame just outside the package decides, and ``LIBRARY`` means a library did it for its own ends."""
     within = _folder_of(direct) if direct else None
-    unplaced = None
-    while frame is not None:
-        filename = frame.f_code.co_filename
-        if os.path.dirname(filename) != _HERE and not filename.startswith("<invaract"):
-            found = whose(filename)
-            if within is not None and not (found == LIBRARY and _codescan._inside(os.path.realpath(filename), within)):
-                return (JOB, frame) if found in (JOB, UNPLACED) else (found, None)
-            if found == INVARACT:
-                return INVARACT, None
-            if found == JOB:
-                return JOB, frame
-            if found == UNPLACED and unplaced is None:
-                unplaced = frame
-        frame = frame.f_back
-    return (JOB, unplaced) if unplaced is not None else (LIBRARY, None)
+    text = unplaced = None
+    for at, found, has_file in _outwards(frame):
+        if found in (INVARACT, WATCH) and text is not None:
+            return JOB, text
+        if found == WATCH:
+            continue
+        if within is not None and not (found == LIBRARY and _codescan._inside(os.path.realpath(at.f_code.co_filename), within)):
+            return (JOB, at) if found in (JOB, UNPLACED) else (found, None)
+        if found == INVARACT:
+            return INVARACT, None
+        if found == JOB and has_file:
+            return JOB, at
+        if found == JOB:
+            text = text or at
+        elif found == UNPLACED:
+            unplaced = unplaced or at
+    at = text or unplaced
+    return (JOB, at) if at is not None else (LIBRARY, None)
 
 
 def quiet():
@@ -100,28 +131,14 @@ def quiet():
     converter, a function in a query, a file visitor), and those are the job's to answer for."""
     if _state.is_working():
         return True
-    call = _state.call_inside()
-    if call is None:
+    if _state.call_inside() is None:
         return False
-    with _state.working():
-        frame = sys._getframe(1)
-        while frame is not None and frame is not call:
-            filename = frame.f_code.co_filename
-            if os.path.dirname(filename) != _HERE and not filename.startswith("<invaract"):
-                found = whose(filename)
-                if found == UNPLACED:
-                    found = _who_made(frame)
-                if found != LIBRARY:
-                    return found == INVARACT
-            frame = frame.f_back
+    for _, found, _ in _outwards(sys._getframe(1)):
+        if found == WATCH:
+            return True
+        if found != LIBRARY:
+            return found == INVARACT
     return True
-
-
-def _who_made(frame):
-    """Whose code compiled from text is: that of the module it runs in, and the job's where nothing says."""
-    module = frame.f_globals.get("__file__")
-    found = whose(module) if isinstance(module, str) else JOB
-    return JOB if found == UNPLACED else found
 
 
 #: Python's own modules that start a program only to ask the system about itself, each with the programs it asks: no data

@@ -104,7 +104,10 @@ the write happened when reported, and that it did not when enforced.
 **What is part of a call.** While a call that has been accounted for runs, what the library opens on that thread is the same
 read or write and is no second finding. What the job's own code does there is: a library runs the job's functions (a pandas
 converter, a function in a Polars or DuckDB query), and `placing.quiet` goes by whose code is nearest between the wrapper
-and what is seen. Code made from text counts as the job's unless the module it runs in is a library's.
+and what is seen. `placing.place` then puts it at the job's own code there, not at the line that made the call, whose marker is
+not for it. Code made from text (`eval`, a notebook's cell) is whose the module it runs in is. Where nothing says (`exec` given
+names of its own), it is taken for the job's but placed by the code that ran it, so what it does inside a marked call is still
+covered by that marker, and inside one of the package's own calls is not reported: libraries make code that way too.
 
 A wrapper never leads to the function it wraps (it has no `__wrapped__`), so code that unwraps functions as a matter of
 course does not step around the watch. `wrapping.original_of` is how the package's own tests get to it.
