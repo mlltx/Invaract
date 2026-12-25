@@ -103,7 +103,8 @@ Milestone 1 (design section 12) is the checker's whole side of the protocol, tes
 - **`unverifiable`** writes are refused (`UNVERIFIABLE_WRITE`), which made `failClosed.unverifiableWrites` partial: the kit's
   scenario for it now conforms (42 scenarios in all).
 - **Dry-run mode** reuses the core's `ContractInference`, `DryRunSelfCheck` and `DryRunSummary`, so
-  `reporting.dryRunInference` is supported.
+  `reporting.dryRunInference` is supported. The self-check holds each draft to the configured organizational policy too
+  (`DryRunPolicy`, shared by every adapter).
 
 ## Engine investigation
 

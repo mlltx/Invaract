@@ -536,7 +536,9 @@ rules:
   all resolve to booleans), confirmed the hard way by a real failing test
   before this was caught.
 - **`forbid_unconditional_delete`** (no properties) — a DELETE (or a
-  DSv2 `DELETE FROM ... WHERE`) may never omit a filtering predicate.
+  DSv2 `DELETE FROM ... WHERE`) may never omit a filtering predicate, or
+  have one that is true for every row (`WHERE 1 = 1`; `verification-core`'s
+  `AlwaysTrue`).
 - **`allowed_update_columns`** (`columns: List[String]`) — an UPDATE may
   only assign to the listed columns.
 

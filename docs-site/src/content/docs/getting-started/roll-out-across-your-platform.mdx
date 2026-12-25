@@ -47,7 +47,7 @@ policy in a Git repository, and copy them there when a change is merged.
    then copy it into the `jars/` folder of the Spark installation your jobs use:
 
    ```bash
-   cp invaract-spark-adapter-0.12.1.jar "$SPARK_HOME/jars/"
+   cp invaract-spark-adapter-0.12.2.jar "$SPARK_HOME/jars/"
    ```
 
    <Aside type="caution" title="Don't use spark.jars in shared defaults">
@@ -170,7 +170,7 @@ Check it against the drafts from Phase 2 to see how much work it asks of your te
 command is in the jar you already have, and takes under a second:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.12.2.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml drafts/
 ```
 
@@ -179,7 +179,17 @@ java -cp "invaract-spark-adapter-0.12.1.jar:$SPARK_HOME/jars/*" \
 [ OK ] drafts/orders_daily.yaml
 ```
 
-Run the same command in the CI of your contracts repository. It exits `1` when a contract
+To have every later dry run check its own draft, add the policy to `spark-defaults.conf`:
+
+```properties
+spark.invaract.orgPolicy       /invaract/policy/org-policy.yaml
+```
+
+Nothing is blocked. Once a rule is no longer `mode: warn`, `readiness.py` lists a job whose draft
+breaks it as `REVIEW`, with the reason. Have the scheduler give each job its owner
+(`--conf spark.invaract.contractMetadata=owner=orders-team`), and the draft arrives with it filled in.
+
+Run the lint in the CI of your contracts repository. It exits `1` when a contract
 breaks a rule that isn't `warn`, so a bad contract can't be merged.
 [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/) has more rules,
 exemptions, and stricter rules for one business unit.

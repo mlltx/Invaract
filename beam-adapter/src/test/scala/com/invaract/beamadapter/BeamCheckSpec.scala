@@ -67,8 +67,15 @@ class BeamCheckSpec extends AnyFunSuite {
     intercept[ContractViolationException](check.verify(p))
     check.endRun()
     val deadline = System.nanoTime() + 30L * 1000000000L
-    def types = if (java.nio.file.Files.exists(events)) scala.io.Source.fromFile(events.toFile).getLines().toList.map(l => "\"eventType\":\"(\\w+)\"".r.findFirstMatchIn(l).get.group(1)) else Nil
-    while (!types.contains("FAIL") && System.nanoTime() < deadline) Thread.sleep(50)
+    // the sink locks the file while it adds a line, and on Windows a locked file cannot be read: tried again until it can
+    def read(): List[String] =
+      try {
+        if (!java.nio.file.Files.exists(events)) Nil
+        else new String(java.nio.file.Files.readAllBytes(events), "UTF-8").split("\n").toList
+          .flatMap(l => "\"eventType\":\"(\\w+)\"".r.findFirstMatchIn(l).map(_.group(1)))
+      } catch { case _: java.io.IOException => Nil }
+    var types = read()
+    while (!types.contains("FAIL") && System.nanoTime() < deadline) { Thread.sleep(50); types = read() }
     assert(types == List("START", "RUNNING", "FAIL"), types)
     assert(capture.events.collect { case v: ContractValidationEvent => v.status } == List("FAILED"), "its own sink too")
   }
@@ -167,6 +174,19 @@ class BeamCheckSpec extends AnyFunSuite {
     assert(check.enforces)
   }
 
+  /** The events of a dry run built from `settings` alone, as the front end builds it: they go to the sink the settings name. */
+  private def dryRunEvents(options: org.apache.beam.sdk.options.PipelineOptions, settings: (String, String)*): String = {
+    val dir = java.nio.file.Files.createTempDirectory("invaract-beam-dry-run")
+    val events = dir.resolve("events.jsonl")
+    val notify = java.nio.file.Files.write(dir.resolve("notify.properties"),
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes("UTF-8"))
+    val config = com.invaract.verification.ConfigSource.fromMap(Map("dryRun" -> "true", "notifyConfig" -> notify.toString) ++ settings)
+    val p = pipeline
+    ordersToParquet(p, "/data/out/anywhere")
+    BeamFrontEnd.Java.check(config, InvaractBeam.jobInfoOf(options)).verify(p) // refuses nothing
+    new String(java.nio.file.Files.readAllBytes(events), "UTF-8")
+  }
+
   test("--invaractJobId and --invaractJobAttributes name the job in every event, as a platform sets them on the command line") {
     val options = PipelineOptionsFactory.fromArgs("--jobName=orders-1107", "--invaractJobId=orders_nightly", "--invaractJobAttributes=team=orders,dag=orders_daily")
       .as(classOf[InvaractBeamOptions])
@@ -178,15 +198,7 @@ class BeamCheckSpec extends AnyFunSuite {
     val Seq(job) = capture.events.collect { case v: ContractValidationEvent => v.job.getOrElse(fail("no job")) }
     assert((job.name, job.jobId, job.attributes) == ((Some("orders-1107"), Some("orders_nightly"), Map("team" -> "orders", "dag" -> "orders_daily"))))
     // in dry-run mode too, which builds its check without a contract: its events go to the sink the settings name
-    val dir = java.nio.file.Files.createTempDirectory("invaract-beam-job")
-    val events = dir.resolve("events.jsonl")
-    val notify = java.nio.file.Files.write(dir.resolve("notify.properties"),
-      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes("UTF-8"))
-    val dryRun = com.invaract.verification.ConfigSource.fromMap(Map("dryRun" -> "true", "notifyConfig" -> notify.toString, "jobId" -> "orders_nightly"))
-    val drafted = pipeline
-    ordersToParquet(drafted, "/data/out/anywhere")
-    BeamFrontEnd.Java.check(dryRun, InvaractBeam.jobInfoOf(options)).verify(drafted)
-    val written = new String(java.nio.file.Files.readAllBytes(events), "UTF-8")
+    val written = dryRunEvents(options, "jobId" -> "orders_nightly")
     assert(written.contains("\"CONTRACT_INFERENCE\"") && written.contains("\"jobId\": \"orders_nightly\""))
   }
 
@@ -208,19 +220,18 @@ class BeamCheckSpec extends AnyFunSuite {
     assert(summary.mergedContractYaml.exists(y => y.contains("owner: orders-team") && y.contains("source: erp")))
     assert(inference.selfCheck.contains(SelfCheckStatus.Passed), "the tagged draft is the one self-checked, and still passes")
     // and through the front end, which reads it from the settings itself (its events go to the sink the settings name)
-    val dir = java.nio.file.Files.createTempDirectory("invaract-beam-metadata")
-    val events = dir.resolve("events.jsonl")
-    val notify = java.nio.file.Files.write(dir.resolve("notify.properties"),
-      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=${events.toString.replace("\\", "/")}\n".getBytes("UTF-8"))
-    val dryRun = com.invaract.verification.ConfigSource.fromMap(Map("dryRun" -> "true", "notifyConfig" -> notify.toString, "contractMetadata" -> "owner=orders-team"))
-    val drafted = pipeline
-    ordersToParquet(drafted, "/data/out/anywhere")
-    BeamFrontEnd.Java.check(dryRun, InvaractBeam.jobInfoOf(options)).verify(drafted)
-    val written = new String(java.nio.file.Files.readAllBytes(events), "UTF-8")
+    val written = dryRunEvents(options, "contractMetadata" -> "owner=orders-team")
     assert(written.contains("\"CONTRACT_INFERENCE\"") && written.contains("\"metadata\": {\"owner\": \"orders-team\"}"))
   }
 
   // --- dry-run mode ---
+
+  test("dry-run mode holds each draft to the organizational policy the settings name") {
+    val policy = java.nio.file.Files.createTempFile("invaract-beam-policy", ".yaml")
+    java.nio.file.Files.write(policy, "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n".getBytes("UTF-8"))
+    val written = dryRunEvents(PipelineOptionsFactory.create(), "orgPolicy" -> policy.toString)
+    assert(written.contains("\"selfCheck\": \"FAILED\"") && written.contains("ORG_POLICY_VIOLATION"))
+  }
 
   test("dry-run mode infers a draft contract from each write it can describe, and enforces nothing") {
     val capture = new Capture

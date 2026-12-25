@@ -880,7 +880,7 @@ If `./dev/test` fails:
   the engine-neutral verification code; `spark-adapter`'s fat jar bundles it
   (same `sbt-assembly` dependency bundling as `fingerprint`), so a consumer
   installing only the spark-adapter jar needs nothing extra
-- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar` — via
+- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar` — via
   `sbt-assembly`'s ordinary dependency-bundling (not `unmanagedJars`, the
   same as `contract`/`ir`), this fat jar already contains
   `com.invaract.fingerprint`'s compiled classes too (confirmed directly:
@@ -1022,7 +1022,7 @@ To modify it:
 |-----------|---------|--------|
 | JDK       | 21      | Latest LTS, Spark 3.5 compatible |
 | Scala     | 2.12.18 | Spark 3.5 standard binary |
-| Spark     | 3.5.9   | `spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`; CI also tests 3.5.6 and 3.5.7 |
+| Spark     | 3.5.9   | `spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`; CI also tests 3.5.6, 3.5.7 and 3.5.10 |
 | sbt       | 1.9.8 (`contract`/`plugin`/`runner`), 1.11.7 (`ir`/`spark-adapter`) | Stryker4s 1.1.1 needs sbt ≥ 1.11.2; the other three modules stayed on the older, more broadly-tested version |
 | Node.js   | 22      | LTS, for the documentation sites (Astro needs 22.12 or later) |
 
@@ -1189,7 +1189,7 @@ versioned API — see "Build Artifacts and Outputs" above). To add fields:
 Built against Spark 3.5.9 (`spark.primary` in
 `spark-adapter/src/main/resources/supported-versions.properties`, the one source every other
 copy derives from). CI's `spark-version-matrix` job runs `spark-adapter`'s suite against each
-version that file lists as verified (3.5.6, 3.5.7, 3.5.9), catching Catalyst plan-shape drift
+version that file lists as verified (3.5.6, 3.5.7, 3.5.9, 3.5.10), catching Catalyst plan-shape drift
 the adapter would otherwise silently mistranslate.
 
 ## Common Development Tasks
@@ -1232,7 +1232,7 @@ Edit `demo/input/sample.csv` and run `./dev/test`.
 
 ```bash
 # Start Spark shell with the engine + plugin JARs
-spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar
+spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar
 
 # Then in shell:
 // scala> val df = spark.read.csv("demo/input/sample.csv", header=true, inferSchema=true)

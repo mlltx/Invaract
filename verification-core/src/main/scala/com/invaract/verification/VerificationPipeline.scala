@@ -189,26 +189,7 @@ object VerificationPipeline {
       )
 
     // Checked alongside (never instead of) StructuralVerifier's own checks.
-    // `Extracted` runs the normal rule check; `Unverifiable` (the adapter
-    // recognized the plan as DML of a given kind but could not extract what a
-    // rule of that kind needs) fails closed instead of silently skipping the
-    // rule, but only when the contract actually declares a rule that kind is
-    // relevant to - RuleVerifier.anyRuleAppliesTo decides that (built-in or
-    // custom rule types alike), so a DML this adapter can't fully verify
-    // doesn't spuriously fail a contract that only declares a rule about
-    // another kind.
-    val ruleViolations = checked.rowMutation match {
-      case Some(MutationClassification.Extracted(_, mutation)) =>
-        RuleVerifier.verify(contract.rules, mutation, contract.customRuleTypes, writeLocation)
-      case Some(MutationClassification.Unverifiable(kind)) =>
-        if (RuleVerifier.anyRuleAppliesTo(contract.rules, kind, contract.customRuleTypes)) List(unverifiableDmlViolation(kind, writeLocation)) else Nil
-      case None => Nil
-    }
-    // Independent of the DML-shaped ruleViolations above: PlanRuleVerifier
-    // checks the other rule family (RuleType.PlanShapeTypes - grouping, join,
-    // filter shape) against the whole translated plan, so it runs
-    // unconditionally rather than being gated on `rowMutation`.
-    val planRuleViolations = PlanRuleVerifier.verify(contract.rules, planFacts)
+    val ruleFindings = ruleViolations(contract, planFacts, checked.rowMutation)
 
     // See docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 14.2: this is the
     // one branch with a real, complete ir.Plan in hand. The RowMutation (if
@@ -272,13 +253,33 @@ object VerificationPipeline {
 
     VerificationResult.of(
       structuralResult.contract,
-      capabilityViolations ++ structuralResult.violations ++ ruleViolations ++ planRuleViolations ++ dataQualityViolations ++ roleConsistencyViolations ++
+      capabilityViolations ++ structuralResult.violations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
         runtimeDataQualityViolations ++ partitioningViolations ++ csvViolations ++ inputFormatViolations,
       fingerprints,
       dataQualityResults,
       roleConformanceResults,
       structuralResult.unverifiableInputs
     )
+  }
+
+  /** What `contract.rules` find in a write: the row-level change's own rules, and the rules about the whole plan's shape.
+    *
+    * `Extracted` runs the normal rule check; `Unverifiable` (the adapter recognized the plan as DML of a given kind but could not
+    * extract what a rule of that kind needs) fails closed instead of silently skipping the rule, but only when the contract
+    * actually declares a rule that kind is relevant to - `RuleVerifier.anyRuleAppliesTo` decides that (built-in or custom rule
+    * types alike), so a DML this adapter can't fully verify doesn't spuriously fail a contract that only declares a rule about
+    * another kind. `PlanRuleVerifier` checks the other rule family (`RuleType.PlanShapeTypes` - grouping, join, filter shape)
+    * against the whole translated plan, so it runs whether or not there is a `rowMutation`. */
+  private[verification] def ruleViolations(contract: Contract, planFacts: PlanFacts, rowMutation: Option[MutationClassification]): List[Violation] = {
+    val writeLocation = PlanRuleVerifier.writeLocation(planFacts)
+    val changeViolations = rowMutation match {
+      case Some(MutationClassification.Extracted(_, mutation)) =>
+        RuleVerifier.verify(contract.rules, mutation, contract.customRuleTypes, writeLocation)
+      case Some(MutationClassification.Unverifiable(kind)) =>
+        if (RuleVerifier.anyRuleAppliesTo(contract.rules, kind, contract.customRuleTypes)) List(unverifiableDmlViolation(kind, writeLocation)) else Nil
+      case None => Nil
+    }
+    changeViolations ++ PlanRuleVerifier.verify(contract.rules, planFacts)
   }
 
   /** What to warn about a write whose `unproven` constraints nothing checks: something only when

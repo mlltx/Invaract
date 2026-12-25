@@ -5,7 +5,7 @@ package com.invaract.beamadapter
 
 import com.invaract.contract.Contract
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
-import com.invaract.verification.{AdapterCapabilities, AttachPlan, AttachSetup, ConfigSource, InvaractConf, UnverifiedRelease, VerificationOptions, VerificationSetup}
+import com.invaract.verification.{AdapterCapabilities, AttachPlan, AttachSetup, ConfigSource, DryRunPolicy, InvaractConf, UnverifiedRelease, VerificationOptions, VerificationSetup}
 
 /** What differs between the two ways a pipeline reaches the adapter - a Java pipeline constructed in this JVM (`Java`) and a
   * Python one read from its portable form (`Python`, docs/BEAM_PYTHON_ADAPTER.md): the engine its events name, the catalogue of
@@ -29,7 +29,7 @@ private[beamadapter] final case class BeamFrontEnd(
       case AttachPlan.DryRun(sink) =>
         new BeamCheck(
           None, VerificationOptions(), sink, VerificationSetup.identify(job, config), capabilities, VerificationSetup.trustedSteps(config), advice,
-          VerificationSetup.contractMetadata(config)
+          VerificationSetup.contractMetadata(config), DryRunPolicy.of(config)
         )
     }
 

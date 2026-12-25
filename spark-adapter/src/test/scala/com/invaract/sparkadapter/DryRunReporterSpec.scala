@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.{ContractInference, ContractViolationException, VerificationOptions, ViolationType}
+import com.invaract.verification.{ContractInference, ContractViolationException, DryRunPolicy, OrgPolicyLayers, VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractInferenceEvent, ContractValidationEvent, DryRunSummaryEvent, InferenceStatus, JobInfo, NotificationEvent, NotificationSink}
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.ir
@@ -84,8 +84,9 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
       options: VerificationOptions = ConnectorSpecBase.lenient,
       infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
         (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
-      contractMetadata: Map[String, String] = Map.empty
-  ): DryRunReporter = new DryRunReporter(sink, jobInfo, options, fixedClock, infer, contractMetadata)
+      contractMetadata: Map[String, String] = Map.empty,
+      policy: DryRunPolicy = DryRunPolicy.Unset
+  ): DryRunReporter = new DryRunReporter(sink, jobInfo, options, fixedClock, infer, contractMetadata, policy)
 
   private def withReporter[T](reporter: DryRunReporter)(body: => T): T = {
     current = Some(reporter)
@@ -423,11 +424,36 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(strictEvent.selfCheckViolations.exists(_.violationType == ViolationType.UndeclaredOutputColumn))
   }
 
+  private def policy(yaml: String): DryRunPolicy = DryRunPolicy(OrgPolicyLayers(List(com.invaract.contract.OrgPolicyParser.parse(yaml))), None)
+
+  private val ownerRequired = policy("version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n")
+
+  test("a draft the organizational policy would refuse fails its self-check, and contract metadata can satisfy it") {
+    def selfCheck(metadata: Map[String, String]): ContractInferenceEvent = {
+      val sink = new TestNotificationSink
+      reporterFor(sink, infer = (_, _) => Some(realInferred()), contractMetadata = metadata, policy = ownerRequired).check(spark.range(1).queryExecution.analyzed)
+      inferenceEvents(sink).head
+    }
+    val refused = selfCheck(Map.empty)
+    assert(refused.selfCheck.contains("FAILED") && refused.selfCheckViolations.map(_.violationType) == List(ViolationType.OrgPolicyViolation))
+    assert(refused.status == InferenceStatus.Inferred, "the draft itself is sound")
+    assert(selfCheck(Map("owner" -> "orders")).selfCheck.contains("PASSED"))
+  }
+
+  test("a DELETE of every row fails its self-check when the policy adds forbid_unconditional_delete") {
+    val delete = org.apache.spark.sql.catalyst.plans.logical.DeleteFromTable(
+      spark.range(1).queryExecution.analyzed, org.apache.spark.sql.catalyst.expressions.Literal.TrueLiteral)
+    val sink = new TestNotificationSink
+    val injected = policy("version: \"1.0\"\ninject:\n  rules:\n    - type: forbid_unconditional_delete\n")
+    reporterFor(sink, infer = (_, _) => Some(realInferred().copy(plan = delete)), policy = injected).check(spark.range(1).queryExecution.analyzed)
+    assert(inferenceEvents(sink).head.selfCheckViolations.map(_.violationType) == List(ViolationType.RuleUnconditionalDelete))
+  }
+
   /** A write of a DataFrame built from an RDD, which enforcement refuses under `rejectUndeclaredInputs` (`RddBackedReadsSpec`). */
-  private def writeRddBacked(name: String, options: VerificationOptions): ContractInferenceEvent = {
+  private def writeRddBacked(name: String, options: VerificationOptions, policy: DryRunPolicy = DryRunPolicy.Unset): ContractInferenceEvent = {
     val sink = new TestNotificationSink
     val rows = spark.range(3).toDF("id")
-    withReporter(reporterFor(sink, options = options))(writeTo(name, spark.createDataFrame(rows.rdd, rows.schema)))
+    withReporter(reporterFor(sink, options = options, policy = policy))(writeTo(name, spark.createDataFrame(rows.rdd, rows.schema)))
     inferenceEvents(sink).head
   }
 
@@ -451,6 +477,14 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val event = writeRddBacked("rdd_lenient.parquet", ContractEnforcementRule.DefaultOptions.copy(rejectUndeclaredInputs = false))
     assert(event.selfCheck.contains("PASSED"))
     assert(event.selfCheckViolations.isEmpty)
+  }
+
+  test("a write built from an RDD: the policy's floor refuses it too, and what the policy finds in the draft is listed first") {
+    val lenient = ContractEnforcementRule.DefaultOptions.copy(rejectUndeclaredInputs = false)
+    val floor = policy("version: \"1.0\"\ninject:\n  minVerificationOptions:\n    rejectUndeclaredInputs: true\n")
+    assert(writeRddBacked("rdd_floor.parquet", lenient, floor).selfCheckViolations.map(_.violationType) == List(ViolationType.UnverifiableWrite))
+    val both = writeRddBacked("rdd_policy.parquet", ContractEnforcementRule.DefaultOptions, ownerRequired)
+    assert(both.selfCheckViolations.map(_.violationType) == List(ViolationType.OrgPolicyViolation, ViolationType.UnverifiableWrite))
   }
 
   test("a write built from an RDD: the refusal replaces a draft's own violations, but an invalid draft or a check that threw is still that") {

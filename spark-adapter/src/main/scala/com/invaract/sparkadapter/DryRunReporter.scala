@@ -5,7 +5,9 @@ package com.invaract.sparkadapter
 
 
 import com.invaract.verification.LogText
-import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation, Violations}
+import com.invaract.verification.{
+  ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation
+}
 import java.util.concurrent.atomic.AtomicBoolean
 
 import scala.collection.mutable
@@ -67,6 +69,8 @@ import org.slf4j.LoggerFactory
   *   events once a draft is promoted: one set of keys links a dry-run event to
   *   the events of the real runs that follow. (Facts about one *run* belong in
   *   `job.attributes` instead: they must not persist in a contract.)
+  * @param policy the organizational policy enforcement would apply, which each
+  *   draft is held to as part of its self-check.
   */
 private[sparkadapter] final class DryRunReporter(
     sink: NotificationSink,
@@ -76,7 +80,8 @@ private[sparkadapter] final class DryRunReporter(
     // A seam, not a feature: lets a test make inference throw, which no real plan reliably does.
     infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
       (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
-    contractMetadata: Map[String, String] = Map.empty
+    contractMetadata: Map[String, String] = Map.empty,
+    policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   import DryRunReporter._
 
@@ -120,9 +125,10 @@ private[sparkadapter] final class DryRunReporter(
     // is self-checked and the draft that is merged at the end are all the same contract.
     val inferred = untagged.copy(contract = untagged.contract.copy(extensions = untagged.contract.extensions ++ contractMetadata))
     val yaml = ContractParser.write(inferred.contract)
-    val degradation = degradationOf(inferred)
+    val rowMutation = RowMutationSupport.classify(inferred.plan)
+    val degradation = degradationOf(inferred, rowMutation)
     val status = if (degradation.isEmpty) InferenceStatus.Inferred else InferenceStatus.InferredDegraded
-    val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred)
+    val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, rowMutation)
     val location = inferred.contract.outputs.headOption.map(_.location)
     val diagnostics = degradation ++ selfCheckNote
     record(s"draft:$yaml", status, Some(inferred.contract))(
@@ -134,8 +140,8 @@ private[sparkadapter] final class DryRunReporter(
         Some(selfCheck),
         selfCheckViolations,
         diagnostics,
-        fingerprintOf(inferred),
-        lineageOf(inferred)
+        fingerprintOf(inferred, rowMutation),
+        lineageOf(inferred, rowMutation)
       )
     )
   }
@@ -149,7 +155,7 @@ private[sparkadapter] final class DryRunReporter(
     * What does: a lineage boundary the plan cannot be seen through, a resolution that
     * had to guess, a write shape that recorded a caveat, and row-level DML.
     */
-  private def degradationOf(inferred: InferenceOutcome.Inferred): List[String] = {
+  private def degradationOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): List[String] = {
     val assumedResolution =
       inferred.translated.diagnostics.filter(_.nodeType == CheckpointRegistry.ResolutionDiagnosticType).map(_.message)
     val unresolved = StructuralVerifier.collectUnknownPlans(inferred.translated.plan).map(_.sourceType)
@@ -157,7 +163,7 @@ private[sparkadapter] final class DryRunReporter(
       .map(source => s"an unresolved .checkpoint()/cache boundary ($source): inputs behind it are not in this draft")
     val writeShape = inferred.writeInfo.diagnostic.map(d => s"${d.nodeType}: ${d.message}").toList
     val dml =
-      if (RowMutationSupport.classify(inferred.plan).isDefined)
+      if (rowMutation.isDefined)
         List(
           "row-level DML (MERGE/UPDATE/DELETE): the draft describes the target's current schema; " +
             "the operation's own logic is not inferred"
@@ -167,20 +173,10 @@ private[sparkadapter] final class DryRunReporter(
   }
 
   /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. A write enforcement refuses
-    * whatever its contract says (`ContractEnforcementRule.hiddenSource`) is `FAILED` with that refusal alone, as
-    * enforcement reports it; an invalid draft is still `INVALID`, which enforcement also reports first.
+    * whatever its contract says (`ContractEnforcementRule.hiddenSource`) is `FAILED` with that refusal, as enforcement
+    * reports it.
     */
-  private def selfCheckOf(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) = {
-    val verified = verifyDraft(inferred)
-    ContractEnforcementRule.hiddenSource(inferred.translated.plan, options) match {
-      case Some(operation) if verified._1 == SelfCheckPassed || verified._1 == SelfCheckFailed =>
-        val draft = s"${inferred.contract.id}@${inferred.contract.version}"
-        (SelfCheckFailed, List(Violations.unverifiableWrite(operation, draft)), verified._3)
-      case _ => verified
-    }
-  }
-
-  private def verifyDraft(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) =
+  private def selfCheckOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): (String, List[Violation], List[String]) =
     DryRunSelfCheck.of(
       inferred.contract,
       inferred.translated.plan,
@@ -188,18 +184,21 @@ private[sparkadapter] final class DryRunReporter(
       SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema),
       options,
       caseSensitive = org.apache.spark.sql.internal.SQLConf.get.caseSensitiveAnalysis,
-      lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes
+      lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes,
+      policy,
+      rowMutation,
+      ContractEnforcementRule.hiddenSource(inferred.translated.plan, _)
     )
 
   /** What the write read and wrote, as enforcement under the draft would publish it (an OpenLineage sink publishes it). */
-  private def lineageOf(inferred: InferenceOutcome.Inferred): Option[WriteLineage] =
+  private def lineageOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): Option[WriteLineage] =
     Try(DryRunReporting.lineage(inferred.contract, inferred.translated.plan, inferred.inputSchemas,
-      SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema), RowMutationSupport.classify(inferred.plan),
+      SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema), rowMutation,
       ContractEnforcementRule.lineagePlanOf(inferred.writeInfo, inferred.translated.plan, Nil, Some(inferred.plan)))).toOption.flatten
 
-  private def fingerprintOf(inferred: InferenceOutcome.Inferred): Option[TransformationFingerprint] =
+  private def fingerprintOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): Option[TransformationFingerprint] =
     Try {
-      val mutation = RowMutationSupport.classify(inferred.plan).collect {
+      val mutation = rowMutation.collect {
         case RowMutationSupport.Classification.Extracted(_, m) => m
       }
       // no contract yet, so nothing classified: only the literal policy hides values
@@ -353,7 +352,8 @@ private[sparkadapter] object DryRunReporter {
       sink,
       jobInfoOf(session),
       ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
-      contractMetadata = contractMetadataOf(session)
+      contractMetadata = contractMetadataOf(session),
+      policy = DryRunPolicy.of(SparkConfigSource(session))
     )
     session.sparkContext.addSparkListener(new SparkListener {
       override def onApplicationEnd(applicationEnd: SparkListenerApplicationEnd): Unit = reporter.finish()

@@ -1596,7 +1596,7 @@ These moved `overall` but not the column whose values they decide:
   of Invaract", since a translation change moved fingerprints under an unchanged version) could not be checked by the
   person comparing them.
 - That holds across Spark releases too: CI's `fingerprint-spark-matrix` runs the corpus on every Spark version
-  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9; the primary one in `lineage-crosscheck`), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
+  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9, 3.5.10; the primary one in `lineage-crosscheck`), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
   Spline report on each release is no part of it), and holds every job's fingerprints to the same baseline. Measured on
   all three: every corpus job's fingerprints identical. A Spark upgrade whose plans translate differently fails there,
   rather than telling everyone comparing a job's fingerprints across the upgrade that its logic changed. The PySpark

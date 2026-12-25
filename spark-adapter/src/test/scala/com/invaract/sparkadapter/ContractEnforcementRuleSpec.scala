@@ -3320,6 +3320,15 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     }
 
     assert(ex.result.violations.exists(_.violationType == ViolationType.RuleUnconditionalDelete))
+
+    // a predicate that filters nothing is no predicate: as Spark translates each of these for a real Delta table
+    List("1 = 1", "true", "1 = 1.0", "'a' = 'a'", "2 > 1", "1 <> 2", "id = 3 OR 1 = 1", "NOT (1 = 2)", "id <=> id", "CAST(1 AS BIGINT) = 1").foreach { predicate =>
+      withClue(s"WHERE $predicate: ") {
+        val refused = withContract(yaml)(intercept[ContractViolationException](spark.sql(s"DELETE FROM $tableName WHERE $predicate").collect()))
+        assert(refused.result.violations.map(_.violationType) == List(ViolationType.RuleUnconditionalDelete))
+      }
+    }
+
     val afterRows = spark.read.format("delta").load(tablePath).collect().toSet
     assert(beforeRows == afterRows, "the DELETE must be aborted before touching the table, not merely reported as failed")
   }
