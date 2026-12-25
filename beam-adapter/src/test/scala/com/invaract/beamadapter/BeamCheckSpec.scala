@@ -67,8 +67,15 @@ class BeamCheckSpec extends AnyFunSuite {
     intercept[ContractViolationException](check.verify(p))
     check.endRun()
     val deadline = System.nanoTime() + 30L * 1000000000L
-    def types = if (java.nio.file.Files.exists(events)) scala.io.Source.fromFile(events.toFile).getLines().toList.map(l => "\"eventType\":\"(\\w+)\"".r.findFirstMatchIn(l).get.group(1)) else Nil
-    while (!types.contains("FAIL") && System.nanoTime() < deadline) Thread.sleep(50)
+    // the sink locks the file while it adds a line, and on Windows a locked file cannot be read: tried again until it can
+    def read(): List[String] =
+      try {
+        if (!java.nio.file.Files.exists(events)) Nil
+        else new String(java.nio.file.Files.readAllBytes(events), "UTF-8").split("\n").toList
+          .flatMap(l => "\"eventType\":\"(\\w+)\"".r.findFirstMatchIn(l).map(_.group(1)))
+      } catch { case _: java.io.IOException => Nil }
+    var types = read()
+    while (!types.contains("FAIL") && System.nanoTime() < deadline) { Thread.sleep(50); types = read() }
     assert(types == List("START", "RUNNING", "FAIL"), types)
     assert(capture.events.collect { case v: ContractValidationEvent => v.status } == List("FAILED"), "its own sink too")
   }
