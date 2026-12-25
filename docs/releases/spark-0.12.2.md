@@ -21,3 +21,5 @@ Verified on Spark 3.5.6, 3.5.7, 3.5.9 and 3.5.10, Scala 2.12. Spark 4 is not sup
 
 - **`forbid_unconditional_delete` let `DELETE FROM t WHERE 1 = 1` through.** A predicate that is true for every row now
   counts as no predicate, so the delete is refused with `RULE_UNCONDITIONAL_DELETE`.
+- **A short stream's last report could be lost.** If a stream ended before Spark passed on its progress, the rows it wrote
+  were never reported to your notification sink or OpenLineage. They now are.
