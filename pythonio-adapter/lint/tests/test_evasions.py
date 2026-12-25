@@ -235,6 +235,9 @@ CASES = [
          *[(WRITE, "pyarrow-write")] * 10),
     case("pyarrow filesystems", "from pyarrow import fs\nfs.S3FileSystem()\nfs.LocalFileSystem()\nfs.FileSystem.from_uri(uri)\nfs.copy_files('a', 'b')",
          (CONNECT, "storage-client"), (CONNECT, "storage-client"), (CONNECT, "storage-client"), (WRITE, "pyarrow-write")),
+    case("polars, a frame read back", "import polars as pl\npl.DataFrame.deserialize('a')\npl.LazyFrame.deserialize('b')",
+         (READ, "polars-read"), (READ, "polars-read")),
+    case("polars, a catalog", "import polars as pl\npl.Catalog('https://uc').scan_table('c', 's', 't')", (CONNECT, "cloud-client")),
     case("polars", "import polars as pl\npl.read_csv('a')\npl.scan_parquet('b').sink_parquet('c')\ndf.write_parquet('d')\ndf.write_database('t', uri)\n"
          "lf.sink_csv('e')", (READ, "polars-read"), (READ, "polars-read"), (WRITE, "always-writes"), (WRITE, "frame-write"),
          (WRITE, "frame-write"), (WRITE, "always-writes")),

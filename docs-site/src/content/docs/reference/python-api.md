@@ -57,7 +57,7 @@ database table's text columns, are read as the contract's types.
 | Argument | |
 |---|---|
 | `name` | The input's name in the contract. |
-| `as_` | What to return: `"pandas"` (a DataFrame), `"polars"` (a DataFrame), `"polars-lazy"` (a LazyFrame) or `"arrow"` (a `pyarrow.Table`). |
+| `as_` | What to return: `"pandas"` (a DataFrame), `"polars"` (a DataFrame), `"polars-lazy"` (a LazyFrame; for Parquet and Delta inputs, its data is read only as your query needs it) or `"arrow"` (a `pyarrow.Table`). |
 | `dtype_backend` | For `as_="pandas"` only, as pandas' own readers take it: `"numpy_nullable"` (`Int64`, `boolean`, `string` columns: an integer column with a missing value stays an integer) or `"pyarrow"` (`ArrowDtype` columns). Default: pandas' default dtypes. |
 | `chunksize` | A number of rows, 1 or more: return an iterator of frames of that many rows each, the last one shorter, as pandas' `read_csv(chunksize=)` does, for an input larger than memory. The input is read twice, once to count its empty values (checked before any of it is returned) and once for the chunks, and is never held whole. |
 | `csv` | How a CSV input is laid out, by the contract's option names: `{"delimiter": ";", "header": False, "encoding": "ISO-8859-1"}`. For a job with no contract yet; otherwise the contract's `csv:` options are used, and options that disagree with them are refused. See [CSV Options](/guides/csv-options/). |
@@ -86,7 +86,7 @@ column that holds an empty value is refused.
 
 | Argument | |
 |---|---|
-| `frame` | Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run batch by batch into staging), a `pyarrow.Table` or `RecordBatchReader`. A pandas frame's named index level is written when the contract declares a column of that name, and any other index is not; see [pandas frames](/guides/python-pandas-frames/) for how its columns are written as the contract declares them. |
+| `frame` | Anything that offers an Arrow stream: a pandas, Polars or DuckDB frame, a Polars LazyFrame (run once, as it is written), a `pyarrow.Table` or `RecordBatchReader`. A pandas frame's named index level is written when the contract declares a column of that name, and any other index is not; see [pandas frames](/guides/python-pandas-frames/) for how its columns are written as the contract declares them, and [Polars frames](/guides/python-polars-frames/) for a Polars frame's. |
 | `name` | The output's name in the contract. |
 | `partition_by` | The columns to partition by, in order. Default: the output's declared partition keys. Partitioning otherwise than the contract declares is refused. See [Partition Outputs](/guides/partitioning-outputs/). |
 | `partition_overwrite` | What an overwrite of a partitioned output replaces: `"static"` (every partition) or `"dynamic"` (only those written). Default: the output's declared `partitionOverwriteMode`, else `"static"`. |

@@ -160,7 +160,7 @@ def plan(module):
         yield module, attribute, Watch(f"{name}.{attribute}", catalogue.WRITE, "open-write-mode", judges.opener(position, keyword, letters, reads))
     for cls in _classes(namespace, catalogue.FRAME_CLASSES.get(name, ())):
         for attribute in catalogue.frame_writer_names(dir(cls)):
-            rule = "frame-write" if attribute in catalogue.FRAME_WRITES else "always-writes"
+            rule = "always-writes" if attribute.startswith(catalogue.SINK_PREFIX) else "frame-write"
             yield cls, attribute, Watch(f"{name}.{cls.__name__}.{attribute}", catalogue.WRITE, rule, judges.destination, method=True)
     for cls in _classes(namespace, catalogue.READER_CLASSES.get(name, ())):
         for attribute in sorted(catalogue.READ_METHODS & set(dir(cls))):
@@ -232,13 +232,16 @@ def _apply(owner, attribute, watch):
     original = getattr(owner, attribute, None) if original is None else original
     if original is None or isinstance(original, types.ModuleType):
         return  # nothing there, or a module that happens to be named like a reader
-    if getattr(original, WATCHED, False):
+    if getattr(original.__func__ if isinstance(original, classmethod) else original, WATCHED, False):
         _call_it_by_the_shorter(original, watch.call)  # wrapped already, where another module holds it
         return
     try:
         if isinstance(original, type):
             _watch_class(owner, attribute, original, watch)
-        elif isinstance(original, (staticmethod, classmethod)) or not callable(original):
+        elif isinstance(original, classmethod):
+            setattr(owner, attribute, classmethod(watched(original.__func__, _as_method(watch))))
+            _places.append((owner, attribute, original, watch.call))
+        elif isinstance(original, staticmethod) or not callable(original):
             UNWATCHED[watch.call] = "not a plain function"
         else:
             known = _replaced.get(id(original))
