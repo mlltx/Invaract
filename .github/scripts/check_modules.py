@@ -296,8 +296,8 @@ def check_forked_tests_use_their_own_tmp(root, modules):
         for needle, what in (
             ('-Djava.io.tmpdir=${testTmpDir.value', "java.io.tmpdir pointed at testTmpDir"),
             ('envVars += "TMPDIR" -> testTmpDir.value', "TMPDIR pointed at testTmpDir"),
-            ("Tests.Setup(() => empty())", "testTmpDir emptied before the tests"),
-            ("Tests.Cleanup(() => empty())", "testTmpDir emptied after the tests"),
+            ("Tests.Setup(() => empty", "testTmpDir emptied before the tests"),
+            ("Tests.Cleanup(() => empty", "testTmpDir emptied after the tests"),
         ):
             if needle not in text:
                 found.append(f"{path}: its tests fork, but it has no {what} (copy the testTmpDir block from adapter-scaffold/build.sbt.tmpl)")

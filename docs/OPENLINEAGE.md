@@ -279,8 +279,9 @@ What turning it on costs the job:
   dataset it reported once with its column lineage edges, for the terminal event (section 2.1).
 - The driver as a whole is measured beside the same driver with no lineage tool, openlineage-spark, Spline and DataHub's
   agent, on a small job, a hundred writes and a 300-step `withColumn` job (lineage-crosscheck's `DriverMemorySpec`,
-  docs-site's generated "Driver Memory" page): CI holds Invaract's live heap after each job within 32 MB of the driver's
-  with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs. It found the checkpoint
+  docs-site's generated "Driver Memory" page): CI's "Driver memory" job holds Invaract's live heap after each job within
+  32 MB of the driver's with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs (a heap too small ends the
+  driver at its first `OutOfMemoryError`; Spark otherwise waits for ever for the thread it killed). It found the checkpoint
   registry keeping every analyzed plan's translation (docs/SPARK_ADAPTER.md, "`CheckpointRegistry`"), now fixed, and
   that Spline's agent scans the whole classpath as it starts (`spark.spline.scanClasspath=false` turns that off).
 - At the job's end: at most `shutdownTimeoutMs` (default five seconds) waiting for delivery - only when there is still

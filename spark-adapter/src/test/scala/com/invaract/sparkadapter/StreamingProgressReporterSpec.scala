@@ -4,6 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.verification.notification.{NotificationEvent, NotificationSink, TestNotificationSink, WriteEvent}
+import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.streaming.Trigger
 import org.scalatest.BeforeAndAfterAll
@@ -43,17 +44,9 @@ class StreamingProgressReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
       val q = input.writeStream.format("parquet").option("checkpointLocation", out + "-checkpoint")
         .trigger(Trigger.AvailableNow()).start(out)
       q.awaitTermination()
-      settle(sink) // the streaming listener bus is asynchronous: let it hand the last events over
+      TestListenerBus.drain(spark.sparkContext)
     } finally spark.streams.removeListener(reporter)
     out
-  }
-
-  /** Waits until `sink` has seen no new event for a second (at most 20 seconds): the listener bus has drained. */
-  private def settle(sink: NotificationSink): Unit = {
-    def count = sink match { case t: TestNotificationSink => t.events.size; case _ => 0 }
-    val deadline = System.currentTimeMillis() + 20000
-    var last = -1
-    while ({ val now = count; val moving = now != last; last = now; moving } && System.currentTimeMillis() < deadline) Thread.sleep(1000)
   }
 
   private def writes(sink: TestNotificationSink) = sink.events.collect { case w: WriteEvent => w }
@@ -83,7 +76,7 @@ class StreamingProgressReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
       val dir = Files.createTempDirectory("streaming-progress-fb").toString
       input.writeStream.foreachBatch((batch: DataFrame, _: Long) => batch.write.mode("append").parquet(dir + "/out"))
         .option("checkpointLocation", dir + "/checkpoint").trigger(Trigger.AvailableNow()).start().awaitTermination()
-      settle(sink)
+      TestListenerBus.drain(spark.sparkContext)
     } finally spark.streams.removeListener(reporter)
     assert(writes(sink).isEmpty)
   }
@@ -99,7 +92,7 @@ class StreamingProgressReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     session.readStream.schema("id long, n long").option("maxFilesPerTrigger", "1").parquet(source.toString)
       .writeStream.format("parquet").option("checkpointLocation", out + "/checkpoint").trigger(Trigger.AvailableNow())
       .start(out + "/out").awaitTermination()
-    settle(sink)
+    TestListenerBus.drain(spark.sparkContext)
     assert(writes(sink).map(_.rowCount.getOrElse(0L)).sum == 6L, "each row once, by one reporter")
   }
 }
