@@ -143,9 +143,10 @@ CodeQL CLI is not part of <code dir="auto">./dev/sast-scan</code>); locally the 
 refuses the upload of an advanced configuration’s results. The scan does not depend on the upload (the report reads the SARIF
 directly), so until then the only symptom is an upload step that fails and is allowed to.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="reading-the-report">Reading the report</h2><a class="sl-anchor-link" href="#reading-the-report"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Reading the report”</span></a></div>
-<p>On a pull request the scan is one comment, laid out to read on a phone and updated in place. <strong>New</strong> findings come first, the
-ones that fail the scan opened. <strong>Known findings</strong> are one collapsed entry per kind of flaw: tap it to see what it means, how to
-fix it (once, not 19 times), and every place it is, each a link that opens the code. The whole report, with the code around every
+<p>On a pull request a <strong>new</strong> finding goes in the comment all the security scans share (<code dir="auto">.github/scripts/scan_comment.py</code>), laid
+out to read on a phone and updated in place, the findings that fail the scan opened; when no scan has anything new there is no
+comment. The scan’s own <code dir="auto">target/sast/comment.md</code> also has the <strong>known findings</strong>, one collapsed entry per kind of flaw: what it
+means, how to fix it (once, not 19 times), and every place it is, each a link that opens the code. The whole report, with the code around every
 finding, is the job’s summary and the <code dir="auto">sast-report</code> artifact (<code dir="auto">report.md</code>, <code dir="auto">report.json</code>).</p>
 <p><strong>Severity.</strong> Semgrep rules carry their own (GitLab’s <code dir="auto">security-severity</code>, this repository’s rules likewise). SpotBugs’
 own level says how sure the tool is of the pattern, not how bad the flaw is (a harmless synchronization pattern is an “error”),
