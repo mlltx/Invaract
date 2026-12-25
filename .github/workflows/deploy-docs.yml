@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 # Shared with every other workflow that writes to gh-pages
-# (deploy-contributor-docs.yml, preview-docs.yml, preview-contributor-docs.yml)
+# (deploy-contributor-docs.yml, preview-docs.yml)
 # - JamesIves/github-pages-deploy-action pushes by fetching gh-pages,
 # committing on top, and pushing, retrying a bounded number of times on a
 # rejected (non-fast-forward) push. Two workflows publishing into different
@@ -24,7 +24,7 @@ permissions:
 # deploy-contributor-docs.yml both fired for the same main push and this one
 # lost after 3 rebase-and-retry attempts, leaving production docs-site
 # undeployed. One shared group serializes every gh-pages write across all
-# four workflows instead. cancel-in-progress: false, deliberately not true -
+# three workflows instead. cancel-in-progress: false, deliberately not true -
 # with one shared group, "cancel" would mean an unrelated in-flight deploy
 # (a different PR's preview, or the other site's production deploy) gets
 # silently dropped rather than queued; every deploy here should still
@@ -71,7 +71,7 @@ jobs:
       # contributor/ and contributor-pr-preview/ are protected the same
       # way: they belong to contributor-docs/'s own production
       # (deploy-contributor-docs.yml) and PR-preview
-      # (preview-contributor-docs.yml) deploys — a separate site (see
+      # (preview-docs.yml) deploys — a separate site (see
       # CLAUDE.md's "Documentation Policy") — not something this job's
       # build produces.
       - name: Publish to gh-pages

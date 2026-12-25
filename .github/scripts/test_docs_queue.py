@@ -21,7 +21,7 @@ def concurrency(text):
 class DocsQueue(unittest.TestCase):
     def test_every_workflow_that_writes_gh_pages_queues(self):
         writers = [p for p in sorted(WORKFLOWS.glob("*.yml")) if WRITES_PAGES.search(p.read_text(encoding="utf-8"))]
-        self.assertEqual([p.name for p in writers], ["deploy-contributor-docs.yml", "deploy-docs.yml", "preview-contributor-docs.yml", "preview-docs.yml"])
+        self.assertEqual([p.name for p in writers], ["deploy-contributor-docs.yml", "deploy-docs.yml", "preview-docs.yml"])
         for path in writers:
             with self.subTest(path.name):
                 self.assertEqual(concurrency(path.read_text(encoding="utf-8")), QUEUE)
