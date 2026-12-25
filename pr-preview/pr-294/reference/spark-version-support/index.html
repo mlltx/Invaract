@@ -89,14 +89,19 @@ been verified, not just what the code happens to compile against. For Apache Bea
 <tr>
 <td>3.5.9</td>
 <td>✅ Verified</td>
-<td>Newest verified patch, and the current primary version — what a real <code dir="auto">./dev/test</code> run installs and what <code dir="auto">spark-adapter</code> is built against by default.</td>
+<td>Current primary version — what a real <code dir="auto">./dev/test</code> run installs and what <code dir="auto">spark-adapter</code> is built against by default.</td>
+</tr>
+<tr>
+<td>3.5.10</td>
+<td>✅ Verified</td>
+<td>Newest verified patch.</td>
 </tr>
 </tbody>
 </table>
 
 <p>Every other 3.5.x patch at or above 3.5.6 is expected to work (Spark’s own patch releases
 don’t change Catalyst’s plan shapes), but is only a claim, not something CI checks for you —
-treat the three rows above as what’s actually proven.</p>
+treat the rows above as what’s actually proven.</p>
 <aside aria-label="Below 3.5.6 does not work" class="starlight-aside starlight-aside--danger"><p class="starlight-aside__title" aria-hidden="true"><svg class="starlight-aside__icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1em;" data-astro-cid-hkc32dio><path d="M12 7a1 1 0 0 0-1 1v4a1 1 0 0 0 2 0V8a1 1 0 0 0-1-1Zm0 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2Zm9.71-7.44-5.27-5.27a1.05 1.05 0 0 0-.71-.29H8.27a1.05 1.05 0 0 0-.71.29L2.29 7.56a1.05 1.05 0 0 0-.29.71v7.46c.004.265.107.518.29.71l5.27 5.27c.192.183.445.286.71.29h7.46a1.05 1.05 0 0 0 .71-.29l5.27-5.27a1.05 1.05 0 0 0 .29-.71V8.27a1.05 1.05 0 0 0-.29-.71ZM20 15.31 15.31 20H8.69L4 15.31V8.69L8.69 4h6.62L20 8.69v6.62Z"/></svg>Below 3.5.6 does not work</p><div class="starlight-aside__content"><p>Spark 3.5.1 through 3.5.5 are not supported, confirmed by a real CI failure rather than
 assumed: Invaract’s Delta Lake support depends on <code dir="auto">delta-spark</code> 3.3.3, which requires a
 class Spark only introduced in 3.5.6. Below that, installing the enforcement rule in a

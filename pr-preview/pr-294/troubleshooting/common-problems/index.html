@@ -114,8 +114,8 @@ the job (<code dir="auto">coalesce(customer, 'unknown')</code>), or declare it <
 <div class="sl-heading-wrapper level-h2"><h2 id="an-organizational-policy-has-no-effect">An organizational policy has no effect</h2><a class="sl-anchor-link" href="#an-organizational-policy-has-no-effect"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore>Section titled “An organizational policy has no effect”</span></a></div>
 <p><code dir="auto">spark.invaract.orgPolicy</code> only works on a job that runs Invaract <strong>with a contract</strong>. Check that
 the job also has <code dir="auto">spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin</code> and
-<code dir="auto">spark.invaract.contract</code>, that it isn’t in dry-run mode (which doesn’t check policies), and that
-the rule isn’t <code dir="auto">mode: warn</code>. If <code dir="auto">INVARACT_PINNED_CONF</code> is set, the policy has to be named in that
+<code dir="auto">spark.invaract.contract</code>, that it isn’t in dry-run mode (which reports what the policy finds and
+blocks nothing), and that the rule isn’t <code dir="auto">mode: warn</code>. If <code dir="auto">INVARACT_PINNED_CONF</code> is set, the policy has to be named in that
 file. A rule that runs but ignores its properties may have them misspelt, or under a nested
 <code dir="auto">properties:</code> key: write them next to <code dir="auto">type</code>. Search the job’s log for
 <code dir="auto">Invaract: organizational policy</code>, which warns about both.</p>
