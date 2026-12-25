@@ -1091,7 +1091,7 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
 
 # The pull request comment: the same result, laid out for a phone - the verdict first, then what this pull request
 # changed, each finding a collapsed section to tap open, then the top fixes and a link to the whole report. No wide
-# tables. CI posts it as one comment per module and updates it on every run (foss-scan.yml), finding it by the marker.
+# tables. In CI, scan_comment.py puts the part about what is new in the one comment every scan shares.
 
 COMMENT_MARKER = "<!-- invaract-foss-scan:{module} -->"
 COMMENT_LIMIT = 60_000  # GitHub takes 65,536 characters

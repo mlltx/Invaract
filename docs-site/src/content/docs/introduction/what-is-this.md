@@ -1,87 +1,80 @@
 ---
 title: What is Invaract?
-description: What Invaract does, what it verifies, and what it doesn't do yet.
+description: What Invaract does, what it checks, what it doesn't, and who it is for.
 sidebar:
   order: 1
 ---
 
-Invaract is a framework for verifying that a data transformation conforms to a
-machine-readable **data contract** — and stopping the write if it doesn't. It works with
-**Apache Spark** jobs and with **Apache Beam** pipelines written in Java or Python.
+Invaract stops a data job from writing something it wasn't supposed to write.
 
-Today, most teams handle this with hope: a contract document describes what a dataset
-*should* look like, and a separate transformation job is trusted to produce it correctly.
-Nothing actually checks the two against each other before data lands. Invaract closes
-that gap.
+You describe what a job may read and write in a **data contract**, a YAML file. Invaract checks
+each write against it **before the write happens**. If they disagree, the write is refused, the
+target keeps what it had, and the error says what is wrong and how to fix it.
 
-## What it does
+It works with **Apache Spark** jobs, **Apache Beam** pipelines (Java and Python) and **plain
+Python** jobs (pandas, Polars, DuckDB). On Spark and Beam you attach it with launch settings;
+the job's code doesn't change.
 
-1. **You write a contract** — a YAML document describing a transformation's inputs and
-   outputs: their locations, schemas, and save modes. The format is shaped after the
-   [Open Data Contract Standard (ODCS)](https://github.com/opendatadiscovery/open-data-contracts-standard).
-2. **You attach Invaract to the job** with a setting, not a code change: a
-   `spark-submit --conf` on Spark, or a `--runner` pipeline option on Beam.
-3. **Invaract reads the engine's own description of the job** — Spark's logical plan of
-   each write, or Beam's pipeline graph before it runs — and translates it into an
-   engine-independent representation (the IR). It checks that against the contract: does
-   each output land at the declared location, with the declared schema, in the declared
-   format and save mode?
-4. **A violation stops the write.** On Spark, the write is aborted before it executes; on
-   Beam, the pipeline is never handed to its runner. No output is created. A job that keeps
-   to its contract runs exactly as it would without Invaract.
+## How it works
 
-```
-Data contract + Spark job or Beam pipeline
-              ↓
-          Invaract
-              ↓
-      VERIFIED / REJECTED
-```
+1. **You get a contract.** A [dry run](/guides/dry-run-mode/) drafts one from what the job
+   really does, and you review it.
+2. **You attach Invaract to the job**: a `--conf` on `spark-submit`, or a `--runner` option on
+   Beam.
+3. **Invaract reads the job's plan**, the engine's own description of what it is about to do,
+   and compares it with the contract.
+4. **A write that matches runs as usual. One that doesn't is refused.** This is a real refusal:
 
-Beyond schema and location, a contract can declare rules about the transformation itself,
-such as grouping by the right key or never joining without a condition, and, on Spark, rules
-that constrain row-level `MERGE`/`UPDATE`/`DELETE` statements. Not every check is available
-on every engine: [What Each Engine Checks](/reference/what-each-engine-checks/) has the full table.
+   ```
+   Contract violation: 'orders_daily@0.1.0' rejected this transformation. Write aborted.
+   ...
+   Why it violates the contract (1 violation):
+     1. [OUTPUT_LOCATION_MISMATCH] contract declares output location '/data/paid_orders_wrong' but the plan writes to 'file:/data/paid_orders'
+   ```
+
+## What it checks
+
+| Question | Declared as |
+|---|---|
+| Does the job read only what it should? | `inputs` |
+| Does it write to the right place, in the right format and save mode? | `outputs` |
+| Does the output have the right columns and types, and no extra ones? | `schema` |
+| Does it join, group and filter on the right columns? | [transformation rules](/guides/enforcing-transformation-rules/) |
+| Does a `MERGE`, `UPDATE` or `DELETE` touch only what it should? | [row-level rules](/guides/enforcing-dml-rules/) |
+| Does the job's code guarantee a value rule, such as "status is one of these"? | [`constraints`](/guides/verifying-static-data-quality/) |
+| Does the contract itself follow your organization's rules? | an [organizational policy](/guides/enforcing-organizational-policy/) |
+
+Not every engine can check everything:
+[What Each Engine Checks](/reference/what-each-engine-checks/) has the full table.
 
 ## What it verifies today
 
-Invaract's checks are **structural**, not semantic:
+The checks above are about the **shape** of a job, not whether its answers are right:
 
-- Does the declared input/output exist, at the declared location?
-- Does its schema match — field presence, type, nullability?
-- Does the write use the declared format and save mode?
-- For declared DML rules: does a `MERGE`/`UPDATE`/`DELETE` respect them?
-- For declared transformation shape rules: does the plan group, join, or filter on the
-  right columns? See
-  [Enforce Transformation Shape Rules](/guides/enforcing-transformation-rules/).
-- For a declared static data-quality constraint (`nullable: false`, `equals`, `oneOf`,
-  `range`): does the transformation's own logic *prove* an output field always satisfies
-  it — never merely predict it will? See
-  [Verify Static Data Quality](/guides/verifying-static-data-quality/).
-
-It does **not** yet verify the transformation's broader business logic (that a `SUM` is
-the *correct* sum, for instance — as opposed to the narrow, provable value-domain
-properties above), or governance rules such as masking and residency. See
-[Data Contracts](/concepts/data-contracts/) for the full picture and
-[Reference → Violation Types](/reference/violation-types/) for exactly what's
-checked.
+- It can't tell you that a `SUM` is the correct sum.
+- On Spark it doesn't scan rows, so it can't find that 2% of a column is blank. Use a data
+  quality tool for that; [How Invaract Compares](/introduction/how-it-compares/) shows how they
+  fit together.
+- It doesn't enforce masking or data residency.
+- It can't see data written outside a Spark query, such as `rdd.saveAsTextFile`:
+  [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/).
 
 ## Who it's for
 
-Invaract is for teams running **Apache Spark** jobs (batch or streaming) or **Apache
-Beam** pipelines who want a guarantee — not a convention — that a job's output matches
-what downstream consumers were promised. If your organization already writes data
-contracts (ODCS or otherwise) but has no automated way to enforce them against real job
-code, this is that missing layer. A platform team can attach it to jobs it doesn't own. If you already use a data
-quality tool, dbt contracts, a schema registry or a lineage tool, see
-[Using Other Tools Already?](/introduction/compare-with-other-tools/) for how they fit together.
+- **Teams that own jobs**, who want a mistake to fail their job instead of breaking someone
+  else's dashboard.
+- **Platform teams**, who want one guarantee across jobs they didn't write and can't change.
 
 ## Project status
 
-Invaract is early-stage. The Spark adapter is tested against real Spark jobs across Delta
-Lake, Iceberg, Parquet, CSV, Hive, Avro and ClickHouse. The Beam adapters are tested against
-real pipelines for the Java and Python SDK releases listed in
-[Engine Version Support](/reference/spark-version-support/). Plain Python jobs install the `invaract`
-package with pip ([Use Invaract with Python Jobs](/guides/using-invaract-with-python/)). There is no Maven Central release
-yet: build from source ([Installation](/getting-started/installation/)) or use the
-[prebuilt jars](/guides/using-prebuilt-jars-without-sbt/) for Spark or [for Beam](/getting-started/run-on-beam/).
+Invaract is early-stage and open source (Apache 2.0). It is tested on every change against real
+jobs on [these Spark and Beam versions](/reference/spark-version-support/) and
+[these connectors](/reference/connector-support/). Released Spark jars are on
+[GitHub](https://github.com/mlltx/Invaract/releases), not yet on Maven Central.
+
+## Next
+
+- **One job:** [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/)
+- **Many jobs:** [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/)
+- **Not Spark:** [Beam pipelines](/getting-started/run-on-beam/), in Java or Python, or
+  [Python jobs](/guides/using-invaract-with-python/)

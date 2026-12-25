@@ -5,8 +5,8 @@ name: FOSS scan
 # baseline (<module>/foss-baseline.txt): a finding not in it, or an entry no longer found, fails the job. The report
 # (findings by severity, each with where the component reaches, how it gets in, the release that fixes it and how to
 # apply that here) is the job's summary on the run page, its log, and the `foss-report-<module>` artifact. On a pull
-# request it is also a comment, laid out to read on a phone and linking to the run for the whole report: one comment per
-# module, updated in place on every run. docs/CVE_REMEDIATION.md, section 9.
+# request, test.yml's `scan-comment` job puts what is new in one comment for all the scans. docs/CVE_REMEDIATION.md,
+# section 9.
 #
 # Called by test.yml on pushes and pull requests, so the `summary` gate waits for it. Which modules it scans is decided by
 # the `plan` job (foss_scan.py --plan): every module in modules.json on the daily run and a manual run, and on a pull
@@ -20,6 +20,10 @@ name: FOSS scan
 # packages (./dev/foss-scan packages).
 on:
   workflow_call:
+    inputs:
+      base:
+        description: The commit to compare with (test.yml's `changes` job); every module is scanned without one
+        type: string
   schedule:
     - cron: '52 4 * * *'
   workflow_dispatch:
@@ -47,17 +51,13 @@ jobs:
       - name: Choose the modules
         id: plan
         shell: bash
+        env:
+          BASE: ${{ inputs.base }}
         run: |
-          base=""
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            base="${{ github.event.pull_request.base.sha }}"
-          elif [ "${{ github.event_name }}" = "push" ]; then
-            base="${{ github.event.before }}"
-          fi
-          modules="$(python3 .github/scripts/foss_scan.py --plan ${base:+--pr-base "$base"})"
+          modules="$(python3 .github/scripts/foss_scan.py --plan ${BASE:+--pr-base "$BASE"})"
           echo "Scanning: $modules"
           echo "modules=$modules" >> "$GITHUB_OUTPUT"
-          packages="$(python3 .github/scripts/package_scan.py --plan ${base:+--pr-base "$base"})"
+          packages="$(python3 .github/scripts/package_scan.py --plan ${BASE:+--pr-base "$BASE"})"
           echo "Scanning the npm and Python packages: $packages"
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
 
@@ -69,9 +69,6 @@ jobs:
     if: needs.plan.outputs.packages == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: write # the comment on the pull request
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -112,18 +109,9 @@ jobs:
           path: |
             target/foss-packages/report.md
             target/foss-packages/report.json
+            target/foss-packages/comment.md
             target/foss-packages/*.cdx.json
           if-no-files-found: ignore
-
-      - name: Comment on the pull request
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: .github/scripts/foss_comment packages target/foss-packages/comment.md
 
   foss-scan:
     name: FOSS scan (${{ matrix.module }})
@@ -132,10 +120,6 @@ jobs:
     if: needs.plan.outputs.modules != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    permissions:
-      contents: read
-      # the comment on the pull request (test.yml's foss-scan job grants it too: a called workflow gets no more)
-      pull-requests: write
     strategy:
       fail-fast: false
       matrix:
@@ -233,19 +217,6 @@ jobs:
           path: |
             ${{ matrix.module }}/target/foss/report.md
             ${{ matrix.module }}/target/foss/report.json
+            ${{ matrix.module }}/target/foss/comment.md
             ${{ matrix.module }}/target/foss/bom.cdx.json
           if-no-files-found: ignore
-
-      # One comment per module, found by the marker foss_scan.py writes on its first line and updated in place, so the
-      # pull request carries the latest result and no pile of old ones. It runs when the scan failed too, or could not
-      # run at all. Not on a fork's pull request, whose token cannot write; never fails the job.
-      - name: Comment on the pull request
-        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        continue-on-error: true
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          MODULE: ${{ matrix.module }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: .github/scripts/foss_comment "$MODULE" "$MODULE/target/foss/comment.md"

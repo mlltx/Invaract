@@ -14,8 +14,7 @@ purposes, and a real job typically uses both together. (Beam works differently: 
 
 A `QueryExecutionListener`, registered once at session construction, invoked by Spark
 *after* every query executes. It translates the write's real plan into the IR for
-reporting purposes — this is what feeds `demo/output/report.json`'s `transformationIR`
-section.
+reporting purposes.
 
 By definition, this runs after Spark has already run the query. It's useful for
 reporting and observability. It cannot prevent anything.
@@ -31,10 +30,6 @@ plan that translates to a recognized write is checked; a violation throws
 Spark application → Logical plan → Invaract → PASS → execute
                                              └─→ FAIL → abort
 ```
-
-This was confirmed empirically, not assumed: a probe registering a check rule that
-unconditionally threw on a write command showed the exception propagating out of
-`DataFrame.write.parquet(...)` unwrapped — and the target file was never created.
 
 ## Why two mechanisms instead of one
 

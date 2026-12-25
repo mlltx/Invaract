@@ -7,13 +7,13 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-A contract normally comes from a file the job carries with it — but a file has no shared
-place other jobs, CI pipelines, or platform tooling can look up, version, or govern
-independently of any one job's own deployment. `registry://<id>@<version>` lets
-`spark.invaract.contract` name a contract stored in a **contract registry** — a small HTTP
-service that stores versions of a contract, computes a compatibility diff against the
-previous version on every new registration, and rejects a registration whose declared
-version bump doesn't match the actual scope of change unless explicitly overridden.
+A **contract registry** is a small HTTP service that stores the versions of your contracts. A
+job names a contract by id and version, `registry://<id>@<version>`, instead of by file path. The
+registry compares each new version with the last one, and refuses a breaking change that is
+registered as a minor one.
+
+You don't need one to use Invaract: contracts kept as files in shared storage work the same.
+Consider a registry when many teams share contracts and you want version rules enforced.
 
 <Aside type="note" title="Every engine">
 A `registry://` contract works the same on Spark, on Beam and in a plain Python job. On Beam, pass it as `--invaractContract` with `--invaractRegistryUrl` (Java), or `--invaract_contract` with `--invaract_registry_url` (Python). Beam needs `invaract-registry-client-*.jar` beside Invaract, as Spark does: in a Java pipeline, on the launcher's classpath with `invaract-beam-adapter` and `invaract-verification-core`; in a Python pipeline, on the checker's classpath, given as `--invaract_java_options="-cp invaract-beam-checker-0.1.0.jar:invaract-registry-client-0.1.0.jar"` with neither `--invaract_checker_jar` nor `INVARACT_BEAM_CHECKER_JAR` set (given a checker jar, Java runs that jar alone). In a Python job using the `invaract` package, set `INVARACT_CONTRACT=registry://<id>@<version>` and `INVARACT_REGISTRY_URL` in the job's environment: the package's checker carries the registry client, so there is nothing to install. See [Configuration Settings](/reference/configuration/).
@@ -69,6 +69,18 @@ the documented HTTP protocol.
 
 </Steps>
 
+## Build the registry client
+
+A Spark job needs a second, small jar to talk to a registry. It isn't published with the releases,
+so build it from a clone of this repository (JDK 21 and sbt: see
+[Build from Source](/getting-started/installation/)):
+
+```bash
+./dev/build
+cd registry-client && sbt assembly
+# target/scala-2.12/invaract-registry-client-0.1.0.jar
+```
+
 ## Point a job at it, purely via `spark-submit --conf`
 
 No change to a job's own source is needed — the same attachability guarantee every other
@@ -78,10 +90,10 @@ No change to a job's own source is needed — the same attachability guarantee e
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --conf spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=registry://customer_orders@2.1.0 \
   --conf spark.invaract.registryUrl=https://registry.corp.internal \
-  --jars invaract-spark-adapter-0.5.0.jar,invaract-registry-client-0.1.0.jar \
+  --jars invaract-spark-adapter-0.12.1.jar,invaract-registry-client-0.1.0.jar \
   my-job.jar
 ```
 

@@ -43,5 +43,18 @@ class WorkflowConditions(unittest.TestCase):
         self.assertEqual(missing_status("    if: ${{ !cancelled() && needs.b.result == 'success' }}\n    if: github.ref == 'x'\n"), [])
 
 
+class EngineJobsSkipOnlyDocumentation(unittest.TestCase):
+    """In test.yml, a job either runs always or asks the `changes` job; one that asks also waits for it, or it never runs."""
+
+    def test_a_job_that_reads_changes_waits_for_it(self):
+        text = (WORKFLOWS / "test.yml").read_text(encoding="utf-8")
+        jobs = re.findall(r"^  ([a-z0-9-]+):\n((?:(?:    .*)?\n)+)", text.split("\njobs:\n", 1)[1], re.M)
+        readers = [(name, body) for name, body in jobs if "needs.changes." in body and name != "summary"]
+        self.assertGreater(len(readers), 15)
+        for name, body in readers:
+            with self.subTest(name):
+                self.assertRegex(body, r"(?m)^    needs: (changes$|\[changes, )")
+
+
 if __name__ == "__main__":
     unittest.main()

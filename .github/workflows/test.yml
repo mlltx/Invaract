@@ -14,23 +14,23 @@ on:
 permissions:
   contents: read
 
-# One live run per pull request: a new push to the PR cancels the previous
-# run instead of letting every push's full ~30-job run pile up behind it.
-# Before this existed, 7 pushes to one PR branch inside an hour put roughly
-# 230 jobs in the queue, and the latest run's jobs waited up to ~129 minutes
-# for a runner (measured on PR #84). Push events (main, develop, feature/**)
-# get a unique per-run group instead, so every commit on a long-lived branch
-# still gets its own full run - a shared per-ref group would silently
-# collapse queued runs for intermediate commits even with cancel-in-progress
-# off.
+# One live run per pull request: a new push to it cancels the run before, or every push's full run piles up behind it (7 pushes
+# inside an hour once left the latest waiting 129 minutes for a runner, PR #84).
+#
+# On main, one run at a time, and only the newest commit waits: a commit pushed while two others are ahead of it takes the
+# waiting one's place, whose changes are tested with it. Nothing is missed: what a run skips it decides against the last commit
+# on main whose run passed (the `changes` job), not against the push before. Other branches (develop, feature/**) keep a run per
+# push.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || github.ref == 'refs/heads/main' && format('{0}-main', github.workflow) || format('{0}-run-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     name: Test on ${{ matrix.os }} / Java ${{ matrix.java-version }}
     runs-on: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -230,6 +230,8 @@ jobs:
   docker-regression:
     name: Contract regression pack (Docker)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -265,340 +267,6 @@ jobs:
 
       - name: Run contract regression pack in Docker
         run: docker run --rm invaract-regression
-
-  # Split into two parallel jobs (ir vs spark-adapter), not one sequential
-  # job doing both: they're independent modules with independent test
-  # suites - nothing about mutating one depends on the other finishing -
-  # so serializing them on one runner was pure wasted wall-clock.
-  # spark-adapter is by far the larger, slower module (Delta + Iceberg +
-  # everything else); ir is comparatively small and has zero Spark
-  # dependency at all (confirmed by grepping ir/build.sbt), so this also
-  # lets ir's job skip the entire Spark cache/download/configure sequence
-  # spark-adapter's job still needs. `--concurrency 4` on both `sbt
-  # stryker` invocations below: Stryker4s's own concurrency setting
-  # doesn't take effect via stryker4s.conf or build.sbt in this plugin
-  # version (see spark-adapter/stryker4s.conf's comment), but - like
-  # `--mutate`/`--thresholds` elsewhere in this file - it does work as an
-  # explicit CLI flag, confirmed locally (log line "Creating 4
-  # test-runners" vs. the config file's stuck-at-2 default). ubuntu-latest
-  # runners have 4 vCPUs.
-  mutation-testing-ir:
-    name: Mutation testing (ir)
-    runs-on: ubuntu-latest
-    # One Linux/JDK-21 leg is enough: mutation testing measures test-suite
-    # quality, not OS/JDK compatibility (that's what the `test` matrix is
-    # for), so it doesn't need the full matrix. `sbt stryker` exits
-    # non-zero when the module's score falls below its configured `break`
-    # threshold (see ir/build.sbt) — that failure fails this job, which
-    # `summary` below folds into the overall status.
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      - name: Mutation test ir
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd ir && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      # See the shared comment on CLAUDE.md's "Mutation Testing
-      # Requirement" / the base-commit-not-previous-push reasoning on the
-      # spark-adapter job's equivalent step below - identical logic,
-      # scoped to just this module.
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          echo "Diffing against base commit: $BASE_SHA"
-
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "ir/src/main/scala/" | grep '\.scala$' | sed "s|^ir/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== ir: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== ir: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd ir && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-ir
-          path: ir/target/stryker4s-report/**
-          if-no-files-found: warn
-
-  # fingerprint (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md) gets the same
-  # treatment as ir above, for the same reason: zero Spark dependency (its
-  # only real dependency is ir itself - see fingerprint/build.sbt), so it
-  # skips the Spark cache/download/configure sequence spark-adapter's job
-  # needs, and its own whole-module Stryker run is small and fast enough
-  # not to need spark-adapter's shard-per-runner split. This was a real,
-  # tracked gap (CLAUDE.md's Mutation Testing Requirement: fingerprint
-  # "carries the same Stryker4s settings ... but, unlike ir/spark-adapter,
-  # is not yet wired into CI") - fingerprint has had `strykerThresholdsBreak
-  # := 50` in its own build.sbt since the module was introduced, with
-  # nothing in CI actually enforcing it until this job existed.
-  mutation-testing-fingerprint:
-    name: Mutation testing (fingerprint)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      # fingerprint's build.sbt resolves ir as a real libraryDependency
-      # against its own published coordinate (no aggregating root
-      # build.sbt, no unmanagedJars - see fingerprint/build.sbt's own
-      # comment), so it needs `publishLocal` before `sbt stryker` can even
-      # compile fingerprint's sources, let alone mutate them - the same
-      # fix mutation-testing-spark-adapter's own equivalent step already
-      # applies for contract/ir/fingerprint there.
-      - name: Publish ir locally (fingerprint's libraryDependency)
-        shell: bash
-        run: cd ir && sbt publishLocal
-
-      - name: Mutation test fingerprint
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd fingerprint && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      # See the shared comment on CLAUDE.md's "Mutation Testing
-      # Requirement" / the base-commit-not-previous-push reasoning on the
-      # spark-adapter job's equivalent step below - identical logic,
-      # scoped to just this module.
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          echo "Diffing against base commit: $BASE_SHA"
-
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "fingerprint/src/main/scala/" | grep '\.scala$' | sed "s|^fingerprint/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== fingerprint: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== fingerprint: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd fingerprint && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-fingerprint
-          path: fingerprint/target/stryker4s-report/**
-          if-no-files-found: warn
-
-  # verification-core (docs/MULTI_ENGINE_ADAPTERS.md, Stage 2): the
-  # engine-neutral verification code extracted from spark-adapter. It has no
-  # Spark dependency, so - like ir and fingerprint above - it skips the Spark
-  # cache/download sequence and runs on its own (fast) Spark-free suite, whole
-  # module plus the PR-scoped incremental check. Its break threshold is the
-  # one in verification-core/build.sbt.
-  mutation-testing-verification-core:
-    name: Mutation testing (verification-core)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      # verification-core's build.sbt resolves contract, ir and fingerprint as
-      # real libraryDependencies against their published coordinates (no
-      # aggregating root build), so they must be published locally before
-      # `sbt stryker` can even compile it - the shared action does that (and
-      # caches it).
-      - name: Publish contract, ir and fingerprint locally (verification-core's libraryDependencies)
-        uses: $/.github/actions/publish-engine-modules
-
-      - name: Mutation test verification-core
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd verification-core && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      # See the shared comment on CLAUDE.md's "Mutation Testing
-      # Requirement" / the base-commit-not-previous-push reasoning on the
-      # spark-adapter job's equivalent step below - identical logic,
-      # scoped to just this module.
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          echo "Diffing against base commit: $BASE_SHA"
-
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "verification-core/src/main/scala/" | grep '\.scala$' | sed "s|^verification-core/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== verification-core: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== verification-core: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd verification-core && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-verification-core
-          path: verification-core/target/stryker4s-report/**
-          if-no-files-found: warn
-
-  # adapter-testkit (docs/MULTI_ENGINE_ADAPTERS.md, Stage 4): the conformance kit defines what
-  # "conformant" means, so it is mutation-tested like the code it judges. Spark-free, fast suite
-  # (the reference adapter), so like verification-core it runs whole-module on pushes and
-  # incrementally on a PR. The break threshold is the one in adapter-testkit/build.sbt.
-  mutation-testing-adapter-testkit:
-    name: Mutation testing (adapter-testkit)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      # The kit's build.sbt resolves verification-core (and through it contract, ir and
-      # fingerprint) as published libraryDependencies - the shared action publishes them.
-      - name: Publish the engine modules locally (the kit's libraryDependencies)
-        uses: $/.github/actions/publish-engine-modules
-
-      - name: Mutation test adapter-testkit
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd adapter-testkit && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          # Scenarios.scala is excluded from mutation (adapter-testkit/build.sbt says why: the injected code pushes its
-          # object initialiser past the JVM method-size limit), and a --mutate on the command line overrides that
-          # setting, so the file is dropped from the changed list here too.
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "adapter-testkit/src/main/scala/" | grep '\.scala$' | grep -v 'testkit/Scenarios\.scala$' | sed "s|^adapter-testkit/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== adapter-testkit: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== adapter-testkit: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd adapter-testkit && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-adapter-testkit
-          path: adapter-testkit/target/stryker4s-report/**
-          if-no-files-found: warn
-
-  # pythonio-adapter (docs/PYTHON_IO_ADAPTER_DESIGN.md): the checker Python jobs reading and writing through the `invaract`
-  # package are checked by. Like adapter-testkit it has no engine of its own to set up, so it runs whole-module on pushes and
-  # incrementally on a PR, at the break threshold in pythonio-adapter/build.sbt.
-  mutation-testing-pythonio-adapter:
-    name: Mutation testing (pythonio-adapter)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      - name: Publish the engine modules locally (pythonio-adapter's libraryDependencies)
-        uses: $/.github/actions/publish-engine-modules
-
-      - name: Mutation test pythonio-adapter
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd pythonio-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "pythonio-adapter/src/main/scala/" | grep '\.scala$' | sed "s|^pythonio-adapter/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== pythonio-adapter: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== pythonio-adapter: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd pythonio-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-pythonio-adapter
-          path: pythonio-adapter/target/stryker4s-report/**
-          if-no-files-found: warn
 
   # pythonio-adapter's checker as a native program (docs/PYTHON_IO_ADAPTER_DESIGN.md, milestone 0). Python jobs run without
   # Java, so the checker ships in the invaract package's wheels compiled with GraalVM native-image. This job holds the native
@@ -938,315 +606,16 @@ jobs:
               raise SystemExit(1)
           EOF
 
-  # beam-adapter (docs/BEAM_ADAPTER.md): the Apache Beam adapter. It has no Spark dependency, so like
-  # adapter-testkit and verification-core it skips the Spark cache sequence and runs its own suite (Beam's
-  # in-process DirectRunner) whole-module on pushes and incrementally on a PR. The break threshold is the
-  # one in beam-adapter/build.sbt.
-  mutation-testing-beam-adapter:
-    name: Mutation testing (beam-adapter)
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up JDK 21 and sbt
-        uses: $/.github/actions/setup-jdk-sbt
-
-      # beam-adapter's build.sbt resolves contract, ir, verification-core and (in tests) the kit as published
-      # libraryDependencies - the shared action publishes them.
-      - name: Publish the engine modules locally (beam-adapter's libraryDependencies)
-        uses: $/.github/actions/publish-engine-modules
-
-      - name: Mutation test beam-adapter
-        if: github.event_name != 'pull_request'
-        shell: bash
-        run: cd beam-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --concurrency 4"
-
-      - name: Mutation test changed files (incremental, 70% bar)
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          BASE_SHA="${{ github.event.pull_request.base.sha }}"
-          CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- "beam-adapter/src/main/scala/" | grep '\.scala$' | sed "s|^beam-adapter/||" || true)
-
-          if [ -z "$CHANGED" ]; then
-            echo "=== beam-adapter: no changed files under src/main/scala, skipping ==="
-          else
-            FILE_COUNT=$(echo "$CHANGED" | wc -l)
-            if [ "$FILE_COUNT" -eq 1 ]; then
-              MUTATE_GLOB="$CHANGED"
-            else
-              MUTATE_GLOB="{$(echo "$CHANGED" | paste -sd, -)}"
-            fi
-
-            echo "=== beam-adapter: mutation-testing changed file(s) ==="
-            echo "$CHANGED"
-            (cd beam-adapter && "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"$MUTATE_GLOB\" --concurrency 4 --thresholds.high 90 --thresholds.low 80 --thresholds.break 70")
-          fi
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-beam-adapter
-          path: beam-adapter/target/stryker4s-report/**
-          if-no-files-found: warn
-
-  # spark-adapter's own whole-module Stryker run was, by itself, the real
-  # CI bottleneck this repo had left to fix (docs/SPARK_ADAPTER.md's "CI
-  # mutation-testing wall-clock" section explicitly flagged it as "what
-  # this doesn't change" when ir/spark-adapter were split into separate
-  # jobs: "~30-40 min ... genuine, unavoidable work" at the time, because
-  # it ran every generated mutant, for every one of the module's 17
-  # source files, sequentially on a single runner). Splitting it further
-  # doesn't reduce that work (Stryker4s still reruns the full real-Spark
-  # test suite once per mutant, same as before) - it parallelizes it: each
-  # shard below runs `--mutate` scoped to a fixed subset of files (see
-  # mutation-testing-spark-adapter's `matrix.include`), on its own runner, at
-  # the same time as the others. `fail-fast: false` on the matrix means one
-  # shard hitting a transient failure (a flaky Spark-session startup, a
-  # runner hiccup) no longer takes the others down with it, and GitHub's
-  # "re-run failed jobs" only has to redo that one shard instead of the
-  # entire previous ~30-40 min monolith - the actual ask behind this split,
-  # not just the wall-clock reduction.
-  #
-  # Measured wall-clock (the main run for the PR #81 merge, Oct 2026): shard-1
-  # 66 min, shard-2 68 min, shard-4 72 min and - the outlier - the old
-  # shard-3 152 min (171 mutants, "Mutation run finished! Took 2 hours, 23
-  # minutes"). Splitting by source line count did not balance them: the old
-  # shard-3 held about the same number of lines as the others (2800 vs
-  # 2000-2661) yet took twice as long, because a mutant's cost is the number
-  # (and weight) of tests that cover it, and the verifier / checkpoint code in
-  # that shard sits on nearly every write path in the suite. Line count is
-  # only a first guess at balance here. shard-3 was therefore split into
-  # shard-3 (StructuralVerifier and two small files) and shard-5 (the other
-  # five files), kept even by line count because no per-file timing existed
-  # when that was done; re-tune from the per-file section of a shard's Stryker
-  # HTML report (uploaded as the mutation-report-spark-adapter-<shard>
-  # artifact) if one shard is still clearly the longest. The "~8-10 min per
-  # shard" figure this comment used to quote was stale by roughly an order of
-  # magnitude.
-  #
-  # Re-sharded from 5 to 10 legs, each at `--concurrency 2` instead of 4, to
-  # stop runners being lost to memory exhaustion ("The runner has received a
-  # shutdown signal", 5 of the last 12 main runs before this change). Measured
-  # on a 4 vCPU / 16 GB machine, the same as ubuntu-latest, running the old
-  # shard-3 files: 4 test runners peaked at ~10 GB used with the test JVM
-  # heap already capped at 1 GB (build.sbt's Test / javaOptions; ~14 GB and
-  # kernel OOM kills before the cap), 2 test runners at ~6 GB. (A local 15-minute
-  # comparison suggested the two settings test mutants at about the same rate;
-  # the first real CI run did not bear that out: the shards summed to ~505
-  # runner-minutes against ~360 at --concurrency 4, i.e. about 1.4x the
-  # compute, plus five more runners' setup.) File-to-shard assignment comes
-  # from that run's measured shard times (93/85/69/63/51/45/37/22/20/20 min)
-  # combined with the two earlier main runs' times for the old 5-way grouping,
-  # fitted to per-file costs (non-negative least squares, line count as a weak
-  # prior) and packed into 10 bins of ~40-50 min; StructuralVerifier (~90 min),
-  # WriteCommandSupport (~63), ContractEnforcementRule (~50) and
-  # SparkPlanAdapter (~48) each get a shard to themselves. StructuralVerifier
-  # alone sets the wall-clock floor until it is split.
-  # memwatch.sh prints per-30s memory/thread samples into each job's log
-  # and rerun-on-runner-loss.yml re-runs a run whose only failures are lost
-  # runners, once.
-  #
-  # Because Stryker4s's mutation score is a mutant-count-weighted average,
-  # every shard clearing build.sbt's existing 70% break threshold on its
-  # own subset is a *sufficient* condition for the whole module clearing
-  # 70% overall (a weighted average of numbers that are each >= 70% is
-  # itself >= 70%) - so gating each shard independently, with no CLI
-  # threshold override needed, preserves the module-level guarantee
-  # CLAUDE.md's "Mutation Testing Requirement" describes. It's actually a
-  # bit stricter than the old single whole-module score: a shard that dips
-  # locally below 70% now fails CI even if other shards' higher scores
-  # would have pulled a single aggregate average back above the bar - the
-  # same "a large, well-tested module can absorb a weakly-tested new file"
-  # gap CLAUDE.md already calls out mutation testing as only partially
-  # solving, narrowed a bit further for free.
-  #
-  # Sharding trades one long run for several shorter ones, each paying its
-  # own setup cost - not free, but small next to the mutation work: measured
-  # on shard-1 of that same run, everything before the Stryker step (JDK/sbt
-  # setup, the Spark cache restore) took ~17 s and publishing contract/ir/
-  # fingerprint locally took 1m44s, against a 63m44s mutation step. The Spark
-  # distribution is cached (actions/cache, keyed on OS + version, same as the
-  # `test` job above), sbt's own cache is restored by
-  # .github/actions/setup-jdk-sbt, and the local publish is now restored from cache when
-  # contract/ir/fingerprint are unchanged (see
-  # .github/actions/publish-engine-modules). The mutation step itself also
-  # includes Stryker's own initial full test run, which is not separately
-  # timed in the step list.
-  #
-  # mutation-shard-drift-check (below) is the safety net for the one real
-  # risk a hand-written, per-file shard list introduces: a new file added
-  # to spark-adapter/src/main/scala that nobody assigns to a shard would
-  # otherwise silently never get mutated at all, rather than failing loudly
-  # the way an unassigned file should - the same class of silent-drift bug
-  # version-matrix-drift-check already exists to catch for the Spark/Delta/
-  # Iceberg version matrices.
-  mutation-testing-spark-adapter:
-    name: Mutation testing (spark-adapter, ${{ matrix.name }})
-    runs-on: ubuntu-latest
-    # On a push (main/develop/feature/**) each shard mutates all of its files: the
-    # whole-module run. On a pull request each shard mutates only its files the PR
-    # changed (against the PR's base commit) and skips the rest of its steps when there
-    # are none, so a PR is held to the 70% bar on exactly what it touched, spread over
-    # the same parallel shards. This replaced a single PR-only job that mutated every
-    # changed file on one runner: a PR changing 13 files (#92) or 18 (#237) needed
-    # longer than GitHub's 360-minute maximum and was cancelled with no score.
-    # Below the 360-minute default so a hung runner (or a Stryker run wedged on a stuck test
-    # JVM) does not hold a slot for six hours, but well above a normal shard: on PR #237,
-    # SparkPlanAdapter.scala alone (shard-4) was cancelled at the old 180-minute limit with 59
-    # of its 61 mutants tested - a 17-minute initial test run, and 10 mutants that hung until
-    # their ~13-minute per-mutant timeout. On PR #240 it was cancelled again at 300 minutes: 126 mutants at the
-    # ~2.85 minutes per mutant shards 2 and 3 measured, after a 27-minute initial test run, need ~386 minutes, past
-    # GitHub's 360-minute maximum. So the file was split (its relation-location helpers into RelationLocations.scala,
-    # shard-11: 97 and 29 mutants), shard-4 runs three test runners instead of two (about 7 GB used at two; four
-    # peaked at ~10 GB with the 1 GB test heap, see below), and the limit is 345: below the maximum, above shard-4's
-    # ~300.
-    timeout-minutes: 345
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # WriteCommandSupport.scala alone, at three runners as shard-4 and shard-12: at two it took 246 to 345 minutes on
-          # the last 15 pushes to main and was cancelled at the limit twice (9be098b, e02307c).
-          - name: shard-2
-            files: "src/main/scala/com/invaract/sparkadapter/WriteCommandSupport.scala"
-            concurrency: 3
-          - name: shard-3
-            files: "src/main/scala/com/invaract/sparkadapter/ContractEnforcementRule.scala"
-          - name: shard-4
-            files: "src/main/scala/com/invaract/sparkadapter/SparkPlanAdapter.scala"
-            concurrency: 3
-          # CodeIdentity.scala alone: in shard-8 a pull request changing it reached 145 of its 152 mutants at 345
-          # minutes (about 2.4 minutes a mutant at two runners: its own tests read real classes and run Spark jobs),
-          # and on a push it would have shared that limit with the shard's other files. Three runners, as shard-4.
-          - name: shard-12
-            files: "src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
-            concurrency: 3
-          - name: shard-11
-            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala"
-          - name: shard-5
-            files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
-          - name: shard-6
-            files: "src/main/scala/com/invaract/sparkadapter/CsvOptionsSupport.scala,src/main/scala/com/invaract/sparkadapter/FailClosedCommands.scala,src/main/scala/com/invaract/sparkadapter/SparkFunctionAliases.scala,src/main/scala/com/invaract/sparkadapter/notification/HadoopFsNotificationSink.scala,src/main/scala/com/invaract/sparkadapter/DeepPlans.scala,src/main/scala/com/invaract/sparkadapter/TableTargets.scala,src/main/scala/com/invaract/sparkadapter/SchemaDdlSupport.scala"
-          - name: shard-8
-            files: "src/main/scala/com/invaract/sparkadapter/RowMutationSupport.scala,src/main/scala/com/invaract/sparkadapter/KafkaSupport.scala,src/main/scala/com/invaract/sparkadapter/StreamingProgressReporter.scala,src/main/scala/com/invaract/sparkadapter/ExpressionParameters.scala,src/main/scala/com/invaract/sparkadapter/GeneratedAliasNames.scala"
-          # shard-9 and shard-13 were one shard of seven files, 145 mutants: its initial test run took 25 minutes and a mutant
-          # 2.4 minutes, so it needed about 375 minutes and was cancelled at the limit on 14 of the last 15 pushes to main. Split by
-          # mutant count, the first main run took 279 minutes for shard-9's half (66 mutants, about 3.9 minutes a mutant: the
-          # checkpoint and streaming tests are slow) and 228 for shard-13's 79 (2.6 a mutant). So CheckpointRegistry, the heavy
-          # one (36 mutants), is shard-14 on its own with three runners, and shard-9 keeps the other three files (30 mutants):
-          # about 165 and 140 minutes.
-          - name: shard-9
-            files: "src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
-          - name: shard-13
-            files: "src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala"
-          - name: shard-14
-            files: "src/main/scala/com/invaract/sparkadapter/CheckpointRegistry.scala"
-            concurrency: 3
-          - name: shard-10
-            files: "src/main/scala/com/invaract/sparkadapter/ContractSchemas.scala,src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala,src/main/scala/com/invaract/sparkadapter/StateChangingCallSupport.scala,src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala,src/main/scala/com/invaract/sparkadapter/registry/ContractSource.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala"
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      # The files this shard mutates: all of them on a push; on a pull request, those
-      # the PR changed against its base commit (a fixed anchor, not the previous push:
-      # a sliding baseline would let an undertested file pass once it stops changing).
-      - name: Choose the files to mutate (${{ matrix.name }})
-        id: scope
-        shell: bash
-        env:
-          SHARD_FILES: ${{ matrix.files }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            MUTATE="$SHARD_FILES"
-          else
-            CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- spark-adapter/src/main/scala/ | sed 's|^spark-adapter/||')
-            MUTATE=$(echo "$SHARD_FILES" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -Fxf <(echo "$CHANGED") | paste -sd, - || true)
-          fi
-          echo "mutate=$MUTATE" >> "$GITHUB_OUTPUT"
-          if [ -z "$MUTATE" ]; then
-            echo "=== ${{ matrix.name }}: this pull request changes none of this shard's files, skipping ==="
-          else
-            echo "=== ${{ matrix.name }}: mutating ==="; echo "$MUTATE" | tr ',' '\n'
-          fi
-
-      - name: Set up JDK 21 and sbt
-        if: steps.scope.outputs.mutate != ''
-        uses: $/.github/actions/setup-jdk-sbt
-
-      - name: Cache Spark distribution
-        if: steps.scope.outputs.mutate != ''
-        id: cache-spark
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ${{ runner.temp }}/spark
-          key: spark-${{ runner.os }}-3.5.9-hadoop3-checked
-
-      - name: Download Spark 3.5.9
-        if: steps.scope.outputs.mutate != '' && steps.cache-spark.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          SPARK_VERSION="3.5.9"
-          SPARK_PACKAGE="spark-${SPARK_VERSION}-bin-hadoop3"
-          SPARK_URL="https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/${SPARK_PACKAGE}.tgz"
-          SPARK_DIR="${RUNNER_TEMP}/spark"
-          .github/scripts/fetch "$SPARK_URL" "${RUNNER_TEMP}/spark.tgz"
-          mkdir -p "$SPARK_DIR"
-          tar -xzf "${RUNNER_TEMP}/spark.tgz" -C "$SPARK_DIR" --strip-components=1
-          rm -f "${RUNNER_TEMP}/spark.tgz"
-
-      - name: Configure Spark environment
-        if: steps.scope.outputs.mutate != ''
-        shell: bash
-        run: |
-          echo "SPARK_HOME=${RUNNER_TEMP}/spark" >> "$GITHUB_ENV"
-          echo "${RUNNER_TEMP}/spark/bin" >> "$GITHUB_PATH"
-
-      # spark-adapter's build.sbt resolves ir and contract as real
-      # libraryDependencies against their own published coordinate (no
-      # aggregating root build.sbt), so both need `publishLocal` before
-      # `sbt stryker` can even compile spark-adapter's sources, let alone
-      # mutate them.
-      # spark-adapter's build.sbt resolves contract/ir as real
-      # libraryDependencies against their own published coordinate (not
-      # unmanagedJars — see spark-adapter/build.sbt's own comment on the
-      # fix and why), so they need `publishLocal`, not just `assembly`,
-      # before anything that compiles spark-adapter can resolve them.
-      - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
-        if: steps.scope.outputs.mutate != ''
-        uses: $/.github/actions/publish-engine-modules
-
-      # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
-      # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
-      # 70% bar for a push's whole shard and a pull request's changed files.
-      # --concurrency 2, not more, except where a shard sets its own (shard-4's 3): see the memory note above this
-      # job (4 test runners lost runners to memory exhaustion).
-      - name: Mutation test spark-adapter (${{ matrix.name }})
-        if: steps.scope.outputs.mutate != ''
-        shell: bash
-        env:
-          MUTATE: ${{ steps.scope.outputs.mutate }}
-        run: |
-          cd spark-adapter
-          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
-
-      - name: Upload mutation report
-        if: always() && steps.scope.outputs.mutate != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: mutation-report-spark-adapter-${{ matrix.name }}
-          path: spark-adapter/target/stryker4s-report/**
-          if-no-files-found: warn
+  # On a pull request, the mutation tests of the engine files it changes, held to 70%. Whole modules are mutation-tested by
+  # mutation.yml's nightly run, not here, so that merging and publishing the jars do not wait hours for a score that only an
+  # engine change can move; a release needs that run to have passed (release.yml, publish-spark-jars.yml).
+  mutation-testing:
+    name: Mutation testing
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      actions: read
+    uses: $/.github/workflows/mutation.yml
 
   mutation-shard-drift-check:
     name: Mutation shard drift check
@@ -1255,7 +624,7 @@ jobs:
     # catches a version claim drifting from what's actually tested, this
     # one catches a spark-adapter source file drifting from
     # mutation-testing-spark-adapter's hand-written per-shard `files` lists
-    # above. Parses this workflow file's own YAML the same way
+    # in mutation.yml. Parses that workflow file's YAML the same way
     # version-matrix-drift-check does (regex-isolate the job block, pull
     # every matrix entry's values out of it) rather than maintaining a
     # second, separate list of files somewhere else that could itself drift
@@ -1280,7 +649,7 @@ jobs:
           import subprocess
           import sys
 
-          workflow_path = ".github/workflows/test.yml"
+          workflow_path = ".github/workflows/mutation.yml"
           with open(workflow_path) as f:
               text = f.read()
 
@@ -1330,15 +699,27 @@ jobs:
               sys.exit(1)
           print(f"No drift: all {len(actual_set)} spark-adapter source file(s) are assigned to exactly one mutation-testing shard.")
 
-  # Decides whether the Spark/Delta/Iceberg version-compatibility matrices run. They
-  # prove spark-adapter's translation holds across Spark/Delta/Iceberg releases, so a
-  # PR that touches neither spark-adapter, verification-core nor this workflow (docs,
-  # harness, CI scripts, ...) cannot change their answer. Push events (main,
-  # develop, feature/**) always run them, so nothing merges without a full run.
+  # Decides what the change needs.
+  #
+  # `code` is false only when every file changed is documentation that no test, build or package reads (ci_scope.py, `is_docs`):
+  # then the jobs that build and test the engine are skipped, and the checks of the documentation and of the scripts still run.
+  # On main the comparison is with the last commit whose run passed, so that a run that failed, or that a newer push replaced,
+  # leaves its changes to be tested by the next.
+  #
+  # The others decide, on a pull request, whether the Spark/Delta/Iceberg version-compatibility matrices and the like run. They
+  # prove spark-adapter's translation holds across Spark/Delta/Iceberg releases, so a pull request that touches neither
+  # spark-adapter, verification-core nor this workflow (docs, harness, CI scripts, ...) cannot change their answer. A push of code
+  # (main, develop, feature/**) always runs them, so nothing merges without a full run.
   changes:
     name: Detect engine changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the last run on main that passed
     outputs:
+      code: ${{ steps.scope.outputs.code }}
+      # the commit compared with; empty when there is none to compare with
+      base: ${{ steps.scope.outputs.base }}
       engine: ${{ steps.detect.outputs.engine }}
       # beam-adapter has its own matrix (beam-version-matrix), re-run by a change to it or to what it is built from; a
       # change to beam-adapter alone does not re-run the Spark/Delta/Iceberg matrices (modules.json, sparkMatrix)
@@ -1355,16 +736,42 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Is it only documentation?
+        id: scope
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          code=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base="$PR_BASE"
+            code="$(python3 .github/scripts/ci_scope.py code --base "$base")"
+          elif [ "$REF" = "refs/heads/main" ]; then
+            passed="$(python3 .github/scripts/ci_scope.py passed test.yml)" || passed=""
+            base="${passed%%$'\n'*}"
+            code="$(python3 .github/scripts/ci_scope.py code --base "$base")"
+          else
+            base="$BEFORE"
+          fi
+          echo "Compared with ${base:-nothing}: code=$code"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
       - name: Diff against the PR base
         id: detect
         shell: bash
+        env:
+          CODE: ${{ steps.scope.outputs.code }}
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "engine=true" >> "$GITHUB_OUTPUT"
-            echo "beam=true" >> "$GITHUB_OUTPUT"
-            echo "pythonio=true" >> "$GITHUB_OUTPUT"
-            echo "crosscheck=true" >> "$GITHUB_OUTPUT"
-            echo "Not a pull request: version matrices always run."
+            for matrix in engine beam pythonio crosscheck; do
+              echo "$matrix=$CODE" >> "$GITHUB_OUTPUT"
+            done
+            echo "Not a pull request: the version matrices run whenever code changed (code=$CODE)."
             exit 0
           fi
           BASE_SHA="${{ github.event.pull_request.base.sha }}"
@@ -1405,23 +812,58 @@ jobs:
   # last push show up.
   foss-scan:
     name: FOSS scan
-    # the scan comments its result on the pull request
+    needs: changes
     permissions:
       contents: read
-      pull-requests: write
     uses: $/.github/workflows/foss-scan.yml
+    with:
+      base: ${{ needs.changes.outputs.base }}
 
   # Static analysis of this repository's own code, held to .github/sast/baseline.txt: a new finding at High or above, or a
   # coverage problem, fails it. sast-scan.yml says how it works and also runs it daily on main with the newest tools.
   sast-scan:
     name: SAST scan
-    # the scan comments its result on the pull request, and CodeQL (a job of the called workflow) uploads to code scanning
+    # CodeQL (a job of the called workflow) uploads to code scanning
     permissions:
       contents: read
       actions: read
-      pull-requests: write
       security-events: write
     uses: $/.github/workflows/sast-scan.yml
+
+  # What the scans found that is new, in one comment on the pull request; none when there is nothing (scan_comment.py). Not on a
+  # fork's pull request, whose token cannot write. The scans' own jobs are what fail, never this one, so `summary` does not wait
+  # for it.
+  scan-comment:
+    name: Scan comment
+    needs: [foss-scan, sast-scan]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the scans' reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: "{foss-report-*,sast-report}"
+          path: target/scan-reports
+
+      - name: Comment on the pull request when a scan found something new
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FOSS_RESULT: ${{ needs.foss-scan.result }}
+          SAST_RESULT: ${{ needs.sast-scan.result }}
+        run: python3 .github/scripts/scan_comment.py target/scan-reports
 
   spark-version-matrix:
     name: Spark version compatibility (spark-adapter, ${{ matrix.spark-version }})
@@ -1460,10 +902,12 @@ jobs:
     # already documented this before the matrix existed to prove it: "3.3.3
     # against 3.5.6 - the closest published delta-spark release"). 3.5.6 is
     # the real, evidenced floor for this module's full suite, not 3.5.1.
+    #
+    # Not the primary version: the `test` job already runs this suite on it.
     strategy:
       fail-fast: false
       matrix:
-        spark-version: ["3.5.6", "3.5.7", "3.5.9"]
+        spark-version: ["3.5.6", "3.5.7"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1596,10 +1040,12 @@ jobs:
     # iceberg.md's "Version compatibility" section, "Investigated and
     # rejected: 1.9.2" for the full root-cause comparison of both
     # versions' real source. 1.10.2 stays the floor; not re-added here.
+    #
+    # Not the primary version: the `test` job already runs these specs on it.
     strategy:
       fail-fast: false
       matrix:
-        iceberg-version: ["1.10.2", "1.11.0", "1.12.0"]
+        iceberg-version: ["1.10.2", "1.11.0"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1637,10 +1083,11 @@ jobs:
     # Beam is `provided`/test-scope in beam-adapter/build.sbt, overridable through INVARACT_TEST_BEAM_VERSION, so no Beam
     # install is needed. The releases CI has evidence for are listed in
     # beam-adapter/src/main/resources/supported-beam-versions.properties (version-matrix-drift-check keeps the two in step).
+    # Not the primary release: the `test` job already runs this suite on it.
     strategy:
       fail-fast: false
       matrix:
-        beam-version: ["2.60.0", "2.65.0", "2.70.0", "2.77.0"]
+        beam-version: ["2.60.0", "2.65.0", "2.70.0"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1833,6 +1280,8 @@ jobs:
           props.update(parse_properties("beam-adapter/src/main/resources/supported-beam-versions.properties"))
           workflow_path = ".github/workflows/test.yml"
 
+          # The `test` job builds and tests on each primary version, and `lineage-crosscheck` holds the fingerprints on the
+          # primary Spark, so a matrix with other versions to test leaves the primary out.
           checks = [
               ("spark", "spark-version-matrix", "spark-version"),
               ("delta", "delta-version-matrix", "delta-version"),
@@ -1846,20 +1295,20 @@ jobs:
           for prop_prefix, job, key in checks:
               expected = set(props.get(f"{prop_prefix}.verified", []))
               actual = set(parse_matrix(workflow_path, job, key))
-              missing = expected - actual
+              primary = props.get(f"{prop_prefix}.primary", [None])[0]
+              # beam-python is the only job that runs Beam's Python SDK, and Delta's matrix has only its primary version yet
+              missing = expected - actual - (set() if job in ("beam-python", "delta-version-matrix") else {primary})
               if missing:
                   drifted = True
                   print(f"DRIFT in {prop_prefix}: supported-versions.properties claims {sorted(missing)} as "
                         f"verified, but {job}'s {key} matrix ({sorted(actual)}) doesn't test it")
-              primary_key = f"{prop_prefix}.primary"
-              primary = props.get(primary_key, [None])[0]
               if primary not in expected:
                   drifted = True
-                  print(f"DRIFT in {prop_prefix}: {primary_key}={primary} is not in its own 'verified' list {sorted(expected)}")
+                  print(f"DRIFT in {prop_prefix}: {prop_prefix}.primary={primary} is not in its own 'verified' list {sorted(expected)}")
 
           if drifted:
               sys.exit(1)
-          print("No drift: every version supported-versions.properties claims as verified is exercised by its *-version-matrix job.")
+          print("No drift: every version claimed as verified is exercised by its *-version-matrix job, or is the primary one every other job runs on.")
 
   docs-drift-check:
     name: Version docs drift check
@@ -1954,9 +1403,13 @@ jobs:
         run: cd .github/scripts && python3 -m unittest -v test_dev_report
 
       # foss_scan.py is the FOSS scan (foss-scan.yml): what it collects, how it judges findings, its report and its gate
-      - name: Unit-test foss_scan.py and package_scan.py
+      - name: Unit-test foss_scan.py, package_scan.py and scan_comment.py
         shell: bash
-        run: cd .github/scripts && python3 -m unittest -v test_foss_scan test_package_scan
+        run: cd .github/scripts && python3 -m unittest -v test_foss_scan test_package_scan test_scan_comment
+
+      - name: Unit-test ci_scope.py (what a change skips)
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_ci_scope
 
       # sast_scan.py and sast_tools.py are the SAST scan (sast-scan.yml): how the tools' output is read, the baseline, the canaries
       # and coverage checks, the report and the gate
@@ -1982,6 +1435,8 @@ jobs:
   adapter-scaffold-check:
     name: Adapter scaffold check (dev/new-adapter builds and passes)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 20
     # dev/new-adapter generates the skeleton a new engine adapter starts from (docs/ADDING_AN_ENGINE_ADAPTER.md).
     # A template nobody builds rots: it would drift from the kit's API or the sibling modules' versions and
@@ -2025,7 +1480,8 @@ jobs:
     # read off base-ref's checked-out build.sbt (the steps below). A module's hardcoded
     # `mimaPreviousArtifacts` literal is therefore only a local-development fallback: it can no
     # longer go stale and break CI, and a flip-it-in-a-follow-up-PR step no longer exists.
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     steps:
       - name: Checkout PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2124,6 +1580,8 @@ jobs:
   coverage-gating:
     name: Coverage gating (contract, ir, fingerprint, verification-core, spark-adapter)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Line/branch coverage (sbt-scoverage), the one guardrail CLAUDE.md's
     # Testing Strategy section had disclosed as still outstanding - a
     # different, complementary question from mutation testing's own "does
@@ -2195,7 +1653,8 @@ jobs:
     # in a PR consumes, and generating it rebuilds every module - a full build's worth of runner
     # time on every PR push for no check. It still runs, and still gates `summary`, on the push
     # that follows a merge.
-    if: github.event_name != 'pull_request'
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
     # Downstream transparency, not vulnerability detection (that's the
     # dependency-graph.yml workflow, which feeds Dependabot). This produces
     # a CycloneDX SBOM per publishable artifact so users can run their own
@@ -2222,8 +1681,9 @@ jobs:
       # compile/assemble step - no Spark install needed (unlike the `test`
       # and `mutation-testing` jobs, which run/mutate against a real
       # local[*] Spark session and need spark-submit on PATH for that).
+      # Without the tests: the `test` job runs them on this same commit.
       - name: Build all modules
-        run: ./dev/build
+        run: SKIP_TESTS=1 ./dev/build
         shell: bash
 
       # registry-client is built: false in modules.json, so dev/build does not publish it. pythonio-adapter depends on
@@ -2277,6 +1737,8 @@ jobs:
   notification-kafka:
     name: Build and test notification-kafka
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # A single Linux/JDK-21 leg, not the full OS/Java matrix `test` runs:
     # unlike spark-adapter, this module has no Spark dependency at all
     # (kafka-clients + spark-adapter's own compiled classes are all it
@@ -2323,6 +1785,8 @@ jobs:
   registry-client:
     name: Build and test registry-client
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # registry-client (docs/CONTRACT_REGISTRY.md) is opt-in and not built by dev/build, so nothing else
     # compiles it: it pinned a contract version that no longer existed, and could not build at all, without
     # any check noticing. A single Linux leg is enough (no Spark, no platform-specific code).
@@ -2345,11 +1809,13 @@ jobs:
   lineage-crosscheck:
     name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark, Spline's agent and
     # DataHub's agent all capturing each, and fails when Invaract's lineage of any job, or how it differs from any reference, is not
     # what the checked-in baseline (lineage-crosscheck/src/test/resources/crosscheck-baseline.txt) records, when a
     # difference has no explanation, or when docs-site's generated "Spark Column Lineage Coverage" page is out of date.
-    # On every pull request and push, whatever it changes: lineage verified there must never change unseen, and a run
+    # On every pull request and push that changes more than documentation: lineage verified there must never change unseen, and a run
     # takes a few minutes. See docs/OPENLINEAGE.md, "Cross-checking Spark lineage". One Linux leg: it measures
     # lineage, not platforms.
     steps:
@@ -2382,12 +1848,13 @@ jobs:
     # unseen, or a consumer comparing a job's fingerprints across a Spark upgrade is told its logic changed when it
     # did not. CROSSCHECK_ONLY=fingerprints: what openlineage-spark, Spline and DataHub report on each release is no part of
     # that (lineage-crosscheck holds it, on the primary version). docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15.
+    # Not on the primary version: `lineage-crosscheck` holds the fingerprints on it already.
     needs: changes
     if: needs.changes.outputs.crosscheck == 'true'
     strategy:
       fail-fast: false
       matrix:
-        spark-version: ["3.5.6", "3.5.7", "3.5.9"]
+        spark-version: ["3.5.6", "3.5.7"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -2490,6 +1957,8 @@ jobs:
   lineage-crosscheck-pyspark:
     name: Lineage cross-check, PySpark (Invaract vs openlineage-spark, Spline and DataHub)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # The PySpark corpus (lineage-crosscheck/python/corpus.py, PySparkCrossCheckSpec): each job a real PySpark job, in a
     # Python process of its own, with Invaract (spark-adapter's assembled jar, as a PySpark job installs it),
     # openlineage-spark, Spline's agent and DataHub's agent capturing it; held to crosscheck-baseline-pyspark.txt and docs-site's
@@ -2537,12 +2006,12 @@ jobs:
   summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test, changes, docker-regression, mutation-testing-ir, mutation-testing-fingerprint, mutation-testing-verification-core, mutation-testing-adapter-testkit, mutation-testing-pythonio-adapter, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-testing-beam-adapter, mutation-testing-spark-adapter, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
+    needs: [test, changes, docker-regression, mutation-testing, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
     if: always()
     steps:
       - name: Check results
         run: |
-          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing-ir.result }}" == "failure" ] || [ "${{ needs.mutation-testing-fingerprint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-verification-core.result }}" == "failure" ] || [ "${{ needs.mutation-testing-adapter-testkit.result }}" == "failure" ] || [ "${{ needs.mutation-testing-pythonio-adapter.result }}" == "failure" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-testing-beam-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-testing-spark-adapter.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
+          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "cancelled" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
             echo "❌ Tests failed"
             exit 1
           else
@@ -2568,4 +2037,5 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.summary.result == 'success' }}
     permissions:
       contents: write
+      actions: read
     uses: $/.github/workflows/publish-spark-jars.yml

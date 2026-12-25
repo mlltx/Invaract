@@ -5,7 +5,7 @@ package com.invaract.sparkadapter
 
 
 import com.invaract.verification.LogText
-import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation}
+import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation, Violations}
 import java.util.concurrent.atomic.AtomicBoolean
 
 import scala.collection.mutable
@@ -166,8 +166,21 @@ private[sparkadapter] final class DryRunReporter(
     (unresolved ++ assumedResolution ++ writeShape ++ dml).distinct
   }
 
-  /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. */
-  private def selfCheckOf(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) =
+  /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. A write enforcement refuses
+    * whatever its contract says (`ContractEnforcementRule.hiddenSource`) is `FAILED` with that refusal alone, as
+    * enforcement reports it; an invalid draft is still `INVALID`, which enforcement also reports first.
+    */
+  private def selfCheckOf(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) = {
+    val verified = verifyDraft(inferred)
+    ContractEnforcementRule.hiddenSource(inferred.translated.plan, options) match {
+      case Some(operation) if verified._1 == SelfCheckPassed || verified._1 == SelfCheckFailed =>
+        val draft = s"${inferred.contract.id}@${inferred.contract.version}"
+        (SelfCheckFailed, List(Violations.unverifiableWrite(operation, draft)), verified._3)
+      case _ => verified
+    }
+  }
+
+  private def verifyDraft(inferred: InferenceOutcome.Inferred): (String, List[Violation], List[String]) =
     DryRunSelfCheck.of(
       inferred.contract,
       inferred.translated.plan,

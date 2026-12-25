@@ -1,5 +1,5 @@
 ---
-title: Quick Start
+title: Try the Demo
 description: Build every module, run a real Spark job with the enforcement engine installed, and view the result.
 sidebar:
   order: 2
@@ -7,9 +7,10 @@ sidebar:
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-This walks through the fastest path from a fresh clone to a real, contract-verified Spark
-write — using the example job this repository ships with. It assumes you've completed
-[Installation](/getting-started/installation/).
+See Invaract check a Spark write, using the example job in this repository. You need a clone and
+its tools: see [Build from Source](/getting-started/installation/). To use your own job instead,
+with nothing to build, go to
+[Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/).
 
 <Steps>
 
@@ -106,18 +107,16 @@ pass/fail proof inside a self-contained Docker image — nothing but Docker requ
 
 ## What's next
 
-- [Your First Contract](/getting-started/first-contract/) — change the contract
-  yourself and watch verification react.
+- [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) — the same on
+  a job of your own.
+- [Demo: Block a Bad Write](/getting-started/first-contract/) — run the demo against a contract
+  it breaks, and read the refusal.
 - [Infer a Starting Contract with Dry-Run Mode](/guides/dry-run-mode/) — run
   `./dev/dry-run` to get a contract printed from a real run, instead of writing one
   from a blank file.
 - [Write a Contract](/guides/writing-a-contract/) — the full format, from
   scratch.
-- [Install the Enforcement Rule on Spark](/guides/installing-the-enforcement-rule/) — wire
-  Invaract into your own Spark job, not just the demo.
-- [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/) — the same steps for a Java or Python
-  pipeline of your own. Then the full guide for [Beam Java](/guides/using-invaract-with-apache-beam/) or
-  [with Beam Python pipelines](/guides/using-invaract-with-beam-python/) — the same
-  contracts, checked before a pipeline runs.
+- [Run Invaract on Your Beam Pipelines](/getting-started/run-on-beam/) — the same
+  contracts, checked before a Java or Python pipeline runs.
 - [Use Invaract with Python Jobs](/guides/using-invaract-with-python/) — the same contracts for a
   pandas, Polars or DuckDB job, installed with `pip install invaract`.

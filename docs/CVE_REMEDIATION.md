@@ -2850,10 +2850,11 @@ tools; §7ag and §7ah fixed all 47); the other 3 are the `commons-lang` and Hiv
 
 ### Reading the report
 
-On a pull request, the scan comments its result, laid out to read on a phone: the verdict first, then what the pull
-request changed (each new finding a collapsed section with its fix), counts by severity and reach, and every fix as a
-section to tap open (how to make it, the advisories it clears). It is one comment per module, updated in place on every
-run (`<module>/target/foss/comment.md`), and links to the run for the whole report.
+On a pull request, what the scans found that is new goes in one comment, laid out to read on a phone and updated in place:
+for each module with news, and for the SAST scan, the verdict and each new finding as a collapsed section with its fix, then
+a link to the run for the whole report. When nothing is new there is no comment, and one posted earlier is changed to say so
+(`.github/scripts/scan_comment.py`, test.yml's `scan-comment` job). It is made of each scan's own
+`<module>/target/foss/comment.md`, which also counts the known findings and lists every fix.
 
 The whole report is `<module>/target/foss/report.md` (in CI: the job's summary on the run page, and the
 `foss-report-<module>` artifact with `report.json` too). It has:
@@ -2898,7 +2899,7 @@ Working through it:
 ```bash
 ./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
 ./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
-./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.0.jar
+./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.1.jar
 ```
 
 It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with
@@ -2931,7 +2932,7 @@ Drop the `css-select` and `css-what` overrides once `svgo` asks for those versio
 ### Every module
 
 `foss-scan.yml` starts with a `plan` job (`foss_scan.py --plan`) that lists the modules to scan, and scans each in a
-matrix leg of its own, with its own report, artifact and pull request comment:
+matrix leg of its own, with its own report and artifact:
 
 - On the daily run and a manual run: every module in `modules.json`.
 - On a pull request or a push: the modules whose dependencies the change can have moved, that is a `build.sbt` or

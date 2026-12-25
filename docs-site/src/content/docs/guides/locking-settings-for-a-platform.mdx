@@ -9,7 +9,8 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 
 A platform team that attaches Invaract to other teams' Spark jobs needs two things from it:
 that Invaract is never missing from a job by accident, and that a job's own configuration
-cannot loosen what the platform set. This guide sets up both.
+cannot loosen what the platform set. This guide sets up both. For the whole rollout, from watching
+to enforcing, see [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/).
 
 This is for Spark. Beam has no equivalent: see
 [Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#know-which-pipelines-are-covered) for how to find
@@ -43,7 +44,7 @@ promise:
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.12.0.jar \
+     --jars invaract-spark-adapter-0.12.1.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -113,3 +114,15 @@ and the file.
 `spark.invaract.job.metadata.*` and `spark.invaract.contract.metadata.*`, the labels
 [dry-run reporting](/guides/dry-run-mode/) attaches to its events, cannot be pinned: they are
 read from the job's configuration either way.
+
+## Check that it holds
+
+Launch a job with a setting that would loosen the check, such as
+`--conf spark.invaract.dryRun=true`, and a contract in the pinned file that names the wrong output
+location. The job must still fail, and the log must hold the warning above.
+
+## Next
+
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): put
+  `spark.invaract.orgPolicy` in the pinned file, so that every job is held to it
+- [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/)

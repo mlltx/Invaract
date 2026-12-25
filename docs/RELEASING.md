@@ -108,7 +108,14 @@ project's Sonatype account.
    enforcement), plus scoped mutation testing for any touched `ir`/
    `spark-adapter` file, per CLAUDE.md's own requirements — a version bump
    is not exempt from any of this.
-5. Merge to `main`.
+5. Merge to `main`, and wait for a nightly mutation run to pass on it
+   (`.github/workflows/mutation.yml`; to have it sooner, Actions, "Mutation
+   testing", Run workflow). `release.yml` stops before publishing anything
+   when the code it would release differs, in anything that affects a
+   mutation score, from every commit such a run has passed on. The versioned
+   `spark-v` release on GitHub is held the same way: the run that would have
+   made it says so in a warning, and the next push to `main`, or "Publish
+   Spark Engine Jars" run by hand, makes it once the mutation run has passed.
 6. Tag the merged commit and push the tag:
    ```
    git tag v2026.09.0   # any tag matching v* — the tag name itself isn't

@@ -13,8 +13,9 @@ name: Publish Engine Jars
 #
 # Called by "Test and Build" (test.yml) once its summary job has passed on a push
 # to main, not by the push directly: publishing must never happen from a commit
-# whose own test matrix, docker-regression proof, or mutation-testing gate didn't
-# pass — same bar CLAUDE.md holds every engine change to. (It was a `workflow_run`
+# whose own test matrix or docker-regression proof didn't pass. It does not run the tests again.
+# Whole-module mutation testing is nightly (mutation.yml): the rolling release does not wait for it, a
+# new version's own release (`spark-v<version>`, the last step) does. (It was a `workflow_run`
 # workflow, a trigger that runs with the base repository's token whatever started
 # it; called from the workflow that has just tested the commit, it needs none.)
 # workflow_dispatch is available for a manual republish (e.g. after this workflow
@@ -25,6 +26,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # whether mutation testing has passed for this code
 
 # A second push landing mid-publish must not race the first onto the same
 # rolling release; queue rather than cancel so every successful main build
@@ -40,12 +42,15 @@ jobs:
     env:
       # the commit these jars are built from (a commit hash, named in the release's notes)
       JAR_SHA: ${{ github.sha }}
+      # a manual run may be of a commit nothing has tested, so it tests what it publishes
+      TESTS: ${{ github.event_name == 'workflow_dispatch' && 'test' || '' }}
     steps:
       - name: Checkout the tested commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 0 # to compare with the commit mutation testing last passed on
 
       # JDK 21, sbt, its dependency cache, and `sbt` retried when Maven Central rate-limits a download
       - name: Set up JDK 21 and sbt
@@ -67,27 +72,27 @@ jobs:
       # it until this job puts it there itself, the same reason `dev/build`
       # and every spark-adapter-building job in test.yml already do this.
       - name: Build contract
-        run: cd contract && sbt -batch clean compile test assembly publishLocal
+        run: cd contract && sbt -batch clean compile $TESTS assembly publishLocal
 
       - name: Build ir
-        run: cd ir && sbt -batch clean compile test assembly publishLocal
+        run: cd ir && sbt -batch clean compile $TESTS assembly publishLocal
 
       - name: Build fingerprint
-        run: cd fingerprint && sbt -batch clean compile test assembly publishLocal
+        run: cd fingerprint && sbt -batch clean compile $TESTS assembly publishLocal
 
       # verification-core (the engine-neutral verification code extracted from
       # spark-adapter, docs/MULTI_ENGINE_ADAPTERS.md Stage 2) needs contract,
       # ir and fingerprint published, and spark-adapter needs it published.
       - name: Build verification-core
-        run: cd verification-core && sbt -batch clean compile test assembly publishLocal
+        run: cd verification-core && sbt -batch clean compile $TESTS assembly publishLocal
 
       # The conformance kit is a test-scope dependency of spark-adapter (Stage 4); it is built
       # and published locally only so spark-adapter's tests resolve it, not released.
       - name: Build adapter-testkit
-        run: cd adapter-testkit && sbt -batch clean compile test publishLocal
+        run: cd adapter-testkit && sbt -batch clean compile $TESTS publishLocal
 
       - name: Build spark-adapter
-        run: cd spark-adapter && sbt -batch clean compile test assembly
+        run: cd spark-adapter && sbt -batch clean compile $TESTS assembly
 
       - name: Check the spark-adapter jar
         run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
@@ -141,7 +146,7 @@ jobs:
           Pipelines" in the docs site.
 
           Built from commit `@JAR_SHA@`, after that commit's full CI suite
-          (`Test and Build`, including `docker-regression` and mutation testing) passed.
+          (`Test and Build`, including `docker-regression`) passed.
 
           **This is a rolling release, not a version tag.** These assets are replaced
           every time a new commit lands on `main`. If you need the exact jar a specific

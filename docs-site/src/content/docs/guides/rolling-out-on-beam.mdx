@@ -148,7 +148,7 @@ checks the **pipeline**. A pipeline has to pass both.
    ```
 
    A contract that needs more time gets an
-   [exemption with a review date](/guides/enforcing-organizational-policy/#grant-exemptions-without-weakening-the-policy),
+   [exemption with a review date](/guides/enforcing-organizational-policy/#grant-an-exemption),
    not a looser policy.
 
 </Steps>
@@ -160,7 +160,7 @@ pipeline. If Spark jobs use the same document, check it for these first:
 
 | Rule or setting | What happens on Beam | Instead |
 |---|---|---|
-| `require_catalog` on outputs | Only a BigQuery table is in a catalog. A pipeline that writes files, Kafka, JDBC or Pub/Sub can't satisfy both the policy and its contract | Put it in an [overlay](/guides/enforcing-organizational-policy/#layer-a-stricter-policy-on-top-of-an-org-wide-baseline) for BigQuery pipelines only |
+| `require_catalog` on outputs | Only a BigQuery table is in a catalog. A pipeline that writes files, Kafka, JDBC or Pub/Sub can't satisfy both the policy and its contract | Put it in an [overlay](/guides/enforcing-organizational-policy/#add-stricter-rules-for-one-business-unit) for BigQuery pipelines only |
 | `require_format: [delta, iceberg]` | Refuses every Beam pipeline: the adapter recognizes no Delta or Iceberg write | List the formats your pipelines write |
 | `inject.minVerificationOptions` with `staticDataQuality: true` or `roleConsistency: true` | Refuses **every** Beam pipeline with `UNSUPPORTED_CONTRACT_FEATURE` | Keep them in a policy only Spark jobs use |
 | `inject.rules` with `forbid_cross_join` or a `required_...` rule | Refuses **every** Python pipeline. Java pipelines are checked [where they use Beam's schema transforms](/guides/enforcing-transformation-rules/#on-apache-beam) | Leave them to each contract |
