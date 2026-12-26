@@ -76,6 +76,13 @@ jobs:
         if: matrix.module == 'runner' || matrix.module == 'lineage-crosscheck'
         run: cd spark-adapter && sbt -batch publishLocal
 
+      # The submission resolves every version in a module's crossScalaVersions. The Scala 2.13 builds (docs/SPARK_4_STUDY.md) are
+      # not published, so their siblings are not there to resolve and no user has their dependencies: submit 2.12 alone. Goes
+      # when a 2.13 jar is released.
+      - name: Submit the released Scala version only
+        working-directory: ${{ matrix.module }}
+        run: "echo 'crossScalaVersions := Seq(scalaVersion.value)' > released-scala-only.sbt"
+
       - name: Submit ${{ matrix.module }} dependencies
         uses: scalacenter/sbt-dependency-submission@7b2f7e1418cb4a77fee99f9eb07c3f7577b9a867 # v3
         with:

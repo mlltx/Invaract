@@ -62,20 +62,19 @@ CI/CD pipeline tests all supported JDK versions:
 | Scala | Status | Spark Support | Binaries |
 |-------|--------|---------------|----------|
 | 2.12.18 | ✓ Primary | Spark 3.5.x | Included |
-| 2.13.x | ◐ Planned (Phase 1) | Spark 3.5.x, 3.6.x | Future |
+| 2.13.17 | ◐ In progress | Spark 4.1 and later | None published. CI builds and tests the shared modules on it |
 
 ### Current Release (0.1.0)
 
 - **Scala 2.12.18** (standard binary for Spark 3.5.7)
 - Binary compiled once, works across Java 11+
-- No cross-compilation needed for Phase 0
 
-### Future Plans
+### Scala 2.13, for Spark 4
 
-- **0.2.0+**: Add Scala 2.13.x support via cross-compilation
-- Build system will produce both 2.12 and 2.13 binaries
-- CI tests on both versions
-- Recommend Scala 2.13 for new projects (safer defaults)
+Spark 4 exists for Scala 2.13 only. `contract`, `ir`, `fingerprint`, `verification-core` and `adapter-testkit` build on both
+versions: `sbt <task>` uses 2.12, `sbt "++2.13.x" <task>` uses 2.13, and CI's `scala-213` job runs their tests on 2.13.
+`modules.json` marks them `scala213`. `spark-adapter` is still 2.12 only, and no 2.13 jar is published. The plan is in
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md).
 
 ## Apache Spark Compatibility
 
@@ -97,7 +96,7 @@ engine code changes, not a one-time spot check. See
 | 3.5.10 | <!-- generate-version-docs:BEGIN spark 3.5.10 -->✓ Verified<!-- generate-version-docs:END --> | Newest verified patch. Not the default: the full suite and the fingerprint baselines pass on it unchanged, and nothing in it calls for moving every build off 3.5.9. |
 | Other 3.5.x ≥ 3.5.6 | Expected, unverified | Spark's own patch releases don't change Catalyst's plan shapes, but only the verified rows above are actually CI-checked. |
 | 3.4.x | Not supported | Never verified; not a claim this repo makes. |
-| 4.x | Not supported | Requires Scala 2.13 (Spark 4.0 dropped 2.12); this repo has no Scala cross-build. A real project, not a CI-leg addition — see `docs/SPARK_ADAPTER.md`'s "Deferred: Spark 4.x" note. |
+| 4.x | Not supported | Work in progress, for 4.1 and later: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). It requires Scala 2.13, which `spark-adapter` is not built for yet. |
 
 ### Why Spark 3.5.x
 
@@ -135,10 +134,9 @@ Report any issues on a patch outside the verified set:
 ### Spark 3.4.x and 4.x
 
 Neither is supported today. 3.4.x has simply never been verified — there's no known
-incompatibility, just no evidence either way. 4.x is a real gap: this repo compiles for
-Scala 2.12 only, and Spark 4.0 requires Scala 2.13. Supporting it means a genuine
-cross-compilation project (see `docs/SPARK_ADAPTER.md`), not an addition to the CI matrix
-above.
+incompatibility, just no evidence either way. 4.x is being worked on (see
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md)): the modules `spark-adapter` is built from compile for Scala 2.13,
+which Spark 4 requires, and the adapter itself does not yet.
 
 ## Connector Library Compatibility
 

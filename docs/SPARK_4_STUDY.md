@@ -1,7 +1,7 @@
 # Spark 4: feasibility study
 
-**Date:** 2026-12-25. **Code studied:** `main` at `df22d4a` (Spark adapter 0.12.2). Nothing here is released or merged; the
-trial edits were made in a throwaway copy.
+**Date:** 2026-12-25. **Code studied:** `main` at `df22d4a` (Spark adapter 0.12.2). The trial edits were made in a throwaway
+copy, and nothing for Spark 4 is released. **Progress:** step 1 of [What it would take](#what-it-would-take) is done.
 
 ## The answer
 
@@ -89,7 +89,8 @@ The newest release of each on Maven Central on the date above. Spark 4.1 is the 
 
 Four pull requests, each leaving the Spark 3.5 jar as it is:
 
-1. **Build the shared modules for both Scala versions.** Small: settings, CI and publishing. No code changes were needed.
+1. **Build the shared modules for both Scala versions. Done:** each has `crossScalaVersions`, and CI's `scala-213` job tests them on
+   2.13. No main code changed. Their 2.13 jars are not published: that comes with step 4.
 2. **Build the adapter for both.** Most of the source is shared; the few files that differ go in a Spark 3 and a Spark 4 folder.
    The larger part is dependencies: the build pins dozens of versions to fix known vulnerabilities in Spark 3.5's own
    libraries, and that list has to be worked out again for Spark 4 (`docs/CVE_REMEDIATION.md`).
