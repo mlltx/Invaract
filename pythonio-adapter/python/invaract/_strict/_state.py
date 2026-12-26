@@ -37,10 +37,14 @@ class Seen:
     direct: Optional[str] = None
 
 
-def quiet():
-    """Whether this thread is to be left alone: it is working out a finding (what that itself opens is not the job's), or
-    it is inside a watched call that has been accounted for (what that opens on the way is the same read or write)."""
-    return getattr(_thread, "working", False) or getattr(_thread, "inside", False)
+def is_working():
+    """Whether a finding is being worked out on this thread."""
+    return getattr(_thread, "working", False)
+
+
+def call_inside():
+    """The wrapper's frame of the innermost accounted-for call this thread is inside, or ``None``."""
+    return getattr(_thread, "inside", None)
 
 
 @contextlib.contextmanager
@@ -54,9 +58,9 @@ def working():
 
 
 @contextlib.contextmanager
-def inside():
-    """While a watched call that has been accounted for runs on this thread."""
-    before, _thread.inside = getattr(_thread, "inside", False), True
+def inside(call):
+    """While a watched call that has been accounted for, made by the wrapper whose frame is ``call``, runs on this thread."""
+    before, _thread.inside = getattr(_thread, "inside", None), call
     try:
         yield
     finally:
@@ -65,4 +69,4 @@ def inside():
 
 def reset_thread():
     """A forked child starts with a clean slate, whatever its parent's thread was doing."""
-    _thread.working = _thread.inside = False
+    _thread.working, _thread.inside = False, None

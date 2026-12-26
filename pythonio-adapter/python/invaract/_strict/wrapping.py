@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from ..errors import CheckNotRun, ContractViolation
-from . import _state, events, judges
+from . import _state, events, judges, placing
 from ._state import Seen
 
 #: What the catalogue names that could not be wrapped, each with why.
@@ -96,10 +96,10 @@ def install(lint):
 
 def _audit(event, args):
     watcher = _state.watcher
-    if watcher is None or event not in events.EVENTS or _state.quiet():
+    if watcher is None or event not in events.EVENTS or _state.is_working():
         return
     seen = events.describe(event, args)
-    if seen is not None:
+    if seen is not None and not placing.quiet():  # asked last: most events are nothing to report, and this walks the stack
         watcher.saw(seen)
 
 
@@ -294,13 +294,13 @@ def watched(original, watch):
 
     def wrapper(*args, **kwargs):
         watcher, accounted = _state.watcher, False
-        if watcher is not None and not _state.quiet():
+        if watcher is not None and not placing.quiet():
             reached = watch.judge(args[1:] if watch.method else args, kwargs, parameters)
             accounted = reached is not None and watcher.saw(Seen(reached.code or watch.code, reached.rule or watch.rule, shown[0],
                                                                 reached.did, reached.target, reached.paths, watch.direct))
         if accounted:
-            # what it opens on the way is the same read or write
-            with _state.inside():
+            # what it opens on the way is the same read or write; what the job's functions it runs do is not (placing.quiet)
+            with _state.inside(sys._getframe()):
                 result = call(args, kwargs)
         else:
             result = call(args, kwargs)
@@ -359,7 +359,7 @@ def _watch_class(module, attribute, cls, watch):
 
     def __new__(new_cls, *args, **kwargs):
         watcher = _state.watcher
-        if watcher is not None and not _state.quiet():
+        if watcher is not None and not placing.quiet():
             reached = watch.judge(args, kwargs, parameters)
             if reached is not None:
                 watcher.saw(Seen(reached.code or watch.code, reached.rule or watch.rule, watch.call, reached.did, reached.target, reached.paths))
