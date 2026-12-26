@@ -224,6 +224,43 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("emptied after the tests", found[0])
 
+    def scala213(self, a=None, b=None, c_=None, loop="a b"):
+        ok = 'scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n'
+        self.write("a/build.sbt", ok if a is None else a)
+        self.write("b/build.sbt", ok if b is None else b)
+        self.write("c/build.sbt", 'scalaVersion := "2.12.18"\n' if c_ is None else c_)
+        modules = [{"name": "a", "scala213": True}, {"name": "b", "scala213": True}, {"name": "c"}]
+        return c.check_scala213(self.root, "t.yml", f"x\nfor shared in {loop}; do\n", modules)
+
+    def test_scala213_modules_that_agree_are_clean(self):
+        self.assertEqual(self.scala213(), [])
+
+    def test_a_scala213_module_without_both_versions_in_order_is_named(self):
+        for versions in ("", 'crossScalaVersions := Seq("2.12.18")\n', 'crossScalaVersions := Seq("2.13.17", "2.12.18")\n'):
+            found = self.scala213(b='scalaVersion := "2.12.18"\n' + versions)
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0].startswith("b/build.sbt: a scala213 module sets"))
+
+    def test_scala213_modules_with_different_versions_are_named(self):
+        found = self.scala213(b='scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.18")\n')
+        self.assertEqual(found, ["b/build.sbt: crossScalaVersions is 2.12.18, 2.13.18, but a/build.sbt has 2.12.18, 2.13.17"])
+
+    def test_a_scala213_module_that_defaults_to_2_13_is_named(self):
+        found = self.scala213(a='scalaVersion := "2.13.17"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn("scalaVersion is not 2.12.18", found[0])
+
+    def test_a_cross_built_module_the_registry_does_not_mark_is_named(self):
+        found = self.scala213(c_='scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not mark c scala213", found[0])
+
+    def test_the_scala213_loop_lists_the_marked_modules_in_order(self):
+        self.assertIn("t.yml:2: the Scala 2.13 loop", self.scala213(loop="a")[0])
+        self.assertIn("missing b", self.scala213(loop="a")[0])
+        self.assertIn("order differs", self.scala213(loop="b a")[0])
+        self.assertEqual(len(c.check_scala213(self.root, "t.yml", "no loop", [{"name": "a", "scala213": True}])), 1)
+
     def test_a_module_without_a_foss_baseline_is_named(self):
         self.write("a/foss-baseline.txt", "# none\n")
         found = c.check_foss_baselines(self.root, [{"name": "a"}, {"name": "b"}])

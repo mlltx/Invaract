@@ -55,6 +55,9 @@ name := "invaract-contract"
 // coordinate-collision reason the 0.8.0 -> 0.9.0 note above documents.
 ThisBuild / version := "0.13.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---

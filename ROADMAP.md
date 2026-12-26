@@ -237,10 +237,8 @@ and `docs/VERSIONING.md`.
   - Adapter pattern for different Spark APIs
 
 - [x] **Scala compatibility** — `docs/COMPATIBILITY.md` documents the
-  supported Scala 2.12.18 binary, explicitly scopes cross-compilation as
-  future work ("No cross-compilation needed for Phase 0"; Scala 2.13 via
-  cross-compilation planned for 0.2.0+), and covers the Spark 4.x /
-  Scala-2.13-only implication.
+  supported Scala 2.12.18 binary and the Scala 2.13 build of the shared
+  modules, which Spark 4.x needs.
   - Supported Scala versions
   - Binary compatibility guarantees
   - Cross-compilation strategy
@@ -1140,12 +1138,12 @@ stable node-by-node release to release (see docs/SPARK_ADAPTER.md's
       `.devcontainer/post-create.sh`) — the exact propagation-gap class
       the note above once caught is now a single source of truth instead
       of six hand-synced copies.
-    - **Deferred, not attempted**: Spark 4.x. Every module here pins
-      `scalaVersion := "2.12.18"` with no cross-build configured, and
-      Spark 4.0 requires Scala 2.13 — supporting 4.x is a real
-      cross-compilation project (all 5 modules, likely new connector
-      version pins too) plus a fresh Catalyst plan-shape investigation,
-      not an additional matrix leg. Tracked here, not silently dropped.
+    - **In progress**: Spark 4.1 and later, in four steps
+      (docs/SPARK_4_STUDY.md):
+      - [x] build the shared modules for Scala 2.13 as well as 2.12
+      - [ ] build `spark-adapter` for both
+      - [ ] close the gaps, the Iceberg `CALL` hook first
+      - [ ] release it, with CI on each supported Spark 4 version
     - Full detail in docs/SPARK_ADAPTER.md's "Spark version compatibility"
       section and docs-site's "Spark Version Support" reference page.
 
