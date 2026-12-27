@@ -41,8 +41,8 @@ class CodeFingerprintSpec extends AnyFunSuite {
     val before = fp(job(udf(Some("clean"), Some("jvm:aaa"))))
     val edited = fp(job(udf(Some("clean"), Some("jvm:bbb"))))
     assert(before.logic == edited.logic && before.overall == edited.overall)
-    def lines(t: TransformationFingerprint) = t.outputs.map { case (name, output) => name -> output.combined }
-    assert(lines(before) == lines(edited))
+    def combinedByOutput(t: TransformationFingerprint) = t.outputs.map { case (name, output) => name -> output.combined }
+    assert(combinedByOutput(before) == combinedByOutput(edited))
     assert(before.code.get.fingerprint != edited.code.get.fingerprint, "the body was edited")
     assert(before.outputs("email").code != edited.outputs("email").code, "the column that calls it")
     assert(before.outputs("id").code == edited.outputs("id").code, "a column that does not call it")

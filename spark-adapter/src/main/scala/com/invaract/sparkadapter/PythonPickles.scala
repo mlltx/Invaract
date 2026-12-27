@@ -285,7 +285,7 @@ private[sparkadapter] object PythonPickles {
       val at = seen.get(v)
       if (at != null) { out.token("ref"); out.int(at); false } else { seen.put(v, seen.size); true }
     }
-    def pushAll(items: Seq[Either[String, Value]]): Unit = items.reverseIterator.foreach(work.push)
+    def pushAll(items: scala.collection.Seq[Either[String, Value]]): Unit = items.reverseIterator.foreach(work.push)
     while (work.nonEmpty) work.pop() match {
       case Left(token) => out.token(token)
       case Right(v) => v match {
@@ -298,13 +298,13 @@ private[sparkadapter] object PythonPickles {
         case PGlobal(m, n) => out.token("global"); out.token(module(m)); out.token(n)
         case Mark        => out.token("mark")
         case t: PTuple   => if (first(t)) { out.token("tuple"); out.int(t.items.size); pushAll(t.items.map(Right(_))) }
-        case l: PList    => if (first(l)) { out.token("list"); out.int(l.items.size); pushAll(l.items.map(Right(_)).toSeq) }
-        case s: PSet     => if (first(s)) { out.token(if (s.frozen) "frozenset" else "set"); out.int(s.items.size); pushAll(s.items.map(Right(_)).toSeq) }
+        case l: PList    => if (first(l)) { out.token("list"); out.int(l.items.size); pushAll(l.items.map(Right(_))) }
+        case s: PSet     => if (first(s)) { out.token(if (s.frozen) "frozenset" else "set"); out.int(s.items.size); pushAll(s.items.map(Right(_))) }
         case d: PDict    =>
           if (first(d)) {
             val kept = d.items.filterNot { case (k, _) => k match { case PStr(key) => CosmeticKeys(key); case _ => false } }
             out.token("dict"); out.int(kept.size)
-            pushAll(kept.flatMap { case (k, x) => Seq(Right(k), Right(x)) }.toSeq)
+            pushAll(kept.flatMap { case (k, x) => Seq(Right(k), Right(x)) })
           }
         case c: PCall    =>
           if (first(c)) {

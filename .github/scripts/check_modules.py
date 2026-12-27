@@ -249,16 +249,15 @@ def check_sibling_pins(root, modules):
     return found
 
 
-def check_scala213(root, path, text, modules):
-    """The modules built for Scala 2.13 as well as 2.12 declare the same two versions, default to 2.12 (what is released),
-    and are all tested on 2.13 in CI, in dependency order."""
-    expected = names(modules, scala213=True)
+def check_scala213(root, modules):
+    """The modules built for Scala 2.13 as well as 2.12 declare the same two versions and default to 2.12 (what is
+    released). CI's scala-213 job reads which they are from modules.json."""
     found, first = [], None
     for m in modules:
         build = f"{m['name']}/build.sbt"
         sbt = read(root, build)
         match = re.search(r"^crossScalaVersions := Seq\(([^)]*)\)", sbt, re.M)
-        if m["name"] not in expected:
+        if not m.get("scala213"):
             if match:
                 found.append(f"{build}: sets crossScalaVersions, but modules.json does not mark {m['name']} scala213")
             continue
@@ -272,11 +271,6 @@ def check_scala213(root, path, text, modules):
         first = first or (build, versions)
         if versions != first[1]:
             found.append(f"{build}: crossScalaVersions is {', '.join(versions)}, but {first[0]} has {', '.join(first[1])}")
-    loop = re.search(r"for shared in ([a-z0-9 -]+?); do", text)
-    actual = loop.group(1).split() if loop else []
-    if actual != expected:
-        line = line_of(text, "for shared in")
-        found.append(f"{path}:{line}: the Scala 2.13 loop (`for shared in`) is out of step with modules.json ({diff_note(expected, actual)})")
     return found
 
 
@@ -361,7 +355,7 @@ def check_all(root):
         found += check_adapter_doc(root, adapter, sync_docs)
     found += check_adapter_uses_kit(root, adapters)
     found += check_sibling_pins(root, modules)
-    found += check_scala213(root, ".github/workflows/test.yml", test_yml, modules)
+    found += check_scala213(root, modules)
     found += check_forked_tests_use_their_own_tmp(root, modules)
     found += check_foss_baselines(root, modules)
     return found

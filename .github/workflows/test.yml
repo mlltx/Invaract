@@ -1808,15 +1808,14 @@ jobs:
       - name: Set up JDK 21 and sbt
         uses: $/.github/actions/setup-jdk-sbt
 
-      # The modules modules.json marks scala213, in dependency order (check_modules.py holds this list to it): each resolves
-      # the ones before it by their published coordinates.
+      # modules.json is in dependency order: each module resolves the ones before it by their published coordinates
       - name: Test and publish locally, on Scala 2.13
         shell: bash
         run: |
           set -e
-          for shared in contract ir fingerprint verification-core adapter-testkit spark-adapter; do
-            echo "::group::$shared"
-            (cd "$shared" && sbt -batch "++2.13.x" test publishLocal)
+          for module in $(jq -r '.modules[] | select(.scala213) | .name' modules.json); do
+            echo "::group::$module"
+            (cd "$module" && sbt -batch "++2.13.x" test publishLocal)
             echo "::endgroup::"
           done
 

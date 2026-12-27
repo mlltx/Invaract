@@ -1066,7 +1066,7 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   `test` job covers. It also gates the Beam matrix,
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
-  `check_modules.py` holds its list, and the modules' `crossScalaVersions`, to the registry
+  `check_modules.py` holds the modules' `crossScalaVersions` to the registry
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every

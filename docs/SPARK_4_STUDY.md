@@ -1,7 +1,7 @@
 # Spark 4: feasibility study
 
 **Date:** 2026-12-25. **Code studied:** `main` at `df22d4a` (Spark adapter 0.12.2). The trial edits were made in a throwaway
-copy, and nothing for Spark 4 is released. **Progress:** steps 1 and 2 of [What it would take](#what-it-would-take) are done.
+copy, and nothing for Spark 4 is released.
 
 ## The answer
 
@@ -67,7 +67,7 @@ is not affected, but the stricter answer is worth having there too.
 |---|---|
 | Spark 4 turns ANSI mode on by default, and the tests expect it off | 6 |
 | Spark's or ClickHouse's own refusal has other wording or another type, or a CSV charset name is no longer accepted | 6 |
-| Compiled code and map comparison differ on Scala 2.13 | 2 |
+| Compiled code and map comparison differ on Scala 2.13 (fixed in step 2) | 2 |
 | A test-only step that Spark 4 analyses more strictly | 2 |
 | Iceberg's test catalog needs a new setting | 1 |
 | Spark 4.1 itself keeps a stopped application in memory (it does so without Invaract) | 1 |
@@ -93,7 +93,7 @@ minor release.
 
 1. **Build the shared modules for both Scala versions. Done:** each has `crossScalaVersions`, and CI's `scala-213` job tests them on
    2.13. No main code changed.
-2. **Build the adapter for Scala 2.13, still on Spark 3.5. Done:** four lines of main code changed, the source is the same for both
+2. **Build the adapter for Scala 2.13, still on Spark 3.5. Done:** two lines of main code changed, the source is the same for both
    Scala versions, and the same CI job runs its tests. What differs in the tests is in `src/test/scala-2.12` and
    `src/test/scala-2.13`.
 3. **Build it for Spark 4.1, then 4.2.** The Spark version chooses the Scala version, so a wrong pair cannot be built. The few files
@@ -121,8 +121,9 @@ Read from the builds of Delta Lake, Iceberg, Hudi, Comet and OpenLineage, and of
 | CI on a pull request | Delta tests the oldest and newest Spark version and only compiles those between, and tests all of them on `master` | To decide in step 3 |
 
 **Scala first, then Spark.** The trial moved both at once and could not tell their failures apart. On Spark 3.5 with only Scala changed,
-1,280 of the adapter's tests passed and 9 failed. Seven of them were the `applySchemaChanges` call below, which this study had put down to
-Spark 4.
+1,280 of the adapter's tests passed and 9 failed, all from Scala. Seven had one cause: `SchemaDdlSupport` finds
+`CatalogV2Util.applySchemaChanges` by its parameter types, and `Seq` is another type on 2.13, so every `ALTER TABLE` on a declared output
+was refused.
 
 **The Scala patch version.** Build with the oldest one among the Spark versions a jar is for: a newer library on the cluster is fine, an
 older one may lack something. Including Spark 4.0 would mean 2.13.16. Spark 3.5 for Scala 2.13 comes with 2.13.8, which the tests do not
@@ -157,7 +158,6 @@ For whoever does step 3. Everything else compiled unchanged.
 | `LogicalRelation` with 4 fields | 5 fields |
 | `PythonMapInArrow` | `MapInArrow` |
 | `AlterColumn` | `AlterColumns` |
-| `CatalogV2Util.applySchemaChanges` takes a `scala.collection.Seq` (found by reflection) | an immutable `Seq`; without this, every `ALTER TABLE` on a declared output is refused. Scala 2.13's doing, not Spark 4's, and done in step 2 |
 | `saveAsTable` arrives as the create or insert command | it arrives as `SaveAsV1TableCommand` first, which runs those commands, and they are checked |
 | `ShowNamespaces` | `ShowNamespacesCommand`; without this, `SHOW DATABASES` is refused under a contract |
 | copy-on-write `UPDATE`: a `Project` of the columns | the same, under a `Project` that adds `__row_operation` |

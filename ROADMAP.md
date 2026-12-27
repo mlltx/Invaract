@@ -1138,13 +1138,8 @@ stable node-by-node release to release (see docs/SPARK_ADAPTER.md's
       `.devcontainer/post-create.sh`) — the exact propagation-gap class
       the note above once caught is now a single source of truth instead
       of six hand-synced copies.
-    - **In progress**: Spark 4.1 and later, in five steps
-      (docs/SPARK_4_STUDY.md):
-      - [x] build the shared modules for Scala 2.13 as well as 2.12
-      - [x] build `spark-adapter` for Scala 2.13, still on Spark 3.5
-      - [ ] build it for Spark 4.1, then 4.2
-      - [ ] close the gaps, the Iceberg `CALL` hook first
-      - [ ] release a jar per Spark minor release, as a beta first
+    - **In progress**: Spark 4.1 and later. The steps, and which are done, are in
+      docs/SPARK_4_STUDY.md's "What it would take".
     - Full detail in docs/SPARK_ADAPTER.md's "Spark version compatibility"
       section and docs-site's "Spark Version Support" reference page.
 
