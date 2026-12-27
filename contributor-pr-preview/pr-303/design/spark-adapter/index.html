@@ -4231,7 +4231,7 @@ own, <code dir="auto">invaract-spark-adapter-4.1_2.13</code>, released with the 
 missing one: it logs a warning and runs the job. So a jar for another Spark,
 attached with <code dir="auto">spark.sql.extensions</code>, let every write through unchecked, in both
 directions. <code dir="auto">SparkRelease.check</code> now runs first in every way Invaract is
-installed. It is Java, and <code dir="auto">BuiltFor</code> beside it, because Scala’s own classes may
+installed. It is Java, and so is <code dir="auto">BuiltFor</code>, which <code dir="auto">build.sbt</code> writes, because Scala’s own classes may
 not link on the other Scala version. It throws an <code dir="auto">IllegalStateException</code>, which
 Spark does not take for a missing extension. The 3.5 jar on another Spark 3.x
 only warns, as before. <code dir="auto">check_wrong_spark.py</code> runs real jobs with the right and
