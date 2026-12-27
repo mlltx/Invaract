@@ -348,7 +348,7 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
     val updateEx = intercept[Exception] {
       spark.sql("UPDATE ch.probe_db.dml_reject_target SET value = 0 WHERE id = 1").collect()
     }
-    assert(updateEx.getMessage.contains("UPDATE TABLE is not supported"))
+    assert(unsupportedBySpark(updateEx, "UPDATE TABLE"))
     intercept[org.apache.spark.sql.AnalysisException] {
       spark.sql(
         "MERGE INTO ch.probe_db.dml_reject_target t USING ch.probe_db.dml_reject_source s ON t.id = s.id " +
@@ -396,6 +396,8 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
   // possible future unification, out of scope for this pass).
   test("PASS: a contract's declared input schema is satisfied by a catalog table reference read") {
     createTable("read_catalog_tbl")
+    // the connector gives a table the catalog's name too on Spark 4
+    val readAt = if (SparkTestClasses.onSpark4) "ch.probe_db.read_catalog_tbl" else "`probe_db`.`read_catalog_tbl`"
     df().writeTo("ch.probe_db.read_catalog_tbl").append()
 
     val yaml =
@@ -403,7 +405,7 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
          |version: "1.0.0"
          |inputs:
          |  - name: in
-         |    location: "`probe_db`.`read_catalog_tbl`"
+         |    location: "$readAt"
          |    schema:
          |      fields:
          |        - name: id
@@ -751,9 +753,11 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
 
   test("materialized views: unreachable through Spark SQL with this connector") {
     createTable("mv_source_tbl")
-    intercept[org.apache.spark.sql.catalyst.parser.ParseException] {
+    // Spark 3 cannot parse the statement; Spark 4 can, and has it only for pipelines
+    intercept[Exception] {
       spark.sql("CREATE MATERIALIZED VIEW ch.probe_db.mv_tbl AS SELECT id, value FROM ch.probe_db.mv_source_tbl")
     }
+    assert(!spark.catalog.tableExists("ch.probe_db.mv_tbl"))
   }
 
   test("TTL: not requestable from Spark - the ttl TBLPROPERTIES key is silently ignored, confirmed against the real server") {

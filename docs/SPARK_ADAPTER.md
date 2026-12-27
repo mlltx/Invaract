@@ -4106,13 +4106,24 @@ adapter`/`docker-regression` jobs).
 
 **In progress: Spark 4.x.** Spark 4 is built for Scala 2.13 only, and its
 plans differ from 3.5's, so it is not an additional matrix leg.
-[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and the gap to
-close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
-So far this module and the ones it is built from also build and pass their
-tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`), and this one
-compiles for Spark 4.1. The Spark version chooses the Scala version in
-`build.sbt`. The classes Spark 4 renamed or moved are in `SparkClasses`, one
-file for each Spark major version (`src/main/scala-spark-3` and
-`src/main/scala-spark-4`); everything else is shared. Test code that
-differs per Scala version is in `src/test/scala-2.12` and `src/test/scala-2.13`.
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and what is left.
+This module and the ones it is built from pass their tests on Scala 2.13 with
+Spark 3.5, and this one on Spark 4.1 (`docs/COMPATIBILITY.md`); nothing for
+either is released. The Spark version chooses the Scala version in
+`build.sbt`. The source is shared but for two files per Spark major version
+(`src/main/scala-spark-3` and `src/main/scala-spark-4`): `SparkClasses`, the
+classes Spark 4 renamed or moved, and `EagerStatements`, below. Test code that
+differs per Scala version is in `src/test/scala-2.12` and
+`src/test/scala-2.13`.
+
+**`CALL` on Spark 4.** Spark 4 runs a procedure while it analyses the
+statement, before any check rule, which is given only what the procedure
+returned. So `ContractEnforcementRule.install` also adds a hint rule, the first
+an extension can add. It analyses each such statement once beforehand in the
+form `EXPLAIN` uses, resolved and not run. That analysis ends with the check
+rules, so the contract is asked before the procedure runs, and a refusal stops
+it. A procedure Invaract does not know is refused, as on Spark 3.5. A rule given
+to `injectCheckRule` directly cannot do this: `forContract` then logs that
+`CALL` is not checked in that session. `install` also has the rule built once
+for a session, because Spark 4 asks for it twice.
 

@@ -111,18 +111,18 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * "compare against an empty list" (no warning) - not a crash.
     */
   private[sparkadapter] def check(session: SparkSession): List[UnverifiedRelease] = {
-    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions("spark.verified"))).toList ++
+    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions(SparkClasses.VerifiedKeys + "spark.verified"))).toList ++
       libraryFinding(
         "org.apache.spark.sql.delta.DeltaLog",
         klass => Option(klass.getPackage.getImplementationVersion),
         "Delta Lake",
-        verifiedVersions("delta.verified")
+        verifiedVersions(SparkClasses.VerifiedKeys + "delta.verified")
       ) ++
       libraryFinding(
         "org.apache.iceberg.IcebergBuild",
         klass => Try(klass.getMethod("version").invoke(null).asInstanceOf[String]).toOption,
         "Iceberg",
-        verifiedVersions("iceberg.verified")
+        verifiedVersions(SparkClasses.VerifiedKeys + "iceberg.verified")
       )
     found.foreach(u => logger.warn(warningOf(u)))
     found

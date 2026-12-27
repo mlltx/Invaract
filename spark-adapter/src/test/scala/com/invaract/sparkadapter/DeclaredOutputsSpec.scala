@@ -262,9 +262,24 @@ class DeclaredOutputsSpec extends AnyFunSuite {
       new java.lang.ref.WeakReference(sc)
     }
     val ref = ended()
-    (1 to 20).takeWhile(_ => ref.get != null).foreach { _ => System.gc(); Thread.sleep(100) }
-    assert(ref.get == null, "the stopped application's context is still held")
+    def released(context: java.lang.ref.WeakReference[SparkContext]): Boolean = {
+      (1 to 20).takeWhile(_ => context.get != null).foreach { _ => System.gc(); Thread.sleep(100) }
+      context.get == null
+    }
+    val released1 = released(ref)
     assert(sink.validations.count(_.status == "FAILED") == 1, "reported once")
+    // the same application without Invaract: where Spark itself holds on to it, this cannot tell whether Invaract does
+    def endedWithoutInvaract(): java.lang.ref.WeakReference[SparkContext] = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      val sc = spark.sparkContext
+      spark.range(3).write.parquet(s"$out/without")
+      spark.stop()
+      SparkSession.clearActiveSession()
+      SparkSession.clearDefaultSession()
+      new java.lang.ref.WeakReference(sc)
+    }
+    if (!released1) assume(released(endedWithoutInvaract()), "this Spark keeps a stopped application's context in memory without Invaract too")
+    assert(released1, "the stopped application's context is still held")
   }
 
   test("an application enforcing two contracts is judged on both when it ends, and both are forgotten") {

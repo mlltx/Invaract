@@ -58,6 +58,7 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
       .builder()
       .master("local[*]")
       .appName("ContractEnforcementRuleSpec")
+      .config("spark.sql.ansi.enabled", "false") // Spark 3's default, not Spark 4's
       // See SparkPlanAdapterSpec's beforeAll for why this is safe to add
       // to a session every other test in this suite also shares.
       .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
@@ -791,6 +792,15 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(withCheckpoint.overall == without.overall)
     assert(withCheckpoint.outputs == without.outputs)
     assert(warnings.isEmpty, warnings.toString)
+  }
+
+  test("oncePerSession: a rule is built once for a session however often Spark asks, and again for another session") {
+    val built = scala.collection.mutable.ListBuffer.empty[org.apache.spark.sql.SparkSession]
+    val rule = ContractEnforcementRule.oncePerSession { session => built += session; (_: LogicalPlan) => assert(session != null) }
+    val other = spark.newSession()
+    val (first, second, third) = (rule(spark), rule(spark), rule(other))
+    assert((first eq second) && !(first eq third))
+    assert(built.toList.map(_ eq spark) == List(true, false))
   }
 
   test("computeFingerprint = true: a UDF's body edited moves the published code fingerprint, and nothing else") {

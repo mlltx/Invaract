@@ -10,7 +10,7 @@ import com.invaract.contract.{Contract, LogicalSchema, OrgPolicy}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 
 import com.invaract.sparkadapter.SparkClasses.{MicroBatchRelation, StreamingRelation}
-import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.{SparkSession, SparkSessionExtensions}
 import org.apache.spark.sql.catalyst.catalog.HiveTableRelation
 import org.apache.spark.sql.catalyst.plans.logical.{Command, LogicalPlan}
 import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
@@ -100,9 +100,44 @@ object ContractEnforcementRule {
         case None              => withoutSink(contract, options)(session)
       }
 
-  /** What every enforcing entry point checks of a session before its first plan: the setting names, and the releases it runs. */
+  /** Installs `rule` - `forContract`'s or `dryRun`'s - in a session being built:
+    *
+    * {{{
+    * SparkSession.builder().withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
+    * }}}
+    *
+    * On Spark 3 this is `extensions.injectCheckRule(rule)` and nothing else. On Spark 4 a check rule alone never sees a `CALL`
+    * before it runs, so this also has every `CALL` checked first (`EagerStatements`); and Spark 4 builds a session's check
+    * rules twice, where this builds one, so that what `rule` registers on the session is there once.
+    */
+  def install(extensions: SparkSessionExtensions, rule: SparkSession => LogicalPlan => Unit): Unit = {
+    extensions.injectCheckRule(oncePerSession(rule))
+    EagerStatements.checkFirst(extensions)
+  }
+
+  /** `rule`, built once for a session however often it is asked for. The session's analyzer holds what was built; here it is held
+    * weakly, because it holds the session in turn. */
+  private[sparkadapter] def oncePerSession(rule: SparkSession => LogicalPlan => Unit): SparkSession => LogicalPlan => Unit = {
+    val built = new java.util.WeakHashMap[SparkSession, java.lang.ref.WeakReference[LogicalPlan => Unit]]
+    session =>
+      built.synchronized {
+        Option(built.get(session)).flatMap(r => Option(r.get)).getOrElse {
+          val made = rule(session)
+          built.put(session, new java.lang.ref.WeakReference(made))
+          made
+        }
+      }
+  }
+
+  /** What every enforcing entry point checks of a session before its first plan: the setting names, how the rule was
+    * installed, and the releases it runs. */
   private def beforeEnforcing(session: SparkSession): Unit = {
     SparkSettingNames.check(session, enforcing = true)
+    if (!EagerStatements.checkedFirst(session))
+      logger.warn(
+        "Invaract: CALL statements are not checked in this session, because Spark 4 runs a procedure before a check rule sees it. " +
+          "Install Invaract with ContractEnforcementRule.install(extensions, rule) in place of extensions.injectCheckRule(rule)."
+      )
     VersionCompatibilityGuard.checkBeforeEnforcing(session)
   }
 
@@ -651,7 +686,7 @@ object ContractEnforcementRule {
               case None =>
                 SchemaDdlSupport.extract(plan) match {
                   case Some(ddl) => checkTableChange(contract, ddl, options, sink, applicationId, job)
-                  case None if plan.isInstanceOf[Command] && !FailClosedCommands.isKnownSafe(plan) =>
+                  case None if FailClosedCommands.isUnrecognized(plan) =>
                     VerificationPipeline.rejectUnverifiableWrite(
                       contract, FailClosedCommands.unverifiable(plan), translated.plan, sink, applicationId, job
                     )
@@ -1039,7 +1074,7 @@ object ContractEnforcementRule {
                 ddl.target.all
               )
             )
-          case None if plan.isInstanceOf[Command] && !FailClosedCommands.isKnownSafe(plan) =>
+          case None if FailClosedCommands.isUnrecognized(plan) =>
             Some(
               InferenceOutcome.Skipped(
                 InferenceStatus.SkippedUnrecognized,

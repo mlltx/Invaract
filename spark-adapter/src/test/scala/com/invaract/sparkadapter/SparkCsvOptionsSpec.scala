@@ -102,7 +102,8 @@ class SparkCsvOptionsSpec extends ConnectorSpecBase {
   test("charset is Spark's other name for encoding, and the values are compared by meaning") {
     val out = at("write_charset")
     withContract(output(out, "{ encoding: ISO-8859-1 }")) {
-      df().write.mode("overwrite").option("charset", "latin1").csv(out)
+      // Spark 4 takes a few charsets only, by their standard names
+      df().write.mode("overwrite").option("charset", if (SparkTestClasses.onSpark4) "iso-8859-1" else "latin1").csv(out)
       assert(refused(df().write.mode("overwrite").option("charset", "UTF-16").csv(out)).result.violations.size == 1)
     }
   }

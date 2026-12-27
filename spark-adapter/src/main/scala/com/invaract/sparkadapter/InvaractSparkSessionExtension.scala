@@ -55,7 +55,7 @@ class InvaractSparkSessionExtension extends (SparkSessionExtensions => Unit) {
   // Listed twice (by a platform and by the job, or by `InvaractSparkPlugin` and a user), Spark calls this twice with the
   // same extensions: the check rule is injected once, so every check runs once.
   override def apply(extensions: SparkSessionExtensions): Unit =
-    if (InvaractSparkSessionExtension.firstTime(extensions)) extensions.injectCheckRule(InvaractSparkSessionExtension.checkRuleFor)
+    if (InvaractSparkSessionExtension.firstTime(extensions)) ContractEnforcementRule.install(extensions, InvaractSparkSessionExtension.checkRuleFor)
 }
 
 object InvaractSparkSessionExtension {

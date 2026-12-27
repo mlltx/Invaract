@@ -113,8 +113,8 @@ don't present it as something external consumers would bind to.
   the one source for the versions built and tested against)
 - **Scala Version**: 2.12.18. The modules `modules.json` marks `scala213` (`spark-adapter` and what it is built from) also build on
   2.13 for Spark 4: `sbt "++2.13.x" test` (docs/SPARK_4_STUDY.md). `INVARACT_TEST_SPARK_VERSION=4.1.4` builds `spark-adapter` for
-  Spark 4.1, on 2.13; what that needs named differently is in `src/main/scala-spark-3` and `scala-spark-4` (`SparkClasses`), and the
-  same under `src/test`. Nothing for 2.13 or Spark 4 is published yet
+  Spark 4.1, on 2.13; what differs per Spark major version is in `src/main/scala-spark-3` and `scala-spark-4`
+  (`SparkClasses`, `EagerStatements`), and the same under `src/test`. Nothing for 2.13 or Spark 4 is published yet
 - **Java Version**: 21 (sbt 1.9.8 for `contract`/`plugin`/`runner`/
   `notification-kafka`; sbt 1.11.7 for `ir`/`spark-adapter`/`fingerprint`,
   required by Stryker4s — see "Mutation Testing Requirement")
@@ -1068,7 +1068,7 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   `test` job covers. It also gates the Beam matrix,
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
-  `check_modules.py` holds the modules' `crossScalaVersions` to the registry. It also compiles `spark-adapter` and its tests for Spark 4.1
+  `check_modules.py` holds the modules' `crossScalaVersions` to the registry. It also runs `spark-adapter`'s tests on Spark 4.1
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every

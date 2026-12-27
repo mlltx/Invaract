@@ -220,6 +220,7 @@ val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersi
 val sparkLine = sparkVersion.split('.').take(2).mkString(".")
 val sparkMajor = sparkVersion.takeWhile(_ != '.')
 val onSpark4 = sparkMajor == "4"
+val versionKeys = if (onSpark4) "spark4." else ""
 scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
 crossScalaVersions := (if (onSpark4) Seq("2.13.17") else crossScalaVersions.value)
 target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
@@ -286,7 +287,7 @@ Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-sp
 // docs/connectors/delta.md's "Version compatibility" section for the full
 // citation trail. A plain local `sbt test` is unaffected - the env var is
 // unset, so this still resolves to 3.3.3.
-val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", if (onSpark4) "4.5.0" else primaryVersion("delta.primary"))
+val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion(s"${versionKeys}delta.primary"))
 
 // Same test-scope-only reasoning as Delta above - the shaded "runtime" jar
 // for exactly this Spark/Scala combination (3.5_2.12), needed only to spin
@@ -316,7 +317,7 @@ val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", if (onSpark4
 // leg, but the extra CI complexity of an expected-failure leg was traded
 // away for a simpler job). A plain local `sbt test` is unaffected - the
 // env var is unset, so this still resolves to iceberg.primary (1.12.0).
-val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion("iceberg.primary"))
+val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion(s"${versionKeys}iceberg.primary"))
 
 // Hive support, unlike Delta/Iceberg above, is not an external connector
 // library - it's Spark's own first-party integration module, split out of

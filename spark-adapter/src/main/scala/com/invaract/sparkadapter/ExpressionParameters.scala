@@ -57,12 +57,23 @@ private[sparkadapter] object ExpressionParameters {
     "randomSeed" -> "uuid()/shuffle(): drawn at random per run",
     "hideSeed" -> "rand()/randn(): whether the seed is shown, not what it is",
     "branches" -> "CASE WHEN's branches are its child expressions, translated as such"
+  ) ++ ExcludedOnSpark4
+
+  /** Those of `Excluded` that only Spark 4's functions have. */
+  private[sparkadapter] lazy val ExcludedOnSpark4: Map[String, String] = Map(
+    EvalContext -> "arithmetic's evalMode and the setting below, together: each is read by its own name",
+    "allowDecimalPrecisionLoss" -> "spark.sql.decimalOperations.allowPrecisionLoss: configuration, which Spark 3 applies without recording it",
+    "legacyCharsets" -> "spark.sql.legacy.javaCharsets: configuration",
+    "legacyErrorAction" -> "spark.sql.legacy.codingErrorAction: configuration",
+    "variantAllowDuplicateKeys" -> "spark.sql.variant.allowDuplicateKeys: configuration"
   )
+
+  private lazy val EvalContext = "evalContext"
 
   /** The excluded parameters a session's configuration sets: what `configurationOf` records. */
   val Configuration: Set[String] = Set("timeZoneId", "failOnError", "ansiEnabled", "evalMode", "nullOnDivideByZero",
     "legacySizeOfNull", "legacyNegativeIndex", "allowNullComparisonResult", "useStringTypeWhenEmpty",
-    "followThreeValuedLogic", "chunkBase64")
+    "followThreeValuedLogic", "chunkBase64", "legacyCharsets", "legacyErrorAction", "variantAllowDuplicateKeys")
 
   /** The configuration `plan`'s results depend on (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 17): each setting
     * Spark resolved into one of its expressions, subqueries' included, that changes what the expression returns,
@@ -77,9 +88,17 @@ private[sparkadapter] object ExpressionParameters {
     * evaluation mode of `TRY` is the job's code (`try_cast`, `try_add`), not its configuration. An unresolved setting
     * (`None`) is none. */
   private[sparkadapter] def settingsOf(e: Expression): List[String] =
-    parameterNames(e.getClass) match {
-      case Some(ns) if ns.size == e.productArity =>
-        ns.zip(e.productIterator.toList).collect { case (n, v) if Configuration(n) && counts(e, n, v) => s"$n=${render(v)}" }
+    named(e).collect { case (n, v) if Configuration(n) && counts(e, n, v) => s"$n=${render(v)}" }
+
+  /** `p`'s constructor parameters by name, with those of an arithmetic expression's `evalContext` in its place: Spark 4 keeps there
+    * what Spark 3 has as the expression's own. */
+  private def named(p: Product): List[(String, Any)] =
+    parameterNames(p.getClass) match {
+      case Some(ns) if ns.size == p.productArity =>
+        ns.zip(p.productIterator.toList).flatMap {
+          case (EvalContext, context: Product) => named(context)
+          case parameter                       => List(parameter)
+        }
       case _ => Nil
     }
 
@@ -109,11 +128,7 @@ private[sparkadapter] object ExpressionParameters {
   }
 
   private def parameters(e: Expression): List[String] =
-    parameterNames(e.getClass) match {
-      case Some(ns) if ns.size == e.productArity =>
-        ns.zip(e.productIterator.toList).collect { case (n, v) if Included.contains(n) => s"$n=${render(v)}" }
-      case _ => Nil
-    }
+    named(e).collect { case (n, v) if Included.contains(n) => s"$n=${render(v)}" }
 
   /** A parameter's value, written the same on every run: a type by its SQL name, options by key. */
   private[sparkadapter] def render(value: Any): String = value match {

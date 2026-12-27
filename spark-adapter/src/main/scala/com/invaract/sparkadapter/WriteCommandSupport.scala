@@ -1273,7 +1273,8 @@ private[sparkadapter] object WriteCommandSupport {
             if (assigned.nonEmpty) Coalesce(own +: assigned.map(_._2))
             else if (clause.inserts) Literal(null, own.dataType)
             else own)
-          Alias(value, name)()
+          // Delta 4 writes a null of no type for an added column a clause leaves: a union's branches have to agree on it
+          Alias(if (value.dataType == org.apache.spark.sql.types.NullType) Literal(null, own.dataType) else value, name)()
         }
         Project(values, clause.condition.fold(joined: LogicalPlan)(Filter(_, joined)))
       }

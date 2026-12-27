@@ -1825,12 +1825,13 @@ jobs:
           (cd spark-adapter && sbt -batch "++2.13.x" assembly)
           python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.13/invaract-spark-adapter-*.jar
 
-      # Compiled only: some of its tests fail on Spark 4 until the gaps docs/SPARK_4_STUDY.md lists are closed, and then this runs them.
-      - name: Compile spark-adapter and its tests for Spark 4.1
+      # On the Spark 4 release supported-versions.properties names, which chooses the Scala version and the connectors
+      - name: Test spark-adapter on Spark 4
         shell: bash
-        env:
-          INVARACT_TEST_SPARK_VERSION: "4.1.4"
-        run: cd spark-adapter && sbt -batch Test/compile
+        run: |
+          export INVARACT_TEST_SPARK_VERSION="$(sed -n 's/^spark4\.spark\.primary=//p' spark-adapter/src/main/resources/supported-versions.properties)"
+          echo "Spark $INVARACT_TEST_SPARK_VERSION"
+          cd spark-adapter && sbt -batch test
 
   notification-kafka:
     name: Build and test notification-kafka

@@ -10,6 +10,8 @@ import org.apache.spark.sql.execution.LogicalRDD
 /** What the tests build from Spark's own classes, which differs between Spark 3 and Spark 4: this is Spark 3's, and
   * `src/test/scala-spark-4` has the same members for the other. */
 private[sparkadapter] object SparkTestClasses {
+  val onSpark4: Boolean = false
+
   type FileStreamSink = org.apache.spark.sql.execution.streaming.FileStreamSink
   type MemoryStream[A] = org.apache.spark.sql.execution.streaming.MemoryStream[A]
 

@@ -57,6 +57,8 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
       .config("spark.sql.catalog.spark_catalog.catalog-impl", "org.apache.iceberg.jdbc.JdbcCatalog")
       .config("spark.sql.catalog.spark_catalog.uri", s"jdbc:h2:${scratchDir.resolve("catalog_db")}")
       .config("spark.sql.catalog.spark_catalog.warehouse", scratchDir.resolve("default_warehouse").toString)
+      // Spark 4 asks the catalog about views, which this one has only from V1 on
+      .config("spark.sql.catalog.spark_catalog.jdbc.schema-version", if (SparkTestClasses.onSpark4) "V1" else "V0")
       .config("spark.sql.warehouse.dir", scratchDir.resolve("default_warehouse").toString)
       // See ContractEnforcementRuleSpec's beforeAll for why - same
       // reasoning, and this suite's MERGE/UPDATE/DELETE tests shuffle too.
@@ -1022,7 +1024,7 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
     assert(written.head.isNullAt(2), "extra_col must actually have been NULL-filled by Iceberg, not supplied")
   }
 
-  test("FAIL: a narrower append is still rejected by Spark itself without accept-any-schema, before reaching Invaract") {
+  test("FAIL: a narrower append without accept-any-schema is rejected: by Spark 3 itself, by the contract on Spark 4, which fills the column with nulls") {
     val tableName = "local.db.narrow_no_evo_fail_tbl"
     spark.sql(s"CREATE TABLE $tableName (id BIGINT, doubled BIGINT, extra_col STRING) USING iceberg")
     spark.range(5).withColumn("doubled", col("id") * 2).withColumn("extra_col", lit("x")).writeTo(tableName).append()
@@ -1030,8 +1032,21 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
     // No active contract - this must fail on Spark's own analysis, not
     // Invaract's enforcement, proving outputSchemaWithTargetOnlyFields's
     // safety argument: a genuinely-missing field is still caught upstream.
-    intercept[org.apache.spark.sql.AnalysisException] {
-      spark.range(5, 6).withColumn("doubled", col("id") * 2).writeTo(tableName).append()
+    def narrower(): Unit = spark.range(5, 6).withColumn("doubled", col("id") * 2).writeTo(tableName).append()
+    if (!SparkTestClasses.onSpark4) intercept[org.apache.spark.sql.AnalysisException](narrower())
+    else {
+      narrower()
+      assert(spark.table(tableName).where("id = 5 AND extra_col IS NULL").count() == 1, "filled with null")
+      val ex = withContract(
+        s"""id: narrow
+           |version: "1.0.0"
+           |outputs:
+           |  - name: out
+           |    location: ${scratchDir.resolve("warehouse").resolve("db").resolve("narrow_no_evo_fail_tbl")}
+           |    schema: {fields: [{name: id, type: long, required: true}, {name: extra_col, type: string, required: true, nullable: false}]}
+           |""".stripMargin)(intercept[ContractViolationException](narrower()))
+      assert(ex.result.violations.map(_.violationType) == List(ViolationType.OutputFieldNullabilityMismatch), ex.getMessage)
+      assert(spark.table(tableName).where("id = 5").count() == 1, "refused before anything was written")
     }
   }
 

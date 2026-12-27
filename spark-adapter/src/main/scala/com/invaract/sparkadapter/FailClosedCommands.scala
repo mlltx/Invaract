@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.verification.UnverifiableOperation
-import org.apache.spark.sql.catalyst.plans.logical.{DropNamespace, LogicalPlan}
+import org.apache.spark.sql.catalyst.plans.logical.{Command, DropNamespace, LogicalPlan}
 import org.apache.spark.sql.execution.command.DropTableCommand
 
 /** The known-safe exemption list for `ContractEnforcementRule`'s fail-closed
@@ -75,6 +75,10 @@ private[sparkadapter] object FailClosedCommands {
     case _ => unverifiable(plan.getClass.getSimpleName)
   }
 
+  /** Whether `plan` is a statement that may change data and that nothing here knows to be safe. */
+  def isUnrecognized(plan: LogicalPlan): Boolean =
+    (plan.isInstanceOf[Command] || EagerStatements.isOne(plan)) && !isKnownSafe(plan)
+
   /** Whether `plan` is known not to change any table's rows. Keyed by the class of the *analyzed* plan (what the check
     * rule sees), which for many statements is a catalyst command, not the `execution.command` class it later becomes.
     */
@@ -106,8 +110,7 @@ private[sparkadapter] object FailClosedCommands {
 
   private[sparkadapter] def isKnownSafeIcebergProcedureCall(plan: LogicalPlan): Boolean =
     try {
-      val procedure = plan.getClass.getMethod("procedure").invoke(plan)
-      safeIcebergProcedureClasses.contains(procedure.getClass.getName)
+      safeIcebergProcedureClasses.contains(StateChangingCallSupport.procedureOf(plan).getClass.getName)
     } catch {
       case _: Throwable => false
     }
@@ -278,6 +281,8 @@ private[sparkadapter] object FailClosedCommands {
     "org.apache.spark.sql.execution.command.RefreshTableCommand",
     "org.apache.spark.sql.execution.command.RepairTableCommand",
     "org.apache.spark.sql.execution.command.ResetCommand",
+    // Spark 4's saveAsTable: writes nothing itself, but runs the create or insert command, which is checked as on Spark 3
+    "org.apache.spark.sql.execution.command.SaveAsV1TableCommand",
     "org.apache.spark.sql.execution.command.SetCatalogCommand",
     "org.apache.spark.sql.execution.command.SetCommand",
     "org.apache.spark.sql.execution.command.SetNamespaceCommand",
@@ -287,6 +292,7 @@ private[sparkadapter] object FailClosedCommands {
     "org.apache.spark.sql.execution.command.ShowCreateTableCommand",
     "org.apache.spark.sql.execution.command.ShowCurrentNamespaceCommand",
     "org.apache.spark.sql.execution.command.ShowFunctionsCommand",
+    "org.apache.spark.sql.execution.command.ShowNamespacesCommand", // Spark 4's SHOW DATABASES
     "org.apache.spark.sql.execution.command.ShowPartitionsCommand",
     "org.apache.spark.sql.execution.command.ShowTablePropertiesCommand",
     "org.apache.spark.sql.execution.command.ShowTablesCommand",

@@ -4,6 +4,9 @@ package com.invaract.sparkadapter
   * `src/main/scala-spark-3` has the same names for the other. Only names belong here; what is done with them is in the shared source.
   */
 private[sparkadapter] object SparkClasses {
+  /** What this Spark line's keys in `supported-versions.properties` start with. */
+  val VerifiedKeys = "spark4."
+
   /** A streaming read through the V1 API, as a query plans it. */
   type StreamingRelation = org.apache.spark.sql.execution.streaming.runtime.StreamingRelation
 

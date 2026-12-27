@@ -221,11 +221,11 @@ class ParquetConnectorSpec extends ConnectorSpecBase {
           "WHEN MATCHED THEN UPDATE SET t.value = s.value WHEN NOT MATCHED THEN INSERT *"
       ).collect()
     }
-    assert(mergeEx.getMessage.contains("MERGE INTO TABLE is not supported"))
+    assert(unsupportedBySpark(mergeEx, "MERGE INTO TABLE"))
     val updateEx = intercept[Exception] {
       spark.sql("UPDATE dml_target_tbl SET value = 0 WHERE id = 1").collect()
     }
-    assert(updateEx.getMessage.contains("UPDATE TABLE is not supported"))
+    assert(unsupportedBySpark(updateEx, "UPDATE TABLE"))
     assertThrows[org.apache.spark.sql.AnalysisException] {
       spark.sql("DELETE FROM dml_target_tbl WHERE id = 1").collect()
     }
