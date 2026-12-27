@@ -214,6 +214,18 @@ def primaryVersion(key: String): String = {
 // across this same 3.5.x line.
 val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersion("spark.primary"))
 
+// Spark 4 is not supported yet (docs/SPARK_4_STUDY.md): INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for it. The Spark version
+// chooses everything else here, the Scala version included, so that no build mixes two. What it builds goes in a directory of
+// its own under target.
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+val sparkMajor = sparkVersion.takeWhile(_ != '.')
+val onSpark4 = sparkMajor == "4"
+scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
+crossScalaVersions := (if (onSpark4) Seq("2.13.17") else crossScalaVersions.value)
+target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
+Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / s"scala-spark-$sparkMajor"
+Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-spark-$sparkMajor"
+
 // Test-scope only, not provided: empirical investigation (see
 // docs/SPARK_ADAPTER.md's "Delta Lake support" section) found that Delta
 // writes go through Spark's own generic SaveIntoDataSourceCommand +
@@ -274,7 +286,7 @@ val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersi
 // docs/connectors/delta.md's "Version compatibility" section for the full
 // citation trail. A plain local `sbt test` is unaffected - the env var is
 // unset, so this still resolves to 3.3.3.
-val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion("delta.primary"))
+val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", if (onSpark4) "4.5.0" else primaryVersion("delta.primary"))
 
 // Same test-scope-only reasoning as Delta above - the shaded "runtime" jar
 // for exactly this Spark/Scala combination (3.5_2.12), needed only to spin
@@ -366,7 +378,8 @@ val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
   "org.apache.spark" %% "spark-sql" % sparkVersion % "provided",
-  "io.delta" %% "delta-spark" % deltaVersion % "test",
+  // Delta names the Spark release in its artifact from Spark 4 on
+  "io.delta" %% (if (onSpark4) s"delta-spark_$sparkLine" else "delta-spark") % deltaVersion % "test",
   "org.apache.spark" %% "spark-hive" % sparkHiveVersion % "test",
   "org.apache.spark" %% "spark-avro" % sparkAvroVersion % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
@@ -458,7 +471,7 @@ libraryDependencies ++= Seq(
 libraryDependencies ++= {
   if (scala.util.Properties.isJavaAtLeast("17"))
     Seq(
-      "org.apache.iceberg" %% "iceberg-spark-runtime-3.5" % icebergVersion % "test",
+      "org.apache.iceberg" %% s"iceberg-spark-runtime-$sparkLine" % icebergVersion % "test",
       // Confirmed empirically, not assumed: iceberg-spark-runtime-3.5_2.12's
       // SQL extensions parser (IcebergSparkSqlExtensionsParser.isIcebergProcedure,
       // exercised specifically by `CALL <catalog>.system.<proc>(...)` syntax -
@@ -490,7 +503,7 @@ libraryDependencies ++= {
 // precedent.
 libraryDependencies ++= {
   if (scala.util.Properties.isWin) Seq.empty
-  else Seq("com.clickhouse.spark" %% "clickhouse-spark-runtime-3.5" % clickhouseVersion % "test")
+  else Seq("com.clickhouse.spark" %% s"clickhouse-spark-runtime-$sparkLine" % clickhouseVersion % "test")
 }
 
 // The ClickHouse connector's .writeTo(...) path serializes batches via
@@ -1742,3 +1755,7 @@ dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
 mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
 )
+
+// Every version pinned above replaces one that Spark 3.5 brings. Spark 4 brings others, mostly newer, and the pins it needs are still
+// to be worked out (docs/SPARK_4_STUDY.md, step 3). Last in this file, so that it covers all of them.
+dependencyOverrides := (if (onSpark4) Seq.empty else dependencyOverrides.value)

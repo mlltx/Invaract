@@ -4109,6 +4109,10 @@ plans differ from 3.5's, so it is not an additional matrix leg.
 [SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and the gap to
 close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
 So far this module and the ones it is built from also build and pass their
-tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`). Test code that
+tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`), and this one
+compiles for Spark 4.1. The Spark version chooses the Scala version in
+`build.sbt`. The classes Spark 4 renamed or moved are in `SparkClasses`, one
+file for each Spark major version (`src/main/scala-spark-3` and
+`src/main/scala-spark-4`); everything else is shared. Test code that
 differs per Scala version is in `src/test/scala-2.12` and `src/test/scala-2.13`.
 

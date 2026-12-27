@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 import java.util.Locale
 import com.invaract.ir
 
+import com.invaract.sparkadapter.SparkClasses.{MapInArrow, MicroBatchRelation, StreamingRelation}
 import org.apache.spark.sql.SaveMode
 import org.apache.spark.sql.catalyst.expressions.{
   And,
@@ -76,7 +77,6 @@ import org.apache.spark.sql.catalyst.plans.logical.{
   MergeRows,
   Offset,
   Project,
-  PythonMapInArrow,
   RebalancePartitions,
   Repartition,
   RepartitionByExpression,
@@ -97,10 +97,8 @@ import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.datasources.{FileFormat, HadoopFsRelation, LogicalRelation}
-import org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation
 import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.streaming.StreamingRelation
 import org.apache.spark.sql.execution.LogicalRDD
 import org.apache.spark.sql.sources.{BaseRelation, DataSourceRegister}
 import org.apache.spark.sql.types._
@@ -384,7 +382,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
         SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.output.map(_.exprId.id)
       case sr2: StreamingRelationV2 if isBare(sr2.output) =>
         SparkPlanAdapter.streamingRelationV2LocationOf(sr2) -> sr2.output.map(_.exprId.id)
-      case s: StreamingDataSourceV2Relation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+      case s: MicroBatchRelation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
         SparkPlanAdapter.microBatchLocationsOf(s).get.head -> s.output.map(_.exprId.id)
     }
     val fromBareLeaves: Map[Long, String] = disambiguateByKey(bareLeafOccurrences)
@@ -670,7 +668,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
 
       // A micro-batch's Kafka source: the topics its stream reads (`KafkaSupport`). Any other micro-batch source stays
       // opaque, as before.
-      case s: StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+      case s: MicroBatchRelation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
         val locations = SparkPlanAdapter.microBatchLocationsOf(s).get
         val primary = ir.Read(ir.DatasetRef(locations.head), bareLeafAliasOf(locations.head, s.output))
         if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
@@ -1007,7 +1005,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // or an Arrow batch. As for a typed Dataset operation, what it computes is opaque and which columns it is given
       // is not: each column it returns is an opaque computation of every one of them.
       case m: MapInPandas      => opaqueRows("MapInPandas", m.child, m.output, udfCode(m.functionExpr))
-      case m: PythonMapInArrow => opaqueRows("PythonMapInArrow", m.child, m.output, udfCode(m.functionExpr))
+      case m: MapInArrow       => opaqueRows("PythonMapInArrow", m.child, m.output, udfCode(m.functionExpr))
       case g: FlatMapGroupsInPandas =>
         opaqueGroups("FlatMapGroupsInPandas", g.child, g.groupingAttributes, g.output, g.child.output, udfCode(g.functionExpr))
       case g: FlatMapGroupsInPandasWithState =>

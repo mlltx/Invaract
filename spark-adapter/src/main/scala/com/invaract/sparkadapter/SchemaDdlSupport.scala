@@ -5,9 +5,10 @@ package com.invaract.sparkadapter
 
 import com.invaract.contract.Contract
 import com.invaract.verification.{OutputChecker, UnverifiableOperation}
+import com.invaract.sparkadapter.SparkClasses.AlterColumn
 import org.apache.spark.sql.catalyst.analysis.{ResolvedIdentifier, ResolvedTable}
 import org.apache.spark.sql.catalyst.plans.logical.{
-  AddColumns, AlterColumn, AlterTableCommand, DropColumns, LogicalPlan, RenameColumn, RenameTable, ReplaceColumns, SetTableLocation
+  AddColumns, AlterTableCommand, DropColumns, LogicalPlan, RenameColumn, RenameTable, ReplaceColumns, SetTableLocation
 }
 import org.apache.spark.sql.connector.catalog.{Identifier, Table, TableChange}
 import org.apache.spark.sql.execution.command.{

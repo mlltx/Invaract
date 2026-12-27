@@ -100,7 +100,7 @@ private[sparkadapter] object StreamingProgressReporter {
     * Invaract cannot place, or a query it cannot reach. */
   def targetOf(query: StreamingQuery): Option[Target] = Try {
     val execution = query match {
-      case w: org.apache.spark.sql.execution.streaming.StreamingQueryWrapper => w.streamingQuery
+      case w: SparkClasses.StreamingQueryWrapper => w.streamingQuery
       case other                                                             => other
     }
     targetOf(field[WriteToStream](execution, "plan"), Try(field[scala.collection.Map[String, String]](execution, "extraOptions")).getOrElse(Map.empty))

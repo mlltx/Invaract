@@ -365,7 +365,7 @@ class ClickHouseConnectorSpec extends ConnectorSpecBase {
 
   test("streaming write to a ClickHouse table is rejected by the connector itself, not by Invaract") {
     createTable("stream_reject_tbl")
-    val memStream = new org.apache.spark.sql.execution.streaming.MemoryStream[(Long, Long)](500, spark.sqlContext)(org.apache.spark.sql.Encoders.product)
+    val memStream = SparkTestClasses.memoryStream[(Long, Long)](500, spark)(org.apache.spark.sql.Encoders.product)
     memStream.addData((1L, 10L))
     val ex = intercept[org.apache.spark.sql.AnalysisException] {
       memStream.toDF().toDF("id", "value").writeStream.format("ClickHouse")

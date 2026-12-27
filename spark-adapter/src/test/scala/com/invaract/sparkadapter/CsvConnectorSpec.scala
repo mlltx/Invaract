@@ -216,7 +216,7 @@ class CsvConnectorSpec extends ConnectorSpecBase {
 
   test("translates a directly-constructed FileStreamSink write with the real path and format=csv") {
     val outPath = scratchDir.resolve("direct_stream_sink").toString
-    val sink = new org.apache.spark.sql.execution.streaming.FileStreamSink(
+    val sink = new SparkTestClasses.FileStreamSink(
       spark,
       outPath,
       new org.apache.spark.sql.execution.datasources.csv.CSVFileFormat(),

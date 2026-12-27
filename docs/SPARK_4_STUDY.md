@@ -96,9 +96,12 @@ minor release.
 2. **Build the adapter for Scala 2.13, still on Spark 3.5. Done:** two lines of main code changed, the source is the same for both
    Scala versions, and the same CI job runs its tests. What differs in the tests is in `src/test/scala-2.12` and
    `src/test/scala-2.13`.
-3. **Build it for Spark 4.1, then 4.2.** The Spark version chooses the Scala version, so a wrong pair cannot be built. The few files
-   that differ go in a folder per Spark version. The larger part is dependencies: the build pins dozens of versions to fix known
-   vulnerabilities in Spark 3.5's own libraries, and that list has to be worked out again for Spark 4 (`docs/CVE_REMEDIATION.md`).
+3. **Build it for Spark 4.1, then 4.2. Started:** the adapter and its tests compile for 4.1, in CI too. The Spark version chooses the
+   Scala version, so a wrong pair cannot be built. Five classes that Spark 4 renamed or moved are named in one file per Spark major
+   version, `SparkClasses`; the rest of the source is shared. On 4.1.4, 1,233 of its tests pass and 58 fail (2026-12-27): the
+   trial's, and those the [edits below](#what-is-left-of-the-trials-edits) fix. Still to do: the dependencies. The build pins dozens of versions to
+   fix known vulnerabilities in Spark 3.5's own libraries, and that list has to be worked out again for Spark 4
+   (`docs/CVE_REMEDIATION.md`). 4.2 waits for Iceberg to release for it.
 4. **Close the gaps.** The `CALL` hook first, then the rest of the 16, and a decision on each new command. No jar for Spark 4 may be
    released before this.
 5. **Release it as a beta.** A jar per Spark minor release with the Spark and Scala versions in its name, CI on each, a clear message when
@@ -147,17 +150,12 @@ not recognise; Invaract has to stop a write. A jar that names its Spark version 
    is compiled for 2.13. Whether the logic fingerprint stays the same between 3.5 and 4 was not measured, and should be before release.
 3. **How long to keep Spark 3.5.** Spark itself fixes its security problems until November 2027. Nothing here forces an answer now.
 
-## The trial edits
+## What is left of the trial's edits
 
-For whoever does step 3. Everything else compiled unchanged.
+The names are in `SparkClasses`. These change what Invaract does, so they belong to step 4, with their tests.
 
 | Spark 3.5 | Spark 4.1 |
 |---|---|
-| `execution.streaming.StreamingRelation`, `StreamingQueryWrapper` | the same names in `execution.streaming.runtime` |
-| `StreamingDataSourceV2Relation` has the `stream` | `StreamingDataSourceV2ScanRelation` has it |
-| `LogicalRelation` with 4 fields | 5 fields |
-| `PythonMapInArrow` | `MapInArrow` |
-| `AlterColumn` | `AlterColumns` |
 | `saveAsTable` arrives as the create or insert command | it arrives as `SaveAsV1TableCommand` first, which runs those commands, and they are checked |
 | `ShowNamespaces` | `ShowNamespacesCommand`; without this, `SHOW DATABASES` is refused under a contract |
 | copy-on-write `UPDATE`: a `Project` of the columns | the same, under a `Project` that adds `__row_operation` |

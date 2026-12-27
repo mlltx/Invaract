@@ -294,7 +294,7 @@ class ParquetConnectorSpec extends ConnectorSpecBase {
   // None or "delta") in one deterministic assertion.
   test("translates a directly-constructed FileStreamSink write with the real path and format=parquet") {
     val outPath = scratchDir.resolve("direct_stream_sink").toString
-    val sink = new org.apache.spark.sql.execution.streaming.FileStreamSink(
+    val sink = new SparkTestClasses.FileStreamSink(
       spark,
       outPath,
       new org.apache.spark.sql.execution.datasources.parquet.ParquetFileFormat(),

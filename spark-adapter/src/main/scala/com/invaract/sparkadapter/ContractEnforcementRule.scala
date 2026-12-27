@@ -9,13 +9,13 @@ import com.invaract.verification.{AdapterCapabilities, AttachSetup, DeepPlans, S
 import com.invaract.contract.{Contract, LogicalSchema, OrgPolicy}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 
+import com.invaract.sparkadapter.SparkClasses.{MicroBatchRelation, StreamingRelation}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.catalog.HiveTableRelation
 import org.apache.spark.sql.catalyst.plans.logical.{Command, LogicalPlan}
 import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.execution.datasources.LogicalRelation
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.streaming.StreamingRelation
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.StructType
 import org.slf4j.LoggerFactory
@@ -414,7 +414,7 @@ object ContractEnforcementRule {
     case lr: LogicalRelation => SparkPlanAdapter.locationsOf(lr, declaredInputs).map(_ -> lr.schema)
     case sr: StreamingRelation => List(SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.schema)
     case sr2: StreamingRelationV2 => SparkPlanAdapter.streamingRelationV2LocationsOf(sr2).map(_ -> sr2.schema)
-    case s: org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+    case s: MicroBatchRelation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
       SparkPlanAdapter.microBatchLocationsOf(s).get.map(_ -> s.schema)
     // A batch DataSourceV2 catalog read - see SparkPlanAdapter's own
     // DataSourceV2Relation case for why this is needed at all (any "pure"
@@ -1058,7 +1058,7 @@ object ContractEnforcementRule {
   private[sparkadapter] def draftDatasets(plan: LogicalPlan): List[String] = {
     val queries = plan :: WriteCommandSupport.combined.lift(plan).map(_.query).toList
     queries.flatMap(_.collectWithSubqueries {
-      case LogicalRelation(h: org.apache.spark.sql.execution.datasources.HadoopFsRelation, _, _, _) =>
+      case FilesOf(h) =>
         // compared in canonical form: Spark spells a file `file:/x` in one list and `file:///x` in the other
         lazy val files = scala.util.Try(h.location.inputFiles.map(com.invaract.contract.Locations.canonical).toSet).getOrElse(Set.empty[String])
         h.location.rootPaths.map(p => ReadLocations.datasetRoot(p.toString, files.contains(com.invaract.contract.Locations.canonical(p.toString)))).toList

@@ -74,8 +74,8 @@ CI/CD pipeline tests all supported JDK versions:
 Spark 4 exists for Scala 2.13 only. `spark-adapter` and the modules it is built from (`contract`, `ir`, `fingerprint`,
 `verification-core` and `adapter-testkit`) build on both versions, with the same source and the same Spark 3.5:
 `sbt <task>` uses 2.12, `sbt "++2.13.x" <task>` uses 2.13, and CI's `scala-213` job runs their tests on 2.13.
-`modules.json` marks them `scala213`. No 2.13 jar is published, and `spark-adapter` does not build for Spark 4 yet.
-The plan is in [SPARK_4_STUDY.md](SPARK_4_STUDY.md).
+`modules.json` marks them `scala213`. No 2.13 jar is published. `spark-adapter` compiles for
+Spark 4.1 (`INVARACT_TEST_SPARK_VERSION=4.1.4 sbt Test/compile`), but does not pass all its tests there yet. The plan is in [SPARK_4_STUDY.md](SPARK_4_STUDY.md).
 
 ## Apache Spark Compatibility
 
