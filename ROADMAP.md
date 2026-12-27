@@ -3928,6 +3928,14 @@ first written: one field's value compared against *another field on the same row
       `derivedFrom` contract run twice under `rejectUndeclaredInputs`: a write
       that reads only its own output's inputs passes, one that reads an input
       outside its `derivedFrom` is aborted with `UNDECLARED_INPUT`.
+- [x] **Follow-up: `./dev/regression` installs the shipped jar as users do** (10 -> 15 cases).
+      Every case had installed the engine in the job's own code, from the harness's jar, so the
+      pack passed 10/10 with `InvaractSparkPlugin` and `InvaractSparkSessionExtension` deleted.
+      Cases 3 to 10 now submit `PlainSparkJob` (`plugin/`, no Invaract code) with the
+      `spark-adapter` jar in `--jars`, `spark.plugins` and `--conf` alone, and check for exactly
+      the expected violations. New: a refused overwrite keeps the previous output (11), a dry run's
+      draft enforced on the same job (12/13), a job that swallows the refusal still fails (14),
+      executors in a process of their own (15, Linux).
 - [x] **Follow-up: merge dry-run drafts (`ContractDraftMerger`/`MergeDraftsCli`)**
       (`contract` module, pure and Spark-free, additive - no MiMa break): the
       per-write drafts dry-run prints (positional `input`, `input_1`, ...) are
