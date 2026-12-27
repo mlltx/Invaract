@@ -777,8 +777,13 @@ docs-site’s “Spark Column Lineage Coverage” page is generated from the run
 Invaract captures that the other tools miss, and Invaract’s known gaps and limits. <code dir="auto">CROSSCHECK_UPDATE=true sbt test</code>
 rewrites the baseline and the page. CI runs it (<code dir="auto">lineage-crosscheck</code>) on every pull request and push.</p>
 <p>The same run pins each job’s fingerprints (<code dir="auto">fingerprint-baseline.txt</code>, <code dir="auto">fingerprint-baseline-pyspark.txt</code>): one that
-moves without <code dir="auto">FingerprintHasher.CurrentVersion</code> bumped fails, and <code dir="auto">CROSSCHECK_UPDATE</code> will not rewrite it.
-<code dir="auto">CROSSCHECK_ONLY=fingerprints</code> with <code dir="auto">INVARACT_TEST_SPARK_VERSION=&#x3C;version></code> checks only that, on another Spark: CI’s
+moves without <code dir="auto">FingerprintHasher.CurrentVersion</code> bumped fails, and <code dir="auto">CROSSCHECK_UPDATE</code> will not rewrite it.</p>
+<p><strong>On Spark 4</strong> (<code dir="auto">INVARACT_TEST_SPARK_VERSION=4.1.4</code>) both corpora run again, without Spline, whose agent has no release for it, and with
+baselines of their own (<code dir="auto">crosscheck-baseline-spark4.txt</code>, <code dir="auto">crosscheck-baseline-pyspark-spark4.txt</code>). Invaract’s lineage of every job has to
+be what it is on 3.5, and so do the fingerprints, but for the jobs <code dir="auto">Corpus.fingerprintsOnSpark4</code> names. ANSI mode is off in both, since it
+is meant to change a configuration fingerprint. The run found two defects no unit test had, both fixed: the last write of a job named its table
+without the warehouse, and SQL inserts and Iceberg deletes had other fingerprints (docs/SPARK_ADAPTER.md, “Spark version compatibility”).</p>
+<p><code dir="auto">CROSSCHECK_ONLY=fingerprints</code> with <code dir="auto">INVARACT_TEST_SPARK_VERSION=&#x3C;version></code> checks only that, on another Spark: CI’s
 <code dir="auto">fingerprint-spark-matrix</code> does so on every Spark version spark-adapter is tested against
 (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15).</p>
 <p>What the first runs found, and what was done:</p>
