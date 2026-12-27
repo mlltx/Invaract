@@ -78,9 +78,8 @@ name := "invaract-spark-adapter"
 // Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
 // is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
 // 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
-// 0.12.1 -> 0.12.2: dry run checks the organizational policy, WHERE 1 = 1 counts as no predicate, Spark 3.5.10 verified
-// (docs/releases/spark-0.12.2.md); no public API changed.
-// 0.12.2 -> 0.13.0: a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, Spark Connect clients reported as jobs
+// 0.12.1 -> 0.13.0 (0.12.2 was never released): a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, dry run
+// checks the organizational policy, WHERE 1 = 1 counts as no predicate (docs/releases/spark-0.13.0.md); no public API removed.
 ThisBuild / version := "0.13.0"
 scalaVersion := "2.12.18"
 // Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;

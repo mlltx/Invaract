@@ -155,8 +155,10 @@ even though the harness itself is not the thing being changed.
 `invaract_output_broken_example.yaml` — asserting the write *succeeds* in
 the first case and is *aborted* in the second. That pass/fail pair, not
 just a single green run, is what actually demonstrates
-`ContractEnforcementRule` enforces anything. See "Contract regression
-pack" in [docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md).
+`ContractEnforcementRule` enforces anything. Its other cases submit
+`PlainSparkJob` (`plugin/`), a job with no Invaract code, with the shipped
+`spark-adapter` jar attached by configuration alone, as a user installs it.
+See "Contract regression pack" in [docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md).
 
 ### Report generation flow
 
@@ -578,17 +580,22 @@ Testing Requirement." Summary:
   mutation testing.
 - **The harness (`plugin`/`runner`) via real end-to-end `spark-submit`**,
   exercising the whole engine as installed, per ADR-005 —
-  `./dev/regression`'s own four cases (below) are what CI actually runs for
+  `./dev/regression`'s own cases (below) are what CI actually runs for
   this; `./dev/test` is the equivalent single-pass proof a contributor runs
   locally/interactively (dev/lib.sh's own doc), not something any CI job
   invokes.
 - **`./dev/regression`**: the pass/fail pair proving `ContractEnforcementRule`
-  actually enforces something, not just that a harness run completes — now
-  ten cases, not two: schema-level enforcement (Cases 1/2), static
-  data-quality enforcement (Cases 3/4, docs/STATIC_DATA_QUALITY_VERIFICATION.md),
-  role consistency (Cases 5/6), a job that checkpoints between reading and
-  writing (Cases 7/8, the harness's `--checkpoint` flag), and per-output input
-  scoping via `derivedFrom` (Cases 9/10).
+  actually enforces something, not just that a harness run completes, and
+  that the jar users install does so attached the way the docs say. Cases
+  1/2 are the pair above, installed in the job's own code; Cases 3 to 15
+  attach the shipped jar with `--jars` and `spark.plugins` to a job with no
+  Invaract code: static data quality (3/4,
+  docs/STATIC_DATA_QUALITY_VERIFICATION.md), role consistency (5/6), a
+  checkpoint between reading and writing (7/8), `derivedFrom` (9/10), a
+  refused overwrite keeping the previous output (11), a dry run's draft
+  enforced (12/13), a job that swallows the refusal (14), and executors in a
+  process of their own (15, Linux). Which violations are found is not its
+  business: the conformance scenarios hold those.
   Runs twice in CI: directly, once per OS/Java combination in the `test`
   job's matrix, and again via Docker in the separate `docker-regression` job
   (`docker/Dockerfile`).

@@ -59,7 +59,7 @@ warnings — none of that changes based on which path installed the rule.
 <Aside title="If your job calls injectCheckRule">
 Earlier versions of this page installed the rule with
 `.withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))`. On Spark 3.5 that still does the
-same. `ContractEnforcementRule.install`, new in 0.12.2, is the form to use from now on:
+same. `ContractEnforcementRule.install`, new in 0.13.0, is the form to use from now on:
 [on Spark 4](/guides/using-invaract-with-spark-4/) Invaract needs it to check `CALL` statements, which Spark runs before a
 rule installed the old way sees them.
 </Aside>

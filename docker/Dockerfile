@@ -14,6 +14,7 @@ FROM eclipse-temurin:21-jdk-jammy@sha256:22f88be5b263ffcbe2e2d70eeea13478a601073
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
+      python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # `fetch` downloads a file and keeps it only if it has the checksum downloads.txt lists for it

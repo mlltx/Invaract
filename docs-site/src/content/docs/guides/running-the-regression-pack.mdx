@@ -1,6 +1,6 @@
 ---
 title: Prove Enforcement with the Regression Pack
-description: Run the pass/fail pair that proves Invaract actually blocks a bad write.
+description: Run the real Spark jobs that prove Invaract blocks a bad write, installed the way you install it.
 sidebar:
   order: 6
 ---
@@ -21,7 +21,7 @@ real `spark-submit` invocations and real assertions — not mocks.
 ./dev/regression
 ```
 
-Requires a working `./dev/test` environment (Codespaces already provides one).
+Requires a working `./dev/test` environment (Codespaces already provides one) and Python 3.
 
 </TabItem>
 <TabItem label="Docker">
@@ -38,12 +38,10 @@ guarantee on a machine that hasn't set up JDK/sbt/Spark at all. Only Docker is r
 
 ## What it checks
 
-Ten real cases, exiting non-zero if any behaves unexpectedly — schema-level
-enforcement, then the same pass/fail proof for [static data-quality
-verification](/guides/verifying-static-data-quality/), for [input/output type
-role-consistency](/guides/declaring-input-and-output-types/), for a job that
-[checkpoints](/reference/violation-types/#checkpoints) between reading and writing, and
-for [per-output input scoping](/guides/mapping-outputs-to-inputs/) (`derivedFrom`):
+Fifteen real jobs, exiting non-zero if any behaves unexpectedly.
+
+The first two install Invaract [in the job's own
+code](/guides/installing-the-enforcement-rule/):
 
 1. **Contract satisfied** (`demo/contracts/invaract_output.yaml`) — the job exits `0`,
    the report says `PASS`, and the output file exists.
@@ -51,52 +49,25 @@ for [per-output input scoping](/guides/mapping-outputs-to-inputs/) (`derivedFrom
    requires a `customer_name` column the demo transformation never produces) — the job
    exits non-zero, the report says `FAIL` with a `MISSING_OUTPUT_FIELD` violation, and —
    the core guarantee — **the output file is never created**.
-3. **Data-quality constraint satisfied** (`demo/contracts/invaract_output_data_quality_pass.yaml`,
-   declaring `value_tier` must be one of `[high, low]`) — the demo transformation's own
-   `CASE WHEN value > 50 THEN 'high' ELSE 'low' END` provably satisfies that, so the job
-   exits `0` and the published `ContractValidationEvent` carries a `Guaranteed` verdict
-   for `value_tier`.
-4. **Data-quality constraint violated** (`demo/contracts/invaract_output_data_quality_fail.yaml`,
-   declaring `value_tier` must be `[high]` only) — the same transformation provably
-   produces `'low'` on its `ELSE` branch, so the job exits non-zero, the report shows a
-   `DATA_QUALITY_VIOLATION`, and the output file is never created.
-5. **Declared type consistent with observed usage** (`demo/contracts/invaract_output_role_consistency_pass.yaml`,
-   declaring the `orders` input `DATA_ASSET`) — `orders`' `value` column genuinely does
-   derive `value_squared`/`value_tier` in the produced output, so the job exits `0` and
-   the published `ContractValidationEvent` carries a `Conforms` verdict for `orders`.
-6. **Declared type contradicted by observed usage** (`demo/contracts/invaract_output_role_consistency_fail.yaml`,
-   declaring the same `orders` input `CONTROL`) — its data still reaches a produced
-   output column, the exact high-confidence contradiction role-consistency checking
-   exists to catch, so the job exits non-zero, the report shows a
-   `ROLE_CONSISTENCY_VIOLATION`, and the output file is never created.
 
-7. **Checkpointed job, contract satisfied** (`demo/contracts/invaract_output.yaml`, the
-   same contract as case 1, run with the demo harness's `--checkpoint` flag, which
-   `.checkpoint()`s the input right after reading it) — the job really does checkpoint
-   (Spark's checkpoint directory exists), yet the declared input is found: it exits `0` and
-   the published `ContractValidationEvent` reports `PASSED` with no unverifiable inputs.
-8. **Checkpointed job, declared input never read** (`demo/contracts/invaract_output_checkpoint_missing_input.yaml`,
-   which also declares an `orders_typo` input the job never reads) — a checkpoint must not
-   hide that: the job exits non-zero, the report shows `MISSING_INPUT` for
-   `demo/input/sample_typo.csv`, the event's `unverifiableInputs` is empty (the input was
-   proven missing, not merely unverifiable), and the output file is never created.
-9. **`derivedFrom`, a write that reads only its own inputs** (`demo/contracts/invaract_output_derived_from.yaml`,
-   two outputs and three inputs; `orders_report` is `derivedFrom: [orders]`) — the job
-   writes `orders_report` and reads only `orders`, so it exits `0` even though `customers`
-   and `products` are declared and never read: they are only expected of the *other* output.
-10. **`derivedFrom`, a write that reads an input outside its output's `derivedFrom`** (the
-    same contract, the same job, now landing on `catalog_report`, which is
-    `derivedFrom: [customers, products]`) — the job still reads `orders`, an input the
-    contract declares but not as a source of this output, so it exits non-zero, the report
-    shows `UNDECLARED_INPUT`, and the output file is never created.
+The rest are an ordinary Spark job with no Invaract code in it, attached the way [Run on Your
+Platform](/getting-started/run-on-your-platform/) shows: the Spark adapter jar in `--jars`, and
+everything else in `--conf`. Each refused job must fail for exactly the violations listed,
+and write nothing.
 
-Cases 3/4 attach `spark.invaract.staticDataQuality=true` purely via `--conf`, the same
-way a platform team would against a job whose source they don't own — see [Verify Static
-Data Quality](/guides/verifying-static-data-quality/#enable-it). Cases 5/6 attach
-`spark.invaract.roleConsistency=true` the identical way — see [Declaring Input and Output
-Types](/guides/declaring-input-and-output-types/#enable-role-consistency-checking). Cases 9/10 attach
-`spark.invaract.rejectUndeclaredInputs=true` the same way — see [Map Outputs to Their
-Inputs](/guides/mapping-outputs-to-inputs/).
+| Cases | The job | What must happen |
+|---|---|---|
+| 3, 4 | `value_tier` is computed as `'high'` or `'low'`, with [static data-quality verification](/guides/verifying-static-data-quality/) on | A contract allowing `[high, low]` passes, the constraint proven. One allowing only `[high]` is refused: `DATA_QUALITY_VIOLATION` |
+| 5, 6 | Its output is computed from `orders`, with [role-consistency checking](/guides/declaring-input-and-output-types/) on | `orders` declared a `DATA_ASSET` passes. Declared `CONTROL`, it is refused: `ROLE_CONSISTENCY_VIOLATION` |
+| 7, 8 | It [checkpoints](/reference/violation-types/#checkpoints) between reading and writing | The checkpoint hides nothing: a satisfied contract passes, and a declared input the job never read is refused: `MISSING_INPUT` |
+| 9, 10 | It reads only `orders`, under a contract with two outputs and [`derivedFrom`](/guides/mapping-outputs-to-inputs/) | Writing the output derived from `orders` passes. Writing the other one is refused: `UNDECLARED_INPUT` and `MISSING_INPUT` |
+| 11 | It overwrites an output that already exists, and the write is refused | **Every file of the previous output is unchanged** |
+| 12, 13 | It runs with no contract, as a [dry run](/guides/dry-run-mode/), then again with the contract the dry run drafted | The dry run writes its output and drafts a contract; enforced as drafted, the same job passes |
+| 14 | It catches the refusal and carries on, with `spark.invaract.failOnMissingOutput=true` | The job still exits non-zero, so nothing after it runs without its output |
+| 15 | Its tasks run in an executor process of their own, as on a cluster | A satisfied contract passes. Linux with `spark-submit` only; skipped elsewhere |
+
+Each case leaves its settings, the events Invaract published and the driver's log in
+`demo/output/regression_*`.
 
 <Aside type="tip">
 This same pack runs in CI on every push — directly, once per OS/Java combination in
