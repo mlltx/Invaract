@@ -179,8 +179,7 @@ private[sparkadapter] object SqlVariableSources {
         case Nil         => NoTable
         case only :: Nil => only
         case several =>
-          val queries = several.flatMap(_.queries).distinct
-          Sources(queries, computed = queries.size > 1 || several.exists(_.computed))
+          Sources(several.flatMap(_.queries).distinct, computed = several.exists(_.computed))
       })
 
   /** Where the value of `query`'s one column comes from: the query, if it reads a table, and what the variables it uses came from. */
@@ -205,7 +204,7 @@ private[sparkadapter] object SqlVariableSources {
 
     def add(query: LogicalPlan): Unit = {
       val uses = usesIn(query).map(_.getTagValue(UseTag)).toSet
-      if (uses.nonEmpty || SqlVariables.readsATable(query)) queries.getOrElseUpdate((keyOf(query), uses), query)
+      queries.getOrElseUpdate((keyOf(query), uses), query)
     }
 
     /** Where the column called `name` comes from in each query that has one. */

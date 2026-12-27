@@ -162,6 +162,24 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(lastLineage._2.map(_.takeWhile(_ != ' ')) == Set("src.amount", "more.k"))
   }
 
+  test("a value computed from a variable is told from a copy of it") {
+    run("DECLARE OR REPLACE VARIABLE x BIGINT", "DECLARE OR REPLACE VARIABLE y BIGINT", "SET VAR x = (SELECT id FROM src WHERE id = 1)")
+    def lineageOf(value: String) = { run(s"INSERT INTO out SELECT $value"); lastLineage._2 }
+    assert(lineageOf("x") == Set("src.id IDENTITY"))
+    run("SET VAR y = x")
+    assert(lineageOf("y") == Set("src.id IDENTITY"))
+    run("SET VAR y = x * 2")
+    assert(lineageOf("y") == Set("src.id TRANSFORMATION"))
+    run("SET VAR x = y")
+    assert(lineageOf("x") == Set("src.id TRANSFORMATION"))
+  }
+
+  test("beside a variable with a table's value, one without is just its value") {
+    run("DECLARE OR REPLACE VARIABLE x BIGINT", "DECLARE OR REPLACE VARIABLE y BIGINT DEFAULT 3", "SET VAR x = (SELECT max(id) FROM src)")
+    assert(writes("INSERT INTO out SELECT x + y") == List(5L))
+    assert(lastLineage._1 == Set("src"))
+  }
+
   test("a DataFrame keeps the value a variable had when it was made, and so where that came from") {
     run("DECLARE OR REPLACE VARIABLE x BIGINT", "SET VAR x = (SELECT max(id) FROM secret)")
     val made = spark.sql("SELECT x AS v")
@@ -169,12 +187,16 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     made.write.mode("append").insertInto("out")
     assert(lastLineage._1 == Set("secret"))
     assert(writes("INSERT INTO out SELECT x") == List(1L))
+    run("SET VAR x = 2") // seen, and nothing has used what it set
+    made.write.mode("append").insertInto("out")
+    assert(lastLineage._1 == Set("secret"))
   }
 
   test("a value is followed through a temporary view, and a write whose command holds its query apart") {
-    run("DECLARE OR REPLACE VARIABLE x BIGINT", "SET VAR x = (SELECT max(id) FROM secret)", "CREATE OR REPLACE TEMPORARY VIEW using_x AS SELECT x AS v")
+    run("DECLARE OR REPLACE VARIABLE x BIGINT", "SET VAR x = (SELECT max(id) FROM secret)", "CREATE OR REPLACE TEMPORARY VIEW using_x AS SELECT x AS v",
+      "DECLARE OR REPLACE VARIABLE y BIGINT DEFAULT 1")
     readsSecret("INSERT INTO out SELECT v FROM using_x")
-    readsSecret(s"CREATE TABLE made USING parquet LOCATION '$root/made' AS SELECT x AS v")
+    readsSecret(s"CREATE TABLE made USING parquet LOCATION '$root/made' AS SELECT x + y AS v")
   }
 
   test("a value SELECT ... INTO gives is followed") {
@@ -218,6 +240,20 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(violations("BEGIN FOR r AS SELECT id FROM secret DO INSERT INTO out VALUES (r.id); END FOR; END") == List(ViolationType.UnverifiableWrite))
     // the loop reads it, and what the loop writes did not come from it
     assert(writes("BEGIN FOR r AS SELECT s FROM secret DO INSERT INTO out SELECT max(id) FROM src; END FOR; END") == List(2L))
+  }
+
+  test("only what a loop could have set is taken for a loop's row") {
+    run("DECLARE OR REPLACE VARIABLE x BIGINT", "SET VAR x = (SELECT max(id) FROM src)")
+    // a session's variable is the same one in a script
+    assert(writes("BEGIN INSERT INTO out SELECT x; END") == List(2L))
+    assert(lastLineage._1 == Set("src"))
+    assert(writes("BEGIN SELECT id AS x FROM secret; SET session.x = 5; INSERT INTO out SELECT session.x; END") == List(5L))
+    assert(lastLineage._1.isEmpty)
+    assert(writes("BEGIN DECLARE d BIGINT DEFAULT 1; SELECT id AS d FROM secret; SET d = d + 1; INSERT INTO out SELECT d; END") == List(2L))
+    assert(lastLineage._1.isEmpty)
+    // and a loop's query can have its value from a variable alone
+    run("SET VAR x = (SELECT max(id) FROM secret)")
+    readsSecret("BEGIN FOR r AS SELECT x AS c DO INSERT INTO out SELECT r.c; END FOR; END")
   }
 
   test("a loop in a loop: what is written came from both queries, one of which used the other's row") {
