@@ -119,10 +119,10 @@ Examples: `0.2.0-alpha.1`, `0.2.0-beta.2`, `1.0.0-rc.1`
 | Invaract | Scala | Support Level |
 |-----------|-------|---------------|
 | 0.1.x     | 2.12.18 | Primary       |
-| 0.2.x     | 2.12.18, 2.13.x | Supported |
-| 1.0.x     | 2.12.18, 2.13.x | Supported |
+| 0.2.x     | 2.12.18 | Supported |
+| 1.0.x     | 2.12.18, 2.13.x | Planned |
 
-**Compatibility guarantee:** Cross-compiled binaries provided for supported versions.
+No binary for Scala 2.13 is published yet: [COMPATIBILITY.md](COMPATIBILITY.md#scala-213-for-spark-4).
 
 ### Java
 

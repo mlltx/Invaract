@@ -18,6 +18,9 @@ name := "invaract-ir"
 // `sbt "show version" "show ThisBuild/version"` before fixing it there).
 ThisBuild / version := "0.6.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---

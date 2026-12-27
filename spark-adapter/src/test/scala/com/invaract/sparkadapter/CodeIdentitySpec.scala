@@ -254,7 +254,8 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   // The real lambdas pinned here are this spec's own: their identities follow the Scala compiler the build pins, so a
-  // compiler upgrade that compiles them differently moves them (as section 18 says it can move any function's).
+  // compiler upgrade that compiles them differently moves them (as section 18 says it can move any function's). Those that
+  // differ between the Scala versions the build uses are in CodeIdentityFixtures, one per version.
   test("the identities of generated classes and of this spec's own functions are the pinned ones: how a function is read is part of the fingerprint's rules") {
     val inc = (x: Int) => x + 1
     val dec = (x: Int) => x - 1
@@ -280,11 +281,8 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
       "inherited-abstract" -> "jvm:1b8b61d81b5cc8dfe8c15c6b116b7b60499504f699f35f5a4dd2b2b74f9a4ce9",
       "method-order" -> "jvm:5b49472516f0d2f52178e610c018919d6f75bbededef40723a6d9eb217f64efe",
       "wrapper" -> "jvm:f225f17989580e4dfc6abe0544dcaa6826ccc36025a6cffe122996608705f58d",
-      "library-object" -> "jvm:6aa2260bdda2bed5328f4e06514fbf98e448db7643fcf6824ae0fd397ba77f30",
-      "nested-lambda" -> "jvm:394cf37d3bea5874df8e3d95f885b7e77df1f3e3e9e2bd586b48f5fdda533678",
       "seen-twice" -> "jvm:8cabc6f606200e1e80de381c0fdcbf1092842b706fd67227c611e5b8e890f27e",
-      "options" -> "jvm:2d617de4ad7726b6bc3a30334aad5eaff224bdbaa6ccf646b6cf6df6f803c88f",
-      "objects" -> "jvm:d58cb1ae4ac9d7e2ff09fb6c0efad8be15a7cfb8039e223e8f90e0eed2b16d3e"),
+      "options" -> "jvm:2d617de4ad7726b6bc3a30334aad5eaff224bdbaa6ccf646b6cf6df6f803c88f") ++ CodeIdentityFixtures.compilerIdentities,
       "how a function is read changed: bump FingerprintHasher.CurrentVersion and pin " + actual)
   }
 
@@ -495,20 +493,6 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
     * size check before the walk (`fits`) can answer at once. */
   private object Huge {
     val seq: IndexedSeq[Int] = new IndexedSeq[Int] { def length: Int = Int.MaxValue; def apply(i: Int): Int = 1 }
-    val set: Set[Int] = new scala.collection.immutable.Set[Int] {
-      def contains(e: Int): Boolean = true
-      def +(e: Int): Set[Int] = this
-      def -(e: Int): Set[Int] = this
-      def iterator: Iterator[Int] = Iterator.continually(1)
-      override def size: Int = Int.MaxValue
-    }
-    val map: Map[Int, Int] = new scala.collection.immutable.Map[Int, Int] {
-      def get(k: Int): Option[Int] = Some(1)
-      def +[V1 >: Int](kv: (Int, V1)): Map[Int, V1] = this
-      def -(k: Int): Map[Int, Int] = this
-      def iterator: Iterator[(Int, Int)] = Iterator.continually((1, 1))
-      override def size: Int = Int.MaxValue
-    }
     private def endless[A](a: A): java.util.Iterator[A] = new java.util.Iterator[A] { def hasNext = true; def next(): A = a }
     val javaList: java.util.List[Integer] = new java.util.AbstractList[Integer] {
       def get(i: Int): Integer = 1
@@ -527,7 +511,7 @@ class CodeIdentitySpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("a collection too large for MaxValues is unidentified from its size alone, never walked") {
-    val (seq, set, map, javaList, javaSet, javaMap) = (Huge.seq, Huge.set, Huge.map, Huge.javaList, Huge.javaSet, Huge.javaMap)
+    val (seq, set, map, javaList, javaSet, javaMap) = (Huge.seq, CodeIdentityFixtures.hugeSet, CodeIdentityFixtures.hugeMap, Huge.javaList, Huge.javaSet, Huge.javaMap)
     Seq[(String, AnyRef)](
       "seq" -> ((i: Int) => seq(i)), "set" -> ((i: Int) => set(i)), "map" -> ((i: Int) => map(i)),
       "java list" -> ((i: Int) => javaList.get(i)), "java set" -> ((i: Int) => javaSet.contains(i)),

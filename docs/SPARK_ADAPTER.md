@@ -4104,14 +4104,11 @@ install" note in `spark-version-matrix`'s own comment in
 never needs `spark-submit`, unlike the `test`/`mutation-testing-spark-
 adapter`/`docker-regression` jobs).
 
-**Deferred: Spark 4.x.** Every module in this repo pins `scalaVersion :=
-"2.12.18"` with no cross-build configured anywhere, and Spark 4.0 dropped
-Scala 2.12 in favor of Scala 2.13-only builds. Supporting a 4.x line is
-therefore not an additional matrix leg — it would need a real Scala 2.13
-cross-compilation project across all 5 modules (likely new Delta/Iceberg/
-Hive/ClickHouse version pins too, since those publish per-Scala-version)
-plus a fresh empirical plan-shape investigation, the same rigor
-`docs/ADDING_A_SPARK_CONNECTOR.md` requires for a new connector — not
-something to assume compatible. See ROADMAP.md's compatibility-matrix
-entry for tracking.
+**In progress: Spark 4.x.** Spark 4 is built for Scala 2.13 only, and its
+plans differ from 3.5's, so it is not an additional matrix leg.
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and the gap to
+close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
+So far this module and the ones it is built from also build and pass their
+tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`). Test code that
+differs per Scala version is in `src/test/scala-2.12` and `src/test/scala-2.13`.
 

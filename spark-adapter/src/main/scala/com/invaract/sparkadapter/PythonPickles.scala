@@ -285,7 +285,7 @@ private[sparkadapter] object PythonPickles {
       val at = seen.get(v)
       if (at != null) { out.token("ref"); out.int(at); false } else { seen.put(v, seen.size); true }
     }
-    def pushAll(items: Seq[Either[String, Value]]): Unit = items.reverseIterator.foreach(work.push)
+    def pushAll(items: scala.collection.Seq[Either[String, Value]]): Unit = items.reverseIterator.foreach(work.push)
     while (work.nonEmpty) work.pop() match {
       case Left(token) => out.token(token)
       case Right(v) => v match {

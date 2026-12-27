@@ -249,6 +249,31 @@ def check_sibling_pins(root, modules):
     return found
 
 
+def check_scala213(root, modules):
+    """The modules built for Scala 2.13 as well as 2.12 declare the same two versions and default to 2.12 (what is
+    released). CI's scala-213 job reads which they are from modules.json."""
+    found, first = [], None
+    for m in modules:
+        build = f"{m['name']}/build.sbt"
+        sbt = read(root, build)
+        match = re.search(r"^crossScalaVersions := Seq\(([^)]*)\)", sbt, re.M)
+        if not m.get("scala213"):
+            if match:
+                found.append(f"{build}: sets crossScalaVersions, but modules.json does not mark {m['name']} scala213")
+            continue
+        versions = re.findall(r'"([^"]+)"', match.group(1)) if match else []
+        if [v.rpartition(".")[0] for v in versions] != ["2.12", "2.13"]:
+            found.append(f"{build}: a scala213 module sets crossScalaVersions to a 2.12 version, then a 2.13 one")
+            continue
+        default = re.search(r'^scalaVersion := "([^"]+)"', sbt, re.M)
+        if not default or default.group(1) != versions[0]:
+            found.append(f"{build}: scalaVersion is not {versions[0]}, the 2.12 version of its crossScalaVersions")
+        first = first or (build, versions)
+        if versions != first[1]:
+            found.append(f"{build}: crossScalaVersions is {', '.join(versions)}, but {first[0]} has {', '.join(first[1])}")
+    return found
+
+
 def check_adapter_uses_kit(root, adapters):
     return [
         f"{m['name']}/build.sbt: no test dependency on invaract-adapter-testkit"
@@ -330,6 +355,7 @@ def check_all(root):
         found += check_adapter_doc(root, adapter, sync_docs)
     found += check_adapter_uses_kit(root, adapters)
     found += check_sibling_pins(root, modules)
+    found += check_scala213(root, modules)
     found += check_forked_tests_use_their_own_tmp(root, modules)
     found += check_foss_baselines(root, modules)
     return found

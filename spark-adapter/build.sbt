@@ -82,6 +82,9 @@ name := "invaract-spark-adapter"
 // (docs/releases/spark-0.12.2.md); no public API changed.
 ThisBuild / version := "0.12.2"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13, on the same Spark 3.5.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---
@@ -455,7 +458,7 @@ libraryDependencies ++= Seq(
 libraryDependencies ++= {
   if (scala.util.Properties.isJavaAtLeast("17"))
     Seq(
-      "org.apache.iceberg" % "iceberg-spark-runtime-3.5_2.12" % icebergVersion % "test",
+      "org.apache.iceberg" %% "iceberg-spark-runtime-3.5" % icebergVersion % "test",
       // Confirmed empirically, not assumed: iceberg-spark-runtime-3.5_2.12's
       // SQL extensions parser (IcebergSparkSqlExtensionsParser.isIcebergProcedure,
       // exercised specifically by `CALL <catalog>.system.<proc>(...)` syntax -
