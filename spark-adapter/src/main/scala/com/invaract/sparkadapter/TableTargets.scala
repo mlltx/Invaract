@@ -37,7 +37,7 @@ private[sparkadapter] object TableTargets {
   /** The name Spark gives its session catalog (`CatalogManager.SESSION_CATALOG_NAME`, which is not public). */
   val SessionCatalogName = "spark_catalog"
 
-  private def session: Option[SparkSession] = Try(SparkSession.active).toOption
+  private def session: Option[SparkSession] = Try(SparkAdapterListener.activeSession).toOption
 
   /** A table of the session catalog, by the name a V1 command carries: its own location and name when it exists, and
     * when it does not, the location Spark would give it. `None` only when no session can be asked.

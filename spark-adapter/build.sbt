@@ -80,7 +80,8 @@ name := "invaract-spark-adapter"
 // 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
 // 0.12.1 -> 0.12.2: dry run checks the organizational policy, WHERE 1 = 1 counts as no predicate, Spark 3.5.10 verified
 // (docs/releases/spark-0.12.2.md); no public API changed.
-ThisBuild / version := "0.12.2"
+// 0.12.2 -> 0.13.0: a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, Spark Connect clients reported as jobs
+ThisBuild / version := "0.13.0"
 scalaVersion := "2.12.18"
 // Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
 // `sbt "++2.13.x" <task>` builds 2.13, on the same Spark 3.5.
@@ -223,6 +224,8 @@ val onSpark4 = sparkMajor == "4"
 val versionKeys = if (onSpark4) "spark4." else ""
 scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
 crossScalaVersions := (if (onSpark4) Seq("2.13.17") else crossScalaVersions.value)
+// As Delta's and Iceberg's artifacts from Spark 4 on: invaract-spark-adapter-4.1_2.13
+moduleName := (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else moduleName.value)
 target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
 Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / s"scala-spark-$sparkMajor"
 Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-spark-$sparkMajor"
@@ -1110,7 +1113,15 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.12.2.jar"
+assembly / assemblyJarName := {
+  if (onSpark4) s"${moduleName.value}_${scalaBinaryVersion.value}-${version.value}.jar"
+  else "invaract-spark-adapter-0.13.0.jar"
+}
+// On Spark 4 that is also the name sbt's `package` gives the library jar, without what it is built from: a directory of its own,
+// so that neither replaces the other.
+assembly / assemblyOutputPath := {
+  if (onSpark4) target.value / "assembly" / (assembly / assemblyJarName).value else (assembly / assemblyOutputPath).value
+}
 
 // The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
 // Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,
@@ -1302,6 +1313,8 @@ Test / javaOptions ++= Seq(
   "--add-opens=jdk.unsupported/sun.misc=ALL-UNNAMED"
 )
 
+// SparkRelease and BuiltFor, the only Java here: for the same Java 8 as the Scala below
+javacOptions ++= Seq("--release", "8", "-Xlint:-options")
 scalacOptions ++= Seq(
   "-target:jvm-1.8",
   "-deprecation",

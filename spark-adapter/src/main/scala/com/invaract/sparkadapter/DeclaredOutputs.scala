@@ -9,7 +9,7 @@ import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{ConfigSource, ContractViolationException, InvaractConf, OutputChecker, VerificationPipeline}
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
 import org.apache.spark.SparkContext
-import org.apache.spark.scheduler.{SparkListener, SparkListenerApplicationEnd}
+import org.apache.spark.scheduler.SparkListener
 import org.apache.spark.sql.SparkSession
 import org.slf4j.LoggerFactory
 
@@ -99,7 +99,12 @@ private[sparkadapter] object DeclaredOutputs {
   /** The records of the applications still running. An application's leave when it ends: this lives as long as the JVM, so a
     * record left here would keep a stopped `SparkContext`, and everything it holds, in memory for good (docs/SPARK_ADAPTER.md,
     * "Declared outputs never written"). What the exit hook needs afterwards, it holds itself. */
-  private val byJob = new ConcurrentHashMap[(SparkContext, Contract), Attached]()
+  private val byJob = new ConcurrentHashMap[(SparkContext, Contract, Option[ConnectClient]), Attached]()
+
+  /** The Spark Connect client whose writes alone are judged against the contract: `None` when the application is the job, and for a
+    * server started with the contract, whose outputs its clients may write between them. */
+  private def judgedAlone(session: SparkSession): Option[ConnectClient] =
+    if (PinnedSettings.inForce || LaunchSettings.fixed(session).isDefined) None else SparkJobs.clientOf(session)
 
   /** The record for `session`'s application and `contract`, created and attached on first use: a listener reports at
     * application end, and with `failOnMissingOutput` a shutdown hook turns a report into the exit status. For an application
@@ -112,22 +117,25 @@ private[sparkadapter] object DeclaredOutputs {
       job: Option[JobInfo],
       halt: Int => Unit = status => Runtime.getRuntime.halt(status)
   ): DeclaredOutputs = {
-    val key = (session.sparkContext, contract)
-    def fresh = new DeclaredOutputs(contract, sink, applicationId, job)
+    val client = judgedAlone(session)
+    val key = (session.sparkContext, contract, client)
+    // a client that is not judged alone still has a run of its own to end; what its server is judged on is the server's
+    val shared = client.isEmpty && SparkJobs.clientOf(session).isDefined
+    if (shared) sink.foreach(s => SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => s.endRun(job)))
+    def fresh = new DeclaredOutputs(contract, sink, applicationId, if (shared) job.map(_ => DryRunReporter.jobInfoOf(session, None)) else job)
     Option(byJob.get(key)).map(_.outputs).getOrElse {
-      if (session.sparkContext.isStopped) fresh else byJob.computeIfAbsent(key, _ => attach(session, contract, fresh, halt)).outputs
+      if (session.sparkContext.isStopped) fresh else byJob.computeIfAbsent(key, _ => attach(session, contract, client, fresh, halt)).outputs
     }
   }
 
-  private def attach(session: SparkSession, contract: Contract, outputs: DeclaredOutputs, halt: Int => Unit): Attached = {
+  private def attach(session: SparkSession, contract: Contract, client: Option[ConnectClient], outputs: DeclaredOutputs, halt: Int => Unit): Attached = {
     val sc = session.sparkContext
-    val listener = new SparkListener {
-      override def onApplicationEnd(end: SparkListenerApplicationEnd): Unit =
-        try report(outputs)
-        finally byJob.remove((sc, contract))
+    val listener = SparkJobs.onEnd(session, client) { () =>
+      try report(outputs)
+      finally byJob.remove((sc, contract, client))
     }
-    sc.addSparkListener(listener)
-    val hook = if (failOnMissingOutput(session)) Some(exitHook(outputs, halt)) else None
+    // not for one client of a server: its exit status is the server's
+    val hook = if (client.isEmpty && failOnMissingOutput(session)) Some(exitHook(outputs, halt)) else None
     hook.foreach(h => org.apache.hadoop.util.ShutdownHookManager.get().addShutdownHook(h, ShutdownHookPriority))
     Attached(outputs, listener, hook)
   }
@@ -160,7 +168,7 @@ private[sparkadapter] object DeclaredOutputs {
 
   /** Whether an exit hook waits on any contract `sc` enforces (`failOnMissingOutput` was set). */
   private[sparkadapter] def exitHookAttached(sc: SparkContext): Boolean =
-    byJob.asScala.exists { case ((context, _), attached) => (context eq sc) && attached.hook.isDefined }
+    byJob.asScala.exists { case ((context, _, _), attached) => (context eq sc) && attached.hook.isDefined }
 
   /** The application of every record held, one entry per contract it enforces. */
   private[sparkadapter] def trackedApplications: List[SparkContext] = byJob.keySet.asScala.toList.map(_._1)

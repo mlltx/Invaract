@@ -27,7 +27,8 @@ class LineageCrossCheckSpec extends AnyFunSuite {
   private val results = scala.collection.mutable.LinkedHashMap.empty[Job, Outcome]
   private val update = sys.env.get("CROSSCHECK_UPDATE").contains("true")
 
-  private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline.txt")
+  private val spark3Baseline: Path = JPaths.get("src/test/resources/crosscheck-baseline.txt")
+  private val baselineFile: Path = if (Harness.onSpark4) JPaths.get("src/test/resources/crosscheck-baseline-spark4.txt") else spark3Baseline
   private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/spark-column-lineage.md")
   private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, DataHub agent 1.9.0, Spark " + org.apache.spark.SPARK_VERSION
@@ -38,7 +39,10 @@ class LineageCrossCheckSpec extends AnyFunSuite {
     assert(observed.invaract.output.isDefined, "Invaract published nothing for the write")
     // a reference publishing nothing for a write is a difference like any other: it needs a note saying why
     val in = Harness.slashes(fixture.root.resolve("inputs"))
-    val diffs = Reference.all.map(r => r -> Comparison.against(r, observed, in)).toMap
+    val diffs = Reference.all.map { r =>
+      val lines = Comparison.against(r, observed, in)
+      r -> (if (r == Reference.DataHub) (lines ++ Corpus.missedByDataHubAtTimes.get(job.id)).distinct.sorted else lines)
+    }.toMap
     results(job) = Outcome(job, diffs, Description.of(observed.invaract, observed.dir, in), observed.fingerprints)
     assert(observed.fingerprints.nonEmpty, "Invaract published no fingerprint of the checked write")
     assert(observed.fingerprints.forall(_.version == com.invaract.fingerprint.FingerprintHasher.CurrentVersion))
@@ -57,12 +61,13 @@ class LineageCrossCheckSpec extends AnyFunSuite {
     assert(results.size == Corpus.jobs.size, "every job ran")
     val ordered = Corpus.jobs.map(results)
     val baseline = Report.baseline(ordered)
-    val page = Report.page(ordered, versions)
+    // the page is of the released jar's Spark, 3.5
+    val page = if (Harness.onSpark4) "" else Report.page(ordered, versions)
     def read(p: Path) = if (Files.exists(p)) new String(Files.readAllBytes(p), StandardCharsets.UTF_8) else ""
     if (update) {
       Files.createDirectories(baselineFile.getParent)
       Files.write(baselineFile, baseline.getBytes(StandardCharsets.UTF_8))
-      Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
+      if (!Harness.onSpark4) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
     } else {
       val was = read(baselineFile).split("\n").toSet
       val is = baseline.split("\n").toSet
@@ -70,8 +75,14 @@ class LineageCrossCheckSpec extends AnyFunSuite {
         "Invaract's lineage, or a reference's, changed since the baseline:\n" +
           (was -- is).toList.sorted.map("- " + _).mkString("\n") + "\n" + (is -- was).toList.sorted.map("+ " + _).mkString("\n") +
           "\nIf the change is right, explain it in Corpus.scala and run CROSSCHECK_UPDATE=true sbt test.")
-      assert(read(pageFile) == page, s"$pageFile is out of date: run CROSSCHECK_UPDATE=true sbt test")
+      if (!Harness.onSpark4) assert(read(pageFile) == page, s"$pageFile is out of date: run CROSSCHECK_UPDATE=true sbt test")
     }
+  }
+
+  test("on Spark 4, Invaract's lineage of every job is what it is on Spark 3.5") {
+    assume(Harness.onSpark4, "this is Spark 3.5")
+    assume(!FingerprintBaseline.only, "CROSSCHECK_ONLY=fingerprints")
+    Report.assertSameLineage(Corpus.jobs.map(results), spark3Baseline)
   }
 
   test("the fingerprints are the baseline's; one that moved has a new fingerprint version") {

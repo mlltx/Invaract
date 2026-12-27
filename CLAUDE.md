@@ -114,7 +114,9 @@ don't present it as something external consumers would bind to.
 - **Scala Version**: 2.12.18. The modules `modules.json` marks `scala213` (`spark-adapter` and what it is built from) also build on
   2.13 for Spark 4: `sbt "++2.13.x" test` (docs/SPARK_4_STUDY.md). `INVARACT_TEST_SPARK_VERSION=4.1.4` builds `spark-adapter` for
   Spark 4.1, on 2.13; what differs per Spark major version is in `src/main/scala-spark-3` and `scala-spark-4`
-  (`SparkClasses`, `EagerStatements`, `SqlVariables`, ...), and the same under `src/test`. Nothing for 2.13 or Spark 4 is published yet
+  (`SparkClasses`, `EagerStatements`, `SqlVariables`, ...), and the same under `src/test`. The same variable makes `plugin`, `runner`, `lineage-crosscheck`,
+  `./dev/build` and `./dev/regression` use Spark 4.1. Its jar, `invaract-spark-adapter-4.1_2.13`, is released with the 3.5 one, as a beta; a job with the
+  jar for another Spark stops (`SparkRelease`)
 - **Java Version**: 21 (sbt 1.9.8 for `contract`/`plugin`/`runner`/
   `notification-kafka`; sbt 1.11.7 for `ir`/`spark-adapter`/`fingerprint`,
   required by Stryker4s — see "Mutation Testing Requirement")
@@ -219,7 +221,7 @@ touching many files is spread over 8 runners instead of outrunning one
 runner's 6-hour limit — see docs/SPARK_ADAPTER.md's "Incremental checking
 in CI.")
 
-**Adding a new file under `spark-adapter/src/main/scala` also means updating
+**Adding a new file under `spark-adapter/src/main/scala` (or `scala-spark-4`, for the `spark-4` shard) also means updating
 `.github/workflows/mutation.yml`.** `spark-adapter`'s whole-module mutation run is
 sharded across a matrix job (`mutation-testing-spark-adapter`), and each
 shard's file list is hand-written (`strategy.matrix.include`, one
@@ -887,7 +889,7 @@ If `./dev/test` fails:
   the engine-neutral verification code; `spark-adapter`'s fat jar bundles it
   (same `sbt-assembly` dependency bundling as `fingerprint`), so a consumer
   installing only the spark-adapter jar needs nothing extra
-- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar` — via
+- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.13.0.jar` — via
   `sbt-assembly`'s ordinary dependency-bundling (not `unmanagedJars`, the
   same as `contract`/`ir`), this fat jar already contains
   `com.invaract.fingerprint`'s compiled classes too (confirmed directly:
@@ -1068,7 +1070,9 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   `test` job covers. It also gates the Beam matrix,
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
-  `check_modules.py` holds the modules' `crossScalaVersions` to the registry. It also runs `spark-adapter`'s tests on Spark 4.1
+  `check_modules.py` holds the modules' `crossScalaVersions` to the registry.
+- **`spark-4`, `spark-4-jobs`**: Spark 4.1 held to what 3.5 is: `spark-adapter`'s tests with coverage, and on Windows; then real jobs
+  (`./dev/regression`, `check_wrong_spark.py`, and `check_spark_connect.py` against real Spark Connect servers). The cross-check jobs and `mutation.yml` have Spark 4 legs too
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every
@@ -1243,7 +1247,7 @@ Edit `demo/input/sample.csv` and run `./dev/test`.
 
 ```bash
 # Start Spark shell with the engine + plugin JARs
-spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar
+spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.13.0.jar
 
 # Then in shell:
 // scala> val df = spark.read.csv("demo/input/sample.csv", header=true, inferSchema=true)

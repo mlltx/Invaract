@@ -17,7 +17,7 @@ yet: [build its wheel](/getting-started/python-quick-start/#get-the-package) onc
 
 ### Which engines does Invaract work with?
 
-Apache Spark 3.5, Apache Beam (Java and Python pipelines) and plain Python jobs. Each engine
+Apache Spark 3.5 (and [4.1, as a beta](/guides/using-invaract-with-spark-4/)), Apache Beam (Java and Python pipelines) and plain Python jobs. Each engine
 checks a slightly different set of things; [What Each Engine Checks](/reference/what-each-engine-checks/)
 lists them side by side, and a contract that relies on something an engine can't check is
 refused rather than half-checked. Another engine needs its own adapter: the

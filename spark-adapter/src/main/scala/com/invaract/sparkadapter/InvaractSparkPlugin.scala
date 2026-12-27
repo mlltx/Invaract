@@ -26,7 +26,10 @@ import org.slf4j.LoggerFactory
   * pinned settings (`PinnedSettings`), so a pin file that cannot be read stops the application at once.
   */
 class InvaractSparkPlugin extends SparkPlugin {
-  override def driverPlugin(): DriverPlugin = new InvaractSparkPlugin.Driver
+  override def driverPlugin(): DriverPlugin = {
+    SparkRelease.check() // before any other class of Invaract's: on another Scala version they do not load
+    new InvaractSparkPlugin.Driver
+  }
   override def executorPlugin(): ExecutorPlugin = null
 }
 

@@ -62,7 +62,7 @@ CI/CD pipeline tests all supported JDK versions:
 | Scala | Status | Spark Support | Binaries |
 |-------|--------|---------------|----------|
 | 2.12.18 | ✓ Primary | Spark 3.5.x | Included |
-| 2.13.17 | ◐ In progress | Spark 4.1 and later | None published ([below](#scala-213-for-spark-4)) |
+| 2.13.17 | ◐ Beta | Spark 4.1 | `invaract-spark-adapter-4.1_2.13` ([below](#scala-213-for-spark-4)) |
 
 ### Current Release (0.1.0)
 
@@ -74,8 +74,9 @@ CI/CD pipeline tests all supported JDK versions:
 Spark 4 exists for Scala 2.13 only. `spark-adapter` and the modules it is built from (`contract`, `ir`, `fingerprint`,
 `verification-core` and `adapter-testkit`) build on both versions, with the same source and the same Spark 3.5:
 `sbt <task>` uses 2.12, `sbt "++2.13.x" <task>` uses 2.13, and CI's `scala-213` job runs their tests on 2.13.
-`modules.json` marks them `scala213`. No 2.13 jar is published. `spark-adapter`'s tests also
-pass on Spark 4.1 (`INVARACT_TEST_SPARK_VERSION=4.1.4 sbt test`), which has no release yet. The plan is in [SPARK_4_STUDY.md](SPARK_4_STUDY.md).
+`modules.json` marks them `scala213`. The one 2.13 jar published is `spark-adapter`'s for Spark 4.1
+(`INVARACT_TEST_SPARK_VERSION=4.1.4 sbt assembly`), a beta; there is none for Spark 3.5 on Scala 2.13. What is left is in
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md).
 
 ## Apache Spark Compatibility
 
@@ -97,7 +98,8 @@ engine code changes, not a one-time spot check. See
 | 3.5.10 | <!-- generate-version-docs:BEGIN spark 3.5.10 -->✓ Verified<!-- generate-version-docs:END --> | Newest verified patch. Not the default: the full suite and the fingerprint baselines pass on it unchanged, and nothing in it calls for moving every build off 3.5.9. |
 | Other 3.5.x ≥ 3.5.6 | Expected, unverified | Spark's own patch releases don't change Catalyst's plan shapes, but only the verified rows above are actually CI-checked. |
 | 3.4.x | Not supported | Never verified; not a claim this repo makes. |
-| 4.x | Not supported | Work in progress, for 4.1 and later: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). |
+| 4.1 | Beta, verified on 4.1.4 | A jar of its own, held to the checks 3.5 is held to; not yet run on a cluster or a managed platform: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). |
+| 4.0, 4.2, 4.3 | Not supported | The 4.1 jar stops a job there. 4.2 and later wait for Iceberg. |
 
 ### Why Spark 3.5.x
 
@@ -134,9 +136,8 @@ Report any issues on a patch outside the verified set:
 
 ### Spark 3.4.x and 4.x
 
-Neither is supported today. 3.4.x has simply never been verified — there's no known
-incompatibility, just no evidence either way. 4.x is being worked on: see
-[Scala 2.13, for Spark 4](#scala-213-for-spark-4).
+3.4.x has simply never been verified — there's no known incompatibility, just no evidence
+either way. For 4.x, see [Scala 2.13, for Spark 4](#scala-213-for-spark-4).
 
 ## Connector Library Compatibility
 
@@ -327,7 +328,7 @@ sbt update
 
 ### Planned Additions
 
-- **Spark 4.1 and later**, on Scala 2.13 ([SPARK_4_STUDY.md](SPARK_4_STUDY.md))
+- **Spark 4.1** out of beta, and 4.2 once Iceberg releases for it ([SPARK_4_STUDY.md](SPARK_4_STUDY.md))
 - **Spark 3.6.x** support (Phase 2)
 - **Spark 3.7.x** support (Phase 2+)
 

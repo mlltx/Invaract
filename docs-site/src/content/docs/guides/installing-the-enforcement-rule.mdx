@@ -25,7 +25,7 @@ throws an exception if the write breaks the contract.
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn --deploy-mode client \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my-real-job.jar
@@ -88,7 +88,7 @@ ship it with the job and name it by its file name:
 ```bash
 spark-submit \
   --master yarn --deploy-mode cluster \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --files /path/to/contract.yaml \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=contract.yaml \
@@ -176,7 +176,7 @@ in the job imports Invaract:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my_job.py
@@ -263,6 +263,9 @@ See [Verification vs. Enforcement](/concepts/verification-vs-enforcement/) for
 why these are two separate mechanisms rather than one.
 
 ## Version compatibility warnings
+
+This is about releases of the Spark line the jar is for. A jar for another line, such as the Spark 3.5 jar on
+Spark 4, [stops the job](/reference/spark-version-support/#the-wrong-jar).
 
 Every time you build a `SparkSession` with `ContractEnforcementRule` installed (`forContract`
 or [dry-run mode](/guides/dry-run-mode/)), it also checks the running Spark version — and,

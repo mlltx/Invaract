@@ -63,11 +63,11 @@ final case class MemoryTool(id: String, title: String, jars: List[String], setti
 object MemoryTools {
   private val InvaractJars = List("/com.invaract/", "invaract-")
   private val SplineJars = List("spark-3.5-spline-agent-bundle")
-  private val OpenLineageSparkJars = List("openlineage-spark_2.12", "openlineage-java", "openlineage-sql-java", "spark-extension-interfaces")
+  private val OpenLineageSparkJars = List("openlineage-spark_2.1", "openlineage-java", "openlineage-sql-java", "spark-extension-interfaces")
   private val DataHubJars = List("acryl-spark-lineage")
   /** This module's test dependencies that are neither Spark nor a lineage tool: left out of every run. */
   val Others: List[String] = List("delta-spark", "delta-storage", "iceberg-spark-runtime", "spark-sql-kafka", "spark-token-provider-kafka",
-    "kafka_2.12", "kafka-clients", "/com.h2database/", "scalatest", "scalactic")
+    "kafka_2.1", "kafka-clients", "/com.h2database/", "scalatest", "scalactic")
 
   /** Invaract's settings for a run in `dir`: its OpenLineage configuration, publishing to a file there. */
   private def invaract(dir: Path): Map[String, String] = {
@@ -97,7 +97,8 @@ object MemoryTools {
   val dataHub: MemoryTool = MemoryTool("datahub", "DataHub agent 1.9.0", DataHubJars, dir => Map(
     "spark.extraListeners" -> DataHub.listener) ++ DataHub.settings(dir.resolve("datahub.json")))
 
-  val all: List[MemoryTool] = List(none, invaractEnforce, invaractDryRun, splineDefault, splineNoScan, openLineageSpark, dataHub)
+  val all: List[MemoryTool] =
+    List(none, invaractEnforce, invaractDryRun) ++ (if (Harness.onSpark4) Nil else List(splineDefault, splineNoScan)) ++ List(openLineageSpark, dataHub)
 }
 
 /** Runs DriverMemoryProbe in a driver JVM of its own: this module's test classpath without the other tools' jars and

@@ -5,6 +5,7 @@
 # To add or update one, take the checksum its publisher lists (beside the file, as <url>.sha512 or <url>.sha256), not the
 # downloaded file's own. winutils has no published checksum: these are of the files inspected when they were added.
 66097faf48b12f8673dc13256a44d731c27c86a5831cd8ca930c6fd9dd9bdf31d40593095e959461351d55da1a8e3ad5ed95e0b4b51bea87ca3989ab002ea8ce https://archive.apache.org/dist/spark/spark-3.5.9/spark-3.5.9-bin-hadoop3.tgz
+1461b6c425d290913e7be97bfec738abc843c663d177dc57e32b82874d20144ed67dcca692a57efc4e5b40d2f001ee0e9e0d2d7b088ae58f5378ecac92739076 https://archive.apache.org/dist/spark/spark-4.1.4/spark-4.1.4-bin-hadoop3.tgz
 822cb1531333847e740d942cacf24295a588255786afe11f11c8ff9695be1caae425ddbafd4fda8b0f1fce88336efa05f16d5425659ab225075864ab6b8702bf https://archive.apache.org/dist/hadoop/common/hadoop-3.4.1/hadoop-3.4.1-lean.tar.gz
 a86fffe35f066b65d5e02ebb4a2cad1cfbb418f830bf5f73d27f3073eecafdcd https://github.com/sbt/sbt/releases/download/v1.9.8/sbt-1.9.8.tgz
 496a591eb1e67df2a620f710d529ba6ddfe1c19149e6647cc4e320bb0efd8553 https://raw.githubusercontent.com/cdarlint/winutils/4c12f4040b8bb5ccc4b83938ce520602aea6c884/hadoop-3.3.6/bin/winutils.exe

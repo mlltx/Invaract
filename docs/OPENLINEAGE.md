@@ -419,6 +419,13 @@ rewrites the baseline and the page. CI runs it (`lineage-crosscheck`) on every p
 
 The same run pins each job's fingerprints (`fingerprint-baseline.txt`, `fingerprint-baseline-pyspark.txt`): one that
 moves without `FingerprintHasher.CurrentVersion` bumped fails, and `CROSSCHECK_UPDATE` will not rewrite it.
+
+**On Spark 4** (`INVARACT_TEST_SPARK_VERSION=4.1.4`) both corpora run again, without Spline, whose agent has no release for it, and with
+baselines of their own (`crosscheck-baseline-spark4.txt`, `crosscheck-baseline-pyspark-spark4.txt`). Invaract's lineage of every job has to
+be what it is on 3.5, and so do the fingerprints, but for the jobs `Corpus.fingerprintsOnSpark4` names. ANSI mode is off in both, since it
+is meant to change a configuration fingerprint. The run found two defects no unit test had, both fixed: the last write of a job named its table
+without the warehouse, and SQL inserts and Iceberg deletes had other fingerprints (docs/SPARK_ADAPTER.md, "Spark version compatibility").
+
 `CROSSCHECK_ONLY=fingerprints` with `INVARACT_TEST_SPARK_VERSION=<version>` checks only that, on another Spark: CI's
 `fingerprint-spark-matrix` does so on every Spark version spark-adapter is tested against
 (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15).

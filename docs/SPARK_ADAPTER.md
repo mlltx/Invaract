@@ -1263,6 +1263,29 @@ write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its outp
 `DeclaredOutputsSpec` runs a real job in a JVM of its own and reads its exit status. The conformance kit's Spark runner
 ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declared-output-never-written` conforms on Spark.
 
+## Spark Connect
+
+A Spark Connect server is one application that runs for as long as the server does, and each client that connects is a job of its own.
+Invaract is attached to the server. The checks are the same: each client's session is made from the server's, extensions included, and a
+refusal reaches the client as an error with the whole message.
+
+What differs is what "the job" and "its end" mean, which `SparkJobs` decides: the application normally, and for a Connect client that
+client, over when its session closes.
+
+| | Without Connect | A client of a server |
+|---|---|---|
+| Identity in events | The application's id, name and user | `<applicationId>/<session id>`, and the client's own user and application name |
+| Dry-run summary, end of an OpenLineage run | When the application ends | When the client disconnects (or the server stops) |
+| A declared output never written | When the application ends | When the client disconnects, if the contract is its own. When the server stops, if the server was started with it: its clients may write the outputs between them |
+| `failOnMissingOutput` | Sets the exit status | Nothing: a client has no exit status here |
+
+A server started with a contract (`LaunchSettings`) or pinned settings holds every client to it: no setting of a client's can replace or
+switch off one. A server started without lets each client name its own.
+
+`ConnectClients` finds a session's client by reflection, since a job need not have Spark Connect on its classpath; the unit tests have a
+stand-in for the server's class. `.github/scripts/check_spark_connect.py` holds all of the above to two real servers with real Python
+clients, in CI's `spark-4-jobs`. On Spark 3.5 Connect is not looked for: a client's events carry the server's identity there.
+
 ## Known limitations
 
 - **A new V1 data-source table created with `.saveAsTable()` fails a `catalog.required` contract.** Spark
@@ -4104,12 +4127,20 @@ install" note in `spark-version-matrix`'s own comment in
 never needs `spark-submit`, unlike the `test`/`mutation-testing-spark-
 adapter`/`docker-regression` jobs).
 
-**In progress: Spark 4.x.** Spark 4 is built for Scala 2.13 only, and its
-plans differ from 3.5's, so it is not an additional matrix leg.
+**Spark 4.1 (beta).** Spark 4 is built for Scala 2.13 only, and its
+plans differ from 3.5's, so it is not an additional matrix leg but a jar of its
+own, `invaract-spark-adapter-4.1_2.13`, released with the 3.5 one.
 [SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and what is left.
-This module and the ones it is built from pass their tests on Scala 2.13 with
-Spark 3.5, and this one on Spark 4.1 (`docs/COMPATIBILITY.md`); nothing for
-either is released. The Spark version chooses the Scala version in
+`INVARACT_TEST_SPARK_VERSION=4.1.4` makes this module, `plugin`, `runner`,
+`lineage-crosscheck` and the `dev/` scripts build for it. CI holds it to what
+3.5 is held to:
+
+| | CI job |
+|---|---|
+| The adapter's tests, coverage, Windows | `spark-4` |
+| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect | `spark-4-jobs` |
+| Lineage of every job, compared with the other tools and with Spark 3.5; driver memory | the Spark 4 legs of `lineage-crosscheck` and `lineage-crosscheck-pyspark` |
+| Mutation testing of what only Spark 4 compiles | `mutation.yml`'s `spark-4` shard | The Spark version chooses the Scala version in
 `build.sbt`, and which security pins apply (`docs/CVE_REMEDIATION.md`, section
 7ao). The source is shared but for a few small files per Spark major version
 (`src/main/scala-spark-3` and `src/main/scala-spark-4`): `SparkClasses`, the
@@ -4117,6 +4148,28 @@ classes Spark 4 renamed or moved, and one for each thing below that Spark 3
 does not have. Test code that
 differs per Scala version is in `src/test/scala-2.12` and
 `src/test/scala-2.13`.
+
+**A jar on the wrong Spark.** Spark takes an extension it cannot load for a
+missing one: it logs a warning and runs the job. So a jar for another Spark,
+attached with `spark.sql.extensions`, let every write through unchecked, in both
+directions. `SparkRelease.check` now runs first in every way Invaract is
+installed. It is Java, and `BuiltFor` beside it, because Scala's own classes may
+not link on the other Scala version. It throws an `IllegalStateException`, which
+Spark does not take for a missing extension. The 3.5 jar on another Spark 3.x
+only warns, as before. `check_wrong_spark.py` runs real jobs with the right and
+the wrong jar, attached both ways.
+
+**The session a plan is of.** Spark 4 has no active session while the application
+is stopping, which is when a job's last write is often reported: its table was
+then named without its warehouse. `SparkAdapterListener.activeSession` is the
+session the write came from, and what is read while translating uses that, not
+`SparkSession.active`.
+
+**Projections Spark 4 adds.** Spark 4 puts a projection that copies every column
+on top of an insert into a table, and an operation column into an Iceberg `DELETE`
+or `UPDATE`. `AddedProjections` takes them off, so that moving to Spark 4 does not
+move a job's `logic` fingerprint. An Iceberg copy-on-write `MERGE` still moves:
+Spark 4 rewrites it differently (`Corpus.fingerprintsOnSpark4`).
 
 **`CALL` on Spark 4.** Spark 4 runs a procedure while it analyses the
 statement, before any check rule, which is given only what the procedure

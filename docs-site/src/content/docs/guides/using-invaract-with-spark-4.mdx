@@ -1,0 +1,135 @@
+---
+title: Use with Spark 4 (Beta)
+description: Which jar a Spark 4.1 job needs, what changes when a job moves from Spark 3.5, and how Invaract works on a Spark Connect server.
+sidebar:
+  order: 2.2
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Invaract has a jar for Spark 4.1. Settings and contracts are the same as on Spark 3.5, and it
+finds the same violations.
+
+<Aside type="caution" title="What beta means here">
+Every change to Invaract is tested on Spark 4.1.4: its own tests on Linux and Windows, real jobs whose
+bad writes must be blocked, and a real Spark Connect server. It has **not** been run on a cluster of
+several machines, or on a managed platform such as Databricks, EMR or Dataproc. Try it there in
+[dry run](/guides/dry-run-mode/), which blocks nothing, before you enforce.
+</Aside>
+
+## What you need
+
+| | |
+|---|---|
+| Spark | **4.1**. There is no jar for 4.0, 4.2 or later yet ([why](/reference/spark-version-support/#spark-4)) |
+| Scala | 2.13, which every Spark 4 is built with |
+| Java | 17 or 21, as Spark 4 itself |
+| Delta Lake, Iceberg, if you use them | Tested with Delta 4.5.0 and Iceberg 1.12.0 |
+
+## Get the jar
+
+It is in the same release as the Spark 3.5 jar, with Spark's and Scala's versions in its name:
+
+```bash
+VERSION=0.13.0
+JAR="invaract-spark-adapter-4.1_2.13-$VERSION.jar"
+curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/$JAR"
+curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/$JAR.sha256"
+sha256sum -c "$JAR.sha256"
+```
+
+Then follow [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) with this
+jar in place of the other. Nothing else in that guide changes.
+
+A job with the wrong jar stops when it starts, whichever way Invaract is attached:
+
+```
+Invaract: this jar is for Spark 3.5 on Scala 2.12, and this job runs Spark 4.1.4 on Scala 2.13. The job was stopped, because what it writes could go unchecked. ...
+```
+
+This check is new in 0.13.0. An older Invaract jar attached with `spark.sql.extensions` does not
+stop a Spark 4 job: Spark logs a warning, and **the job writes unchecked**. Replace the jar before
+you move a job.
+
+## Moving a job from Spark 3.5
+
+1. **Change the jar**, as above.
+2. **If your code installs Invaract itself**, use `ContractEnforcementRule.install`, not
+   `injectCheckRule`. Spark 4 runs a `CALL` statement (an Iceberg rollback, say) before a rule
+   installed the old way is asked, so it would not be checked; the log warns you. A job attached with
+   `spark.plugins` or `spark.sql.extensions` needs no change. See
+   [Install and Configure in Code](/guides/calling-invaract-explicitly/#install-the-enforcement-rule).
+3. **Run it once in dry run**, and compare the contract it drafts with the one you have.
+
+Three things can be different:
+
+| What | What to do |
+|---|---|
+| **Statements about SQL variables can be refused**, [below](#sql-variables-and-scripts) | Put the query in the write |
+| **A ClickHouse table read through a catalog has its catalog in its name**: `clickhouse.sales.orders`, not `sales.orders` | Declare the input's location with the catalog |
+| **Fingerprints**: Spark 4 turns ANSI mode on, so a job's `configuration` fingerprint changes. An Iceberg `MERGE` that copies files changes its `logic` fingerprint too, because Spark runs it another way | Expect these once, when the job moves. Other changes in `logic` are real |
+
+## SQL variables and scripts
+
+SQL variables are new to most Spark users in Spark 4. When a write uses one, Spark tells Invaract
+only its value, not where the value came from. So a variable could carry data from a table the
+contract does not allow, and Invaract refuses the statements where that can happen:
+
+| Statement | Under a contract |
+|---|---|
+| `DECLARE VARIABLE d DATE DEFAULT current_date()` | Allowed |
+| `SET VAR d = DATE'2026-01-01'` | Allowed |
+| `SET VAR d = (SELECT max(day) FROM orders)`, `EXECUTE IMMEDIATE ... INTO d` | Refused |
+| A SQL script (`BEGIN ... END`) with a `DECLARE` or a `FOR` loop | Refused |
+| Any other SQL script | Allowed: each of its statements is checked by itself |
+
+The violation is `UNVERIFIABLE_WRITE`, and the message says which statement. To fix it, put the
+query where the variable was, so that it is checked with the write:
+
+```sql
+-- refused: the write cannot show that the date came from `orders`
+SET VAR d = (SELECT max(day) FROM orders);
+INSERT INTO latest SELECT * FROM orders WHERE day = d;
+
+-- checked
+INSERT INTO latest SELECT * FROM orders WHERE day = (SELECT max(day) FROM orders);
+```
+
+A script with variables can usually be run as separate statements from the job, with the variables
+in Python or Scala.
+
+## Spark Connect
+
+With Spark Connect, one server runs the writes of many clients. Attach Invaract to the **server**;
+clients install nothing, and see a refused write's full message as an error.
+
+```bash
+$SPARK_HOME/sbin/start-connect-server.sh \
+  --jars invaract-spark-adapter-4.1_2.13-0.13.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=/invaract/contracts/server.yaml \
+  --conf spark.invaract.notifyConfig=/invaract/notify.properties
+```
+
+**Who names the contract:**
+
+- **The server**, as here. Every client is held to that contract, and none can change or switch off
+  an Invaract setting.
+- **Each client**, when the server is started with the plugin and no contract. A client sets
+  `spark.invaract.contract` when it connects, and a write from a client that names none is refused.
+  This suits teams that cooperate; it does not control them, since each picks its own contract.
+
+  ```python
+  spark = (SparkSession.builder.remote("sc://spark.example.com:15002")
+           .config("spark.invaract.contract", "/invaract/contracts/orders.yaml")  # a path the server can read
+           .appName("orders_daily").create())
+  ```
+
+**What is reported.** Each client is a job of its own: its events carry its user and application
+name, with a `runId` that ends in its session's id. Its dry-run summary and the end of its
+OpenLineage run are sent when it disconnects, not when the server stops.
+
+An output the contract declares and nobody writes is reported when the client disconnects, if the
+contract is the client's own, and when the server stops, if it is the server's.
+`spark.invaract.failOnMissingOutput` has no effect on a client, because a client has no exit status
+of its own to change.

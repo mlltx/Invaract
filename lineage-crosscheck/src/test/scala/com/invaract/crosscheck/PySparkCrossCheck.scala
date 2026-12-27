@@ -64,7 +64,7 @@ object PySparkHarness {
     * `./dev/build` leaves in spark-adapter/target). Its dependencies are bundled and Spark's are not, so it sits beside
     * PySpark's own jars as it does in a real job; this test JVM's classpath would not (its Jackson is newer than Spark's). */
   private lazy val adapterJar: String = sys.env.get("INVARACT_SPARK_ADAPTER_JAR").filter(_.nonEmpty).getOrElse {
-    val target = JPaths.get("../spark-adapter/target/scala-2.12").toAbsolutePath
+    val target = JPaths.get("../spark-adapter/target", if (Harness.onSpark4) s"spark-${org.apache.spark.SPARK_VERSION.split('.').take(2).mkString(".")}/assembly" else "scala-2.12").toAbsolutePath
     Option(target.toFile.listFiles()).toList.flatten.map(_.getName)
       .find(n => n.startsWith("invaract-spark-adapter-") && n.endsWith(".jar")).map(n => target.resolve(n).toString)
       .getOrElse(sys.error(s"no spark-adapter assembly in $target: run ./dev/build, or set INVARACT_SPARK_ADAPTER_JAR"))
@@ -76,9 +76,9 @@ object PySparkHarness {
     val entries = System.getProperty("java.class.path").split(java.io.File.pathSeparator).toList
     def one(part: String) = entries.find(_.replace('\\', '/').contains(part)).getOrElse(sys.error(s"no $part on the classpath"))
     // SplineCapture configures itself through Commons Configuration 1, which Spark does not ship
-    List(one("openlineage-spark_2.12"), one("spark-3.5-spline-agent-bundle"), one("acryl-spark-lineage_2.12"),
-      one("lineage-crosscheck/target/scala-2.12/test-classes"),
-      one("/commons-configuration/commons-configuration/"))
+    List(one("openlineage-spark_2.1"), one("acryl-spark-lineage_2.1")) ++
+      (if (Harness.onSpark4) Nil
+       else List(one("spark-3.5-spline-agent-bundle"), one("lineage-crosscheck/target/scala-2.12/test-classes"), one("/commons-configuration/commons-configuration/")))
   }
 
   def run(job: Job, fixture: Fixture, python: String): Observed = {
@@ -95,6 +95,7 @@ object PySparkHarness {
       "spark.ui.enabled" -> "false",
       "spark.sql.shuffle.partitions" -> "1",
       "spark.sql.session.timeZone" -> "UTC",
+      "spark.sql.ansi.enabled" -> "false", // as in Harness.scala
       "spark.sql.warehouse.dir" -> out.warehouse,
       "spark.driver.extraClassPath" -> classpath,
       // Arrow (pandas UDFs, mapInArrow) on Java 17 and later, as Spark's documentation gives it; and the package Spline's
@@ -112,12 +113,8 @@ object PySparkHarness {
       "spark.openlineage.transport.type" -> "file",
       "spark.openlineage.transport.location" -> dir.resolve("openlineage-spark.jsonl").toString,
       "spark.openlineage.namespace" -> "crosscheck",
-      "spark.openlineage.columnLineage.datasetLineageEnabled" -> "true",
-      "spark.sql.queryExecutionListeners" -> "za.co.absa.spline.harvester.listener.SplineQueryExecutionListener",
-      "spark.spline.lineageDispatcher" -> "capture",
-      "spark.spline.lineageDispatcher.capture.className" -> classOf[SplineCapture].getName,
-      "spark.spline.lineageDispatcher.capture.path" -> dir.resolve("spline.jsonl").toString
-    ) ++ DataHub.settings(dir.resolve("datahub.json"))
+      "spark.openlineage.columnLineage.datasetLineageEnabled" -> "true"
+    ) ++ Harness.splineSettings(dir.resolve("spline.jsonl")) ++ DataHub.settings(dir.resolve("datahub.json"))
     val settingsFile = dir.resolve("settings.json")
     val json = settings.map { case (k, v) => s"${quote(k)}: ${quote(v)}" }.mkString("{", ",\n", "}")
     Files.write(settingsFile, json.getBytes(StandardCharsets.UTF_8))
@@ -204,7 +201,8 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
   private lazy val fixture = Fixture.create()
   private val results = scala.collection.mutable.LinkedHashMap.empty[Job, Outcome]
   private val update = sys.env.get("CROSSCHECK_UPDATE").contains("true")
-  private val baselineFile: Path = JPaths.get("src/test/resources/crosscheck-baseline-pyspark.txt")
+  private val spark3Baseline: Path = JPaths.get("src/test/resources/crosscheck-baseline-pyspark.txt")
+  private val baselineFile: Path = if (Harness.onSpark4) JPaths.get("src/test/resources/crosscheck-baseline-pyspark-spark4.txt") else spark3Baseline
   private val fingerprintFile: Path = JPaths.get("src/test/resources/fingerprint-baseline-pyspark.txt")
   private val pageFile: Path = JPaths.get("../docs-site/src/content/docs/reference/pyspark-column-lineage.md")
   private val versions = "openlineage-spark 1.55.0, Spline agent 2.4.0, DataHub agent 1.9.0, Spark " + org.apache.spark.SPARK_VERSION
@@ -235,16 +233,24 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
     assert(results.size == PySparkCorpus.jobs.size, "every job ran")
     val ordered = PySparkCorpus.jobs.map(results)
     val baseline = Report.baseline(ordered, "PySparkCrossCheckSpec (CROSSCHECK_UPDATE=true, INVARACT_CROSSCHECK_PYTHON set); each difference is explained in PySparkCrossCheck.scala")
-    val page = Report.page(ordered, versions, PySparkFlavor)
+    // the page is of the released jar's Spark, 3.5
+    val page = if (Harness.onSpark4) "" else Report.page(ordered, versions, PySparkFlavor)
     def read(p: Path) = if (Files.exists(p)) new String(Files.readAllBytes(p), StandardCharsets.UTF_8) else ""
     if (update) {
       Files.write(baselineFile, baseline.getBytes(StandardCharsets.UTF_8))
-      Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
+      if (!Harness.onSpark4) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
     } else {
       assert(read(baselineFile) == baseline, "Invaract's PySpark lineage, or a reference's, changed since the baseline: " +
         "explain it in PySparkCrossCheck.scala and run CROSSCHECK_UPDATE=true with INVARACT_CROSSCHECK_PYTHON set")
-      assert(read(pageFile) == page, s"$pageFile is out of date")
+      if (!Harness.onSpark4) assert(read(pageFile) == page, s"$pageFile is out of date")
     }
+  }
+
+  test("on Spark 4, Invaract's lineage of every PySpark job is what it is on Spark 3.5") {
+    assume(python.isDefined, "INVARACT_CROSSCHECK_PYTHON names no Python with PySpark")
+    assume(Harness.onSpark4, "this is Spark 3.5")
+    assume(!FingerprintBaseline.only, "CROSSCHECK_ONLY=fingerprints")
+    Report.assertSameLineage(PySparkCorpus.jobs.map(results), spark3Baseline)
   }
 
   test("the PySpark jobs' fingerprints are the baseline's; one that moved has a new fingerprint version") {

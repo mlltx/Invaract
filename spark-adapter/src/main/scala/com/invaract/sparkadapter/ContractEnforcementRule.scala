@@ -111,6 +111,7 @@ object ContractEnforcementRule {
     * rules twice, where this builds one, so that what `rule` registers on the session is there once.
     */
   def install(extensions: SparkSessionExtensions, rule: SparkSession => LogicalPlan => Unit): Unit = {
+    SparkRelease.check()
     extensions.injectCheckRule(oncePerSession(rule))
     EagerStatements.checkFirst(extensions)
   }
@@ -132,6 +133,7 @@ object ContractEnforcementRule {
   /** What every enforcing entry point checks of a session before its first plan: the setting names, how the rule was
     * installed, and the releases it runs. */
   private def beforeEnforcing(session: SparkSession): Unit = {
+    SparkRelease.check()
     SparkSettingNames.check(session, enforcing = true)
     if (!EagerStatements.checkedFirst(session))
       logger.warn(

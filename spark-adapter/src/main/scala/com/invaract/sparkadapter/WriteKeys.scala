@@ -78,7 +78,7 @@ private[sparkadapter] object WriteKeys {
   /** The plans of the SQL executions the current thread is running inside: the innermost, then the outermost (a
     * connector can run a write inside an execution of its own, as Delta's `CREATE TABLE ... AS SELECT` does). */
   private def enclosing: List[LogicalPlan] =
-    Try(SparkSession.active).toOption.toList.flatMap { session =>
+    Try(SparkAdapterListener.activeSession).toOption.toList.flatMap { session =>
       List(SQLExecution.EXECUTION_ID_KEY, SQLExecution.EXECUTION_ROOT_ID_KEY).flatMap { property =>
         Option(session.sparkContext.getLocalProperty(property))
           .flatMap(id => Try(Option(SQLExecution.getQueryExecution(id.toLong))).toOption.flatten)

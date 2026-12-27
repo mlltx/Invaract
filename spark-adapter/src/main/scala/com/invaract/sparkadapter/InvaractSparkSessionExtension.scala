@@ -54,8 +54,10 @@ import scala.util.control.NonFatal
 class InvaractSparkSessionExtension extends (SparkSessionExtensions => Unit) {
   // Listed twice (by a platform and by the job, or by `InvaractSparkPlugin` and a user), Spark calls this twice with the
   // same extensions: the check rule is injected once, so every check runs once.
-  override def apply(extensions: SparkSessionExtensions): Unit =
+  override def apply(extensions: SparkSessionExtensions): Unit = {
+    SparkRelease.check() // before any other class of Invaract's: on another Scala version they do not load
     if (InvaractSparkSessionExtension.firstTime(extensions)) ContractEnforcementRule.install(extensions, InvaractSparkSessionExtension.checkRuleFor)
+  }
 }
 
 object InvaractSparkSessionExtension {

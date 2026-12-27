@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Publishes the Spark adapter jar as its own release, `spark-v<version>`, with a SHA-256 checksum beside it.
+# Publishes the Spark adapter's jars as their own release, `spark-v<version>`, each with a SHA-256 checksum beside it: the one for
+# Spark 3.5 (invaract-spark-adapter-<version>.jar), and one for each Spark 4 release it is built for
+# (invaract-spark-adapter-4.1_2.13-<version>.jar, as Delta and Iceberg name theirs).
 #
 # Run after the jar has been built and checked. The version is the built jar's own name, so it is whatever
 # spark-adapter/build.sbt says. A release that already exists is left exactly as it is: a published version never
@@ -22,6 +24,16 @@ version="${name#invaract-spark-adapter-}"
 version="${version%.jar}"
 tag="spark-v$version"
 
+# A jar for Spark 4 is part of the version: without it, or with another version's, there is no release.
+spark4=(spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-4.*.jar)
+for each in "${spark4[@]}"; do
+  case "$(basename "$each")" in
+    invaract-spark-adapter-4.*_2.13-"$version".jar) [ -f "$each" ] && continue ;;
+  esac
+  echo "expected the Spark 4 jar of version $version, found: $each" >&2
+  exit 1
+done
+
 if gh release view "$tag" >/dev/null 2>&1; then
   echo "$tag already exists and is left unchanged"
   exit 0
@@ -39,9 +51,9 @@ if ! mutation="$("$(dirname "$0")/ci_scope.py" mutation-passed)"; then
 fi
 
 out="$(mktemp -d)"
-cp "$jar" "$out/$name"
-(cd "$out" && sha256sum "$name" > "$name.sha256")
+cp "$jar" "${spark4[@]}" "$out/"
+(cd "$out" && for each in *.jar; do sha256sum "$each" > "$each.sha256"; done)
 
 gh release create "$tag" --target "$JAR_SHA" --title "Invaract for Spark $version" --notes-file "$notes" \
-  "$out/$name" "$out/$name.sha256"
+  "$out"/*.jar "$out"/*.sha256
 echo "published $tag"

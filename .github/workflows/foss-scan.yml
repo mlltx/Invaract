@@ -161,16 +161,12 @@ jobs:
           version="$(sed -n 's/^spark4\.spark\.primary=//p' "$module/src/main/resources/supported-versions.properties")"
           echo "spark=$version" >> "$GITHUB_OUTPUT"
 
-      # Spark 4 is for Scala 2.13 only, and the step above published the 2.12 ones. modules.json is in dependency order.
+      # Spark 4 is for Scala 2.13 only, and the step above published the 2.12 ones
       - name: Publish the engine modules for Scala 2.13
         if: steps.build.outputs.spark != ''
-        shell: bash
-        env:
-          MODULE: ${{ steps.build.outputs.module }}
-        run: |
-          for module in $(jq -r --arg last "$MODULE" '.modules[] | select(.scala213 and .name != $last) | .name' modules.json); do
-            (cd "$module" && sbt -batch "++2.13.x" publishLocal)
-          done
+        uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: '2.13'
 
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.

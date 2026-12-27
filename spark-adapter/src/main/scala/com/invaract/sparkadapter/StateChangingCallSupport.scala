@@ -261,7 +261,7 @@ private[sparkadapter] object StateChangingCallSupport {
     val sourceArg = stringArg(0).getOrElse(return None)
     val destArg = stringArg(1).getOrElse(return None)
 
-    val spark = SparkSession.active
+    val spark = SparkAdapterListener.activeSession
     val (sourceCatalog, sourceIdentifier) = resolveIdentifier(sourceArg, spark)
     val (destCatalog, destIdentifier) = resolveIdentifier(destArg, spark)
 

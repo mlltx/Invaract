@@ -1,7 +1,7 @@
 # Spark 4: feasibility study
 
 **Date:** 2026-12-25. **Code studied:** `main` at `df22d4a` (Spark adapter 0.12.2). The trial edits were made in a throwaway
-copy, and nothing for Spark 4 is released.
+copy. What has been done since is in ["What it would take"](#what-it-would-take); the first release with a Spark 4 jar, a beta, is 0.13.0.
 
 ## The answer
 
@@ -26,8 +26,9 @@ in the trial a call the contract forbids went through. That is now closed (below
 | New ways to run SQL: `EXECUTE IMMEDIATE`, SQL scripts, a loop in a script | A forbidden write is blocked in each, on both releases |
 | Today's jar (0.12.2, Scala 2.12) on Spark 4.1.4 | The job stops with `NoClassDefFoundError: scala/Serializable`. Nothing is written, but the message does not say why |
 
-The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured: the lineage
-cross-check, mutation testing, coverage, Windows, Spark Connect, a cluster, or any managed platform.
+The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured in the trial, and since then
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. Still not measured: a cluster of several
+machines, or any managed platform.
 
 ## The gap that matters: Iceberg `CALL`
 
@@ -106,10 +107,11 @@ minor release.
    4.2 waits for Iceberg to release for it.
 4. **Close the gaps. Done:** the `CALL` hook, the rest of the 34, and a decision on each new command. CI runs the adapter's tests on
    4.1.4.
-5. **Release it as a beta.** A jar per Spark minor release with the Spark and Scala versions in its name, CI on each, a clear message when
-   the wrong one is used, the user documentation (which statements about variables and scripts are refused, and ClickHouse tables read
-   by their name with the catalog), and a written rule for when a version is dropped. The guides already install Invaract with
-   `ContractEnforcementRule.install`, which Spark 4 needs in place of `injectCheckRule`.
+5. **Release it as a beta. Done, but for a written rule for when a version is dropped:** `invaract-spark-adapter-4.1_2.13` is in each
+   `spark-v` release from 0.13.0, a job with the wrong jar stops with a message naming both versions, and the user documentation has
+   "Use with Spark 4". In the trial the wrong jar did not always stop a job: attached with `spark.sql.extensions` it wrote unchecked.
+6. **Take it out of beta.** CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, "Spark version compatibility"). Left: a cluster
+   of several machines, the managed platforms users run, and some weeks of real jobs.
 
 ## How other projects do it
 
@@ -151,5 +153,7 @@ not recognise; Invaract has to stop a write. A jar that names its Spark version 
    accurate, since the job can behave differently, but users should be told. A Scala function's code fingerprint can move too, when the job
    is compiled for 2.13. The rest stays the same: 40 PySpark writes run on 3.5.9 and on 4.1.4 (joins, windows, aggregates,
    subqueries, casts, dates, JSON, nested and higher-order functions) had equal logic, code, equivalent and overall fingerprints, and with
-   ANSI mode the same on both, equal configuration fingerprints too (measured 2026-12-27).
+   ANSI mode the same on both, equal configuration fingerprints too (measured 2026-12-27). The cross-check's corpus then found writes whose
+   logic fingerprint did move: SQL inserts into tables and Iceberg deletes and updates, fixed, and an Iceberg copy-on-write `MERGE`, which
+   Spark 4 runs another way and which users are told about.
 3. **How long to keep Spark 3.5.** Spark itself fixes its security problems until November 2027. Nothing here forces an answer now.

@@ -97,6 +97,20 @@ jobs:
       - name: Check the spark-adapter jar
         run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar
 
+      # The jar for Spark 4 (docs/SPARK_4_STUDY.md), from the same source: its Spark version is supported-versions.properties'
+      - name: Publish the engine modules locally for Scala 2.13
+        uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: '2.13'
+
+      - name: Build spark-adapter for Spark 4
+        run: |
+          export INVARACT_TEST_SPARK_VERSION="$(sed -n 's/^spark4\.spark\.primary=//p' spark-adapter/src/main/resources/supported-versions.properties)"
+          cd spark-adapter && sbt -batch compile $TESTS assembly
+
+      - name: Check the spark-adapter jar for Spark 4
+        run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-4.*.jar
+
       # beam-adapter's checker carries the contract registry client (docs/CONTRACT_REGISTRY.md)
       - name: Publish registry-client locally (beam-adapter's libraryDependency)
         run: cd registry-client && sbt -batch publishLocal
@@ -147,6 +161,10 @@ jobs:
           one of those (e.g. a non-Spark engine adapter reusing `verification-core`),
           without the rest of `spark-adapter`'s footprint.
 
+          `invaract-spark-adapter-<version>.jar` is for Spark 3.5 on Scala 2.12;
+          `invaract-spark-adapter-4.1_2.13-<version>.jar` is for Spark 4.1 (beta). A job with the wrong
+          one stops when it starts, saying so.
+
           For a Spark job built with a toolchain other than sbt (Maven, Gradle, ...)
           that wants to install Invaract without a Maven Central release to depend on.
           See the "Use Prebuilt Jars Without sbt" guide in the docs site for how to
@@ -179,6 +197,7 @@ jobs:
             fingerprint/target/scala-2.12/invaract-fingerprint-*.jar \
             verification-core/target/scala-2.12/invaract-verification-core-*.jar \
             spark-adapter/target/scala-2.12/invaract-spark-adapter-*.jar \
+            spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-4.*.jar \
             beam-adapter/target/scala-2.12/invaract-beam-adapter_2.12-*.jar \
             beam-adapter/target/scala-2.12/invaract-beam-checker-*.jar
 

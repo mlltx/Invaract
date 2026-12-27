@@ -25,6 +25,9 @@ fixed.
 | A column **read** from a declared input that the contract does not declare | By design: by default only the columns a job writes are checked. |
 | A contract that names a **view** as an input | A read through a view is reported as a read of the tables under it: declare those tables. |
 
+On Spark 4, a SQL variable could hide where a value came from in the same way, so the statements
+that would are [refused](/guides/using-invaract-with-spark-4/#sql-variables-and-scripts).
+
 A write Invaract does see but cannot check is refused, not passed: see
 [Fail-Closed by Default](/concepts/fail-closed/).
 

@@ -1,0 +1,6 @@
+# As ../requirements.txt, for the build on Spark 4 (spark4.spark.primary in
+# spark-adapter/src/main/resources/supported-versions.properties)
+pyspark==4.1.4
+pandas==2.3.3
+pyarrow==23.0.1
+numpy<3

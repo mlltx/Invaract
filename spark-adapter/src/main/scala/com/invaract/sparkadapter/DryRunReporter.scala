@@ -28,7 +28,6 @@ import com.invaract.verification.notification.{
   WriteLineage
 }
 
-import org.apache.spark.scheduler.{SparkListener, SparkListenerApplicationEnd}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.slf4j.LoggerFactory
@@ -324,17 +323,21 @@ private[sparkadapter] object DryRunReporter {
   def contractMetadataOf(session: SparkSession): Map[String, String] =
     VerificationSetup.contractMetadata(SparkConfigSource(session)) ++ withPrefix(session, ContractMetadataConfPrefix)
 
-  def jobInfoOf(session: SparkSession): JobInfo = {
+  def jobInfoOf(session: SparkSession): JobInfo = jobInfoOf(session, SparkJobs.clientOf(session))
+
+  /** The job `session` is part of: the application or, for a Spark Connect client, that client (`SparkJobs`), under the name and user
+    * it connected with. */
+  def jobInfoOf(session: SparkSession, client: Option[ConnectClient]): JobInfo = {
     val sc = session.sparkContext
     VerificationSetup.identify(
       JobInfo(
-        runId = Some(sc.applicationId),
-        name = Some(sc.appName),
+        runId = Some(client.fold(sc.applicationId)(c => s"${sc.applicationId}/${c.session}")),
+        name = client.flatMap(_ => session.conf.getOption("spark.app.name")).orElse(Some(sc.appName)),
         engine = Some("spark"),
         engineVersion = Some(sc.version),
-        engineDetails = Map("master" -> sc.master, "deployMode" -> sc.deployMode),
-        user = Some(sc.sparkUser),
-        startTimeMs = Some(sc.startTime),
+        engineDetails = Map("master" -> sc.master, "deployMode" -> sc.deployMode) ++ client.map(_ => "connectServer" -> sc.appName),
+        user = client.map(_.user).filter(_.nonEmpty).orElse(Some(sc.sparkUser)),
+        startTimeMs = Some(client.fold(sc.startTime)(_.startedMs)),
         attributes = withPrefix(session, JobMetadataConfPrefix)
       ),
       SparkConfigSource(session)
@@ -342,7 +345,7 @@ private[sparkadapter] object DryRunReporter {
   }
 
   /** Builds the reporter for `session` and arranges for its summary to be published
-    * when the application ends. Spark delivers `SparkListenerApplicationEnd` from
+    * when the job ends (`SparkJobs.onEnd`): the application, normally. Spark delivers `SparkListenerApplicationEnd` from
     * `SparkContext.stop`, which its own shutdown hook calls for a job that never
     * stops the session itself.
     */
@@ -355,9 +358,7 @@ private[sparkadapter] object DryRunReporter {
       contractMetadata = contractMetadataOf(session),
       policy = DryRunPolicy.of(SparkConfigSource(session))
     )
-    session.sparkContext.addSparkListener(new SparkListener {
-      override def onApplicationEnd(applicationEnd: SparkListenerApplicationEnd): Unit = reporter.finish()
-    })
+    SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => reporter.finish())
     reporter
   }
 }

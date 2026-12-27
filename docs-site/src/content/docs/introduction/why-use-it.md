@@ -58,8 +58,8 @@ You don't need to have contracts already. A dry run drafts them.
   alongside Invaract if it helps: see [How Invaract Compares](/introduction/how-it-compares/).
 - **You use another engine**, such as Flink's own API, dbt or a warehouse's SQL. There is no
   adapter for those.
-- **You use Spark 4, or Spark built for Scala 2.13.** Invaract needs
-  [Spark 3.5 on Scala 2.12](/reference/spark-version-support/).
+- **You use Spark 4.0, or Spark 3.5 built for Scala 2.13.** Invaract runs on
+  [Spark 3.5 for Scala 2.12, and Spark 4.1 as a beta](/reference/spark-version-support/).
 
 ## Next
 
