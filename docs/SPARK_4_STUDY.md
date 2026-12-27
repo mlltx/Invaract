@@ -74,8 +74,9 @@ All were dealt with in step 4, and the adapter's tests pass on 4.1.4.
 | Iceberg's test catalog needs a new setting | 1 |
 | Spark 4.1 itself keeps a stopped application in memory (it does so without Invaract). The test is canceled where that is so | 1 |
 
-Spark 4.1 also has 27 commands that 3.5 did not. Three were handled in the trial. The rest are refused under a contract until
-each is looked at, which is safe but blocks harmless ones such as `DECLARE VARIABLE`.
+Spark 4.1 also has 27 commands that 3.5 did not. Three were handled in the trial, and the rest were refused under a contract. Each has
+now been looked at ([docs/SPARK_ADAPTER.md](SPARK_ADAPTER.md), "New commands in Spark 4"). Two could not simply be allowed: a
+variable set from a table, and the variables of a SQL script, bring a table's rows to a write with nothing to say where they came from.
 
 ## Connectors
 
@@ -98,16 +99,17 @@ minor release.
 2. **Build the adapter for Scala 2.13, still on Spark 3.5. Done:** two lines of main code changed, the source is the same for both
    Scala versions, and the same CI job runs its tests. What differs in the tests is in `src/test/scala-2.12` and
    `src/test/scala-2.13`.
-3. **Build it for Spark 4.1, then 4.2. Started:** the adapter and its tests compile for 4.1, in CI too. The Spark version chooses the
+3. **Build it for Spark 4.1, then 4.2. Done for 4.1:** the adapter and its tests compile for 4.1, in CI too. The Spark version chooses the
    Scala version, so a wrong pair cannot be built. Five classes that Spark 4 renamed or moved are named in one file per Spark major
-   version, `SparkClasses`; the rest of the source is shared but for `EagerStatements`. Still to do: the
-   dependencies. The build pins dozens of versions to fix known vulnerabilities in Spark 3.5's own libraries, and that list has to be worked out again for Spark 4
-   (`docs/CVE_REMEDIATION.md`). 4.2 waits for Iceberg to release for it.
-4. **Close the gaps. Nearly done:** the `CALL` hook and the rest of the 34 are, and CI runs the adapter's tests on 4.1.4. Left: a
-   decision on each new command. No jar for Spark 4 may be released before this.
+   version, `SparkClasses`; the rest of the source is shared but for a few small files. The versions pinned to fix known
+   vulnerabilities were worked out again for 4.1, and its libraries are scanned on their own (`docs/CVE_REMEDIATION.md`, section 7ao).
+   4.2 waits for Iceberg to release for it.
+4. **Close the gaps. Done:** the `CALL` hook, the rest of the 34, and a decision on each new command. CI runs the adapter's tests on
+   4.1.4.
 5. **Release it as a beta.** A jar per Spark minor release with the Spark and Scala versions in its name, CI on each, a clear message when
-   the wrong one is used, the user documentation (`ContractEnforcementRule.install` in place
-   of `injectCheckRule`, and ClickHouse tables read by their name with the catalog), and a written rule for when a version is dropped.
+   the wrong one is used, the user documentation (which statements about variables and scripts are refused, and ClickHouse tables read
+   by their name with the catalog), and a written rule for when a version is dropped. The guides already install Invaract with
+   `ContractEnforcementRule.install`, which Spark 4 needs in place of `injectCheckRule`.
 
 ## How other projects do it
 
@@ -147,5 +149,7 @@ not recognise; Invaract has to stop a write. A jar that names its Spark version 
    on 4.0, include it.
 2. **Fingerprints.** ANSI mode being on by default changes a job's configuration fingerprint when it moves to Spark 4. That is
    accurate, since the job can behave differently, but users should be told. A Scala function's code fingerprint can move too, when the job
-   is compiled for 2.13. Whether the logic fingerprint stays the same between 3.5 and 4 was not measured, and should be before release.
+   is compiled for 2.13. The rest stays the same: 40 PySpark writes run on 3.5.9 and on 4.1.4 (joins, windows, aggregates,
+   subqueries, casts, dates, JSON, nested and higher-order functions) had equal logic, code, equivalent and overall fingerprints, and with
+   ANSI mode the same on both, equal configuration fingerprints too (measured 2026-12-27).
 3. **How long to keep Spark 3.5.** Spark itself fixes its security problems until November 2027. Nothing here forces an answer now.

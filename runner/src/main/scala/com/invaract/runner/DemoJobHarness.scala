@@ -208,13 +208,15 @@ object DemoJobHarness {
             .getOrCreate()
         case (true, _) =>
           sessionBuilder
-            .withExtensions(_.injectCheckRule(
+            .withExtensions(ContractEnforcementRule.install(
+              _,
               ContractEnforcementRule.dryRun(c => inferredContract = Some(c))
             ))
             .getOrCreate()
         case (false, Some(sink)) =>
           sessionBuilder
-            .withExtensions(_.injectCheckRule(
+            .withExtensions(ContractEnforcementRule.install(
+              _,
               ContractEnforcementRule.forContract(eagerContract.get, VerificationOptions(), sink)
             ))
             .getOrCreate()

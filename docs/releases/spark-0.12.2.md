@@ -14,6 +14,9 @@ Verified on Spark 3.5.6, 3.5.7, 3.5.9 and 3.5.10, Scala 2.12. Spark 4 is not sup
   `ORG_POLICY_VIOLATION`.
 - **Spark 3.5.10 is verified**, so Invaract no longer warns about it, and `spark.invaract.requireVerifiedVersions=true`
   accepts it.
+- **One call to install Invaract from code:** `.withExtensions(ContractEnforcementRule.install(_, rule))`. It replaces
+  `.withExtensions(_.injectCheckRule(rule))`, which still works the same on Spark 3.5; the coming Spark 4 version needs the
+  new call to check `CALL` statements.
 - **Contract metadata is in the logged draft too.** `spark.invaract.contract.metadata.owner=...` only reached the drafts sent
   to a sink.
 

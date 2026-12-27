@@ -298,13 +298,15 @@ def check_unregistered(root, modules):
 
 
 def check_foss_baselines(root, modules):
-    """The FOSS scan (dev/foss-scan, foss-scan.yml) scans every module in modules.json and holds it to a baseline of its
-    known findings; without the file the scan would call every finding new."""
+    """The FOSS scan (dev/foss-scan, foss-scan.yml) scans every module in modules.json, and the Spark 4 build of one marked
+    `spark4`, and holds each to a baseline of its known findings; without the file the scan would call every finding new."""
+    scans = [(m["name"], m["name"], "foss-baseline.txt") for m in modules]
+    scans += [(m["name"], f"{m['name']}@spark4", "foss-baseline-spark4.txt") for m in modules if m.get("spark4")]
     return [
-        f"{m['name']}/foss-baseline.txt: missing (the FOSS scan holds every module to one; create it with "
-        f"`./dev/foss-scan {m['name']} --update-baseline`)"
-        for m in modules
-        if not os.path.exists(os.path.join(root, m["name"], "foss-baseline.txt"))
+        f"{module}/{baseline}: missing (the FOSS scan holds every build to one; create it with "
+        f"`./dev/foss-scan {scan} --update-baseline`)"
+        for module, scan, baseline in scans
+        if not os.path.exists(os.path.join(root, module, baseline))
     ]
 
 

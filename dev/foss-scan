@@ -3,6 +3,7 @@
 # against the module's baseline (<module>/foss-baseline.txt).
 #
 #   ./dev/foss-scan spark-adapter [options]
+#   ./dev/foss-scan spark-adapter@spark4     the same module's build for Spark 4, whose libraries are others
 #   ./dev/foss-scan packages [options]       the documentation sites' npm packages and the Python packages
 #
 # Writes <module>/target/foss/report.md (findings by severity: where each component reaches, how it gets in,
@@ -38,7 +39,7 @@ shift
 SCAN=("$ROOT/.github/scripts/package_scan.py")
 TOOLS=(python3)
 if [ "$MODULE" != packages ]; then
-  [ -f "$ROOT/$MODULE/build.sbt" ] || fail "$MODULE is not an sbt module of this repository (no $MODULE/build.sbt), nor \`packages\`."
+  [ -f "$ROOT/${MODULE%@spark4}/build.sbt" ] || fail "$MODULE is not an sbt module of this repository (no ${MODULE%@spark4}/build.sbt), nor \`packages\`."
   SCAN=("$ROOT/.github/scripts/foss_scan.py" "$MODULE")
   TOOLS+=(sbt)
 fi

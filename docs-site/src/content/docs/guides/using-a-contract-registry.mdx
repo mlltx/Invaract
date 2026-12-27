@@ -126,7 +126,7 @@ client.configure("https://registry.corp.internal")
 val contract = client.getLatest("customer_orders")
 
 val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
   .getOrCreate()
 ```
 

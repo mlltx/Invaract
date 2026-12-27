@@ -114,7 +114,7 @@ don't present it as something external consumers would bind to.
 - **Scala Version**: 2.12.18. The modules `modules.json` marks `scala213` (`spark-adapter` and what it is built from) also build on
   2.13 for Spark 4: `sbt "++2.13.x" test` (docs/SPARK_4_STUDY.md). `INVARACT_TEST_SPARK_VERSION=4.1.4` builds `spark-adapter` for
   Spark 4.1, on 2.13; what differs per Spark major version is in `src/main/scala-spark-3` and `scala-spark-4`
-  (`SparkClasses`, `EagerStatements`), and the same under `src/test`. Nothing for 2.13 or Spark 4 is published yet
+  (`SparkClasses`, `EagerStatements`, `SqlVariables`, ...), and the same under `src/test`. Nothing for 2.13 or Spark 4 is published yet
 - **Java Version**: 21 (sbt 1.9.8 for `contract`/`plugin`/`runner`/
   `notification-kafka`; sbt 1.11.7 for `ir`/`spark-adapter`/`fingerprint`,
   required by Stryker4s — see "Mutation Testing Requirement")
@@ -1073,7 +1073,7 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every
   open-source component a module uses (every configuration, the copies bundled inside jars, the sbt plugins) for
-  known vulnerabilities and holds the result to `<module>/foss-baseline.txt`. It covers every sbt module in `modules.json`
+  known vulnerabilities and holds the result to `<module>/foss-baseline.txt` (`spark-adapter@spark4` is its Spark 4 build, with a baseline of its own). It covers every sbt module in `modules.json`
   (a `plan` job picks the ones a change can affect; `check_modules.py` fails a module with no baseline); the report (by severity, with how to
   fix each finding) is the job's summary. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9.

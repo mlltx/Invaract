@@ -562,9 +562,60 @@ class Plan(unittest.TestCase):
             self.assertEqual(fs.main(["--plan", "--root", str(self.root), "--pr-base", self.base]), 0)
         self.assertEqual(json.loads(out.getvalue()), ["later"])
 
+    def mark_spark4(self):
+        """`adapter` is also built for Spark 4, from the base commit on."""
+        (self.root / "modules.json").write_text(json.dumps({"modules": [{"name": "core"}, {"name": "adapter", "spark4": True}, {"name": "later"}]}))
+        self.change("adapter/src/main/resources/supported-versions.properties")
+        self.base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout.strip()
+
+    def test_a_spark4_build_is_a_scan_of_its_own(self):
+        self.mark_spark4()
+        self.assertEqual(fs.plan_modules(self.root), ["core", "adapter", "adapter@spark4", "later"])
+        self.change("adapter/build.sbt")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["adapter", "adapter@spark4", "later"])
+
+    def test_each_baseline_selects_its_own_build(self):
+        self.mark_spark4()
+        self.change("adapter/foss-baseline-spark4.txt")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["adapter@spark4"])
+
+    def test_naming_another_spark_version_selects_the_spark4_build(self):
+        self.mark_spark4()
+        (self.root / "adapter/src/main/resources/supported-versions.properties").write_text("spark4.spark.primary=4.1.5\n")
+        git(self.root, "commit", "-qam", "bump")
+        self.assertEqual(fs.plan_modules(self.root, self.base), ["adapter@spark4"])
+
     def test_cli_wants_a_module_and_scanner(self):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             fs.main(["--root", str(self.root)])
+
+
+class SparkFourTarget(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.versions = self.root / "adapter" / "src" / "main" / "resources" / "supported-versions.properties"
+        self.versions.parent.mkdir(parents=True)
+        self.versions.write_text("spark.primary=3.5.9\nspark4.spark.primary=4.1.4\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_module_is_built_as_it_is(self):
+        t = fs.Target(self.root, "adapter")
+        self.assertEqual((t.module, t.spark4, t.sbt()), ("adapter", False, ({}, self.root / "adapter/target")))
+        self.assertEqual((t.baseline, t.out), (self.root / "adapter/foss-baseline.txt", self.root / "adapter/target/foss"))
+
+    def test_its_spark4_build_has_a_version_a_directory_and_a_baseline_of_its_own(self):
+        t = fs.Target(self.root, "adapter@spark4")
+        self.assertEqual((t.module, t.spark4), ("adapter", True))
+        self.assertEqual(t.sbt(), ({"INVARACT_TEST_SPARK_VERSION": "4.1.4"}, self.root / "adapter/target/spark-4.1"))
+        self.assertEqual((t.baseline, t.out), (self.root / "adapter/foss-baseline-spark4.txt", self.root / "adapter/target/foss-spark4"))
+
+    def test_no_spark4_version_is_an_error(self):
+        self.versions.write_text("spark.primary=3.5.9\n")
+        with self.assertRaises(fs.ScanError):
+            fs.Target(self.root, "adapter@spark4").sbt()
 
 
 class Engine(unittest.TestCase):

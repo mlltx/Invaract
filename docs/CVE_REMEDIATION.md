@@ -2546,6 +2546,27 @@ protocol readers, rated critical, fixed from 4.2.2. Four modules' FOSS scans rep
   module's `foss-baseline.txt`. The first two run a broker from `kafka_2.12`, which has no release after 3.9.2 for Scala
   2.12, so the broker's own finding cannot be fixed while Spark is on Scala 2.12. Accepted by the repository owner.
 
+## 7ao. Pins for the Spark 4.1 build
+
+Spark 4.1 brings other libraries than 3.5, so `spark-adapter`'s build for it (`INVARACT_TEST_SPARK_VERSION=4.1.4`) is scanned on its
+own: `./dev/foss-scan spark-adapter@spark4`, held to `spark-adapter/foss-baseline-spark4.txt`. With no pins that found 161
+findings; with these, 25.
+
+- **Pins both builds share.** One for Spark 3.5 that also raises what 4.1 brings applies to both, so raising it there raises both:
+  ZooKeeper, Guava, Log4j, snappy, libthrift, Derby, Kerby, Bouncy Castle, `parquet-jackson` and a few more.
+- **Pins for 3.5 only.** The rest would *lower* 4.1's version (its Netty is 4.2, its Jackson 2.21, its Arrow 18, its Avro 1.12):
+  `spark35Pins` and `spark35PinsByGroup` at the end of `spark-adapter/build.sbt` name them.
+- **Pins for 4.1 only** (`spark4Pins`, same place): Netty 4.2.7 → 4.2.22 and Jackson 2.21.2 → 2.21.10, each a patch release of the
+  line Spark uses, and Log4j's JSON layout with the other Log4j modules. Every Netty module `netty-all` brings is listed: they
+  have to move together, and one left behind would be found by the scan.
+
+**What is left** is the same as on 3.5, each accepted in the baseline with its reason: copies inside Spark's and Iceberg's own jars,
+Hive's client, and the test Kafka broker. Two differ from 3.5:
+
+- **Kafka 3.9.2 does have a fixed release for Scala 2.13** (4.2.2), but Kafka 4 dropped the ZooKeeper mode `KafkaTestBroker` runs
+  in. It stays accepted as test scope, on 127.0.0.1; ending it takes a test broker in KRaft mode.
+- **`jjwt-impl` 0.12.6** is new with Spark 4, for an optional filter on its web UI. No release fixes GHSA-j78m-9g88-c867.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`
@@ -2900,6 +2921,7 @@ Working through it:
 ./dev/foss-scan spark-adapter                       # report + gate; exit 0 passed, 1 failed, 2 could not run
 ./dev/foss-scan spark-adapter --update-baseline     # rewrite the baseline from this scan, keeping dispositions
 ./dev/foss-scan spark-adapter --shipped-jar spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar
+./dev/foss-scan spark-adapter@spark4                # its Spark 4 build, against foss-baseline-spark4.txt (section 7ao)
 ```
 
 It needs sbt, Java, Python 3 and Go: OSV-Scanner is installed at the version pinned in `dev/foss-scan` with
@@ -2939,6 +2961,8 @@ matrix leg of its own, with its own report and artifact:
   `project/` file of the module or of a module before it in `modules.json` (the modules it is built from), its own
   baseline, or the scan itself (`dev/foss-scan`, `foss_scan.py`, `foss-scan.yml`, `.github/actions`), which selects all
   of them. A change to sources only scans nothing. A base commit the plan cannot diff selects all of them.
+- A module marked `spark4` in `modules.json` is scanned a second time, as `<module>@spark4`: the same build for Spark 4, with a
+  baseline (`foss-baseline-spark4.txt`) and a report of its own.
 - A module built against another module's jar (`runner`, `notification-kafka`) or published library (`runner`,
   `lineage-crosscheck`) has that built first (the "Build what the module is built from" step).
 - A module with no `project/assembly.sbt` has no jar of its own to check, and skips the shipped-jar check.

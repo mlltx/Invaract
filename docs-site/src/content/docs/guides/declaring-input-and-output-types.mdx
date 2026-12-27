@@ -202,7 +202,8 @@ Setting it explicitly in code works the same way too:
 import com.invaract.sparkadapter.{ContractEnforcementRule}
 import com.invaract.verification.{VerificationOptions}
 val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(
+  .withExtensions(ContractEnforcementRule.install(
+    _,
     ContractEnforcementRule.forContract(contract, VerificationOptions(roleConsistency = true))
   ))
   .getOrCreate()

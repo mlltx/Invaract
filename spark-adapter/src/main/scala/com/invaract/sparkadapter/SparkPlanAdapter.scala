@@ -1069,10 +1069,10 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       )
     }
 
-    /** A plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. It is
+    /** What a function written in SQL does, where one is called (Spark 4). Otherwise a plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. It is
       * described by its kind and how many columns it gives, never by Spark's own rendering of it, which can quote the
       * values the job works with (a literal, a script's command line): the description reaches refusals and events. */
-    private def opaque(other: LogicalPlan): ir.Plan = {
+    private def opaque(other: LogicalPlan): ir.Plan = SqlFunctionBody.of(other).map(translatePlan).getOrElse {
       val description = s"${other.getClass.getSimpleName} (${scala.util.Try(other.output.size).getOrElse(0)} column(s))"
       report(other.getClass.getSimpleName, "No translation for this plan node; using an opaque placeholder")
       ir.UnknownPlan(description, other.getClass.getSimpleName, other.children.map(translatePlan).toList)
@@ -1133,7 +1133,8 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       attrs.headOption.flatMap(attr => aliasDisambiguation.get(attr.exprId.id)).filter(_ != rawLocation)
 
     /** `expr` translated, with the parameters it is written with that `ir` has no field for (`ExpressionParameters`). */
-    def translateExpr(expr: Expression): ir.Expr = ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr))
+    def translateExpr(expr: Expression): ir.Expr =
+      SqlFunctionBody.of(expr).map(translateExpr).getOrElse(ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr)))
 
     private def translateExprBare(expr: Expression): ir.Expr = expr match {
       case a: AttributeReference =>

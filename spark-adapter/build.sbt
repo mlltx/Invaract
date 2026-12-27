@@ -1757,6 +1757,28 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
 )
 
-// Every version pinned above replaces one that Spark 3.5 brings. Spark 4 brings others, mostly newer, and the pins it needs are still
-// to be worked out (docs/SPARK_4_STUDY.md, step 3). Last in this file, so that it covers all of them.
-dependencyOverrides := (if (onSpark4) Seq.empty else dependencyOverrides.value)
+// The pins on Spark 4 (docs/CVE_REMEDIATION.md, section 7ao). Last in this file, so that it covers every pin above.
+// A pin above that raises what Spark 4.1 brings applies there too. These would lower it (Spark 4.1 brings Netty 4.2, Jackson 2.21,
+// Arrow 18, Avro 1.12, ...), so they are for Spark 3.5 only:
+val spark35PinsByGroup = Set("com.fasterxml.jackson.core", "com.fasterxml.jackson.module", "io.netty", "org.apache.arrow")
+val spark35Pins = Set("avro", "commons-lang3", "ivy", "jakarta.annotation-api", "jakarta.servlet-api", "protobuf-java", "zstd-jni")
+// Netty and Jackson are each one family and have to move together: every Netty module that spark-core 4.1's netty-all brings, and
+// the Jackson modules at Spark's own version (jackson-annotations has no patch releases since 2.20).
+val spark4Pins = Seq(
+  "all", "buffer", "codec", "codec-base", "codec-classes-quic", "codec-compression", "codec-dns", "codec-haproxy", "codec-http",
+  "codec-http2", "codec-http3", "codec-marshalling", "codec-memcache", "codec-mqtt", "codec-native-quic", "codec-protobuf",
+  "codec-redis", "codec-smtp", "codec-socks", "codec-stomp", "codec-xml", "common", "handler", "handler-proxy", "handler-ssl-ocsp",
+  "resolver", "resolver-dns", "resolver-dns-classes-macos", "resolver-dns-native-macos", "transport", "transport-classes-epoll",
+  "transport-classes-io_uring", "transport-classes-kqueue", "transport-native-epoll", "transport-native-io_uring",
+  "transport-native-kqueue", "transport-native-unix-common", "transport-rxtx", "transport-sctp", "transport-udt"
+).map(module => "io.netty" % s"netty-$module" % "4.2.22.Final") ++ Seq(
+  "com.fasterxml.jackson.core" % "jackson-core" % "2.21.10",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.21.10",
+  "com.fasterxml.jackson.datatype" % "jackson-datatype-jsr310" % "2.21.10",
+  "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.21.10",
+  "org.apache.logging.log4j" % "log4j-layout-template-json" % "2.25.5" // with the other Log4j modules, pinned above
+)
+dependencyOverrides := (
+  if (onSpark4) dependencyOverrides.value.filterNot(m => spark35PinsByGroup(m.organization) || spark35Pins(m.name)) ++ spark4Pins
+  else dependencyOverrides.value
+)

@@ -40,7 +40,7 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
   .getOrCreate()
 ```
 
@@ -56,6 +56,13 @@ See [Install the Enforcement Rule](/guides/installing-the-enforcement-rule/) for
 rejection, reporting on a write with `SparkAdapterListener`, and version compatibility
 warnings — none of that changes based on which path installed the rule.
 
+<Aside title="If your job calls injectCheckRule">
+Earlier versions of this page installed the rule with
+`.withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))`. On Spark 3.5 that still does the
+same. `ContractEnforcementRule.install`, new in 0.12.2, is the form to use from now on: a coming Spark 4 version of
+Invaract needs it to check `CALL` statements, which Spark 4 runs before a rule installed the old way sees them.
+</Aside>
+
 ## Resolve dataset locations
 
 ```scala
@@ -70,7 +77,7 @@ val contract = ContractLocationResolution.resolve(
   resolver
 )
 val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
   .getOrCreate()
 ```
 
@@ -100,7 +107,7 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(sink match {
+  .withExtensions(ContractEnforcementRule.install(_, sink match {
     case Some(s) => ContractEnforcementRule.forContract(contract, VerificationOptions(), s)
     case None    => ContractEnforcementRule.forContract(contract)
   }))
@@ -134,7 +141,8 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(
+  .withExtensions(ContractEnforcementRule.install(
+    _,
     ContractEnforcementRule.dryRun(contract => inferredContract = Some(contract))
   ))
   .getOrCreate()
@@ -167,7 +175,7 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract, options)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract, options)))
   .getOrCreate()
 ```
 

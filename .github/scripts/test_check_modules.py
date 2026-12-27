@@ -262,6 +262,15 @@ class Tree(unittest.TestCase):
         self.assertTrue(found[0].startswith("b/foss-baseline.txt: missing"))
         self.assertIn("./dev/foss-scan b --update-baseline", found[0])
 
+    def test_a_spark4_build_has_a_foss_baseline_too(self):
+        self.write("a/foss-baseline.txt", "")
+        found = c.check_foss_baselines(self.root, [{"name": "a", "spark4": True}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("a/foss-baseline-spark4.txt: missing"))
+        self.assertIn("./dev/foss-scan a@spark4 --update-baseline", found[0])
+        self.write("a/foss-baseline-spark4.txt", "")
+        self.assertEqual(c.check_foss_baselines(self.root, [{"name": "a", "spark4": True}]), [])
+
     def test_modules_with_foss_baselines_are_clean(self):
         self.write("a/foss-baseline.txt", "")
         self.assertEqual(c.check_foss_baselines(self.root, [{"name": "a"}]), [])

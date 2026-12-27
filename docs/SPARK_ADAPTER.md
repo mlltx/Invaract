@@ -4110,9 +4110,11 @@ plans differ from 3.5's, so it is not an additional matrix leg.
 This module and the ones it is built from pass their tests on Scala 2.13 with
 Spark 3.5, and this one on Spark 4.1 (`docs/COMPATIBILITY.md`); nothing for
 either is released. The Spark version chooses the Scala version in
-`build.sbt`. The source is shared but for two files per Spark major version
+`build.sbt`, and which security pins apply (`docs/CVE_REMEDIATION.md`, section
+7ao). The source is shared but for a few small files per Spark major version
 (`src/main/scala-spark-3` and `src/main/scala-spark-4`): `SparkClasses`, the
-classes Spark 4 renamed or moved, and `EagerStatements`, below. Test code that
+classes Spark 4 renamed or moved, and one for each thing below that Spark 3
+does not have. Test code that
 differs per Scala version is in `src/test/scala-2.12` and
 `src/test/scala-2.13`.
 
@@ -4126,4 +4128,24 @@ it. A procedure Invaract does not know is refused, as on Spark 3.5. A rule given
 to `injectCheckRule` directly cannot do this: `forContract` then logs that
 `CALL` is not checked in that session. `install` also has the rule built once
 for a session, because Spark 4 asks for it twice.
+
+**New commands in Spark 4.** Each command that Spark 4.1, Delta 4.5 and Iceberg
+1.12 have is either on `FailClosedCommands`' safe list or named in
+`Spark4StatementsSpec` as one that is not. That test reads the classes from the
+jars, so a new version's commands fail it until each is judged.
+
+| Statement | Under a contract | Why |
+|---|---|---|
+| Table constraints, `CLUSTER BY`, default collations, a view's schema binding, `UNSET DBPROPERTIES` | Passes | Metadata: no row changes |
+| `SHOW PROCEDURES`, `DESCRIBE PROCEDURE`, `DESCRIBE ... AS JSON`, `SHOW TABLE EXTENDED`, Delta's `SHOW PARTITIONS` | Passes | Only reads metadata |
+| `CREATE FUNCTION ... RETURN` | Passes | Calling it is checked: `SqlFunctionBody` translates a call as what the function does, so a table it reads is an input of the write |
+| `DECLARE VARIABLE`, `DROP TEMPORARY VARIABLE`, `SET VARIABLE` to a value that no table gave | Passes | Spark allows no query in a variable's default |
+| `SET VARIABLE` from a query on a table, `EXECUTE IMMEDIATE ... INTO` | Refused | The plan of a write that uses the variable holds only its value, so an undeclared table would reach an output unseen (`SqlVariables`) |
+| `DECLARE` or a `FOR` loop in a SQL script | Refused | A `FOR` loop copies each row of its query into variables as constants, and Spark's plan does not tell those from declared ones |
+| A SQL script otherwise | Its statements are checked one at a time | |
+| `CREATE MATERIALIZED VIEW`, `CREATE STREAMING TABLE`, `CREATE FLOW` | Refused | They produce tables; Spark runs them only in a declarative pipeline |
+
+Refusing a script's variables also refuses harmless scripts. Letting them pass
+would mean accepting that a `FOR` loop hides where rows came from, as
+`collect()` in the job's own code does.
 
