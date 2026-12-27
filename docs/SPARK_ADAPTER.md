@@ -4153,7 +4153,7 @@ differs per Scala version is in `src/test/scala-2.12` and
 missing one: it logs a warning and runs the job. So a jar for another Spark,
 attached with `spark.sql.extensions`, let every write through unchecked, in both
 directions. `SparkRelease.check` now runs first in every way Invaract is
-installed. It is Java, and `BuiltFor` beside it, because Scala's own classes may
+installed. It is Java, and so is `BuiltFor`, which `build.sbt` writes, because Scala's own classes may
 not link on the other Scala version. It throws an `IllegalStateException`, which
 Spark does not take for a missing extension. The 3.5 jar on another Spark 3.x
 only warns, as before. `check_wrong_spark.py` runs real jobs with the right and

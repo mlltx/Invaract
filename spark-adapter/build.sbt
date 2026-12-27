@@ -228,6 +228,22 @@ moduleName := (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else moduleNam
 target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
 Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / s"scala-spark-$sparkMajor"
 Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-spark-$sparkMajor"
+// What this jar is for, which SparkRelease compares with what it runs on
+Compile / sourceGenerators += Def.task {
+  val file = (Compile / sourceManaged).value / "com" / "invaract" / "sparkadapter" / "BuiltFor.java"
+  IO.write(file,
+    s"""package com.invaract.sparkadapter;
+       |
+       |/** Written by build.sbt: the start of this jar's keys in supported-versions.properties, and its Scala version. */
+       |final class BuiltFor {
+       |  static final String KEYS = "$versionKeys";
+       |  static final String SCALA = "${scalaBinaryVersion.value}";
+       |
+       |  private BuiltFor() {}
+       |}
+       |""".stripMargin)
+  Seq(file)
+}.taskValue
 
 // Test-scope only, not provided: empirical investigation (see
 // docs/SPARK_ADAPTER.md's "Delta Lake support" section) found that Delta
@@ -1312,7 +1328,7 @@ Test / javaOptions ++= Seq(
   "--add-opens=jdk.unsupported/sun.misc=ALL-UNNAMED"
 )
 
-// SparkRelease and BuiltFor, the only Java here: for the same Java 8 as the Scala below
+// SparkRelease and the generated BuiltFor, the only Java here: for the same Java 8 as the Scala below
 javacOptions ++= Seq("--release", "8", "-Xlint:-options")
 scalacOptions ++= Seq(
   "-target:jvm-1.8",
