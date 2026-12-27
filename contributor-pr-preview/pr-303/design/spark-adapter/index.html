@@ -4130,9 +4130,11 @@ plans differ from 3.5’s, so it is not an additional matrix leg.
 This module and the ones it is built from pass their tests on Scala 2.13 with
 Spark 3.5, and this one on Spark 4.1 (<code dir="auto">docs/COMPATIBILITY.md</code>); nothing for
 either is released. The Spark version chooses the Scala version in
-<code dir="auto">build.sbt</code>. The source is shared but for two files per Spark major version
+<code dir="auto">build.sbt</code>, and which security pins apply (<code dir="auto">docs/CVE_REMEDIATION.md</code>, section
+7ao). The source is shared but for a few small files per Spark major version
 (<code dir="auto">src/main/scala-spark-3</code> and <code dir="auto">src/main/scala-spark-4</code>): <code dir="auto">SparkClasses</code>, the
-classes Spark 4 renamed or moved, and <code dir="auto">EagerStatements</code>, below. Test code that
+classes Spark 4 renamed or moved, and one for each thing below that Spark 3
+does not have. Test code that
 differs per Scala version is in <code dir="auto">src/test/scala-2.12</code> and
 <code dir="auto">src/test/scala-2.13</code>.</p>
 <p><strong><code dir="auto">CALL</code> on Spark 4.</strong> Spark 4 runs a procedure while it analyses the
@@ -4144,4 +4146,62 @@ rules, so the contract is asked before the procedure runs, and a refusal stops
 it. A procedure Invaract does not know is refused, as on Spark 3.5. A rule given
 to <code dir="auto">injectCheckRule</code> directly cannot do this: <code dir="auto">forContract</code> then logs that
 <code dir="auto">CALL</code> is not checked in that session. <code dir="auto">install</code> also has the rule built once
-for a session, because Spark 4 asks for it twice.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs/SPARK_ADAPTER.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/contributor-pr-preview/pr-303/design/transformation-ir/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Transformation IR</span></span></a><a href="/Invaract/contributor-pr-preview/pr-303/design/semantic-lineage-fingerprinting/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Semantic Lineage Fingerprinting</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
+for a session, because Spark 4 asks for it twice.</p>
+<p><strong>New commands in Spark 4.</strong> Each command that Spark 4.1, Delta 4.5 and Iceberg
+1.12 have is either on <code dir="auto">FailClosedCommands</code>’ safe list or named in
+<code dir="auto">Spark4StatementsSpec</code> as one that is not. That test reads the classes from the
+jars, so a new version’s commands fail it until each is judged.</p>
+<table>
+<thead>
+<tr>
+<th>Statement</th>
+<th>Under a contract</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Table constraints, <code dir="auto">CLUSTER BY</code>, default collations, a view’s schema binding, <code dir="auto">UNSET DBPROPERTIES</code></td>
+<td>Passes</td>
+<td>Metadata: no row changes</td>
+</tr>
+<tr>
+<td><code dir="auto">SHOW PROCEDURES</code>, <code dir="auto">DESCRIBE PROCEDURE</code>, <code dir="auto">DESCRIBE ... AS JSON</code>, <code dir="auto">SHOW TABLE EXTENDED</code>, Delta’s <code dir="auto">SHOW PARTITIONS</code></td>
+<td>Passes</td>
+<td>Only reads metadata</td>
+</tr>
+<tr>
+<td><code dir="auto">CREATE FUNCTION ... RETURN</code></td>
+<td>Passes</td>
+<td>Calling it is checked: <code dir="auto">SqlFunctionBody</code> translates a call as what the function does, so a table it reads is an input of the write</td>
+</tr>
+<tr>
+<td><code dir="auto">DECLARE VARIABLE</code>, <code dir="auto">DROP TEMPORARY VARIABLE</code>, <code dir="auto">SET VARIABLE</code> to a value that no table gave</td>
+<td>Passes</td>
+<td>Spark allows no query in a variable’s default</td>
+</tr>
+<tr>
+<td><code dir="auto">SET VARIABLE</code> from a query on a table, <code dir="auto">EXECUTE IMMEDIATE ... INTO</code></td>
+<td>Refused</td>
+<td>The plan of a write that uses the variable holds only its value, so an undeclared table would reach an output unseen (<code dir="auto">SqlVariables</code>)</td>
+</tr>
+<tr>
+<td><code dir="auto">DECLARE</code> or a <code dir="auto">FOR</code> loop in a SQL script</td>
+<td>Refused</td>
+<td>A <code dir="auto">FOR</code> loop copies each row of its query into variables as constants, and Spark’s plan does not tell those from declared ones</td>
+</tr>
+<tr>
+<td>A SQL script otherwise</td>
+<td>Its statements are checked one at a time</td>
+<td></td>
+</tr>
+<tr>
+<td><code dir="auto">CREATE MATERIALIZED VIEW</code>, <code dir="auto">CREATE STREAMING TABLE</code>, <code dir="auto">CREATE FLOW</code></td>
+<td>Refused</td>
+<td>They produce tables; Spark runs them only in a declarative pipeline</td>
+</tr>
+</tbody>
+</table>
+<p>Refusing a script’s variables also refuses harmless scripts. Letting them pass
+would mean accepting that a <code dir="auto">FOR</code> loop hides where rows came from, as
+<code dir="auto">collect()</code> in the job’s own code does.</p></div><footer class="sl-flex" data-astro-cid-ddtxxk7k><div class="meta sl-flex" data-astro-cid-ddtxxk7k><a href="https://github.com/mlltx/Invaract/edit/main/docs/SPARK_ADAPTER.md" class="sl-flex print:hidden" data-astro-cid-qlekgd3o><svg data-astro-cid-qlekgd3o="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.2em;" data-astro-cid-hkc32dio><path d="M22 7.24a1 1 0 0 0-.29-.71l-4.24-4.24a1 1 0 0 0-1.1-.22 1 1 0 0 0-.32.22l-2.83 2.83L2.29 16.05a1 1 0 0 0-.29.71V21a1 1 0 0 0 1 1h4.24a1 1 0 0 0 .76-.29l10.87-10.93L21.71 8c.1-.1.17-.2.22-.33a1 1 0 0 0 0-.24v-.14l.07-.05ZM6.83 20H4v-2.83l9.93-9.93 2.83 2.83L6.83 20ZM18.17 8.66l-2.83-2.83 1.42-1.41 2.82 2.82-1.41 1.42Z"/></svg>Edit page</a></div><div class="pagination-links print:hidden" dir="ltr" data-astro-cid-b5raizh3><a href="/Invaract/contributor-pr-preview/pr-303/design/transformation-ir/" rel="prev" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17 11H9.41l3.3-3.29a1.004 1.004 0 1 0-1.42-1.42l-5 5a1 1 0 0 0-.21.33 1 1 0 0 0 0 .76 1 1 0 0 0 .21.33l5 5a1.002 1.002 0 0 0 1.639-.325 1 1 0 0 0-.219-1.095L9.41 13H17a1 1 0 0 0 0-2Z"/></svg><span data-astro-cid-b5raizh3>Previous<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Transformation IR</span></span></a><a href="/Invaract/contributor-pr-preview/pr-303/design/semantic-lineage-fingerprinting/" rel="next" data-astro-cid-b5raizh3><svg data-astro-cid-b5raizh3="true" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="--sl-icon-size: 1.5rem;" data-astro-cid-hkc32dio><path d="M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z"/></svg><span data-astro-cid-b5raizh3>Next<br data-astro-cid-b5raizh3><span class="link-title" data-astro-cid-b5raizh3>Semantic Lineage Fingerprinting</span></span></a></div></footer></div></div></main></div></div></div></div></body></html>
