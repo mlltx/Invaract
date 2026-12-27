@@ -178,21 +178,21 @@ class SparkAdapterListener(
 
 private[sparkadapter] object SparkAdapterListener {
 
-  private val given = new ThreadLocal[SparkSession]
+  private val sessionOfPlan = new ThreadLocal[SparkSession]
 
   /** The session the plan at hand is of: the one `withActiveSession` was given, else Spark's active one. Spark 4 gives no active
     * session once its application is stopping, and that is when the last write of a job that ends with it is reported. */
-  def activeSession: SparkSession = Option(given.get).getOrElse(SparkSession.active)
+  def activeSession: SparkSession = Option(sessionOfPlan.get).getOrElse(SparkSession.active)
 
   /** Runs `f` with `session` as the thread's active session, then puts back the one it had (or none). */
   def withActiveSession[A](session: SparkSession)(f: => A): A = {
-    val (previous, previouslyGiven) = (SparkSession.getActiveSession, given.get)
+    val (previous, previousOfPlan) = (SparkSession.getActiveSession, sessionOfPlan.get)
     SparkSession.setActiveSession(session)
-    given.set(session)
+    sessionOfPlan.set(session)
     try f
     finally {
       previous.fold(SparkSession.clearActiveSession())(SparkSession.setActiveSession)
-      if (previouslyGiven == null) given.remove() else given.set(previouslyGiven)
+      if (previousOfPlan == null) sessionOfPlan.remove() else sessionOfPlan.set(previousOfPlan)
     }
   }
 

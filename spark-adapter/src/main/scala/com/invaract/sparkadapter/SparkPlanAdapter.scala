@@ -481,7 +481,11 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // touches this method — it touches WriteCommandSupport instead.
       case Some(info) =>
         info.diagnostic.foreach(d => report(d.nodeType, d.message))
-        ir.Write(ir.DatasetRef(info.location), withOutputProjection(info.query, translatePlan(info.query)), info.format, info.saveMode, info.catalogIdentity)
+        val query = withOutputProjection(info.query, translatePlan(info.query))
+        // A command can use a subquery that is not in its query: the value an UPDATE sets, the condition of a DELETE.
+        lazy val inQuery = info.query.collectWithSubqueries { case node => subqueryExpressionsOf(node) }.flatten.map(_.exprId).toSet
+        val ofCommand = subqueryExpressionsOf(plan).filterNot(s => inQuery(s.exprId))
+        ir.Write(ir.DatasetRef(info.location), withSubqueries(ofCommand)(query), info.format, info.saveMode, info.catalogIdentity)
 
       case None => translateNonWritePlan(plan)
     }
@@ -507,17 +511,18 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       * `EXISTS`, a scalar subquery - not off the plan's children, so without this its reads, joins and filters were
       * invisible to every check, and its value had no lineage.
       */
-    private def translateNonWritePlan(plan: LogicalPlan): ir.Plan = {
-      val subqueries = subqueryExpressionsOf(plan)
+    private def translateNonWritePlan(plan: LogicalPlan): ir.Plan = withSubqueries(subqueryExpressionsOf(plan))(translateNode(plan))
+
+    private def withSubqueries(subqueries: List[SubqueryExpression])(translated: => ir.Plan): ir.Plan = {
+      // numbered first: the node's own expressions name them
       subqueries.foreach { s =>
         if (!subqueryNumbers.contains(s.exprId.id)) {
           subqueryNumbers(s.exprId.id) = nextSubquery
           nextSubquery += 1
         }
       }
-      val node = translateNode(plan)
-      if (subqueries.isEmpty) node
-      else attachSubqueries(node, subqueries.map(s => translateSubquery(subqueryNumbers(s.exprId.id), s.plan)))
+      if (subqueries.isEmpty) translated
+      else attachSubqueries(translated, subqueries.map(s => translateSubquery(subqueryNumbers(s.exprId.id), s.plan)))
     }
 
     /** The subquery expressions in `plan`'s own expressions (not in its children's), each once. */

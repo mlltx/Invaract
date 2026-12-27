@@ -149,7 +149,7 @@ object ContractEnforcementRule {
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
-      val checkpointRegistry = new CheckpointRegistry
+      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, None, None, None)
       (plan: LogicalPlan) =>
@@ -185,7 +185,7 @@ object ContractEnforcementRule {
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
       val job = Some(DryRunReporter.jobInfoOf(session))
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
-      val checkpointRegistry = new CheckpointRegistry
+      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, Some(sink), applicationId, job)
       (plan: LogicalPlan) =>
@@ -431,7 +431,7 @@ object ContractEnforcementRule {
     session => {
       SparkSettingNames.check(session, enforcing = false)
       VersionCompatibilityGuard.check(session)
-      val checkpointRegistry = new CheckpointRegistry
+      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
       (plan: LogicalPlan) => inferOrIgnore(plan, onInferred, Some(checkpointRegistry))
     }
 
@@ -513,9 +513,10 @@ object ContractEnforcementRule {
       case None => (analyzedPlan, Nil)
       case Some(r) =>
         failSafe("resolve", (analyzedPlan, List.empty[Diagnostic])) {
+          r.variables.foreach(_.observe(analyzedPlan))
           r.bind(analyzedPlan)
           val substitution = r.substitute(analyzedPlan)
-          (substitution.plan, substitution.diagnostics)
+          (r.variables.fold(substitution.plan)(_.inlined(substitution.plan)), substitution.diagnostics)
         }
     }
 
@@ -640,6 +641,10 @@ object ContractEnforcementRule {
         hiddenSource(translated.plan, options).foreach { operation =>
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
           VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
+        }
+        if (SqlVariableSources.usesUnfollowed(plan)) {
+          VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
+          VerificationPipeline.rejectUnverifiableWrite(contract, SqlVariables.Unfollowed, translated.plan, sink, applicationId, job)
         }
         // One statement can be checked more than once (a saveAsTable, then the insert it runs): every check of it
         // publishes the same key (`WriteKeys`).

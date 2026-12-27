@@ -80,11 +80,12 @@ private[sparkadapter] final class DryRunReporter(
     infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
       (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
     contractMetadata: Map[String, String] = Map.empty,
-    policy: DryRunPolicy = DryRunPolicy.Unset
+    policy: DryRunPolicy = DryRunPolicy.Unset,
+    variables: Option[SqlVariableSources] = None
 ) {
   import DryRunReporter._
 
-  private val registry = new CheckpointRegistry
+  private val registry = new CheckpointRegistry(variables = variables)
   private val lock = new Object
   private val reported = mutable.Set.empty[String]
   private val counts = mutable.LinkedHashMap.empty[String, Long]
@@ -356,7 +357,8 @@ private[sparkadapter] object DryRunReporter {
       jobInfoOf(session),
       ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
       contractMetadata = contractMetadataOf(session),
-      policy = DryRunPolicy.of(SparkConfigSource(session))
+      policy = DryRunPolicy.of(SparkConfigSource(session)),
+      variables = Some(SqlVariableSources.in(session))
     )
     SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => reporter.finish())
     reporter

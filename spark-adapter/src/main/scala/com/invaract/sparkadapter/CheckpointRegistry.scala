@@ -118,7 +118,8 @@ import scala.util.control.NonFatal
   */
 private[sparkadapter] class CheckpointRegistry(
   maxEntries: Int = CheckpointRegistry.DefaultMaxEntries,
-  maxPlanNodes: Int = CheckpointRegistry.DefaultMaxPlanNodes
+  maxPlanNodes: Int = CheckpointRegistry.DefaultMaxPlanNodes,
+  val variables: Option[SqlVariableSources] = None
 ) {
   import CheckpointRegistry._
 
@@ -272,7 +273,7 @@ private[sparkadapter] object CheckpointRegistry {
     * (a join of `plan` with itself always has conflicting ids, so its right side
     * is the renewed copy), not a reimplementation of which nodes define ids.
     */
-  private def renewed(plan: LogicalPlan): LogicalPlan =
+  private[sparkadapter] def renewed(plan: LogicalPlan): LogicalPlan =
     DeduplicateRelations(Join(plan, plan, Inner, None, JoinHint.NONE)).asInstanceOf[Join].right
 
   /** The most plan nodes an origin may have to be recorded (and so resolved). */

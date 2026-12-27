@@ -14,7 +14,9 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 - **Spark 4.1, as a beta.** The same settings, contracts and violations as on Spark 3.5. It has not been run on a cluster of
   several machines or on a managed platform: try it there in dry run first.
   [Use with Spark 4](https://mlltx.github.io/Invaract/guides/using-invaract-with-spark-4/) says what changes when a job moves,
-  and which statements about SQL variables are refused.
+  and the two uses of SQL variables that are refused.
+- **SQL variables and scripts are followed, on Spark 4.1.** A write that uses a variable is checked, and its lineage shown, as
+  if it read the tables the variable's value came from. The same goes for a script's variables and the row of its `FOR` loops.
 - **Spark Connect, on Spark 4.1.** Attach Invaract to the server, and every client's writes are checked. Events name the
   client that wrote, and a client's dry-run summary is sent when it disconnects.
 - **Dry run checks your organizational policy.** Set `spark.invaract.orgPolicy` on a dry run, and each draft contract's

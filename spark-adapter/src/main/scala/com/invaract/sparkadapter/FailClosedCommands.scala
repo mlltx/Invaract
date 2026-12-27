@@ -93,6 +93,7 @@ private[sparkadapter] object FailClosedCommands {
     // a view holds no data. DROP TABLE is judged against the contract instead (DestructiveDdlSupport).
     case d: DropTableCommand                                => d.isView
     case _ if plan.getClass.getName == icebergCallClassName => isKnownSafeIcebergProcedureCall(plan)
+    case _ if SqlVariables.isHarmless(plan)                 => true
     case _                                                  => isListed(plan.getClass.getName) && SqlVariables.refusal(plan).isEmpty
   }
 

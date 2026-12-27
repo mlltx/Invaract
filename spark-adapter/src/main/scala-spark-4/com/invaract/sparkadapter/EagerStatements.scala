@@ -7,9 +7,14 @@ import org.apache.spark.sql.catalyst.rules.Rule
 
 import scala.util.Try
 
-/** Statements Spark 4 runs while it is still analysing them (`CALL`), before any check rule sees them: a check rule is given only
+/** Statements Spark 4 runs, or changes, while it is still analysing them, before any check rule sees them.
+  *
+  * `CALL`: a check rule is given only
   * what the procedure returned. So each is analysed once beforehand in the form `EXPLAIN` uses, which resolves it and does not
   * run it. That analysis ends with the session's check rules, Invaract's among them, and one that refuses the statement stops it.
+  *
+  * A statement in which a variable's value takes the place of its name: the check rules are asked about that first
+  * (`SqlVariables.lostIn`).
   */
 private[sparkadapter] object EagerStatements {
   def isOne(plan: LogicalPlan): Boolean = plan.isInstanceOf[ExecutableDuringAnalysis]
@@ -35,6 +40,7 @@ private[sparkadapter] object EagerStatements {
           if (unrun != statement) session.sessionState.analyzer.executeAndCheck(unrun, new QueryPlanningTracker)
         case _ => ()
       }
+      SqlVariables.lostIn(plan, session).foreach(session.sessionState.analyzer.executeAndCheck(_, new QueryPlanningTracker))
       plan
     }
   }

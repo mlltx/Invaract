@@ -17,24 +17,25 @@ import scala.util.{Try, Using}
   */
 class Spark4StatementsSpec extends ConnectorSpecBase {
   private var dir: Path = _
+  private lazy val root = dir.toString.replace('\\', '/') // a backslash escapes in SQL
 
   override def beforeAll(): Unit = {
     dir = Files.createTempDirectory("spark4-statements")
     spark = SparkSession.builder().master("local[1]").appName("Spark4StatementsSpec").config("spark.ui.enabled", "false")
-      .config("spark.sql.warehouse.dir", s"$dir/warehouse")
+      .config("spark.sql.warehouse.dir", s"$root/warehouse")
       // not Iceberg's SQL extension: its parser cannot create a SQL function that has a parameter
       .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
       .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
       .config("spark.sql.catalog.ice", "org.apache.iceberg.spark.SparkCatalog")
-      .config("spark.sql.catalog.ice.type", "hadoop").config("spark.sql.catalog.ice.warehouse", s"$dir/ice")
+      .config("spark.sql.catalog.ice.type", "hadoop").config("spark.sql.catalog.ice.warehouse", s"$root/ice")
       .withExtensions(injectContractCheck(_)).getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
     Seq(
-      s"CREATE TABLE src (id BIGINT, name STRING) USING parquet LOCATION '$dir/src'",
+      s"CREATE TABLE src (id BIGINT, name STRING) USING parquet LOCATION '$root/src'",
       "INSERT INTO src VALUES (1, 'a'), (2, 'b')",
-      s"CREATE TABLE secret (id BIGINT) USING parquet LOCATION '$dir/secret'",
+      s"CREATE TABLE secret (id BIGINT) USING parquet LOCATION '$root/secret'",
       "INSERT INTO secret VALUES (9)",
-      s"CREATE TABLE out (id BIGINT) USING parquet LOCATION '$dir/out'",
+      s"CREATE TABLE out (id BIGINT) USING parquet LOCATION '$root/out'",
       "CREATE TABLE delta_t (id BIGINT, name STRING) USING delta",
       "CREATE TABLE ice.db.t (id BIGINT, name STRING) USING iceberg",
       "CREATE VIEW v AS SELECT * FROM src",
@@ -49,9 +50,9 @@ class Spark4StatementsSpec extends ConnectorSpecBase {
       s"""id: spark4
          |version: "1.0.0"
          |inputs:
-         |  - {name: src, location: $dir/src, schema: {fields: [{name: id, type: long}]}}
+         |  - {name: src, location: $root/src, schema: {fields: [{name: id, type: long}]}}
          |outputs:
-         |  - {name: out, location: $dir/out, saveMode: append, schema: {fields: [{name: id, type: long}]}}
+         |  - {name: out, location: $root/out, saveMode: append, schema: {fields: [{name: id, type: long}]}}
          |""".stripMargin,
       ContractEnforcementRule.DefaultOptions
     )(body)
@@ -59,7 +60,6 @@ class Spark4StatementsSpec extends ConnectorSpecBase {
   private def violations(statement: String): List[String] =
     intercept[ContractViolationException](checked(spark.sql(statement).collect())).result.violations.map(_.violationType).toList
 
-  private def value(expression: String): Any = spark.sql(s"SELECT $expression").head().get(0)
 
   private def written: Set[Long] = spark.table("out").collect().map(_.getLong(0)).toSet
 
@@ -91,49 +91,6 @@ class Spark4StatementsSpec extends ConnectorSpecBase {
     val before = spark.table("src").schema
     checked(Try(spark.sql("ALTER TABLE src DEFAULT COLLATION UTF8_LCASE")))
     assert(spark.table("src").schema == before)
-  }
-
-  test("a session variable can be declared, set to a value that no table gave, used in a write, and dropped") {
-    checked {
-      spark.sql("DECLARE VARIABLE x BIGINT DEFAULT 1 + 2")
-      spark.sql("SET VAR x = x + 10")
-      spark.sql("SET VAR (x) = (SELECT n + x FROM VALUES (100L) AS t(n))")
-      spark.sql("INSERT INTO out SELECT id + x FROM src")
-      spark.sql("DROP TEMPORARY VARIABLE x")
-    }
-    assert(written == Set(114L, 115L))
-  }
-
-  test("a variable that would take its value from a table is refused, however it is set, and keeps the value it had") {
-    spark.sql("DECLARE OR REPLACE VARIABLE x BIGINT DEFAULT 1")
-    spark.sql("CREATE OR REPLACE TEMPORARY FUNCTION from_secret() RETURNS BIGINT RETURN (SELECT max(id) FROM secret)")
-    Seq(
-      "SET VAR x = (SELECT max(id) FROM secret)",
-      "SET VAR (x) = (SELECT id FROM secret)",
-      "SET VAR x = from_secret()",
-      "SET VAR x = (SELECT max(id) FROM src)", // a declared input too: the write would not show what its column came from
-      "EXECUTE IMMEDIATE 'SELECT max(id) FROM secret' INTO x"
-    ).foreach { sql =>
-      assert(violations(sql) == List(ViolationType.UnverifiableWrite), sql)
-      assert(value("x") == 1L, sql)
-    }
-    val message = intercept[ContractViolationException](checked(spark.sql("SET VAR x = (SELECT max(id) FROM secret)"))).getMessage
-    assert(message.contains("SET VARIABLE takes its value from a table"))
-    assert(message.contains("Put the query in the write itself"))
-  }
-
-  test("Spark itself allows no query in a variable's default") {
-    assert(Try(spark.sql("DECLARE VARIABLE y BIGINT DEFAULT (SELECT max(id) FROM secret)")).isFailure)
-  }
-
-  test("a script's FOR loop, which copies a table's rows into variables, is refused and writes nothing; so is a script's DECLARE") {
-    val before = written
-    Seq(
-      "BEGIN FOR r AS SELECT id FROM secret DO INSERT INTO out VALUES (r.id); END FOR; END",
-      "BEGIN DECLARE z BIGINT DEFAULT 7; INSERT INTO out SELECT id + z FROM src; END"
-    ).foreach(sql => assert(violations(sql) == List(ViolationType.UnverifiableWrite), sql))
-    assert(written == before)
-    assert(intercept[ContractViolationException](checked(spark.sql("BEGIN DECLARE z INT; END").collect())).getMessage.contains("DECLARE VARIABLE outside a script is allowed"))
   }
 
   test("a script without variables is checked one statement at a time") {

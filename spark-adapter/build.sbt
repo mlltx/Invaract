@@ -214,7 +214,7 @@ def primaryVersion(key: String): String = {
 // across this same 3.5.x line.
 val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersion("spark.primary"))
 
-// Spark 4 is not supported yet (docs/SPARK_4_STUDY.md): INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for it. The Spark version
+// Spark 4 (docs/SPARK_4_STUDY.md) has a jar of its own: INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for it. The Spark version
 // chooses everything else here, the Scala version included, so that no build mixes two. What it builds goes in a directory of
 // its own under target.
 val sparkLine = sparkVersion.split('.').take(2).mkString(".")

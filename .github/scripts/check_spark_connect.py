@@ -122,9 +122,11 @@ def check(args, tmp):
             refusal(lambda: write(fixed.client("eve", "x", **settings).range(3), theirs))
             assert not theirs.exists(), f"{settings} let a write through"
 
-        yield "a query with a variable set from a table is refused here too"
+        yield "a client's SQL variable is followed to the table its value came from"
         ana.sql("DECLARE VARIABLE v BIGINT DEFAULT 0").collect()
-        assert "SET VARIABLE takes its value from a table" in refusal(lambda: ana.sql(f"SET VAR v = (SELECT max(id) FROM parquet.`{good}`)").collect())
+        ana.sql(f"SET VAR v = (SELECT max(id) FROM parquet.`{good}`)").collect()
+        told = refusal(lambda: write(ana.sql("SELECT v AS id"), good))
+        assert "UNDECLARED_INPUT" in told and str(good) in told, told[:800]
 
         yield "each client's events name it"
         write(bo.range(2), good)

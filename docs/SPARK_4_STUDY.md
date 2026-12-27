@@ -77,7 +77,8 @@ All were dealt with in step 4, and the adapter's tests pass on 4.1.4.
 
 Spark 4.1 also has 27 commands that 3.5 did not. Three were handled in the trial, and the rest were refused under a contract. Each has
 now been looked at ([docs/SPARK_ADAPTER.md](SPARK_ADAPTER.md), "New commands in Spark 4"). Two could not simply be allowed: a
-variable set from a table, and the variables of a SQL script, bring a table's rows to a write with nothing to say where they came from.
+variable set from a table, and the variables of a SQL script, bring a table's rows to a write with nothing to say where they came from. So where a
+variable's value came from is followed ("SQL variables on Spark 4" there).
 
 ## Connectors
 

@@ -65,38 +65,38 @@ Three things can be different:
 
 | What | What to do |
 |---|---|
-| **Statements about SQL variables can be refused**, [below](#sql-variables-and-scripts) | Put the query in the write |
+| **Two uses of SQL variables can be refused**, [below](#sql-variables-and-scripts) | Use `SELECT` in place of `VALUES`, or the statement in place of `EXECUTE IMMEDIATE` |
 | **A ClickHouse table read through a catalog has its catalog in its name**: `clickhouse.sales.orders`, not `sales.orders` | Declare the input's location with the catalog |
 | **Fingerprints**: Spark 4 turns ANSI mode on, so a job's `configuration` fingerprint changes. An Iceberg `MERGE` that copies files changes its `logic` fingerprint too, because Spark runs it another way | Expect these once, when the job moves. Other changes in `logic` are real |
 
 ## SQL variables and scripts
 
-SQL variables are new to most Spark users in Spark 4. When a write uses one, Spark tells Invaract
-only its value, not where the value came from. So a variable could carry data from a table the
-contract does not allow, and Invaract refuses the statements where that can happen:
-
-| Statement | Under a contract |
-|---|---|
-| `DECLARE VARIABLE d DATE DEFAULT current_date()` | Allowed |
-| `SET VAR d = DATE'2026-01-01'` | Allowed |
-| `SET VAR d = (SELECT max(day) FROM orders)`, `EXECUTE IMMEDIATE ... INTO d` | Refused |
-| A SQL script (`BEGIN ... END`) with a `DECLARE` or a `FOR` loop | Refused |
-| Any other SQL script | Allowed: each of its statements is checked by itself |
-
-The violation is `UNVERIFIABLE_WRITE`, and the message says which statement. To fix it, put the
-query where the variable was, so that it is checked with the write:
+A SQL variable can carry data from one query to a later write. Invaract remembers which tables each
+variable's value came from, and a write that uses the variable is checked as if it read those tables:
 
 ```sql
--- refused: the write cannot show that the date came from `orders`
 SET VAR d = (SELECT max(day) FROM orders);
-INSERT INTO latest SELECT * FROM orders WHERE day = d;
+INSERT INTO latest SELECT * FROM orders WHERE day = d;   -- reads `orders`, twice
 
--- checked
-INSERT INTO latest SELECT * FROM orders WHERE day = (SELECT max(day) FROM orders);
+SET VAR n = (SELECT count(*) FROM payroll);
+INSERT INTO latest_count SELECT n;                       -- refused: the contract does not name `payroll`
 ```
 
-A script with variables can usually be run as separate statements from the job, with the variables
-in Python or Scala.
+It works the same way in SQL scripts, for the variables a script declares and for the row of a `FOR`
+loop, and the tables show up in the write's lineage. Setting a variable is never refused; only a write
+that uses it can be.
+
+In two places Spark replaces a variable by its value before Invaract sees the write. There, a variable
+whose value came from a table is refused as `UNVERIFIABLE_WRITE`, and the message says what to write
+instead:
+
+| Refused when `x` came from a table | Write this |
+|---|---|
+| `INSERT INTO t VALUES (x)` | `INSERT INTO t SELECT x` |
+| `EXECUTE IMMEDIATE '...' USING x`, or `x` as part of the statement's text | The statement itself, using `x` |
+
+**A loop's row can count more tables than it came from.** Spark does not say which query a loop is on, so
+if two queries of one script have a column of the same name, both queries' tables count.
 
 ## Spark Connect
 

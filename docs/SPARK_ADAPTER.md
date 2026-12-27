@@ -4192,13 +4192,32 @@ jars, so a new version's commands fail it until each is judged.
 | Table constraints, `CLUSTER BY`, default collations, a view's schema binding, `UNSET DBPROPERTIES` | Passes | Metadata: no row changes |
 | `SHOW PROCEDURES`, `DESCRIBE PROCEDURE`, `DESCRIBE ... AS JSON`, `SHOW TABLE EXTENDED`, Delta's `SHOW PARTITIONS` | Passes | Only reads metadata |
 | `CREATE FUNCTION ... RETURN` | Passes | Calling it is checked: `SqlFunctionBody` translates a call as what the function does, so a table it reads is an input of the write |
-| `DECLARE VARIABLE`, `DROP TEMPORARY VARIABLE`, `SET VARIABLE` to a value that no table gave | Passes | Spark allows no query in a variable's default |
-| `SET VARIABLE` from a query on a table, `EXECUTE IMMEDIATE ... INTO` | Refused | The plan of a write that uses the variable holds only its value, so an undeclared table would reach an output unseen (`SqlVariables`) |
-| `DECLARE` or a `FOR` loop in a SQL script | Refused | A `FOR` loop copies each row of its query into variables as constants, and Spark's plan does not tell those from declared ones |
-| A SQL script otherwise | Its statements are checked one at a time | |
+| `DECLARE VARIABLE`, `SET VARIABLE`, `DROP TEMPORARY VARIABLE`, and a script's variables and `FOR` loops | Passes | Where each value came from is followed ([below](#sql-variables-on-spark-4)) |
+| `VALUES (x)`, `EXECUTE IMMEDIATE` given `x`, when `x` has a value from a table | Refused | Spark puts the value in place of the variable before any check sees it |
+| A SQL script | Its statements are checked one at a time | |
 | `CREATE MATERIALIZED VIEW`, `CREATE STREAMING TABLE`, `CREATE FLOW` | Refused | They produce tables; Spark runs them only in a declarative pipeline |
 
-Refusing a script's variables also refuses harmless scripts. Letting them pass
-would mean accepting that a `FOR` loop hides where rows came from, as
-`collect()` in the job's own code does.
+#### SQL variables on Spark 4
+
+A plan that uses a variable names it and holds its value; nothing in it says
+which table the value came from. `SqlVariableSources` follows that, in the check
+rule, and puts the query a variable was set from in the plan where the variable
+is used, as `CheckpointRegistry` does for a checkpoint. Everything after that
+(reads, schemas, lineage, fingerprints) works on the plan the job would have had
+with the query written there.
+
+| What | How |
+|---|---|
+| Did a `SET` run? | It is seen before it runs, and may fail or only be explained. Spark gives a variable a new `VariableDefinition` each time it is set, so the next use tells. Until then the statement is only *announced*; if several were, all of them count |
+| A value computed from other variables | It has their sources, so a loop that adds to a variable a thousand times has one source for each query in it, not a thousand |
+| A DataFrame written later | Each use is marked, in the first plan it is seen in, with the sources its variable had then |
+| A `FOR` loop's row | Spark sets the loop's variables, named as its query's columns, to constants. They come from every query the script has run with a column of that name. A script's queries are kept as long as Spark keeps its variables |
+| `VALUES (x)`, `EXECUTE IMMEDIATE` | Spark evaluates `x` while it analyses these. The hint rule that sees `CALL` first asks the check rules about a `LostVariables` that names the variables in them |
+| A plan kept in a command's own field (Delta's `MERGE`), a subquery in a command's own expressions (a Delta `UPDATE`'s new value) | Both are looked in. The second is read by the translator for any command, on Spark 3.5 too |
+
+Anything not known is refused, not passed: a variable set by nothing the rule
+saw, one that takes its value from it, and every variable of the session once
+following a statement that sets one has failed. (A stream's `foreachBatch`
+session starts without the job's variables, so Spark finds none there.) In a session with only `injectCheckRule`, which has no hint rule, nothing
+is followed, and a `SET` from a table or a script's `DECLARE` is refused.
 
