@@ -362,8 +362,8 @@ line, see Phase 1c’s “Spark version compatibility matrix” sub-phase</li>
 </li>
 <li class="task-list-item">
 <p><input type="checkbox" checked disabled> <strong>Scala compatibility</strong> — <code dir="auto">docs/COMPATIBILITY.md</code> documents the
-supported Scala 2.12.18 binary and the Scala 2.13 build of the shared
-modules, which Spark 4.x needs.</p>
+supported Scala 2.12.18 binary and the Scala 2.13 build of
+<code dir="auto">spark-adapter</code> and its shared modules, which Spark 4.x needs.</p>
 <ul>
 <li>Supported Scala versions</li>
 <li>Binary compatibility guarantees</li>
@@ -1272,13 +1272,14 @@ Spark binary download, <code dir="auto">docker/Dockerfile</code>,
 <code dir="auto">.devcontainer/post-create.sh</code>) — the exact propagation-gap class
 the note above once caught is now a single source of truth instead
 of six hand-synced copies.</li>
-<li><strong>In progress</strong>: Spark 4.1 and later, in four steps
+<li><strong>In progress</strong>: Spark 4.1 and later, in five steps
 (docs/SPARK_4_STUDY.md):
 <ul class="contains-task-list">
 <li class="task-list-item"><input type="checkbox" checked disabled> build the shared modules for Scala 2.13 as well as 2.12</li>
-<li class="task-list-item"><input type="checkbox" disabled> build <code dir="auto">spark-adapter</code> for both</li>
+<li class="task-list-item"><input type="checkbox" checked disabled> build <code dir="auto">spark-adapter</code> for Scala 2.13, still on Spark 3.5</li>
+<li class="task-list-item"><input type="checkbox" disabled> build it for Spark 4.1, then 4.2</li>
 <li class="task-list-item"><input type="checkbox" disabled> close the gaps, the Iceberg <code dir="auto">CALL</code> hook first</li>
-<li class="task-list-item"><input type="checkbox" disabled> release it, with CI on each supported Spark 4 version</li>
+<li class="task-list-item"><input type="checkbox" disabled> release a jar per Spark minor release, as a beta first</li>
 </ul>
 </li>
 <li>Full detail in docs/SPARK_ADAPTER.md’s “Spark version compatibility”

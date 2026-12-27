@@ -192,7 +192,7 @@
 <td>2.13.17</td>
 <td>◐ In progress</td>
 <td>Spark 4.1 and later</td>
-<td>None published. CI builds and tests the shared modules on it</td>
+<td>None published. CI builds and tests <code dir="auto">spark-adapter</code> and its shared modules on it, with Spark 3.5</td>
 </tr>
 </tbody>
 </table>
@@ -202,9 +202,9 @@
 <li>Binary compiled once, works across Java 11+</li>
 </ul>
 <div class="sl-heading-wrapper level-h3"><h3 id="scala-213-for-spark-4">Scala 2.13, for Spark 4</h3><a class="sl-anchor-link" href="#scala-213-for-spark-4"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Scala 2.13, for Spark 4”</span></a></div>
-<p>Spark 4 exists for Scala 2.13 only. <code dir="auto">contract</code>, <code dir="auto">ir</code>, <code dir="auto">fingerprint</code>, <code dir="auto">verification-core</code> and <code dir="auto">adapter-testkit</code> build on both
-versions: <code dir="auto">sbt &#x3C;task></code> uses 2.12, <code dir="auto">sbt "++2.13.x" &#x3C;task></code> uses 2.13, and CI’s <code dir="auto">scala-213</code> job runs their tests on 2.13.
-<code dir="auto">modules.json</code> marks them <code dir="auto">scala213</code>. <code dir="auto">spark-adapter</code> is still 2.12 only, and no 2.13 jar is published. The plan is in
+<p>Spark 4 exists for Scala 2.13 only. <code dir="auto">spark-adapter</code> and the modules it is built from (<code dir="auto">contract</code>, <code dir="auto">ir</code>, <code dir="auto">fingerprint</code>,
+<code dir="auto">verification-core</code> and <code dir="auto">adapter-testkit</code>) build on both versions, with the same source and the same Spark 3.5: <code dir="auto">sbt &#x3C;task></code> uses 2.12, <code dir="auto">sbt "++2.13.x" &#x3C;task></code> uses 2.13, and CI’s <code dir="auto">scala-213</code> job runs their tests on 2.13.
+<code dir="auto">modules.json</code> marks them <code dir="auto">scala213</code>. No 2.13 jar is published. The plan is in
 <a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="apache-spark-compatibility">Apache Spark Compatibility</h2><a class="sl-anchor-link" href="#apache-spark-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Apache Spark Compatibility”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="supported-versions-2">Supported Versions</h3><a class="sl-anchor-link" href="#supported-versions-2"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Supported Versions”</span></a></div>
@@ -261,7 +261,7 @@ engine code changes, not a one-time spot check. See
 <tr>
 <td>4.x</td>
 <td>Not supported</td>
-<td>Work in progress, for 4.1 and later: <a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>. It requires Scala 2.13, which <code dir="auto">spark-adapter</code> is not built for yet.</td>
+<td>Work in progress, for 4.1 and later: <a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>. <code dir="auto">spark-adapter</code> builds for the Scala 2.13 it requires, but not yet for Spark 4 itself.</td>
 </tr>
 </tbody>
 </table>
@@ -287,8 +287,8 @@ override mechanism, it’s a real Delta version floor.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="spark-34x-and-4x">Spark 3.4.x and 4.x</h3><a class="sl-anchor-link" href="#spark-34x-and-4x"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Spark 3.4.x and 4.x”</span></a></div>
 <p>Neither is supported today. 3.4.x has simply never been verified — there’s no known
 incompatibility, just no evidence either way. 4.x is being worked on (see
-<a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>): the modules <code dir="auto">spark-adapter</code> is built from compile for Scala 2.13,
-which Spark 4 requires, and the adapter itself does not yet.</p>
+<a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>): <code dir="auto">spark-adapter</code> builds for Scala 2.13, which Spark 4
+requires, but not yet for Spark 4 itself.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="connector-library-compatibility">Connector Library Compatibility</h2><a class="sl-anchor-link" href="#connector-library-compatibility"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Connector Library Compatibility”</span></a></div>
 <p><code dir="auto">spark-adapter</code> also pins a single version of each connector library it’s tested against
 (<code dir="auto">delta-spark</code>, <code dir="auto">iceberg-spark-runtime</code>), test-scope only. The same “one version proves nothing
@@ -487,7 +487,7 @@ different Spark distribution:</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="future-compatibility-changes">Future Compatibility Changes</h2><a class="sl-anchor-link" href="#future-compatibility-changes"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Future Compatibility Changes”</span></a></div>
 <div class="sl-heading-wrapper level-h3"><h3 id="planned-additions">Planned Additions</h3><a class="sl-anchor-link" href="#planned-additions"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Planned Additions”</span></a></div>
 <ul>
-<li><strong>Scala 2.13</strong> support (Phase 1)</li>
+<li><strong>Spark 4.1 and later</strong>, on Scala 2.13 (<a href="/Invaract/contributor-pr-preview/pr-302/design/spark-4-study/">SPARK_4_STUDY.md</a>)</li>
 <li><strong>Spark 3.6.x</strong> support (Phase 2)</li>
 <li><strong>Spark 3.7.x</strong> support (Phase 2+)</li>
 </ul>
