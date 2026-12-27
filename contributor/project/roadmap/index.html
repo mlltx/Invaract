@@ -3995,6 +3995,14 @@ input never read -> blocking <code dir="auto">MISSING_INPUT</code>, no output, n
 <code dir="auto">derivedFrom</code> contract run twice under <code dir="auto">rejectUndeclaredInputs</code>: a write
 that reads only its own output’s inputs passes, one that reads an input
 outside its <code dir="auto">derivedFrom</code> is aborted with <code dir="auto">UNDECLARED_INPUT</code>.</li>
+<li class="task-list-item"><input type="checkbox" checked disabled> <strong>Follow-up: <code dir="auto">./dev/regression</code> installs the shipped jar as users do</strong> (10 -> 15 cases).
+Every case had installed the engine in the job’s own code, from the harness’s jar, so the
+pack passed 10/10 with <code dir="auto">InvaractSparkPlugin</code> and <code dir="auto">InvaractSparkSessionExtension</code> deleted.
+Cases 3 to 10 now submit <code dir="auto">PlainSparkJob</code> (<code dir="auto">plugin/</code>, no Invaract code) with the
+<code dir="auto">spark-adapter</code> jar in <code dir="auto">--jars</code>, <code dir="auto">spark.plugins</code> and <code dir="auto">--conf</code> alone, and check for exactly
+the expected violations. New: a refused overwrite keeps the previous output (11), a dry run’s
+draft enforced on the same job (12/13), a job that swallows the refusal still fails (14),
+executors in a process of their own (15, Linux).</li>
 <li class="task-list-item"><input type="checkbox" checked disabled> <strong>Follow-up: merge dry-run drafts (<code dir="auto">ContractDraftMerger</code>/<code dir="auto">MergeDraftsCli</code>)</strong>
 (<code dir="auto">contract</code> module, pure and Spark-free, additive - no MiMa break): the
 per-write drafts dry-run prints (positional <code dir="auto">input</code>, <code dir="auto">input_1</code>, …) are
