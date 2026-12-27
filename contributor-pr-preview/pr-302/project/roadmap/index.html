@@ -1272,16 +1272,8 @@ Spark binary download, <code dir="auto">docker/Dockerfile</code>,
 <code dir="auto">.devcontainer/post-create.sh</code>) — the exact propagation-gap class
 the note above once caught is now a single source of truth instead
 of six hand-synced copies.</li>
-<li><strong>In progress</strong>: Spark 4.1 and later, in five steps
-(docs/SPARK_4_STUDY.md):
-<ul class="contains-task-list">
-<li class="task-list-item"><input type="checkbox" checked disabled> build the shared modules for Scala 2.13 as well as 2.12</li>
-<li class="task-list-item"><input type="checkbox" checked disabled> build <code dir="auto">spark-adapter</code> for Scala 2.13, still on Spark 3.5</li>
-<li class="task-list-item"><input type="checkbox" disabled> build it for Spark 4.1, then 4.2</li>
-<li class="task-list-item"><input type="checkbox" disabled> close the gaps, the Iceberg <code dir="auto">CALL</code> hook first</li>
-<li class="task-list-item"><input type="checkbox" disabled> release a jar per Spark minor release, as a beta first</li>
-</ul>
-</li>
+<li><strong>In progress</strong>: Spark 4.1 and later. The steps, and which are done, are in
+docs/SPARK_4_STUDY.md’s “What it would take”.</li>
 <li>Full detail in docs/SPARK_ADAPTER.md’s “Spark version compatibility”
 section and docs-site’s “Spark Version Support” reference page.</li>
 </ul>
