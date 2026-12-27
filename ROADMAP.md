@@ -237,8 +237,8 @@ and `docs/VERSIONING.md`.
   - Adapter pattern for different Spark APIs
 
 - [x] **Scala compatibility** — `docs/COMPATIBILITY.md` documents the
-  supported Scala 2.12.18 binary and the Scala 2.13 build of the shared
-  modules, which Spark 4.x needs.
+  supported Scala 2.12.18 binary and the Scala 2.13 build of
+  `spark-adapter` and its shared modules, which Spark 4.x needs.
   - Supported Scala versions
   - Binary compatibility guarantees
   - Cross-compilation strategy
@@ -1138,12 +1138,13 @@ stable node-by-node release to release (see docs/SPARK_ADAPTER.md's
       `.devcontainer/post-create.sh`) — the exact propagation-gap class
       the note above once caught is now a single source of truth instead
       of six hand-synced copies.
-    - **In progress**: Spark 4.1 and later, in four steps
+    - **In progress**: Spark 4.1 and later, in five steps
       (docs/SPARK_4_STUDY.md):
       - [x] build the shared modules for Scala 2.13 as well as 2.12
-      - [ ] build `spark-adapter` for both
+      - [x] build `spark-adapter` for Scala 2.13, still on Spark 3.5
+      - [ ] build it for Spark 4.1, then 4.2
       - [ ] close the gaps, the Iceberg `CALL` hook first
-      - [ ] release it, with CI on each supported Spark 4 version
+      - [ ] release a jar per Spark minor release, as a beta first
     - Full detail in docs/SPARK_ADAPTER.md's "Spark version compatibility"
       section and docs-site's "Spark Version Support" reference page.
 

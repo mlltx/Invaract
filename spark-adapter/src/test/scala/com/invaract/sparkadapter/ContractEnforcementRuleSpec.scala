@@ -813,7 +813,8 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     val twice = fingerprintOf(udf((x: Long) => x * 2)).getOrElse(fail("computeFingerprint = true must populate a fingerprint"))
     val thrice = fingerprintOf(udf((x: Long) => x * 3)).get
     val twiceAgain = fingerprintOf(udf((x: Long) => x * 2)).get
-    assert(twice.logic == thrice.logic && twice.overall == thrice.overall && twice.outputs.mapValues(_.combined) == thrice.outputs.mapValues(_.combined))
+    def lines(f: com.invaract.fingerprint.TransformationFingerprint) = f.outputs.map { case (name, output) => name -> output.combined }
+    assert(twice.logic == thrice.logic && twice.overall == thrice.overall && lines(twice) == lines(thrice))
     assert(twice.code.get.fingerprint != thrice.code.get.fingerprint)
     assert(twice.outputs("v").code != thrice.outputs("v").code && twice.outputs("id").code == thrice.outputs("id").code)
     assert(twice.code == twiceAgain.code)

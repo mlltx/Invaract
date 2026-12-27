@@ -4106,9 +4106,9 @@ adapter`/`docker-regression` jobs).
 
 **In progress: Spark 4.x.** Spark 4 is built for Scala 2.13 only, and its
 plans differ from 3.5's, so it is not an additional matrix leg.
-[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the four-step plan and
-the gap to close first (Iceberg `CALL` procedures run before the check rule
-on Spark 4). Step 1 is done: the modules this one is built from also build
-and pass their tests on Scala 2.13 (`docs/COMPATIBILITY.md`). This module is
-still built for 2.12 only.
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and the gap to
+close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
+So far this module and the ones it is built from also build and pass their
+tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`). Test code that
+differs per Scala version is in `src/test/scala-2.12` and `src/test/scala-2.13`.
 

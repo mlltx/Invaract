@@ -1791,13 +1791,14 @@ jobs:
           if-no-files-found: error
 
   scala-213:
-    name: Shared modules on Scala 2.13
+    name: Scala 2.13
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.engine == 'true'
-    timeout-minutes: 30
-    # Spark 4 is built for Scala 2.13 only (docs/SPARK_4_STUDY.md), so what spark-adapter is built from has to compile and pass
-    # its tests there too. Nothing built here is published. The other jobs build these modules for 2.12.
+    timeout-minutes: 60
+    # Spark 4 is built for Scala 2.13 only (docs/SPARK_4_STUDY.md), so spark-adapter and what it is built from have to compile
+    # and pass their tests there too, on the Spark 3.5 the other jobs use with 2.12: a failure here is Scala's, not Spark's.
+    # Nothing built here is published.
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1813,11 +1814,17 @@ jobs:
         shell: bash
         run: |
           set -e
-          for shared in contract ir fingerprint verification-core adapter-testkit; do
+          for shared in contract ir fingerprint verification-core adapter-testkit spark-adapter; do
             echo "::group::$shared"
             (cd "$shared" && sbt -batch "++2.13.x" test publishLocal)
             echo "::endgroup::"
           done
+
+      - name: Check the spark-adapter jar built on Scala 2.13
+        shell: bash
+        run: |
+          (cd spark-adapter && sbt -batch "++2.13.x" assembly)
+          python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.13/invaract-spark-adapter-*.jar
 
   notification-kafka:
     name: Build and test notification-kafka
