@@ -809,9 +809,8 @@ Run the comprehensive test harness:
 
 This single command:
 
-1. ✓ Builds every module `modules.json` marks built (`contract`, `ir`, `plugin`
-   concurrently, then `fingerprint`, `verification-core`, `adapter-testkit`,
-   `spark-adapter`, then `runner`) via `./dev/build`
+1. ✓ Builds every module `modules.json` marks built via `./dev/build`: each as soon as the
+   modules it depends on are published locally, while their tests still run (one at a time on Windows)
 2. ✓ Verifies the plugin JAR
 3. ✓ Verifies the Spark environment
 4. ✓ Prepares the demo output directory

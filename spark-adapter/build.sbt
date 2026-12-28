@@ -1221,6 +1221,9 @@ Test / testOptions ++= {
   Seq(Tests.Setup(() => emptyIfFirst()), Tests.Cleanup(() => emptyIfLast()))
 }
 
+// The command that mutates, if this is one: mutation testing sets the order of the suites (see `OrderedSuites`)
+val strykerCommand = Def.task(state.value.currentCommand.map(_.commandLine.trim).filter(_.startsWith("stryker")))
+
 Test / testGrouping := {
   testJvmsRunning.set(0) // a run interrupted in an sbt shell never counted its JVMs down
   val suites = (Test / definedTests).value
@@ -1228,8 +1231,8 @@ Test / testGrouping := {
   val dir = testTmpDir.value
   def seconds(suite: TestDefinition) = slowSuites.getOrElse(suite.name.split('.').last, 3)
   // Stryker4s starts test JVMs of its own, runs every group in each, and is done with a mutant at the first suite that
-  // fails: groups would only change the order of its suites, and so how long it takes
-  val mutating = state.value.currentCommand.exists(_.commandLine.trim.startsWith("stryker"))
+  // fails. It keeps no order of ours (it puts the suites in a hash set): `OrderedSuites` gives it one
+  val mutating = strykerCommand.value.isDefined
   val shares: Seq[Seq[TestDefinition]] =
     if (mutating) Seq(suites)
     // the slowest suite first, each to the JVM with the least to do
@@ -1246,6 +1249,22 @@ Test / testGrouping := {
     Tests.Group(s"jvm-$i", tests, Tests.SubProcess(forked))
   }
 }
+Test / loadedTestFrameworks := {
+  val asUsual = (Test / loadedTestFrameworks).value
+  val loader = (Test / testLoader).value
+  val log = streams.value.log
+  strykerCommand.value.fold(asUsual) { _ =>
+    val framework = new TestFramework("com.invaract.sparkadapter.OrderedSuites")
+    framework.create(loader, log).map(framework -> _).toMap
+  }
+}
+Test / javaOptions ++= strykerCommand.value.toSeq.flatMap { command =>
+  Seq(
+    "-Dinvaract.mutatedFiles=" + """(\w+)\.scala""".r.findAllMatchIn(command).map(_.group(1)).mkString(","),
+    "-Dinvaract.slowSuites=" + slowSuites.map { case (suite, seconds) => s"$suite=$seconds" }.mkString(",")
+  )
+}
+
 Test / javaOptions ++= Seq(
   // Bound the test JVM's memory (see the comment above `Test / javaOptions`'s add-opens
   // list for the unrelated flags below). Unbounded, a JVM on a 16 GB machine defaults to a

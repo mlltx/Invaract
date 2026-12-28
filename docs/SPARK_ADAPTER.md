@@ -3938,7 +3938,16 @@ A plain `sbt test` shares the suites out over several JVMs at once, one per core
 (`Test / testGrouping`, `build.sbt`): on four cores `sbt test` took 591 s in one JVM and 281 s in four. Starting
 Spark is not what takes the time: the first session of a JVM and its first write take about seven seconds, every
 session after them some 35 ms. It is Spark planning and running small jobs, one after another. Stryker4s is not
-affected: it starts its own test JVMs, `--concurrency` of them, and is given the suites as one group, in their old order.
+affected: it starts its own test JVMs, `--concurrency` of them, and each runs every suite, one after another.
+
+Stryker4s is done with a mutant at the first suite that fails, so the order of the suites decides how long a mutant takes.
+Left alone the order is a hash set's, so `testGrouping` cannot set it; `OrderedSuites` (a thin wrapper around ScalaTest's
+framework, `src/test/scala`, used only for `sbt stryker`) runs the suites named after a mutated file first, then the
+others, each with those `slowSuites` lists last. Measured on samples of real mutants, each run in both orders
+with the same verdict every time: the mutants a test catches in `ContractEnforcementRule` took 2,439 s instead of 2,778 s
+(13 mutants), and with the slow suites last but not yet a file's own first, those in `SparkPlanAdapter` 334 s instead of
+2,157 s (14) and those in `WriteCommandSupport` 1,474 s instead of 1,553 s (13). A mutant no test catches takes as long as
+before: every suite that covers it has to run.
 
 #### Mutation testing: the expression-algebra rework
 

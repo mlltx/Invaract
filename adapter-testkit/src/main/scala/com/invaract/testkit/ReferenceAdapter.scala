@@ -6,7 +6,7 @@ package com.invaract.testkit
 import com.invaract.contract.{Contract, LogicalField, LogicalSchema, LogicalType}
 import com.invaract.ir.{Aggregate, AggregateCall, CatalogIdentity, DeleteScope, RowMutation, FunctionCatalog, Cast, ColumnRef, ColumnReference, Comparison, DatasetRef, Expr, Filter, Join, JoinType, Literal, NamedExpr, Plan, Project, Read, Union, UnknownPlan, Write}
 import com.invaract.verification.{
-  AdapterCapabilities, AttachPlan, AttachSetup, CheckedWrite, ConfigSource, ContractViolationException, MutationClassification, MutationKind, RuntimeDataQuality,
+  AdapterCapabilities, AttachPlan, AttachSetup, CheckedWrite, ConfigSource, ContractViolationException, InvaractConf, MutationClassification, MutationKind, RuntimeDataQuality,
   UnverifiableOperation, VerificationOptions, VerificationPipeline, VerificationSetup
 }
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
@@ -67,7 +67,11 @@ class ReferenceAdapter(override val capabilities: AdapterCapabilities = Referenc
   }
 
   /** The settings as this adapter reads them: the kit's own tests override it to lose one. */
-  protected def configured(settings: Map[String, String]): ConfigSource = ConfigSource.fromMap(settings)
+  protected def configured(settings: Map[String, String]): ConfigSource = {
+    // named alone, the file would turn OpenLineage on
+    val quick = ReferenceAdapter.lineageConfig.filter(_ => settings.contains(InvaractConf.OpenLineageUrl))
+    ConfigSource.fromMap(quick.map(InvaractConf.OpenLineageConfig -> _).toMap ++ settings)
+  }
 
   override def configSource(settings: Map[String, String]): Option[ConfigSource] = Some(configured(settings))
 
@@ -147,6 +151,10 @@ class ReferenceAdapter(override val capabilities: AdapterCapabilities = Referenc
 }
 
 object ReferenceAdapter {
+
+  /** An OpenLineage settings file (`openLineageConfig`) for a job that is given an endpoint. The kit's own tests shorten the
+    * pauses between retries with it: they run every scenario for dozens of broken adapters. */
+  @volatile private[testkit] var lineageConfig: Option[String] = None
 
   /** The reference adapter's own declaration (`reference/invaract-capabilities-reference.yaml`). */
   lazy val declared: AdapterCapabilities =

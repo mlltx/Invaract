@@ -25,7 +25,7 @@
 # see build.sbt in each module for the libraryDependencies/unmanagedJars
 # lines that encode it:
 #
-#   contract, ir, plugin   (no cross-module deps — built concurrently)
+#   contract, ir, plugin   (no cross-module deps)
 #   fingerprint            (needs ir published locally — not contract/plugin)
 #   verification-core      (needs contract, ir, fingerprint published locally —
 #                            the engine-neutral verification code spark-adapter
@@ -37,9 +37,8 @@
 #                            and adapter-testkit (tests) published locally
 #                            — not plugin)
 #   beam-adapter           (needs contract, ir, verification-core published and
-#                            adapter-testkit (tests); independent of spark-adapter,
-#                            so it is built alongside it; and registry-client, which
-#                            its Python checker carries)
+#                            adapter-testkit (tests); independent of spark-adapter;
+#                            and registry-client, which its Python checker carries)
 #   runner                 (needs contract, ir, spark-adapter published
 #                            locally, plus plugin's jar directly)
 #
@@ -53,15 +52,15 @@
 # never needs a registry server running to succeed. dev/registry-demo
 # builds it separately, only when actually demonstrating that feature.
 #
-# contract/ir/plugin have no dependency on each other, so they build in
-# parallel (background jobs) rather than one after another on every OS
-# except Windows (see the OSTYPE check below — concurrent sbt/coursier
-# cache access hits hard file locks there). fingerprint only needs ir, but
-# is still sequenced after that whole first batch (not raced alongside it)
-# to keep this script's structure simple — the extra wait is negligible
-# next to spark-adapter's own build time. spark-adapter starts only once
-# fingerprint is ready too (a new dependency this module didn't have
-# before), without waiting on plugin.
+# A module needs the ones above it published, not tested. So each publishes
+# before it runs its tests, and the next starts as soon as what it needs is
+# published, while those tests are still running (wait_published). A module
+# whose tests fail still fails the build, and stops the modules still being
+# built; its jar is then already in the local Ivy repository, for the next
+# build to replace.
+#
+# On Windows one module is built at a time, up to spark-adapter and
+# beam-adapter: see ONE_AT_A_TIME.
 #
 # SKIP_TESTS=1 ./dev/build builds the same jars without running the unit tests, for a caller whose commit is tested elsewhere
 # (CI's Docker image and SBOM job). Everything a person runs leaves it unset.
@@ -90,8 +89,44 @@ if [ "${SKIP_TESTS:-}" = "1" ]; then
   echo "SKIP_TESTS=1 set, building without the unit tests."
 fi
 
+# Windows: contract/ir/plugin and those after them share one coursier/ivy
+# cache directory, and Windows enforces hard file locks on it that
+# Linux/macOS tolerate concurrent access to — confirmed by CI: running them in
+# parallel failed plugin's dependency resolution with "not found:
+# ...\Coursier\Cache\v1\.structure.lock (The process cannot access the file
+# because it is being used by another process)".
+WINDOWS=""
+ONE_AT_A_TIME=""
+if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
+  WINDOWS=1
+  ONE_AT_A_TIME=1
+fi
+
+# stop_tree PID — stops a process and everything it started (sbt starts a JVM, which starts the test JVMs).
+stop_tree() {
+  local child
+  for child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v parent="$1" '$2 == parent { print $1 }'); do
+    stop_tree "$child"
+  done
+  kill "$1" 2>/dev/null || true
+}
+
+# A build that ends early, at a failure or Ctrl-C, leaves nothing running. A module that was waited for has no PID left.
+stop_builds() {
+  local i=0
+  while [ "$i" -lt "${#MODULE_NAMES[@]}" ]; do
+    if [ -n "${MODULE_PIDS[$i]}" ]; then
+      echo "Stopping ${MODULE_NAMES[$i]}"
+      stop_tree "${MODULE_PIDS[$i]}"
+      rm -f "${MODULE_LOGS[$i]}"
+    fi
+    i=$((i + 1))
+  done
+}
+trap stop_builds EXIT
+
 # start_module MODULE SBT_COMMAND — launches the build in the background
-# and records its PID/log file; does not wait for it.
+# and records its PID/log file; does not wait for it, unless ONE_AT_A_TIME.
 start_module() {
   local module="$1"
   local sbt_command="$2"
@@ -102,10 +137,18 @@ start_module() {
   MODULE_NAMES+=("$module")
   MODULE_PIDS+=("$!")
   MODULE_LOGS+=("$log_file")
+  if [ -n "$ONE_AT_A_TIME" ]; then
+    wait_module "$module"
+  fi
+}
+
+# publish_dependency MODULE — for a module this script does not build (modules.json), only publishes for one it does.
+publish_dependency() {
+  start_module "$1" "publishLocal"
 }
 
 # wait_module MODULE — blocks until that module's background build
-# finishes. Piping sbt into grep, as this used to do, discards sbt's own
+# finishes; returns at once for one already waited for. Piping sbt into grep, as this used to do, discards sbt's own
 # exit code (the pipeline's status becomes grep's) and — worse — the
 # filter itself (only lines matching error/Test/BUILD) drops most
 # scalatest failure detail (e.g. "*** FAILED ***" lines and assertion
@@ -120,11 +163,17 @@ wait_module() {
   while [ "$i" -lt "$count" ]; do
     if [ "${MODULE_NAMES[$i]}" = "$target" ]; then
       local log_file="${MODULE_LOGS[$i]}"
-      if wait "${MODULE_PIDS[$i]}"; then
+      local pid="${MODULE_PIDS[$i]}"
+      if [ -z "$pid" ]; then
+        return
+      fi
+      if wait "$pid"; then
+        MODULE_PIDS[$i]=""
         grep -E "^(.*error.*|.*Test.*|.*BUILD.*)" "$log_file" || true
         echo -e "${GREEN}✓ $target built${NC}"
         rm -f "$log_file"
       else
+        MODULE_PIDS[$i]=""
         echo -e "${RED}✗ $target failed${NC}"
         cat "$log_file"
         rm -f "$log_file"
@@ -136,55 +185,58 @@ wait_module() {
   done
 }
 
-echo ""
-if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
-  # Windows: build sequentially. contract/ir/plugin share the same
-  # coursier/ivy cache directory, and Windows enforces hard file locks on
-  # it that Linux/macOS tolerate concurrent access to — confirmed by CI:
-  # running them in parallel failed plugin's dependency resolution with
-  # "not found: ...\Coursier\Cache\v1\.structure.lock (The process cannot
-  # access the file because it is being used by another process)".
-  start_module contract "compile $TESTS assembly publishLocal"
-  wait_module contract
-  start_module ir "compile $TESTS assembly publishLocal"
-  wait_module ir
-  start_module plugin "compile $TESTS assembly"
-  wait_module plugin
-else
-  start_module contract "compile $TESTS assembly publishLocal"
-  start_module ir       "compile $TESTS assembly publishLocal"
-  start_module plugin   "compile $TESTS assembly"
-  wait_module contract
-  wait_module ir
-  wait_module plugin
-fi
+# wait_published MODULE — blocks until that module's jar is in the local Ivy repository, which is all the modules depending on
+# it need; its tests go on running. A build that ends before that has failed, and wait_module reports it.
+wait_published() {
+  local target="$1"
+  local i=0
+  while [ "${MODULE_NAMES[$i]}" != "$target" ]; do
+    i=$((i + 1))
+  done
+  if [ -z "${MODULE_PIDS[$i]}" ]; then
+    return
+  fi
+  until grep -q "published ivy to" "${MODULE_LOGS[$i]}"; do
+    if ! kill -0 "${MODULE_PIDS[$i]}" 2>/dev/null; then
+      wait_module "$target"
+      return
+    fi
+    sleep 1
+  done
+}
 
 echo ""
-start_module fingerprint "compile $TESTS assembly publishLocal"
+start_module contract "compile assembly publishLocal $TESTS"
+start_module ir       "compile assembly publishLocal $TESTS"
+start_module plugin   "compile assembly $TESTS"
+wait_published ir
+start_module fingerprint "compile assembly publishLocal $TESTS"
+wait_published contract
+wait_published fingerprint
+start_module verification-core "compile assembly publishLocal $TESTS"
+wait_published verification-core
+publish_dependency registry-client
+start_module adapter-testkit "compile publishLocal $TESTS"
+wait_published adapter-testkit
+ONE_AT_A_TIME=""
+start_module spark-adapter "compile assembly publishLocal $TESTS"
+wait_module registry-client
+start_module beam-adapter "compile publishLocal $TESTS"
+wait_module contract
+wait_module ir
+wait_module plugin
 wait_module fingerprint
-
-echo ""
-start_module verification-core "compile $TESTS assembly publishLocal"
 wait_module verification-core
-
-echo ""
-start_module adapter-testkit "compile $TESTS publishLocal"
 wait_module adapter-testkit
-
-echo ""
-# not a module this script builds (modules.json): only the dependency beam-adapter resolves
-echo -e "${YELLOW}Publishing registry-client locally...${NC}"
-(cd registry-client && sbt -batch publishLocal)
-
-echo ""
-start_module spark-adapter "compile $TESTS assembly publishLocal"
-start_module beam-adapter "compile $TESTS publishLocal"
-wait_module spark-adapter
-wait_module beam-adapter
-
-echo ""
+if [ -n "$WINDOWS" ]; then
+  wait_module spark-adapter
+  wait_module beam-adapter
+fi
+wait_published spark-adapter
 start_module runner "compile assembly"
 wait_module runner
+wait_module spark-adapter
+wait_module beam-adapter
 
 echo ""
 echo -e "${GREEN}✓ All modules built${NC}"

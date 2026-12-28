@@ -42,7 +42,7 @@ class ResultsWritingSpec(dir: java.io.File) extends AdapterConformanceSpec {
   override protected def adapter: ConformanceAdapter = new ReferenceAdapter
 }
 
-class ConformanceBaselineTest extends AnyFunSuite {
+class ConformanceBaselineTest extends AnyFunSuite with QuickLineageRetries {
 
   private val ids = Scenarios.all.map(_.id)
   private val allConform: Map[String, ScenarioVerdict] = ids.map(_ -> (ScenarioVerdict.Conforms: ScenarioVerdict)).toMap
