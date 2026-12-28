@@ -38,7 +38,7 @@ class RefusedOverwriteSpec extends ConnectorSpecBase {
   // Spark 3.5 itself drops the table before it plans the write that fills the new one, which is what there is to check
   // (DataFrameWriter.saveAsTable); Spark 4.1 replaces it within that write.
   test("saveAsTable over an ordinary table: Spark 3.5 has dropped it before the refusal, Spark 4.1 leaves it as it was") {
-    val left = if (org.apache.spark.SPARK_VERSION.startsWith("3.")) None else Some(5L)
+    val left = if (SparkTestClasses.onSpark4) Some(5L) else None
     assert(rowsLeft("managed")(_.write.mode("overwrite").saveAsTable("managed")) == left)
     assert(rowsLeft("external", external = true)(_.write.mode("overwrite").saveAsTable("external")) == left)
     assert(spark.read.parquet(files("external")).count() == 5, "an external table's files are not the table's to delete")

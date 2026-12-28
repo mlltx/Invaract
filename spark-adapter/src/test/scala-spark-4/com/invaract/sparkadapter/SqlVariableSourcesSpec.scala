@@ -320,7 +320,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
       val dryRun = new TestNotificationSink
       // has not seen x declared, so cannot tell where its value came from
       val registry = new CheckpointRegistry(variables = Some(new SqlVariableSources(seesEveryUse = true)))
-      new DryRunReporter(dryRun, JobInfo(), VerificationOptions(), registry = registry).check(write)
+      new DryRunReporter(dryRun, JobInfo(), VerificationOptions()).check(write, registry)
       val event = dryRun.events.collect { case e: ContractInferenceEvent => e }.last
       (event.selfCheck, event.selfCheckViolations.map(_.violationType))
     }

@@ -243,22 +243,28 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(halted.isEmpty)
   }
 
-  test("inside YARN's application master the exit hook runs before Spark's shutdown, ends the application itself, and leaves a failing job alone") {
+  test("inside YARN's application master the exit hook ends the application, tells YARN why it failed, and leaves a failing job alone") {
     val out = Files.createTempDirectory("declared-outputs-yarn")
-    def run(failing: Boolean, written: String*): (List[Int], Boolean) = {
+    /** What YARN was told and the driver halted with, and whether the application was ended. */
+    def run(master: Option[YarnSaysMaster], written: String*): (List[(String, String)], List[Int], Boolean) = {
       val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
       try {
         val outputs = new DeclaredOutputs(contract(out), None, None, None)
         written.foreach(w => outputs.record(s"$out/$w"))
-        val halted = ListBuffer.empty[(Int, Boolean)]
-        DeclaredOutputs.yarnExitHook(spark.sparkContext, outputs, status => halted += (status -> spark.sparkContext.isStopped), () => failing).run()
-        assert(halted.forall(_._2), "halted before the application had ended")
-        (halted.map(_._1).toList, spark.sparkContext.isStopped)
+        val halted = ListBuffer.empty[Int]
+        DeclaredOutputs.yarnExitHook(spark.sparkContext, outputs, master.map(new YarnMaster(_)), halted += _).run()
+        (master.toList.flatMap(_.told), halted.toList, spark.sparkContext.isStopped)
       } finally spark.stop()
     }
-    assert(run(failing = false, "report") == ((List(DeclaredOutputs.ExitStatus), true)))
-    assert(run(failing = false, "report", "audit") == ((Nil, true)))
-    assert(run(failing = true, "report") == ((Nil, false)), "Spark reports the job's own failure")
+    val (told, halted, ended) = run(Some(new YarnSaysMaster(0)), "report")
+    assert(told.map(_._1) == List("FAILED") && told.head._2.contains("MISSING_OUTPUT") && told.head._2.contains("audit"))
+    assert(halted.isEmpty && ended)
+    assert(run(Some(new YarnSaysMaster(0)), "report", "audit") == ((Nil, Nil, true)))
+    assert(run(Some(new YarnSaysMaster(15)), "report") == ((Nil, Nil, false)), "Spark reports the job's own failure")
+    assert(run(None, "report") == ((Nil, List(DeclaredOutputs.ExitStatus), true)), "no master to tell: YARN sees the driver die")
+    assert(run(None, "report", "audit") == ((Nil, Nil, true)))
+    assert(!new YarnMaster("not a master").fail("x") && !new YarnMaster("not a master").failing)
+    assert(YarnMaster.running.isEmpty, "this test runs in none")
 
     /** When the hook runs, for an application that says it runs so. */
     def priority(settings: (String, String)*): Int = {
@@ -385,4 +391,11 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(status == 0, log)
     assert(!log.contains("MISSING_OUTPUT"), log)
   }
+}
+
+/** Stands in for Spark's `ApplicationMaster`, with what `YarnMaster` uses of it: a test cannot run in one. */
+class YarnSaysMaster(status: Int) {
+  private var exitCode: Int = status
+  var told: List[(String, String)] = Nil
+  def unregister(status: org.apache.hadoop.yarn.api.records.FinalApplicationStatus, diagnostics: String): Unit = told :+= (status.name -> diagnostics)
 }

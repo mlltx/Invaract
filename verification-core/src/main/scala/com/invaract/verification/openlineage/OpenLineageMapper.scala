@@ -144,17 +144,18 @@ private[openlineage] final class OpenLineageMapper(
       val id = idOf(output)
       run.lineage(id) = run.lineage.get(id).fold(t)(_ ++ t)
     }
-    if (settings.emission == Emission.EndOfRun && full && !settings.failuresOnly) {
-      val held = run.held.toList
-      run.held.clear()
-      held ++ start ++ running
-    } else if (settings.emission == Emission.EndOfRun || settings.failuresOnly) {
+    val endOnly = settings.emission == Emission.EndOfRun
+    if (settings.failuresOnly || (endOnly && !full)) {
       run.held ++= start
       // one of a name, as in any event: the last refusal's message, for a run with several
-      if (settings.emission == Emission.EndOfRun) run.endFacets ++= runFacets
+      if (endOnly) run.endFacets ++= runFacets
       else if (run.held.size < MaxHeldEvents) run.held ++= running
       Nil
-    } else start ++ running
+    } else {
+      val held = run.held.toList // the START of an `endOfRun` run, until it was full
+      run.held.clear()
+      held ++ start ++ running
+    }
   }
 
   /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`); not kept if it is new

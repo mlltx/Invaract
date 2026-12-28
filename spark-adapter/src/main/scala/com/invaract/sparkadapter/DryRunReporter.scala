@@ -81,8 +81,7 @@ private[sparkadapter] final class DryRunReporter(
     infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
       (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
     contractMetadata: Map[String, String] = Map.empty,
-    policy: DryRunPolicy = DryRunPolicy.Unset,
-    registry: CheckpointRegistry = new CheckpointRegistry
+    policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   import DryRunReporter._
 
@@ -92,14 +91,14 @@ private[sparkadapter] final class DryRunReporter(
   private val counts = mutable.LinkedHashMap.empty[String, Long]
   private val drafts = mutable.ListBuffer.empty[Contract]
   // The names of every table a statement removed data from (DROP TABLE, TRUNCATE, DROP PARTITION).
-  private val removed = mutable.ListBuffer.empty[List[String]]
+  private val removed = mutable.LinkedHashSet.empty[String]
   private val finished = new AtomicBoolean(false)
 
   /** The check rule body: offered every analyzed plan the session produces. Everything
     * past this point - inference, classification, self-check, fingerprinting, rendering -
     * is inside one failure boundary, so no bug in any of it can reach the job.
     */
-  def check(plan: LogicalPlan): Unit = check(plan, registry)
+  def check(plan: LogicalPlan): Unit = check(plan, new CheckpointRegistry)
 
   /** The same, for a plan of the session whose rule `checkpoints` belongs to. */
   def check(plan: LogicalPlan, checkpoints: CheckpointRegistry): Unit =
@@ -109,7 +108,7 @@ private[sparkadapter] final class DryRunReporter(
         case InferenceOutcome.Skipped(status, reason) =>
           record(s"$status:$reason", status, None)(eventOf(status, Some(reason), None, None, None, Nil, Nil, None))
         case removal @ InferenceOutcome.SkippedRemoval(reason, removes) =>
-          lock.synchronized(removed += removes)
+          lock.synchronized(removed ++= removes)
           record(s"${removal.status}:$reason", removal.status, None)(eventOf(removal.status, Some(reason), None, None, None, Nil, Nil, None))
       }
     } catch {
@@ -132,9 +131,10 @@ private[sparkadapter] final class DryRunReporter(
     val rowMutation = RowMutationSupport.classify(inferred.plan)
     val degradation = degradationOf(inferred, rowMutation)
     val status = if (degradation.isEmpty) InferenceStatus.Inferred else InferenceStatus.InferredDegraded
-    val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, rowMutation)
+    // like the rest of the event, only worked out for a draft not seen before
+    lazy val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, rowMutation)
     val location = inferred.contract.outputs.headOption.map(_.location)
-    val diagnostics = degradation ++ selfCheckNote
+    lazy val diagnostics = degradation ++ selfCheckNote
     record(s"draft:$yaml", status, Some(inferred.contract))(
       eventOf(
         status,
@@ -261,7 +261,7 @@ private[sparkadapter] final class DryRunReporter(
     */
   def finish(): Unit =
     if (finished.compareAndSet(false, true)) {
-      val (statusCounts, mergeable, removedNames) = lock.synchronized((counts.toMap, drafts.toList, removed.toList.flatten))
+      val (statusCounts, mergeable, removedNames) = lock.synchronized((counts.toMap, drafts.toList, removed.toList))
       emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata))
       try sink.flush(FlushTimeoutMs)
       catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Dry-run reporting could not flush its sink: $e")) }
@@ -363,7 +363,7 @@ private[sparkadapter] object DryRunReporter {
     VersionCompatibilityGuard.check(session)
     val sc = session.sparkContext
     val client = SparkJobs.clientOf(session)
-    val key = (sc, client, session.conf.getAll.filter(_._1.startsWith(SparkConfigSource.Prefix)))
+    val key = (sc, client, withPrefix(session, SparkConfigSource.Prefix))
     def made = new DryRunReporter(
       sink,
       jobInfoOf(session),

@@ -2092,22 +2092,23 @@ jobs:
           - name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
             tests: "* -com.invaract.crosscheck.DriverMemorySpec -com.invaract.crosscheck.LongRunSpec -com.invaract.crosscheck.BenchmarkQueriesSpec"
           # each workload in a Spark driver of its own, Invaract's memory held to the driver's with no lineage tool
-          # (docs/OPENLINEAGE.md, section 5), and what is kept of each write in an application that makes thousands
-          - name: Driver memory (Invaract vs no lineage tool)
-            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.LongRunSpec"
-          # every TPC-DS and TPC-H query: a contract drafted from it, enforced, and broken, its result held to Spark's alone
-          - name: Benchmark queries (TPC-DS and TPC-H)
-            tests: "com.invaract.crosscheck.BenchmarkQueriesSpec"
+          # (docs/OPENLINEAGE.md, section 5);
+          # and every TPC-DS and TPC-H query: a contract drafted from it, enforced, and broken, its result held to Spark's alone
+          - name: Driver memory (Invaract vs no lineage tool) and benchmark queries (TPC-DS and TPC-H)
+            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.BenchmarkQueriesSpec"
+          # what is kept of each write in an application that makes thousands
+          - name: Long-running application (thousands of writes)
+            tests: "com.invaract.crosscheck.LongRunSpec"
           # The same on Spark 4, which Spline's agent has no release for: Invaract's lineage and fingerprints of every job have to be
           # Spark 3.5's (Corpus.fingerprintsOnSpark4 names the exceptions)
           - name: Lineage cross-check on Spark 4 (Invaract vs openlineage-spark and DataHub)
             tests: "* -com.invaract.crosscheck.DriverMemorySpec -com.invaract.crosscheck.LongRunSpec -com.invaract.crosscheck.BenchmarkQueriesSpec"
             spark4: true
-          - name: Driver memory on Spark 4 (Invaract vs no lineage tool)
-            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.LongRunSpec"
+          - name: Driver memory (Invaract vs no lineage tool) and benchmark queries (TPC-DS and TPC-H) on Spark 4
+            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.BenchmarkQueriesSpec"
             spark4: true
-          - name: Benchmark queries on Spark 4 (TPC-DS and TPC-H)
-            tests: "com.invaract.crosscheck.BenchmarkQueriesSpec"
+          - name: Long-running application on Spark 4 (thousands of writes)
+            tests: "com.invaract.crosscheck.LongRunSpec"
             spark4: true
     # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark, Spline's agent and
     # DataHub's agent all capturing each, and fails when Invaract's lineage of any job, or how it differs from any reference, is not

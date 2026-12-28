@@ -40,9 +40,8 @@ private[sparkadapter] final class DeclaredOutputs(
   // What `check` needs of the writes and no more: an application can go on writing for months (a Spark Connect server, a stream).
   private val written = new Object
   private var unwritten = contract.outputs
-  private var matched = List.empty[String]
+  private var matched = List.empty[String] // for each declared output written, the names of the first write that landed on it
   private val shown = scala.collection.mutable.LinkedHashSet.empty[String]
-  private var notShown = false
   private var outcome: Option[Option[ContractViolationException]] = None
   private var ended = false
   /** What `finish` and `end` hold: a lock of their own, so nothing outside this class can block them by locking the object. */
@@ -56,8 +55,7 @@ private[sparkadapter] final class DeclaredOutputs(
   def record(write: Write): Unit = record(write.dataset.location, OutputChecker.namesOf(write))
 
   private def record(location: String, answersTo: List[String]): Unit = written.synchronized {
-    if (shown.size < DeclaredOutputs.MaxShown) shown += location
-    else if (!shown.contains(location)) notShown = true
+    if (shown.size <= DeclaredOutputs.MaxShown) shown += location // one more than the message names, to tell that there were more
     val (found, still) = unwritten.partition(o => LocationMatching.matchesAny(o.location, answersTo))
     // the first write of all counts wherever it landed: a contract with one output is not missing it (`OutputChecker.unwrittenOutputs`)
     if (found.nonEmpty || matched.isEmpty) matched = matched ++ answersTo
@@ -65,10 +63,7 @@ private[sparkadapter] final class DeclaredOutputs(
   }
 
   /** The first locations recorded (at most `MaxShown`), each once, in the order first written. */
-  def locations: List[String] = written.synchronized(shown.toList)
-
-  /** The names of the writes that count: for each declared output written, those of the first that landed on it. */
-  private def names: List[String] = written.synchronized(matched)
+  def locations: List[String] = written.synchronized(shown.toList).take(DeclaredOutputs.MaxShown)
 
   /** Whether every declared output was written, decided once: the first call publishes the FAILED validation (when one
     * is due) and later calls return the same answer without publishing again. */
@@ -88,7 +83,8 @@ private[sparkadapter] final class DeclaredOutputs(
   }
 
   private def check(): Option[ContractViolationException] = {
-    val writes = locations ++ written.synchronized(if (notShown) List("...") else Nil)
+    val (all, names) = written.synchronized((shown.toList, matched))
+    val writes = all.take(DeclaredOutputs.MaxShown) ++ (if (all.size > DeclaredOutputs.MaxShown) List("...") else Nil)
     try {
       VerificationPipeline.requireOutputsWritten(
         contract, names, UnknownPlan(s"the job's writes: ${if (writes.isEmpty) "none" else writes.mkString(", ")}", "SparkApplication"), sink, applicationId, job
@@ -166,30 +162,23 @@ private[sparkadapter] object DeclaredOutputs {
 
   /** The exit hook for the application `sc`, and when in the shutdown it runs. */
   private[sparkadapter] def exitHookFor(sc: SparkContext, outputs: DeclaredOutputs, halt: Int => Unit): (Runnable, Int) =
-    if (sc.master == "yarn" && sc.deployMode == "cluster") (yarnExitHook(sc, outputs, halt, failingOnYarn), BeforeSparkPriority)
+    if (sc.master == "yarn" && sc.deployMode == "cluster") (yarnExitHook(sc, outputs, YarnMaster.running, halt), BeforeSparkPriority)
     else (exitHook(outputs, halt), ShutdownHookPriority)
 
   /** The same for a driver that runs inside YARN's application master (cluster mode): what becomes of the job is not its
     * process's exit status but what Spark's own shutdown tells YARN, which is that a `main` that returned succeeded. So this
-    * comes before that shutdown, ends the application as it would, and halts with YARN told nothing, which YARN takes as the
-    * failure it is (and tries again up to `spark.yarn.maxAppAttempts` times, as for a job that throws). A job `failing` anyway
-    * is left to Spark, which tells YARN why. */
-  private[sparkadapter] def yarnExitHook(sc: SparkContext, outputs: DeclaredOutputs, halt: Int => Unit, failing: () => Boolean): Runnable = () =>
-    if (!failing()) {
-      sc.stop()
-      exitHook(outputs, halt).run()
-    }
-
-  /** Whether Spark's application master, in this process, already has a failure to tell YARN of: `false` where it cannot be
-    * asked, so that a missing output is not passed over. */
-  private val failingOnYarn: () => Boolean = () => scala.util.Try {
-    val name = "org.apache.spark.deploy.yarn.ApplicationMaster"
-    val companion = Class.forName(name + "$").getField("MODULE$").get(null)
-    val master = companion.getClass.getMethod(name.replace('.', '$') + "$$master").invoke(companion)
-    val exitCode = master.getClass.getDeclaredField("exitCode")
-    exitCode.setAccessible(true)
-    exitCode.getInt(master) != 0
-  }.getOrElse(false)
+    * comes before that shutdown, ends the application as it would, and tells YARN first that the job failed, and why. YARN
+    * does not run it again, as it does a job that throws: this one's other writes are done, and would be done twice. A job
+    * that is failing anyway is left to Spark. Where the master cannot be reached the driver halts, which YARN takes for a
+    * failure too. */
+  private[sparkadapter] def yarnExitHook(sc: SparkContext, outputs: DeclaredOutputs, master: Option[YarnMaster], halt: Int => Unit): Runnable = {
+    val context = new java.lang.ref.WeakReference(sc) // a hook is kept until the JVM ends: this must not keep a stopped context
+    () =>
+      if (!master.exists(_.failing)) {
+        Option(context.get).foreach(_.stop())
+        if (!report(outputs).forall(missing => master.exists(_.fail(s"Invaract: ${missing.getMessage}")))) exitHook(outputs, halt).run()
+      }
+  }
 
   private def failOnMissingOutput(session: SparkSession): Boolean =
     ConfigSource.flag(SparkConfigSource(session), InvaractConf.FailOnMissingOutput)
@@ -228,4 +217,27 @@ private[sparkadapter] object DeclaredOutputs {
       a
     }
   }
+}
+
+/** Spark's application master for YARN, which the driver runs inside in cluster mode, reached by reflection: Spark keeps it to itself. */
+private[sparkadapter] final class YarnMaster(master: AnyRef) {
+
+  /** Whether it already has a failure to tell YARN of. */
+  def failing: Boolean = WriteCommandSupport.reflectivePrivateField(master, "exitCode").exists(_ != Integer.valueOf(0))
+
+  /** Tells YARN that the application failed and why, which ends it there: YARN shows `reason` to whoever submitted the job and
+    * does not run it again. Whether that could be done. */
+  def fail(reason: String): Boolean = scala.util.Try {
+    val unregister = master.getClass.getMethods.find(m => m.getName == "unregister" && m.getParameterCount == 2).get
+    unregister.invoke(master, unregister.getParameterTypes.head.getField("FAILED").get(null), reason)
+  }.isSuccess
+}
+
+private[sparkadapter] object YarnMaster {
+  /** The one in this process, if there is one. */
+  def running: Option[YarnMaster] = scala.util.Try {
+    val name = "org.apache.spark.deploy.yarn.ApplicationMaster"
+    val companion = Class.forName(name + "$").getField("MODULE$").get(null)
+    new YarnMaster(java.util.Objects.requireNonNull(companion.getClass.getMethod(name.replace('.', '$') + "$$master").invoke(companion)))
+  }.toOption
 }

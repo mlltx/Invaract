@@ -516,7 +516,7 @@ private[sparkadapter] object WriteCommandSupport {
     * already fully constructed on Spark's own public, `provided`-dependency
     * class, not modifying anything.
     */
-  private def reflectivePrivateField(obj: AnyRef, fieldName: String): Option[AnyRef] =
+  private[sparkadapter] def reflectivePrivateField(obj: AnyRef, fieldName: String): Option[AnyRef] =
     scala.util.Try {
       val f = obj.getClass.getDeclaredField(fieldName)
       f.setAccessible(true)

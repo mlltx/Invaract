@@ -569,7 +569,7 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
       assert(DryRunReporter.reportersOf(spark.sparkContext) == 2)
     } finally spark.stop()
     assert(DryRunReporter.reportersOf(spark.sparkContext) == 0, "nothing of an application that has ended is kept")
-    val published = Files.readAllLines(events).toArray.toList.map(_.toString)
+    val published = eventLines(events)
     for (kind <- List("CONTRACT_INFERENCE", "DRY_RUN_SUMMARY")) {
       val (others, shared) = published.filter(_.contains("\"eventType\": \"" + kind)).partition(_.contains("another"))
       assert(others.size == 1 && shared.size == 1, s"$kind: $published")

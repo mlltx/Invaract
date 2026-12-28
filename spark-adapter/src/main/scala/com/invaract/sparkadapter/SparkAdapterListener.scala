@@ -134,11 +134,11 @@ class SparkAdapterListener(
   private def written(qe: QueryExecution, durationNs: Long): Unit =
     WriteCommandSupport.combined.lift(qe.analyzed).foreach { info =>
       _lastWrite = Some(SparkAdapterListener.translationFor(qe.analyzed))
-      val checked = WriteKeys.of(qe.analyzed)
-      val statement = checked.map(_.statement)
+      val own = SparkAdapterListener.countsOf(qe)
       // A write another statement runs inside its own (the insert that fills the table of a `saveAsTable`) ends first, and is no write
       // of its own: the statement is reported when it ends, with what was counted here, which its own node does not count.
-      if (checked != statement) statement.foreach(_.counted = Some(SparkAdapterListener.countsOf(qe)))
+      val write = WriteKeys.of(qe.analyzed)
+      if (write.exists(_.runBy.isDefined)) write.foreach(_.statement.counted = Some(own))
       else sink.foreach { s =>
         // rowCount/bytesWritten/fileCount come from Spark's own SQLMetrics
         // on the executed plan - confirmed empirically (not assumed)
@@ -151,8 +151,7 @@ class SparkAdapterListener(
         // yields None rather than a wrong guess. See WriteEvent's own doc
         // for why Delta/Iceberg need a separate, connector-specific
         // mechanism for the same counts, not attempted here.
-        val own = SparkAdapterListener.countsOf(qe)
-        val ran = statement.flatMap(_.counted)
+        val counts = write.flatMap(_.counted).fold(own)(own.orElse)
         // where a table this write created is stored, which its location (the table's name) does not say
         lazy val createdAt = info.createdAt.orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))
         s.publish(
@@ -165,14 +164,12 @@ class SparkAdapterListener(
             timestamp = System.currentTimeMillis(),
             metadata = metadata,
             durationMs = durationNs / 1000000L,
-            rowCount = own.rows.orElse(ran.flatMap(_.rows)),
-            bytesWritten = own.bytes.orElse(ran.flatMap(_.bytes)),
-            fileCount = own.files.orElse(ran.flatMap(_.files)),
+            rowCount = counts.rows,
+            bytesWritten = counts.bytes,
+            fileCount = counts.files,
             runId = Some(qe.sparkSession.sparkContext.applicationId),
             deltaVersion =
-              if (info.format.contains("delta"))
-                SparkAdapterListener.deltaVersionOf(qe.sparkSession, info.location).orElse(createdAt.flatMap(SparkAdapterListener.deltaVersionOf(qe.sparkSession, _)))
-              else None,
+              if (info.format.contains("delta")) SparkAdapterListener.deltaVersionOf(qe.sparkSession, createdAt.getOrElse(info.location)) else None,
             icebergSnapshotId = info.catalogTableRef.flatMap { case (catalog, identifier) =>
               SparkAdapterListener.icebergSnapshotIdOf(catalog, identifier)
             },

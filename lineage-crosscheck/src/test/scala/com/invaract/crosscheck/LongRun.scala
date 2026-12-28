@@ -5,7 +5,6 @@ package com.invaract.crosscheck
 
 import org.apache.spark.sql.SparkSession
 
-import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.{Files, Path, Paths}
 import scala.collection.JavaConverters._
@@ -49,15 +48,10 @@ object LongRunProbe {
     // the first ones fill caches, Spark's and Invaract's, that then stay as they are
     val live = (1 to writes).flatMap { i =>
       write(i)
-      if (i % (writes / 5) == 0) { org.apache.spark.CrossCheckListenerBus.drain(spark.sparkContext); Some(liveHeap()) } else None
+      if (i % (writes / 5) == 0) { org.apache.spark.CrossCheckListenerBus.drain(spark.sparkContext); Some(DriverMemoryProbe.liveHeap()) } else None
     }
     Files.write(Paths.get(report), s"""{"live":[${live.mkString(",")}],"refused":$refused}""".getBytes(UTF_8))
     spark.stop()
-  }
-
-  private def liveHeap(): Long = {
-    (1 to 4).foreach { _ => System.gc(); Thread.sleep(150) } // twice over: Spark's cleaner lets go of more after the first
-    ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
   }
 }
 

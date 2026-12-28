@@ -26,6 +26,12 @@ object DriverMemoryProbe {
     * on the way: one per step). */
   val Workloads: List[String] = List("tiny", "many", "wide")
 
+  /** The heap still in use once everything nothing holds is collected: more than once, because Spark's cleaner lets go of more after. */
+  private[crosscheck] def liveHeap(): Long = {
+    (1 to 3).foreach { _ => System.gc(); Thread.sleep(300) }
+    ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+  }
+
   def main(args: Array[String]): Unit = {
     val Array(workload, in, out, report) = args
     val spark = SparkSession.builder().master("local[1]").appName(s"driver-memory-$workload")
@@ -42,8 +48,7 @@ object DriverMemoryProbe {
     Thread.sleep(3000) // the tools that publish off the job's thread finish with the last write
     val heap = ManagementFactory.getMemoryPoolMXBeans.asScala.filter(_.getType == java.lang.management.MemoryType.HEAP)
     val peakHeap = heap.map(_.getPeakUsage.getUsed).sum
-    (1 to 3).foreach { _ => System.gc(); Thread.sleep(300) }
-    val live = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+    val live = liveHeap()
     val metaspace = ManagementFactory.getMemoryPoolMXBeans.asScala.find(_.getName == "Metaspace").map(_.getUsage.getUsed).getOrElse(0L)
     // the process's peak resident memory (Linux); 0 where /proc is not there
     val peakRss = scala.util.Try(scala.io.Source.fromFile("/proc/self/status").getLines().find(_.startsWith("VmHWM"))

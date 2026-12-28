@@ -45,6 +45,8 @@ def free_port():
 class Cluster:
     """A standalone master and two workers, each a process of its own."""
 
+    executor_logs = "worker*/app-*/*/stderr"
+
     def __init__(self, spark_home, directory):
         self.spark_home, self.directory, self.processes = spark_home, directory, []
         self.data = directory / "data"  # where jobs read and write
@@ -58,6 +60,14 @@ class Cluster:
             self.processes.append(subprocess.Popen(command, cwd=self.directory, env={**os.environ, **env}, stdout=out, stderr=subprocess.STDOUT))
         return log
 
+    def _driver_printed(self, driver, where, log):
+        """What the driver, whose id in `log` is like `driver`, printed on the worker that ran it."""
+        found = re.search(driver, log)
+        assert found, f"no driver was started:\n{log[-3000:]}"
+        logs = list(self.directory.glob(where.format(found.group())))
+        assert logs, f"no worker ran {found.group()}"
+        return "".join(p.read_text() for p in logs)
+
     def _start(self, name, *command):
         return self._run(name, [str(self.spark_home / "bin" / "spark-class"), *command], {**self.env, "SPARK_DAEMON_MEMORY": "512m"})
 
@@ -70,26 +80,28 @@ class Cluster:
         if mode == "client":
             return Ended(status == 0, log)
         # Spark's own: here spark-submit exits with 0 whatever became of the driver, and says what did
-        driver = re.search(r"driver-\d+-\d+", log)
-        assert driver, f"no driver was started:\n{log[-3000:]}"
-        logs = list(self.directory.glob(f"worker*/{driver.group()}/std*"))
-        assert logs, f"no worker ran {driver.group()}"
-        return Ended(re.search(r"State of driver driver-\S+ is FINISHED", log) is not None, log + "".join(p.read_text() for p in logs))
+        printed = self._driver_printed(r"driver-\d+-\d+", "worker*/{}/std*", log)
+        return Ended(re.search(r"State of driver driver-\S+ is FINISHED", log) is not None, log + printed)
 
     def ran_tasks(self):
         """The workers whose executors ran tasks."""
-        return {p.relative_to(self.directory).parts[0] for p in self.directory.glob("worker*/app-*/*/stderr") if "Finished task" in p.read_text()}
+        return {p.relative_to(self.directory).parts[0] for p in self.directory.glob(self.executor_logs) if "Finished task" in p.read_text()}
+
+    def _boot(self):
+        master = self._start("master", "org.apache.spark.deploy.master.Master", "--host", "127.0.0.1", "--port", self.url.rpartition(":")[2],
+                             "--webui-port", str(free_port()))
+        wait_for("the master", lambda: "New state: ALIVE" in master.read_text(), 90)
+        for n in (1, 2):
+            self._start(f"worker{n}", "org.apache.spark.deploy.worker.Worker", "--host", "127.0.0.1", "--cores", "6", "--memory", "8g",
+                        "--webui-port", str(free_port()), "--work-dir", str(self.directory / f"worker{n}"), self.url)
+        wait_for("two workers", lambda: master.read_text().count("Registering worker") == 2, 90)
 
     def __enter__(self):
         try:
-            master = self._start("master", "org.apache.spark.deploy.master.Master", "--host", "127.0.0.1", "--port", self.url.rpartition(":")[2],
-                                 "--webui-port", str(free_port()))
-            wait_for("the master", lambda: "New state: ALIVE" in master.read_text(), 90)
-            for n in (1, 2):
-                self._start(f"worker{n}", "org.apache.spark.deploy.worker.Worker", "--host", "127.0.0.1", "--cores", "6", "--memory", "8g",
-                            "--webui-port", str(free_port()), "--work-dir", str(self.directory / f"worker{n}"), self.url)
-            wait_for("two workers", lambda: master.read_text().count("Registering worker") == 2, 90)
+            self._boot()
         except BaseException:
+            for log in self.directory.glob("*.log"):
+                print(f"== {log.name}\n{log.read_text()[-1500:]}", file=sys.stderr)
             self.__exit__()
             raise
         return self
@@ -116,10 +128,6 @@ class HdfsPath:
     def __str__(self):
         return self.hdfs + self.path
 
-    @property
-    def name(self):
-        return self.path.rpartition("/")[2]
-
     def _ask(self, op, method="GET"):
         return self._open(urllib.request.Request(f"{self.web}/webhdfs/v1{self.path}?op={op}&user.name={getpass.getuser()}", method=method))
 
@@ -135,7 +143,7 @@ class HdfsPath:
                 return False
             raise
 
-    def mkdir(self, parents=True):
+    def mkdir(self):
         self._ask("MKDIRS", "PUT").close()
 
     def write_text(self, text):
@@ -147,24 +155,26 @@ class HdfsPath:
 class Yarn(Cluster):
     """YARN with two node managers, and HDFS for the data: what Amazon EMR and Google Dataproc run jobs on."""
 
+    executor_logs = "worker*/logs/application_*/container_*/stderr"
+
     def __init__(self, spark_home, directory, hadoop_home):
         super().__init__(spark_home, directory)
         self.hadoop_home, self.url = hadoop_home, "yarn"
         self.rpc, self.web = free_port(), free_port()
         self.data = HdfsPath(f"hdfs://127.0.0.1:{self.rpc}", f"http://127.0.0.1:{self.web}", "/data")
+        self.manager = {f"yarn.resourcemanager{k}.address": f"127.0.0.1:{free_port()}" for k in ("", ".scheduler", ".resource-tracker", ".admin", ".webapp")}
         self.env.update({"HADOOP_CONF_DIR": str(directory / "conf"), "YARN_CONF_DIR": str(directory / "conf")})
 
     def _configure(self, name, **more):
         """A directory of Hadoop's configuration files, the same for every process but for `more`."""
         here, conf = "127.0.0.1", self.directory / name
         conf.mkdir()
-        rm = {f"yarn.resourcemanager.{k}.address": f"{here}:{port}" for k, port in self.ports.items()}
         files = {
             "core-site": {"fs.defaultFS": self.data.hdfs, "hadoop.tmp.dir": self.directory / "hadoop"},
             "hdfs-site": {"dfs.replication": 1, "dfs.namenode.http-address": f"{here}:{self.web}", "dfs.namenode.rpc-address": f"{here}:{self.rpc}",
                           "dfs.datanode.address": f"{here}:0", "dfs.datanode.http.address": f"{here}:0", "dfs.datanode.ipc.address": f"{here}:0",
                           "dfs.namenode.secondary.http-address": f"{here}:0", "dfs.permissions.enabled": "false"},
-            "yarn-site": {**rm, "yarn.resourcemanager.hostname": here, "yarn.resourcemanager.am.max-attempts": 1,
+            "yarn-site": {**self.manager, "yarn.resourcemanager.hostname": here, "yarn.resourcemanager.am.max-attempts": 2,
                           "yarn.nodemanager.resource.memory-mb": 8192, "yarn.nodemanager.resource.cpu-vcores": 8, "yarn.scheduler.minimum-allocation-mb": 256,
                           "yarn.nodemanager.vmem-check-enabled": "false", "yarn.nodemanager.pmem-check-enabled": "false",
                           # a small runner's disk is always nearly full, which YARN takes for a broken one
@@ -179,7 +189,6 @@ class Yarn(Cluster):
             (conf / f"{file}.xml").write_text(f"<configuration>{body}</configuration>")
         (conf / "log4j.properties").write_text("log4j.rootLogger=INFO,console\nlog4j.appender.console=org.apache.log4j.ConsoleAppender\n"
                                                "log4j.appender.console.layout=org.apache.log4j.PatternLayout\nlog4j.appender.console.layout.ConversionPattern=%d %p %c: %m%n\n")
-        return conf
 
     def _hadoop(self, name, program, *command, conf="conf"):
         # YARN's own web pages need this from Java 17 on
@@ -188,56 +197,39 @@ class Yarn(Cluster):
                "HADOOP_OPTS": "--add-opens=java.base/java.lang=ALL-UNNAMED -Djava.net.preferIPv4Stack=true"}
         return self._run(name, [str(self.hadoop_home / "bin" / program), *command], env)
 
-    def __enter__(self):
-        self.ports = {k: free_port() for k in ("scheduler", "resource-tracker", "admin", "webapp")}
-        self.ports_client = free_port()
-        try:
-            shared = {"yarn.resourcemanager.address": f"127.0.0.1:{self.ports_client}"}
-            self._configure("conf", **shared)
-            formatted = self._hadoop("format", "hdfs", "namenode", "-format", "-nonInteractive")
-            assert self.processes.pop().wait(120) == 0, formatted.read_text()[-2000:]
-            self._hadoop("namenode", "hdfs", "namenode")
-            self._hadoop("datanode", "hdfs", "datanode")
-            manager = self._hadoop("resourcemanager", "yarn", "resourcemanager")
-            for n in (1, 2):
-                node = self.directory / f"node{n}"
-                self._configure(f"conf{n}", **shared, **{"yarn.nodemanager.local-dirs": node / "local", "yarn.nodemanager.log-dirs": node / "logs"})
-                self._hadoop(f"nodemanager{n}", "yarn", "nodemanager", conf=f"conf{n}")
+    def _boot(self):
+        self._configure("conf")
+        formatted = self._hadoop("format", "hdfs", "namenode", "-format", "-nonInteractive")
+        assert self.processes.pop().wait(120) == 0, formatted.read_text()[-2000:]
+        self._hadoop("namenode", "hdfs", "namenode")
+        self._hadoop("datanode", "hdfs", "datanode")
+        manager = self._hadoop("resourcemanager", "yarn", "resourcemanager")
+        for n in (1, 2):
+            work = self.directory / f"worker{n}"
+            self._configure(f"conf{n}", **{"yarn.nodemanager.local-dirs": work / "local", "yarn.nodemanager.log-dirs": work / "logs"})
+            self._hadoop(f"nodemanager{n}", "yarn", "nodemanager", conf=f"conf{n}")
 
-            def writable():
-                assert all(p.poll() is None for p in self.processes), "a process of the cluster's ended"
-                try:
-                    self.data.mkdir()
-                    (self.data / "started").write_text("")
-                    return True
-                except (OSError, KeyError):  # refused, or in safe mode, or with no datanode yet
-                    return False
-            wait_for("HDFS", writable, 120)
-            wait_for("two node managers", lambda: manager.read_text().count("NEW to RUNNING") == 2, 120)
-        except BaseException:
-            for log in self.directory.glob("*.log"):
-                print(f"== {log.name}\n{log.read_text()[-1500:]}", file=sys.stderr)
-            self.__exit__()
-            raise
-        return self
+        def writable():
+            assert all(p.poll() is None for p in self.processes), "a process of the cluster's ended"
+            try:
+                self.data.mkdir()
+                (self.data / "started").write_text("")
+                return True
+            except (OSError, KeyError):  # refused, or in safe mode, or with no datanode yet
+                return False
+        wait_for("HDFS", writable, 120)
+        wait_for("two node managers", lambda: manager.read_text().count("NEW to RUNNING") == 2, 120)
 
     def settings(self, mode, env):
         driver = {f"spark.yarn.appMasterEnv.{k}": v for k, v in env.items()} if mode == "cluster" else {}
-        return {"spark.executor.instances": "2", "spark.yarn.jars": f"local:{self.spark_home}/jars/*", "spark.yarn.submit.waitAppCompletion": "true",
-                "spark.yarn.am.memory": "512m", **{f"spark.executorEnv.{k}": v for k, v in env.items() if k.startswith("PYSPARK")}, **driver}
+        return {"spark.executor.instances": "2", "spark.yarn.maxAppAttempts": "1", "spark.yarn.jars": f"local:{self.spark_home}/jars/*",
+                "spark.yarn.submit.waitAppCompletion": "true", "spark.yarn.am.memory": "512m", **{f"spark.executorEnv.{k}": v for k, v in env.items() if k.startswith("PYSPARK")}, **driver}
 
     def ended(self, mode, status, log):
         if mode == "client":
             return Ended(status == 0, log)
-        application = re.search(r"application_\d+_\d+", log)
-        assert application, f"no application was submitted:\n{log[-3000:]}"
-        logs = list(self.directory.glob(f"node*/logs/{application.group()}/container_*_000001/std*"))
-        assert logs, f"no node ran {application.group()}"
-        return Ended(status == 0, log + "".join(p.read_text() for p in logs), log)
-
-    def ran_tasks(self):
-        return {p.relative_to(self.directory).parts[0].replace("node", "worker")
-                for p in self.directory.glob("node*/logs/application_*/container_*/stderr") if "Finished task" in p.read_text()}
+        printed = self._driver_printed(r"application_\d+_\d+", "worker*/logs/{}/container_*_000001/std*", log)
+        return Ended(status == 0, log + printed, log)
 
 
 class Ended:
@@ -282,8 +274,9 @@ class Job:
         # encoded, because YARN starts a driver through a shell, for which Spark leaves a backtick as it is
         return self.submit("--class", "ClusterJob", self.args.job_jar, *(urllib.parse.quote(str(s)) for s in statements), **how)
 
-    def contract(self, outputs, inputs=("orders", "customers")):
-        """The settings that hold the job to a contract that may read `inputs`."""
+    def contract(self, outputs=None, inputs=("orders", "customers")):
+        """The settings that hold the job to a contract that may read `inputs`, and write what `total` does unless told otherwise."""
+        outputs = outputs or {"out": (self.out, ["region", "cents"])}
         path = contract(self.dir / "contract.yaml", "cluster", {i: self.inputs[i] for i in inputs}, outputs)
         return {"spark.invaract.contract": path, "spark.invaract.notifyConfig": sink(self.dir / "sink.properties", self.events_file)}
 
@@ -306,15 +299,15 @@ class Job:
             assert not path.exists(), f"a refused write left {path} behind"
 
 
-def total(out, udf="cents", extra="", source="orders", inputs=None):
-    return (f"write {out}=SELECT region, sum({udf}(amount)) AS cents{extra} "
-            f"FROM parquet.`{inputs[source][0]}` JOIN parquet.`{inputs['customers'][0]}` USING (customer) GROUP BY region")
+def total(job, udf="cents", extra="", source="orders"):
+    return (f"write {job.out}=SELECT region, sum({udf}(amount)) AS cents{extra} "
+            f"FROM parquet.`{job.inputs[source][0]}` JOIN parquet.`{job.inputs['customers'][0]}` USING (customer) GROUP BY region")
 
 
 # Each case is given a job of its own to submit, and fails by raising.
 
 def good(job):
-    ended = job.sql(total(job.out, inputs=job.inputs), settings=job.contract({"out": (job.out, ["region", "cents"])}))
+    ended = job.sql(total(job), settings=job.contract())
     job.wrote(ended, 3)
     assert (job.out / "_SUCCESS").exists()
     # its tasks ran in executors on both workers, each of which loaded the plugin
@@ -323,30 +316,31 @@ def good(job):
 
 
 def undeclared_column(job):
-    ended = job.sql(total(job.out, extra=", count(*) AS n", inputs=job.inputs), settings=job.contract({"out": (job.out, ["region", "cents"])}))
+    ended = job.sql(total(job, extra=", count(*) AS n"), settings=job.contract())
     job.refused(ended, "UNDECLARED_OUTPUT_COLUMN")
     assert {e["status"] for e in job.events("CONTRACT_VALIDATION")} == {"FAILED"}
 
 
 def undeclared_input(job):
-    ended = job.sql(total(job.out, source="payroll", inputs=job.inputs), settings=job.contract({"out": (job.out, ["region", "cents"])}))
+    ended = job.sql(total(job, source="payroll"), settings=job.contract())
     job.refused(ended, "UNDECLARED_INPUT")
 
 
 def lost_executor(job):
-    ended = job.sql(total(job.out, udf="cents_after_a_crash", inputs=job.inputs), settings=job.contract({"out": (job.out, ["region", "cents"])}))
+    ended = job.sql(total(job, udf="cents_after_a_crash"), settings=job.contract())
     assert "Lost executor" in ended.log or "Lost task" in ended.log, "no executor died"
     job.wrote(ended, 3)
 
 
 def missing_output(job):
-    settings = {**job.contract({"out": (job.out, ["region", "cents"])}), "spark.invaract.failOnMissingOutput": "true"}
+    settings = {**job.contract(), "spark.invaract.failOnMissingOutput": "true", "spark.yarn.maxAppAttempts": "2"}
     ended = job.sql(f"CREATE TEMPORARY VIEW v AS SELECT * FROM parquet.`{job.inputs['orders'][0]}`", settings=settings)
     assert not ended.succeeded, "a job that did not write its output ended as if all were well"
-    assert "MISSING_OUTPUT" in ended.log, ended.log[-3000:]
+    assert "MISSING_OUTPUT" in ended.told, ended.told[-3000:]
+    assert len(job.events("CONTRACT_VALIDATION")) == 1, "it was run again: what it did write would be written twice"
     # and one that writes it does well, and one that fails by itself is still reported with its own failure
     job.events_file.unlink()
-    job.wrote(job.sql(total(job.out, inputs=job.inputs), settings=settings), 3)
+    job.wrote(job.sql(total(job), settings=settings), 3)
     ended = job.sql("SELECT no_such_column FROM range(1)", settings=settings)
     assert not ended.succeeded and "no_such_column" in ended.told, ended.told[-3000:]
 
@@ -354,42 +348,42 @@ def missing_output(job):
 def pinned(job):
     """Settings from the file the driver's environment names: what the job asks for instead has no effect."""
     pins = job.dir / "pins.properties"
-    pins.write_text("".join(f"{k}={v}\n" for k, v in job.contract({"out": (job.out, ["region", "cents"])}).items()))
-    ended = job.sql(total(job.out, source="payroll", inputs=job.inputs), settings={"spark.invaract.dryRun": "true"}, env={"INVARACT_PINNED_CONF": str(pins)})
+    pins.write_text("".join(f"{k}={v}\n" for k, v in job.contract().items()))
+    ended = job.sql(total(job, source="payroll"), settings={"spark.invaract.dryRun": "true"}, env={"INVARACT_PINNED_CONF": str(pins)})
     job.refused(ended, "UNDECLARED_INPUT")
     assert "INVARACT_PINNED_CONF is in force" in ended.log
 
 
 def contract_by_uri(job):
     """The contract named by a URI, which is how a driver on another machine gets it (a standalone cluster does not send --files to it)."""
-    settings = job.contract({"out": (job.out, ["region", "cents"])})
+    settings = job.contract()
     settings["spark.invaract.contract"] = settings["spark.invaract.contract"].as_uri()
-    job.wrote(job.sql(total(job.out, inputs=job.inputs), settings=settings), 3)
+    job.wrote(job.sql(total(job), settings=settings), 3)
 
 
 def shipped_contract(job):
     """The contract sent along with --files and named by its file name, as the installation guide says for YARN."""
-    settings = job.contract({"out": (job.out, ["region", "cents"])})
+    settings = job.contract()
     elsewhere = job.dir / "elsewhere"  # not where spark-submit runs, or a driver there would find it anyway
     elsewhere.mkdir()
     shipped = settings["spark.invaract.contract"].rename(elsewhere / "shipped.yaml")
     settings["spark.invaract.contract"] = shipped.name
-    job.wrote(job.sql(total(job.out, inputs=job.inputs), settings=settings, options=["--files", str(shipped)]), 3)
+    job.wrote(job.sql(total(job), settings=settings, options=["--files", str(shipped)]), 3)
 
 
 def contract_in_hdfs(job):
-    """The contract, and where the job's own events go, named by HDFS URIs."""
-    settings = job.contract({"out": (job.out, ["region", "cents"])})
+    """The contract named by an HDFS URI."""
+    settings = job.contract()
     remote = job.data / "contract.yaml"
     remote.write_text(settings["spark.invaract.contract"].read_text())
     settings["spark.invaract.contract"] = remote
-    job.wrote(job.sql(total(job.out, inputs=job.inputs), settings=settings), 3)
+    job.wrote(job.sql(total(job), settings=settings), 3)
 
 
 def dry_run(job):
-    settings = {**job.contract({"out": (job.out, ["region", "cents"])}), "spark.invaract.dryRun": "true"}
+    settings = {**job.contract(), "spark.invaract.dryRun": "true"}
     del settings["spark.invaract.contract"]
-    ended = job.sql(total(job.out, inputs=job.inputs), settings=settings)
+    ended = job.sql(total(job), settings=settings)
     assert ended.succeeded and (job.out / "_SUCCESS").exists(), ended.log[-3000:]
     assert job.events("CONTRACT_INFERENCE") and len(job.events("DRY_RUN_SUMMARY")) == 1, read_events(job.events_file)
 

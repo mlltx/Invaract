@@ -1260,10 +1260,10 @@ exit is made by a Hadoop `ShutdownHookManager` hook at priority 0, after Spark's
 close (10); it calls `Runtime.halt`, which ends any other JVM shutdown hook still running (the last log lines can be
 lost). In YARN cluster mode the driver runs inside YARN's application master, and what becomes of the job is what Spark's own
 shutdown tells YARN: that a `main` that returned succeeded, whatever the process exits with afterwards. There the hook runs before
-Spark's shutdown (`yarnExitHook`, priority 50), stops the context itself, and halts with YARN told nothing, which YARN takes as a
-failure and retries up to `spark.yarn.maxAppAttempts` times, as for a job that throws. A job that is failing anyway is left to Spark,
-which tells YARN why; whether it is, is read from the application master by reflection. The staging directory of a run halted so stays
-in HDFS, as after any application master that dies. A write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
+Spark's shutdown (`yarnExitHook`, priority 50), stops the context itself, and has the application master tell YARN that the application
+failed, and why (`YarnMaster`, by reflection). YARN shows the reason to whoever submitted the job and does not run it again, as it would
+one whose driver throws or dies: this job's other writes are done. A job that is failing anyway is left to Spark, which tells YARN why.
+Where the master cannot be reached the driver halts. A write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
 `DeclaredOutputsSpec` runs a real job in a JVM of its own and reads its exit status. The conformance kit's Spark runner
 ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declared-output-never-written` conforms on Spark.
 

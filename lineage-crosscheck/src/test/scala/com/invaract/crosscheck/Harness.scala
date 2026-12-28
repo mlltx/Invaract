@@ -51,17 +51,20 @@ object FingerprintBaseline {
 
   /** Fails when a fingerprint in `results` differs from `file`'s under the same fingerprint version, or when `file` is
     * not this run's; rewrites `file` instead when `update`. */
-  def check(file: Path, results: List[Outcome], update: Boolean, source: String): Unit = {
+  def check(file: Path, results: List[Outcome], update: Boolean, source: String): Unit =
+    check(file, Report.fingerprints(results, com.invaract.fingerprint.FingerprintHasher.CurrentVersion, source), update, Corpus.fingerprintsOnSpark4.keySet)
+
+  /** The same for a baseline as `current` has it, whose jobs `movesOnSpark4` have other fingerprints on Spark 4. */
+  def check(file: Path, current: String, update: Boolean, movesOnSpark4: Set[String]): Unit = {
     val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion
-    val current = Report.fingerprints(results, version, source)
     val was = if (Files.exists(file)) new String(Files.readAllBytes(file), StandardCharsets.UTF_8) else ""
     val wasVersion = was.split("\n").find(_.startsWith("version ")).map(_.stripPrefix("version ").trim.toInt)
     val (before, now) = (entries(was), entries(current))
     val differ = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
-    // Spark 4 writes these another way (Corpus.fingerprintsOnSpark4 says how); one that is as on Spark 3.5 again has to come off the list
-    def knownToMove(k: String) = Harness.onSpark4 && Corpus.fingerprintsOnSpark4.keys.exists(id => k.startsWith(s"[$id write "))
-    if (Harness.onSpark4) for (id <- Corpus.fingerprintsOnSpark4.keys if before.keys.exists(_.startsWith(s"[$id write ")))
-      assert(differ.exists(_.startsWith(s"[$id write ")), s"$id has Spark 3.5's fingerprints on Spark 4 now: take it out of Corpus.fingerprintsOnSpark4")
+    // Spark 4 plans these another way (where they are listed says how); one that is as on Spark 3.5 again has to come off the list
+    def knownToMove(k: String) = Harness.onSpark4 && movesOnSpark4.exists(id => k.startsWith(s"[$id write "))
+    if (Harness.onSpark4) for (id <- movesOnSpark4 if before.keys.exists(_.startsWith(s"[$id write ")))
+      assert(differ.exists(_.startsWith(s"[$id write ")), s"$id has Spark 3.5's fingerprints on Spark 4 now: take it off the list")
     val moved = differ.filterNot(knownToMove)
     // a fingerprint of a job whose code did not change moved: the version must say so, or two runs of the same job on
     // either side of the change would be compared as if they were the same ruleset

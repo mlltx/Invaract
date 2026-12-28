@@ -21,7 +21,7 @@ public final class ClusterJob {
       return amount * 100;
     }, DataTypes.LongType);
     for (String argument : arguments) {
-      String statement = URLDecoder.decode(argument.replace("+", "%2B"), "UTF-8");
+      String statement = URLDecoder.decode(argument, "UTF-8");
       if (statement.startsWith("write ")) {
         int query = statement.indexOf('=');
         spark.sql(statement.substring(query + 1)).write().parquet(statement.substring("write ".length(), query));

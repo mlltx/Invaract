@@ -14,7 +14,9 @@ import java.util.concurrent.atomic.AtomicLong
 import scala.util.Try
 
 /** The rows, bytes and files of a write, as far as Spark counts them. */
-private[sparkadapter] final case class WriteCounts(rows: Option[Long], bytes: Option[Long], files: Option[Long])
+private[sparkadapter] final case class WriteCounts(rows: Option[Long], bytes: Option[Long], files: Option[Long]) {
+  def orElse(other: WriteCounts): WriteCounts = WriteCounts(rows.orElse(other.rows), bytes.orElse(other.bytes), files.orElse(other.files))
+}
 
 /** Which write a check is of (docs/SPARK_ADAPTER_HARDENING_PLAN.md, H-16), published as
   * `ContractValidationEvent.writeKey`. Spark analyzes a statement, then, while running it, the commands it runs inside

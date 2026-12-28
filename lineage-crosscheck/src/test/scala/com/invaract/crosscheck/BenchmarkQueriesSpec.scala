@@ -4,13 +4,17 @@
 package com.invaract.crosscheck
 
 import com.invaract.contract.{Contract, ContractParser}
+import com.invaract.fingerprint.FingerprintHasher
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path, Paths}
+import java.util.concurrent.Executors
 import scala.collection.JavaConverters._
+import scala.concurrent.{Await, ExecutionContext, Future}
+import scala.concurrent.duration.Duration
 import scala.util.Try
 
 /** Every TPC-DS and TPC-H query as a job that writes its result, taken the way a team adopts Invaract (docs-site's "Dry-run mode"):
@@ -52,6 +56,12 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
     if (names.distinct.length == names.length) df else df.toDF(names.indices.map(i => s"c$i"): _*)
   }
 
+  /** The files at `path`: Spark gives each it writes a name of its own, so any write moves this. */
+  private def files(path: Path): Set[(String, Long)] = {
+    val listed = Files.list(path)
+    try listed.iterator.asScala.map(f => f.getFileName.toString -> Files.size(f)).toSet finally listed.close()
+  }
+
   /** What is at `path`, in no order, the last digits of a floating-point sum or average left out: they depend on the order Spark adds in. */
   private def written(s: SparkSession, path: Path): List[String] =
     s.read.parquet(path.toString).collect().map(_.toSeq.map {
@@ -59,15 +69,21 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
       case other     => String.valueOf(other)
     }.mkString("|")).toList.sorted
 
-  private val plain = scala.collection.mutable.Map.empty[String, List[String]]
+  private var plain = Map.empty[String, List[String]]
 
   override def beforeAll(): Unit = {
     val without = { BenchmarkQueries.createData(bare(), root); start("") }
-    for (q <- BenchmarkQueries.all) {
-      val out = root.resolve("plain").resolve(q.id)
-      result(without, q).write.parquet(out.toString)
-      plain(q.id) = written(without, out)
-    }
+    // several at once, each in a session of its own for the database it uses
+    val pool = Executors.newFixedThreadPool(4)
+    try {
+      implicit val context: ExecutionContext = ExecutionContext.fromExecutor(pool)
+      val running = BenchmarkQueries.all.map(q => Future {
+        val (s, out) = (without.newSession(), root.resolve("plain").resolve(q.id))
+        result(s, q).write.parquet(out.toString)
+        q.id -> written(s, out)
+      })
+      plain = running.map(Await.result(_, Duration.Inf)).toMap
+    } finally pool.shutdownNow()
     without.stop()
     spark = start("com.invaract.sparkadapter.InvaractSparkSessionExtension")
   }
@@ -86,7 +102,7 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
     (("dryRun" -> "false") +: settings :+ ("notifyConfig" -> sink.toString)).foreach { case (k, v) => s.conf.set(s"spark.invaract.$k", v) }
     (s, () => {
       org.apache.spark.CrossCheckListenerBus.drain(spark.sparkContext)
-      if (Files.exists(events)) Files.readAllLines(events).asScala.toList.map(Captured.json.readTree) else Nil
+      Captured.lines(events)
     })
   }
   private def of(kind: String, events: List[com.fasterxml.jackson.databind.JsonNode]) = events.filter(_.path("eventType").asText == kind)
@@ -118,11 +134,12 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(of("WRITE", published).map(_.path("rowCount").asLong) == List(plain(q.id).size.toLong))
     logic(q.id) = of("CONTRACT_VALIDATION", published).head.path("fingerprints").path("logic").path("value").asText
 
+    val left = files(out)
     def refused(what: String, by: Contract, violation: String): Unit = {
       val (s, _) = attached(s"${q.id}-$what", "contract" -> save(s"${q.id}-$what", by))
       val refusal = Try(result(s, q).write.mode("overwrite").parquet(out.toString)).failed.toOption
       assert(refusal.exists(_.getMessage.contains(violation)), s"$what: ${refusal.getOrElse("it was let through")}")
-      assert(written(enforced, out) == plain(q.id), s"$what: a refused write touched what was there")
+      assert(files(out) == left, s"$what: a refused write touched what was there")
     }
     val output = contract.outputs.head
     val dropped = contract.inputs.head
@@ -132,13 +149,7 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("the logic of every query has the fingerprint it had, on Spark 4 too") {
-    val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion.toString
-    val current = (("version" -> version) +: logic.toList).map { case (id, value) => s"$id $value" }.mkString("", "\n", "\n")
-    if (sys.env.get("CROSSCHECK_UPDATE").contains("true") && !Harness.onSpark4) Files.write(baselineFile, current.getBytes(StandardCharsets.UTF_8))
-    val was = new String(Files.readAllBytes(baselineFile), StandardCharsets.UTF_8).split("\n").map(_.split(" ")).map(a => a(0) -> a(1)).toMap
-    assert(was.get("version").contains(version) && was.size == logic.size + 1, "CROSSCHECK_UPDATE=true writes this version's")
-    val moved = logic.collect { case (id, value) if !was.get(id).contains(value) => id }.toSet
-    assert(moved == (if (Harness.onSpark4) repeatedWith else Set.empty),
-      "a changed fingerprint of an unchanged job needs FingerprintHasher.CurrentVersion bumped, then CROSSCHECK_UPDATE=true")
+    val current = s"version ${FingerprintHasher.CurrentVersion}\n" + logic.map { case (id, value) => s"\n[$id write 1]\n  logic $value\n" }.mkString
+    FingerprintBaseline.check(baselineFile, current, sys.env.get("CROSSCHECK_UPDATE").contains("true"), repeatedWith)
   }
 }

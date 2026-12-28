@@ -149,12 +149,10 @@ object AttachSetup {
   /** The sink the file at `path` describes, if it is enabled: one per distinct configuration in a process, as OpenLineage's
     * is. An application that serves many sessions, each attached with the same settings, would otherwise open a connection
     * (and for Kafka's a thread) for every one, and nothing closes them before the process ends. */
-  private def notifySink(config: ConfigSource, path: String): Option[NotificationSink] = {
-    val loaded = notificationConfig(config, path)
-    if (loaded.enabled) Some(notifySinks.computeIfAbsent(loaded, c => NotificationSinkFactory.create(c).get)) else None
-  }
+  private def notifySink(config: ConfigSource, path: String): Option[NotificationSink] =
+    notifySinks.computeIfAbsent(notificationConfig(config, path), c => NotificationSinkFactory.create(c))
 
-  private val notifySinks = new java.util.concurrent.ConcurrentHashMap[NotificationConfig, NotificationSink]()
+  private val notifySinks = new java.util.concurrent.ConcurrentHashMap[NotificationConfig, Option[NotificationSink]]()
 
   /** The file `notifyConfig` names, refused with the setting's name when it is not there. */
   private def notificationConfig(config: ConfigSource, path: String): NotificationConfig = {

@@ -54,7 +54,7 @@ ways to write that avoid it. Spark 4.1 keeps the old table.
   `spark.sql("INSERT ...").collect()` now each send one, with the rows, bytes and files written. A new Delta table's event has its
   `deltaVersion`, which was -1. If you halved your own counts to make up for this, stop.
 - **`spark.invaract.failOnMissingOutput=true` had no effect in YARN cluster mode.** The driver exited with a failure, but YARN had
-  already been told the job succeeded. YARN now reports a failure, and may run the job again (`spark.yarn.maxAppAttempts`).
+  already been told the job succeeded. YARN now reports a failure, with the reason.
 - **A driver that starts many sessions kept them all in memory.** With a notification sink or OpenLineage on, each session a
   Thrift server, notebook server or similar started stayed in memory until the application ended, and had a sink of its own (with the
   Kafka sink, a connection each). Sessions are now let go of, and share a sink. A dry run's sessions also share one

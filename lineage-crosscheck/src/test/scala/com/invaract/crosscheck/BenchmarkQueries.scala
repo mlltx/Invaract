@@ -4,6 +4,9 @@
 package com.invaract.crosscheck
 
 import org.apache.spark.sql.{SparkSession, TPCDSSchema}
+import org.apache.spark.sql.catalyst.analysis.UnresolvedRelation
+import org.apache.spark.sql.catalyst.parser.CatalystSqlParser
+import org.apache.spark.sql.catalyst.plans.logical.{LogicalPlan, UnresolvedWith}
 import org.apache.spark.sql.functions.col
 import org.apache.spark.sql.types.{CharType, DataType, StringType, StructType, VarcharType}
 
@@ -21,31 +24,24 @@ final case class BenchmarkQuery(suite: String, name: String, sql: String, tables
 object BenchmarkQueries {
   private object TpcDs extends TPCDSSchema { def columns: Map[String, String] = tableColumns }
 
-  private def resource(path: String): Option[String] =
-    Option(getClass.getClassLoader.getResourceAsStream(path)).map { in =>
-      try scala.io.Source.fromInputStream(in, "UTF-8").mkString finally in.close()
-    }
+  /** The tables `plan` names: Spark has only parsed it, so nothing Invaract does, or Spark after that, is asked. */
+  private def named(plan: LogicalPlan): Seq[String] = plan.collectWithSubqueries {
+    case r: UnresolvedRelation => Seq(r.tableName.toLowerCase)
+    case w: UnresolvedWith     => w.cteRelations.flatMap(c => named(c._2))
+  }.flatten
 
-  /** The tables `sql` names, which its text says whatever a plan of it looks like: comments and quoted text left out. */
-  private def named(sql: String, tables: Set[String]): Set[String] = {
-    val bare = sql.replaceAll("--[^\n]*", " ").replaceAll("'[^']*'", " ")
-    val words = "(?i)(?<![.\\w])[a-z_]+(?![.\\w(])".r.findAllIn(bare).map(_.toLowerCase).toSet
-    tables.intersect(words)
+  /** Query `name` of `suite`, whose tables are `tables`: a name a WITH clause makes is none of them. */
+  private def query(suite: String, name: String, tables: Set[String]): BenchmarkQuery = {
+    val in = Option(getClass.getClassLoader.getResourceAsStream(s"$suite/$name.sql")).getOrElse(sys.error(s"no $suite $name"))
+    val sql = try scala.io.Source.fromInputStream(in, "UTF-8").mkString finally in.close()
+    BenchmarkQuery(suite, name, sql, tables.intersect(named(CatalystSqlParser.parsePlan(sql)).toSet))
   }
-
-  /** A table's name that a query gives to something of its own instead. */
-  private val namedOtherwise = Map("q49" -> Set("store", "item"), "q51" -> Set("store"))
 
   private lazy val tpcH = io.trino.tpch.TpchTable.getTables.asScala.toList
 
-  val all: List[BenchmarkQuery] = {
-    val dsNames = (1 to 99).flatMap(n => if (Set(14, 23, 24, 39)(n)) List(s"q${n}a", s"q${n}b") else List(s"q$n")).toList
-    val ds = dsNames.map(n => BenchmarkQuery("tpcds", n, resource(s"tpcds/$n.sql").getOrElse(sys.error(s"no TPC-DS $n")), Set.empty))
-      .map(q => q.copy(tables = named(q.sql, TpcDs.columns.keySet) -- namedOtherwise.getOrElse(q.name, Set.empty)))
-    val h = (1 to 22).toList.map(n => BenchmarkQuery("tpch", s"q$n", resource(s"tpch/q$n.sql").getOrElse(sys.error(s"no TPC-H $n")), Set.empty))
-      .map(q => q.copy(tables = named(q.sql, tpcH.map(_.getTableName).toSet)))
-    ds ++ h
-  }
+  val all: List[BenchmarkQuery] =
+    (1 to 99).toList.flatMap(n => if (Set(14, 23, 24, 39)(n)) List(s"q${n}a", s"q${n}b") else List(s"q$n")).map(query("tpcds", _, TpcDs.columns.keySet)) ++
+      (1 to 22).toList.map(n => query("tpch", s"q$n", tpcH.map(_.getTableName).toSet))
 
   /** Writes every table of both benchmarks under `dir`, as Parquet. */
   def createData(spark: SparkSession, dir: Path): Unit = {
