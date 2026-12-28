@@ -103,10 +103,12 @@ jobs:
         with:
           scala: '2.13'
 
+      # For the steps below too, none of which builds anything else for Spark
+      - name: Use Spark 4
+        uses: $/.github/actions/use-spark-4
+
       - name: Build spark-adapter for Spark 4
-        run: |
-          export INVARACT_TEST_SPARK_VERSION="$(sed -n 's/^spark4\.spark\.primary=//p' spark-adapter/src/main/resources/supported-versions.properties)"
-          cd spark-adapter && sbt -batch compile $TESTS assembly
+        run: cd spark-adapter && sbt -batch compile $TESTS assembly
 
       - name: Check the spark-adapter jar for Spark 4
         run: python3 .github/scripts/check_spark_jar.py spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-4.*.jar

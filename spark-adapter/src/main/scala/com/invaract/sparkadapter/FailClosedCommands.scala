@@ -93,7 +93,6 @@ private[sparkadapter] object FailClosedCommands {
     // a view holds no data. DROP TABLE is judged against the contract instead (DestructiveDdlSupport).
     case d: DropTableCommand                                => d.isView
     case _ if plan.getClass.getName == icebergCallClassName => isKnownSafeIcebergProcedureCall(plan)
-    case _ if SqlVariables.isHarmless(plan)                 => true
     case _                                                  => isListed(plan.getClass.getName) && SqlVariables.refusal(plan).isEmpty
   }
 
@@ -327,6 +326,7 @@ private[sparkadapter] object FailClosedCommands {
     "org.apache.spark.sql.catalyst.plans.logical.CreateVariable",
     "org.apache.spark.sql.catalyst.plans.logical.DropVariable",
     "org.apache.spark.sql.catalyst.plans.logical.SetVariable",
+    "com.invaract.sparkadapter.LostVariables",
 
     // -- datasources package - metadata/cache only.
     "org.apache.spark.sql.execution.datasources.CreateTempViewUsing",

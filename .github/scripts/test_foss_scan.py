@@ -475,7 +475,7 @@ class ChangedFiles(unittest.TestCase):
         (self.root / path).write_text("changed\n")
         git(self.root, "add", ".")
         git(self.root, "commit", "-qm", "change")
-        return fs.dependency_files_changed(self.root, self.base, fs.modules_built_from(self.root, "adapter"), "adapter")
+        return fs.dependency_files_changed(self.root, self.base, fs.Target(self.root, "adapter"))
 
     def test_modules_built_from(self):
         self.assertEqual(fs.modules_built_from(self.root, "adapter"), ["core", "adapter"])
@@ -497,7 +497,7 @@ class ChangedFiles(unittest.TestCase):
 
     def test_bad_base(self):
         with self.assertRaises(fs.ScanError):
-            fs.dependency_files_changed(self.root, "0" * 40, ["adapter"], "adapter")
+            fs.dependency_files_changed(self.root, "0" * 40, fs.Target(self.root, "adapter"))
 
 
 class Plan(unittest.TestCase):

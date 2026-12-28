@@ -1326,6 +1326,22 @@ jobs:
                   drifted = True
                   print(f"DRIFT in {prop_prefix}: {prop_prefix}.primary={primary} is not in its own 'verified' list {sorted(expected)}")
 
+          # Spark 4 has no version matrix: its jobs run on the primary versions, so nothing else can be called verified
+          for library in ("spark", "delta", "iceberg"):
+              verified, primary = props.get(f"spark4.{library}.verified"), props.get(f"spark4.{library}.primary")
+              if not primary or verified != primary:
+                  drifted = True
+                  print(f"DRIFT in spark4.{library}: verified is {verified}, but CI tests only the primary, {primary}")
+
+          # The PySpark cross-check runs on the Spark spark-adapter is built with, as a pin of its own
+          for path, key in (("lineage-crosscheck/python/requirements.txt", "spark.primary"),
+                            ("lineage-crosscheck/python/spark-4/requirements.txt", "spark4.spark.primary")):
+              with open(path) as f:
+                  pinned = re.findall(r"(?m)^pyspark==(\S+)", f.read())
+              if pinned != props.get(key):
+                  drifted = True
+                  print(f"DRIFT in {path}: it pins pyspark {pinned}, but {key} is {props.get(key)}")
+
           if drifted:
               sys.exit(1)
           print("No drift: every version claimed as verified is exercised by its *-version-matrix job, or is the primary one every other job runs on.")

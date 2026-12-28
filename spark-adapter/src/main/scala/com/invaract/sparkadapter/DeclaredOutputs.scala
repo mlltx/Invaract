@@ -101,11 +101,6 @@ private[sparkadapter] object DeclaredOutputs {
     * "Declared outputs never written"). What the exit hook needs afterwards, it holds itself. */
   private val byJob = new ConcurrentHashMap[(SparkContext, Contract, Option[ConnectClient]), Attached]()
 
-  /** The Spark Connect client whose writes alone are judged against the contract: `None` when the application is the job, and for a
-    * server started with the contract, whose outputs its clients may write between them. */
-  private def judgedAlone(session: SparkSession): Option[ConnectClient] =
-    if (PinnedSettings.inForce || LaunchSettings.fixed(session).isDefined) None else SparkJobs.clientOf(session)
-
   /** The record for `session`'s application and `contract`, created and attached on first use: a listener reports at
     * application end, and with `failOnMissingOutput` a shutdown hook turns a report into the exit status. For an application
     * that has already stopped, a record attached to nothing: no write of it can run, and its end has been and gone. */
@@ -117,11 +112,14 @@ private[sparkadapter] object DeclaredOutputs {
       job: Option[JobInfo],
       halt: Int => Unit = status => Runtime.getRuntime.halt(status)
   ): DeclaredOutputs = {
-    val client = judgedAlone(session)
+    val connected = SparkJobs.clientOf(session)
+    // The Spark Connect client whose writes alone are judged against the contract: none for a server started with the contract, whose
+    // outputs its clients may write between them.
+    val client = connected.filterNot(_ => SparkConfigSource.fixedForApplication(session))
     val key = (session.sparkContext, contract, client)
     // a client that is not judged alone still has a run of its own to end; what its server is judged on is the server's
-    val shared = client.isEmpty && SparkJobs.clientOf(session).isDefined
-    if (shared) sink.foreach(s => SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => s.endRun(job)))
+    val shared = connected.isDefined && client.isEmpty
+    if (shared) sink.foreach(s => SparkJobs.onEnd(session, connected)(() => s.endRun(job)))
     def fresh = new DeclaredOutputs(contract, sink, applicationId, if (shared) job.map(_ => DryRunReporter.jobInfoOf(session, None)) else job)
     Option(byJob.get(key)).map(_.outputs).getOrElse {
       if (session.sparkContext.isStopped) fresh else byJob.computeIfAbsent(key, _ => attach(session, contract, client, fresh, halt)).outputs

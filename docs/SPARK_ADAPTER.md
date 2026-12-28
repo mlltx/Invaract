@@ -1667,7 +1667,8 @@ the job's own `spark.invaract.*` conf over what enforcement defaults to, so `PAS
 configured". `ContractValidator` runs first (`INVALID`); an exception in the
 check is `ERROR`, with the cause in `diagnostics`. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under `rejectUndeclaredInputs`) is `FAILED` with that
-refusal: `ContractEnforcementRule.hiddenSource` is the one place that decides it, and both ask it (the self-check through
+refusal, and so is one that uses a SQL variable whose value nothing followed: `ContractEnforcementRule.refusalOfWrite` is the one
+place that decides it, and both ask it (the self-check through
 `DryRunSelfCheck.of`'s `refusal`), so a new
 refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
 the same check (`DryRunPolicy` in `verification-core`, so every adapter's dry run does it; `OrgPolicyLayers` applies the

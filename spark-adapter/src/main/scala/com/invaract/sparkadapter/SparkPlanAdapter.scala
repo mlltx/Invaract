@@ -81,7 +81,6 @@ import org.apache.spark.sql.catalyst.plans.logical.{
   Repartition,
   RepartitionByExpression,
   ResolvedHint,
-  RowLevelWrite,
   Sample,
   SerializeFromObject,
   Sort,
@@ -483,10 +482,8 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       case Some(info) =>
         info.diagnostic.foreach(d => report(d.nodeType, d.message))
         val query = withOutputProjection(info.query, translatePlan(info.query))
-        // A command can use a subquery that is not in its query: the value an UPDATE sets, the condition of a DELETE. Not one Spark has
-        // rewritten for a V2 table: its query has all the job wrote, and the condition Spark adds, of which files to read, is Spark's own.
         lazy val inQuery = info.query.collectWithSubqueries { case node => subqueryExpressionsOf(node) }.flatten.map(_.exprId).toSet
-        val ofCommand = if (plan.isInstanceOf[RowLevelWrite]) Nil else subqueryExpressionsOf(plan).filterNot(s => inQuery(s.exprId))
+        val ofCommand = if (info.queryIsWhole) Nil else subqueryExpressionsOf(plan).filterNot(s => inQuery(s.exprId))
         ir.Write(ir.DatasetRef(info.location), withSubqueries(ofCommand)(query), info.format, info.saveMode, info.catalogIdentity)
 
       case None => translateNonWritePlan(plan)

@@ -30,15 +30,17 @@ private[sparkadapter] object SqlVariables {
     case _ => None
   }
 
-  /** Whether `plan` is one of this object's own that has nothing to refuse. */
-  def isHarmless(plan: LogicalPlan): Boolean = plan.isInstanceOf[LostVariables] && refusal(plan).isEmpty
-
-  /** Of a write that uses a variable, when where its value came from is not known. */
-  val Unfollowed: UnverifiableOperation = UnverifiableOperation(
-    "SQL variable",
-    "this write uses a SQL variable, and Invaract could not tell where its value came from",
-    "Put the query the variable was set from in the write itself, as a subquery or a join."
-  )
+  /** Why the write `plan` is refused, if it uses a variable and where its value came from is not known. */
+  def refusalOfWrite(plan: LogicalPlan): Option[UnverifiableOperation] =
+    if (SqlVariableSources.usesUnfollowed(plan))
+      Some(
+        UnverifiableOperation(
+          "SQL variable",
+          "this write uses a SQL variable, and Invaract could not tell where its value came from",
+          "Put the query the variable was set from in the write itself, as a subquery or a join."
+        )
+      )
+    else None
 
   private def notFollowed(statement: String) = UnverifiableOperation(
     statement,
@@ -52,9 +54,9 @@ private[sparkadapter] object SqlVariables {
       case leaf: LeafNode if !leaf.isInstanceOf[OneRowRelation] && !leaf.isInstanceOf[LocalRelation] && !leaf.isInstanceOf[Range] => leaf
     }.nonEmpty
 
-  /** The parts of `statement`, as it was written, that Spark runs with variables' values in place of the variables: what `EXECUTE
-    * IMMEDIATE` is given, and the rows of a `VALUES`. */
-  def lostIn(statement: LogicalPlan, session: SparkSession): Seq[LostVariables] = statement.collectWithSubqueries {
+  /** The variables Spark puts their values in place of in `node`, part of a statement as it was written: in what `EXECUTE IMMEDIATE`
+    * is given, and in the rows of a `VALUES`. */
+  def lostIn(node: LogicalPlan, session: SparkSession): Option[LostVariables] = Some(node).collect {
     case e: UnresolvedExecuteImmediate =>
       LostVariables("EXECUTE IMMEDIATE", variablesIn(e.sqlStmtStr +: e.args, session), "Write the statement out in place of EXECUTE IMMEDIATE, and use the variable in it.")
     case t: UnresolvedInlineTable =>

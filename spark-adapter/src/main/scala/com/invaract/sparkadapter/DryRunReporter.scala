@@ -81,11 +81,10 @@ private[sparkadapter] final class DryRunReporter(
       (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
     contractMetadata: Map[String, String] = Map.empty,
     policy: DryRunPolicy = DryRunPolicy.Unset,
-    variables: Option[SqlVariableSources] = None
+    registry: CheckpointRegistry = new CheckpointRegistry
 ) {
   import DryRunReporter._
 
-  private val registry = new CheckpointRegistry(variables = variables)
   private val lock = new Object
   private val reported = mutable.Set.empty[String]
   private val counts = mutable.LinkedHashMap.empty[String, Long]
@@ -173,7 +172,7 @@ private[sparkadapter] final class DryRunReporter(
   }
 
   /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. A write enforcement refuses
-    * whatever its contract says (`ContractEnforcementRule.hiddenSource`) is `FAILED` with that refusal, as enforcement
+    * whatever its contract says (`ContractEnforcementRule.refusalOfWrite`) is `FAILED` with that refusal, as enforcement
     * reports it.
     */
   private def selfCheckOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): (String, List[Violation], List[String]) =
@@ -187,7 +186,7 @@ private[sparkadapter] final class DryRunReporter(
       lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes,
       policy,
       rowMutation,
-      ContractEnforcementRule.hiddenSource(inferred.translated.plan, _)
+      ContractEnforcementRule.refusalOfWrite(inferred.plan, inferred.translated.plan, _)
     )
 
   /** What the write read and wrote, as enforcement under the draft would publish it (an OpenLineage sink publishes it). */
@@ -358,7 +357,7 @@ private[sparkadapter] object DryRunReporter {
       ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
       contractMetadata = contractMetadataOf(session),
       policy = DryRunPolicy.of(SparkConfigSource(session)),
-      variables = Some(SqlVariableSources.in(session))
+      registry = CheckpointRegistry.forSession(session)
     )
     SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => reporter.finish())
     reporter

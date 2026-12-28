@@ -221,8 +221,8 @@ val sparkLine = sparkVersion.split('.').take(2).mkString(".")
 val sparkMajor = sparkVersion.takeWhile(_ != '.')
 val onSpark4 = sparkMajor == "4"
 val versionKeys = if (onSpark4) "spark4." else ""
-scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
-crossScalaVersions := (if (onSpark4) Seq("2.13.17") else crossScalaVersions.value)
+crossScalaVersions := (if (onSpark4) crossScalaVersions.value.takeRight(1) else crossScalaVersions.value)
+scalaVersion := (if (onSpark4) crossScalaVersions.value.last else scalaVersion.value)
 // As Delta's and Iceberg's artifacts from Spark 4 on: invaract-spark-adapter-4.1_2.13
 moduleName := (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else moduleName.value)
 target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
@@ -234,9 +234,10 @@ Compile / sourceGenerators += Def.task {
   IO.write(file,
     s"""package com.invaract.sparkadapter;
        |
-       |/** Written by build.sbt: the start of this jar's keys in supported-versions.properties, and its Scala version. */
+       |/** Written by build.sbt: the start of this jar's keys in supported-versions.properties, and the Spark and Scala versions it is for. */
        |final class BuiltFor {
        |  static final String KEYS = "$versionKeys";
+       |  static final String SPARK = "${primaryVersion(versionKeys + "spark.primary")}";
        |  static final String SCALA = "${scalaBinaryVersion.value}";
        |
        |  private BuiltFor() {}

@@ -18,6 +18,10 @@ import org.apache.spark.sql.SparkSession
 private[sparkadapter] object SparkConfigSource {
   val Prefix = "spark.invaract."
 
+  /** Whether every session of `session`'s application has the same settings, whatever it sets itself: a pin file is in force, or the
+    * application was launched with a contract. */
+  def fixedForApplication(session: SparkSession): Boolean = PinnedSettings.inForce || LaunchSettings.fixed(session).isDefined
+
   /** The session's setting. While a pin file is in force (`PinnedSettings.inForce`), the file's and nothing else;
     * otherwise, in an application launched with a contract, the launch's and nothing else (`LaunchSettings`). A
     * setting that names a file may name it by any Hadoop file system URI: it reads as a local copy (`RemoteFiles`). */

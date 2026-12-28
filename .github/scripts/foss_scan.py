@@ -775,19 +775,19 @@ def modules_built_from(root: Path, module: str) -> list:
     return names[: names.index(module) + 1]
 
 
-def dependency_files_changed(root: Path, base: str, modules: list, module: str, spark4: bool = False) -> list:
-    """Files, changed since `base`, that can change what the module resolves: the build definitions of it and of the
-    modules it is built from, and its baseline."""
+def dependency_files_changed(root: Path, base: str, target: Target) -> list:
+    """Files, changed since `base`, that can change what `target` resolves: the build definitions of its module and of the
+    modules that is built from, and its baseline."""
     paths = []
-    for m in modules:
+    for m in modules_built_from(root, target.module):
         paths += [f"{m}/build.sbt", f"{m}/project"]
-    paths.append(str(Target(root, module + (SPARK4 if spark4 else "")).baseline.relative_to(root)))
-    if spark4:
-        paths.append(f"{module}/src/main/resources/supported-versions.properties")  # names the Spark version
+    paths.append(str(target.baseline.relative_to(root)))
+    if target.spark4:
+        paths.append(f"{target.module}/src/main/resources/supported-versions.properties")  # names the Spark version
     r = subprocess.run(["git", "diff", "--name-only", base, "HEAD", "--", *paths], cwd=root, capture_output=True, text=True)
     if r.returncode != 0:
         raise ScanError(f"git diff against {base} failed: {r.stderr.strip()}")
-    return [l for l in r.stdout.splitlines() if l.strip() and not l.strip().startswith(f"{module}/project/target")]
+    return [l for l in r.stdout.splitlines() if l.strip() and not l.strip().startswith(f"{target.module}/project/target")]
 
 
 # What changes how every module is scanned: the scan's own files and the shared steps it runs
@@ -810,9 +810,7 @@ def plan_modules(root: Path, base: Optional[str] = None) -> list:
             return names
         if r.stdout.strip():
             return names
-        targets = [Target(root, name) for name in names]
-        return [t.name for t in targets
-                if dependency_files_changed(root, base, modules_built_from(root, t.module), t.module, t.spark4)]
+        return [name for name in names if dependency_files_changed(root, base, Target(root, name))]
     except ScanError:
         return names
 
@@ -1435,7 +1433,7 @@ def scan(args) -> int:
     stale = apply_baseline(findings, baseline)
     enforced = True
     if args.pr_base:
-        changed = dependency_files_changed(root, args.pr_base, modules_built_from(root, target.module), target.module, target.spark4)
+        changed = dependency_files_changed(root, args.pr_base, target)
         enforced = bool(changed)
     verdict = decide(findings, stale, enforced, problems)
 

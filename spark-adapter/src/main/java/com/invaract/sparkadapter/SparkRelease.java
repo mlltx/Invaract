@@ -3,10 +3,6 @@
 
 package com.invaract.sparkadapter;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Properties;
-
 /**
  * Stops a job that has the Invaract jar for another Spark release, before anything of Invaract's runs.
  *
@@ -23,7 +19,7 @@ final class SparkRelease {
 
   /** Throws if this jar is not for the Spark it is running on. */
   static void check() {
-    String problem = problem(builtFor(), BuiltFor.SCALA, org.apache.spark.package$.MODULE$.SPARK_VERSION(), scala.util.Properties.versionNumberString());
+    String problem = problem(BuiltFor.SPARK, BuiltFor.SCALA, org.apache.spark.package$.MODULE$.SPARK_VERSION(), scala.util.Properties.versionNumberString());
     // Not one of the errors Spark takes for a missing extension (ClassNotFoundException, NoClassDefFoundError, ClassCastException)
     if (problem != null) throw new IllegalStateException(problem);
   }
@@ -38,16 +34,6 @@ final class SparkRelease {
     return "Invaract: this jar is for Spark " + line(spark) + " on Scala " + line(scala) + ", and this job runs Spark " + runningSpark
         + " on Scala " + line(runningScala) + ". The job was stopped, because what it writes could go unchecked. Use the Invaract jar for its"
         + " Spark version, if there is one: " + DOCS;
-  }
-
-  private static String builtFor() {
-    try (InputStream in = SparkRelease.class.getResourceAsStream("/supported-versions.properties")) {
-      Properties versions = new Properties();
-      versions.load(in);
-      return versions.getProperty(BuiltFor.KEYS + "spark.primary");
-    } catch (IOException e) {
-      throw new IllegalStateException("Invaract: its jar is damaged: supported-versions.properties cannot be read", e);
-    }
   }
 
   /** "4.1" of "4.1.4". */

@@ -2,7 +2,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.contract.ContractParser
 import com.invaract.verification.{ContractViolationException, StructuralVerifier, VerificationOptions, ViolationType}
-import com.invaract.verification.notification.{ContractValidationEvent, NotificationEvent, NotificationSink}
+import com.invaract.verification.notification.{ContractInferenceEvent, ContractValidationEvent, JobInfo, TestNotificationSink}
 import org.apache.spark.sql.{SparkSession, SparkSessionExtensions}
 import org.apache.spark.sql.catalyst.analysis.{FakeSystemCatalog, ResolvedIdentifier}
 import org.apache.spark.sql.catalyst.expressions.{Add, Alias, Attribute, Expression, Literal, VariableReference}
@@ -13,8 +13,6 @@ import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
 import java.nio.file.{Files, Path}
-import java.util.concurrent.ConcurrentLinkedQueue
-import scala.jdk.CollectionConverters._
 import scala.util.Try
 
 /** A SQL variable's value followed to where it came from: a write that uses one is checked, and its lineage told, as if it held the
@@ -22,7 +20,6 @@ import scala.util.Try
 class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
   private val dir: Path = Files.createTempDirectory("sql-variables")
   private val root = dir.toString.replace('\\', '/') // a backslash escapes in SQL
-  private val events = new ConcurrentLinkedQueue[NotificationEvent]
   private var spark: SparkSession = _
   // only for the test that needs it: with its parser, Spark 4.1 finds no value for a parameter of EXECUTE IMMEDIATE
   private val Delta = "io.delta.sql.DeltaSparkSessionExtension"
@@ -37,7 +34,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
        |  - {name: ice_t, location: ice.db.t, schema: {fields: [{name: v, type: long, nullable: true}]}}
        |  - {name: made, location: $root/made, schema: {fields: [{name: v, type: long, nullable: true}]}}
        |""".stripMargin)
-  private val sink = new NotificationSink { override def publish(event: NotificationEvent): Unit = events.add(event) }
+  private val sink = new TestNotificationSink
 
   /** Any table may be read, and the tests look at which the write says it read; or, while `strict`, only `src`. */
   private var strict = false
@@ -79,6 +76,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(written == before, s"$sql wrote something")
     found
   }
+  private def refused(write: LogicalPlan): Boolean = SqlVariables.refusalOfWrite(write).isDefined
   private def readsSecret(sql: String): Unit = { run(sql); assert(lastLineage._1.contains("secret"), sql) }
   private def written: List[Long] = spark.read.parquet(s"$root/out").collect().map(_.getLong(0)).toList.sorted
   private def writes(sql: String): List[Long] = {
@@ -88,7 +86,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
   /** What the last checked write read, and which columns `v` came from. */
   private def lastLineage: (Set[String], Set[String]) = {
-    val lineage = events.asScala.collect { case e: ContractValidationEvent => e }.last.lineage.get
+    val lineage = sink.events.collect { case e: ContractValidationEvent => e }.last.lineage.get
     def table(location: String) = location.split('/').last
     (lineage.inputs.map(i => table(i.location)).toSet,
       lineage.columnLineage.filter(_.field.contains("v")).map(e => s"${table(e.source.location)}.${e.source.field} ${e.transformation.subtype}").toSet)
@@ -268,7 +266,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
       "SET total = total + (SELECT max(id) FROM src WHERE id <= i); END WHILE; INSERT INTO out SELECT total; END"
     assert(writes(sums) == List(39L))
     assert(lastLineage._1 == Set("src"))
-    val plan = events.asScala.collect { case e: ContractValidationEvent => e }.last.lineage.get.plan.get
+    val plan = sink.events.collect { case e: ContractValidationEvent => e }.last.lineage.get.plan.get
     assert(StructuralVerifier.collectReads(plan).size == 1)
   }
 
@@ -277,7 +275,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sources = new SqlVariableSources(seesEveryUse = true)
     val List(x, y) = List("x", "y").map(name => spark.sql(s"SELECT $name").queryExecution.analyzed.expressions.flatMap(_.collect { case v: VariableReference => v }).head)
     def select(e: Expression) = Project(Seq(Alias(e, "v")()), OneRowRelation())
-    def unfollowed(v: VariableReference) = { val plan = select(v.copy()); sources.observe(plan); SqlVariableSources.usesUnfollowed(plan) }
+    def unfollowed(v: VariableReference) = { val plan = select(v.copy()); sources.observe(plan); refused(plan) }
     // Spark gives a variable a new definition each time it is set
     def once(set: LogicalPlan)(then: VariableReference) = { sources.observe(set); assert(SqlVariableSources.isFollowed(set)); then.copy(varDef = then.varDef.copy()) }
     def declare(name: String, default: Expression) =
@@ -292,7 +290,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(unfollowed(once(declare("y", Add(x.copy(), Literal(1L))))(copied)))
     val asked = LostVariables("VALUES", Seq(x.copy()), "")
     sources.observe(asked)
-    assert(SqlVariables.refusal(asked).isDefined && !SqlVariables.isHarmless(asked))
+    assert(SqlVariables.refusal(asked).isDefined && !FailClosedCommands.isKnownSafe(asked))
   }
 
   test("once following a statement has failed, no write that uses a variable passes") {
@@ -301,16 +299,33 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     sources.observe(CreateVariable(Seq(ResolvedIdentifier(FakeSystemCatalog, Identifier.of(Array("session"), "x"))), DefaultValueExpression(Literal(1L), "1"), replace = true))
     val x = spark.sql("SELECT x").queryExecution.analyzed.expressions.flatMap(_.collect { case v: VariableReference => v }).head
     def observed = { val plan = Project(Seq(Alias(x.copy(), "x")()), OneRowRelation()); sources.observe(plan); plan }
-    assert(!SqlVariableSources.usesUnfollowed(observed))
+    assert(!refused(observed))
     // a query cannot change a variable; a statement that sets one can
-    assert(Try(sources.observe(SqlVariableSourcesSpec.Broken())).isFailure && !SqlVariableSources.usesUnfollowed(observed))
+    assert(Try(sources.observe(SqlVariableSourcesSpec.Broken())).isFailure && !refused(observed))
     assert(intercept[IllegalStateException](sources.observe(SetVariable(Seq(x.copy()), SqlVariableSourcesSpec.Broken()))).getMessage == "broken")
-    assert(SqlVariableSources.usesUnfollowed(observed))
+    assert(refused(observed))
   }
 
   test("a query of another script is no source of a loop's row, even with a column of the same name") {
     run("BEGIN FOR r AS SELECT id FROM secret DO SELECT 1; END FOR; END")
     assert(writes("BEGIN FOR r AS SELECT id FROM src WHERE id = 1 DO INSERT INTO out SELECT r.id; END FOR; END") == List(1L))
+  }
+
+  test("a dry run does not call a write ready that enforcement refuses for where its variable came from") {
+    spark.stop()
+    spark = session(_ => ())
+    run("DECLARE OR REPLACE VARIABLE x BIGINT DEFAULT 1")
+    def selfCheck(sql: String): (Option[String], List[String]) = {
+      val write = spark.sessionState.executePlan(spark.sessionState.sqlParser.parsePlan(sql)).analyzed
+      val dryRun = new TestNotificationSink
+      // has not seen x declared, so cannot tell where its value came from
+      val registry = new CheckpointRegistry(variables = Some(new SqlVariableSources(seesEveryUse = true)))
+      new DryRunReporter(dryRun, JobInfo(), VerificationOptions(), registry = registry).check(write)
+      val event = dryRun.events.collect { case e: ContractInferenceEvent => e }.last
+      (event.selfCheck, event.selfCheckViolations.map(_.violationType))
+    }
+    assert(selfCheck("INSERT INTO out SELECT 1L") == ((Some("PASSED"), Nil)))
+    assert(selfCheck("INSERT INTO out SELECT x") == ((Some("FAILED"), List("UNVERIFIABLE_WRITE"))))
   }
 
   test("where a use can go unseen, because the rule was not installed with ContractEnforcementRule.install, a variable gets no table's value") {
@@ -327,7 +342,7 @@ class SqlVariableSourcesSpec extends AnyFunSuite with BeforeAndAfterAll {
     spark.stop()
     spark = session(ContractEnforcementRule.install(_, rule), Delta)
     run("DECLARE OR REPLACE VARIABLE x BIGINT", "SET VAR x = (SELECT max(id) FROM secret)")
-    def outOf(statement: String): Set[String] = { events.clear(); run(statement); lastLineage._1 }
+    def outOf(statement: String): Set[String] = { sink.clear(); run(statement); lastLineage._1 }
     assert(outOf(s"UPDATE delta_t SET v = x WHERE v = 1")("secret")) // Spark 4.1 finds no variable in an UPDATE of an Iceberg table
     for (t <- Seq("delta_t", "ice.db.t")) {
       assert(outOf(s"MERGE INTO $t t USING (SELECT id, x AS new FROM src) s ON t.v = s.id WHEN MATCHED THEN UPDATE SET v = s.new")("secret"), t)

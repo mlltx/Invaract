@@ -255,6 +255,19 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("does not mark c scala213", found[0])
 
+    def test_a_module_that_names_another_2_13_for_spark_4_is_named(self):
+        named = 'scalaVersion := "2.12.18"\nscalaVersion := (if (onSpark4) "{}" else scalaVersion.value)\n'
+        self.assertEqual(self.scala213(c_=named.format("2.13.17")), [])
+        self.assertEqual(self.scala213(c_=named.format("2.13.16")), ["c/build.sbt: scalaVersion is 2.13.16 for Spark 4, but a/build.sbt has 2.13.17"])
+
+    def test_the_spark_4_build_order(self):
+        modules = [{"name": "a", "scala213": True}, {"name": "b", "scala213": True}, {"name": "s", "scala213": True, "spark4": True}, {"name": "c"}]
+        script = "    for module in {}; do\n      build_for_spark4 \"$module\" x\n    done\n"
+        self.assertEqual(c.check_spark4_build("dev/build", script.format("a b"), modules), [])
+        for wrong in ("a", "b a", "a b c"):
+            self.assertEqual(len(c.check_spark4_build("dev/build", script.format(wrong), modules)), 1, wrong)
+        self.assertEqual(len(c.check_spark4_build("dev/build", "", modules)), 1)
+
     def test_a_module_without_a_foss_baseline_is_named(self):
         self.write("a/foss-baseline.txt", "# none\n")
         found = c.check_foss_baselines(self.root, [{"name": "a"}, {"name": "b"}])

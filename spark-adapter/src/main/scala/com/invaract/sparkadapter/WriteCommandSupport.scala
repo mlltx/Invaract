@@ -125,7 +125,11 @@ private[sparkadapter] case class WriteCommandInfo(
   // configuration says (`createdTableLocation`; it has no storage yet), or one a row-level operation rewrites
   // (`storedTableLocation`) - the location openlineage-spark names it by. Lineage and notifications only - never
   // checked, never the catalog identity a contract's `catalog` is held to.
-  createdAt: Option[String] = None
+  createdAt: Option[String] = None,
+  // Whether everything the job wrote in the statement is in `query`, subqueries included. False for a command that holds some of it
+  // beside its query: the value an UPDATE sets, the condition of a DELETE. True for one Spark has rewritten for a V2 table, whose
+  // command holds a condition of Spark's own instead: which files to read.
+  queryIsWhole: Boolean = false
 )
 
 /** One entry per Spark write-command *shape* this module recognizes — see
@@ -1396,6 +1400,7 @@ private[sparkadapter] object WriteCommandSupport {
       WriteCommandInfo(
         location = location,
         query = AddedProjections.removedFromRowLevelWrite(cmd.query),
+        queryIsWhole = true,
         format = format,
         saveMode = None,
         outputSchema = cmd.table.schema,

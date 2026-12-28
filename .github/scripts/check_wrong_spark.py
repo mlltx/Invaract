@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ATTACH = {
@@ -48,21 +49,28 @@ def problems(wrong, status, output, wrote):
     return found
 
 
+def try_jar(spark_home, jar, wrong, setting):
+    """A job of its own with `jar`: what is wrong with how it ended, and what it printed."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out"
+        status, output = run_job(spark_home, jar.resolve(), setting, out)
+        return problems(wrong, status, output, out.exists()), output
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--spark-home", required=True, type=Path)
     p.add_argument("--right", required=True, type=Path)
     p.add_argument("--wrong", required=True, type=Path, nargs="+")
     args = p.parse_args(argv)
+    jars = [(args.right, False)] + [(jar, True) for jar in args.wrong]
+    cases = [(jar, wrong, setting) for jar, wrong in jars for setting in ATTACH]
     failed = False
-    for jar, wrong in [(args.right, False)] + [(jar, True) for jar in args.wrong]:
-        for setting in ATTACH:
-            with tempfile.TemporaryDirectory() as tmp:
-                out = Path(tmp) / "out"
-                status, output = run_job(args.spark_home, jar.resolve(), setting, out)
-                found = problems(wrong, status, output, out.exists())
+    # two at a time: each is a Spark driver
+    with ThreadPoolExecutor(2) as pool:
+        for (jar, wrong, setting), (found, output) in zip(cases, pool.map(lambda case: try_jar(args.spark_home, *case), cases)):
             what = f"{jar.name} ({'wrong' if wrong else 'right'}) through {setting}"
-            print(f"{'FAIL' if found else 'ok'}: {what}" + "".join(f"\n  {line}" for line in found))
+            print(f"{'FAIL' if found else 'ok'}: {what}" + "".join(f"\n  {line}" for line in found), flush=True)
             if found:
                 print(output[-3000:])
                 failed = True

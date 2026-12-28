@@ -233,16 +233,16 @@ class PySparkCrossCheckSpec extends AnyFunSuite {
     assert(results.size == PySparkCorpus.jobs.size, "every job ran")
     val ordered = PySparkCorpus.jobs.map(results)
     val baseline = Report.baseline(ordered, "PySparkCrossCheckSpec (CROSSCHECK_UPDATE=true, INVARACT_CROSSCHECK_PYTHON set); each difference is explained in PySparkCrossCheck.scala")
-    // the page is of the released jar's Spark, 3.5
-    val page = if (Harness.onSpark4) "" else Report.page(ordered, versions, PySparkFlavor)
     def read(p: Path) = if (Files.exists(p)) new String(Files.readAllBytes(p), StandardCharsets.UTF_8) else ""
-    if (update) {
-      Files.write(baselineFile, baseline.getBytes(StandardCharsets.UTF_8))
-      if (!Harness.onSpark4) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
-    } else {
+    if (update) Files.write(baselineFile, baseline.getBytes(StandardCharsets.UTF_8))
+    else
       assert(read(baselineFile) == baseline, "Invaract's PySpark lineage, or a reference's, changed since the baseline: " +
         "explain it in PySparkCrossCheck.scala and run CROSSCHECK_UPDATE=true with INVARACT_CROSSCHECK_PYTHON set")
-      if (!Harness.onSpark4) assert(read(pageFile) == page, s"$pageFile is out of date")
+    // the page is of the lineage on Spark 3.5
+    if (!Harness.onSpark4) {
+      val page = Report.page(ordered, versions, PySparkFlavor)
+      if (update) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
+      else assert(read(pageFile) == page, s"$pageFile is out of date")
     }
   }
 

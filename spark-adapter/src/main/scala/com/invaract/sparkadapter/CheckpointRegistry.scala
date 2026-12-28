@@ -7,6 +7,7 @@ package com.invaract.sparkadapter
 import com.invaract.verification.StructuralVerifier
 import com.invaract.ir
 import org.apache.spark.rdd.RDD
+import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.analysis.DeduplicateRelations
 import org.apache.spark.sql.catalyst.plans.Inner
 import org.apache.spark.sql.catalyst.plans.logical.{Join, JoinHint, LogicalPlan}
@@ -245,6 +246,9 @@ private[sparkadapter] class CheckpointRegistry(
 private[sparkadapter] object CheckpointRegistry {
   val DefaultMaxEntries = 256
 
+  /** The registry of one of `session`'s check rules, which also follows the session's SQL variables. */
+  def forSession(session: SparkSession): CheckpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
+
   private def idsOf(plan: LogicalPlan): List[Long] = plan.output.map(_.exprId.id).toList
 
   private def shapeOf(plan: LogicalPlan) = plan.output.map(a => (a.name, a.dataType))
@@ -262,11 +266,15 @@ private[sparkadapter] object CheckpointRegistry {
     val changed = node.innerChildren.collect { case q: LogicalPlan => q -> substitute(q) }.filter { case (q, r) => q != r }
     if (changed.isEmpty) node
     else
-      try node.makeCopy(node.productIterator.map { arg =>
-        changed.collectFirst { case (q, r) if q eq arg.asInstanceOf[AnyRef] => r }.getOrElse(arg).asInstanceOf[AnyRef]
-      }.toArray)
+      try withReplaced(node, changed)
       catch { case NonFatal(_) => node }
   }
+
+  /** `node` with each plan it has as an argument that is one of the first of `replacements` replaced by the second. */
+  private[sparkadapter] def withReplaced(node: LogicalPlan, replacements: Seq[(LogicalPlan, LogicalPlan)]): LogicalPlan =
+    node.makeCopy(node.productIterator.map { arg =>
+      replacements.collectFirst { case (was, is) if was eq arg.asInstanceOf[AnyRef] => is }.getOrElse(arg).asInstanceOf[AnyRef]
+    }.toArray)
 
   /** `plan` with a fresh attribute id for everything it defines - what Spark's own
     * analyzer makes of the right side of a self-join. Uses the analyzer's own rule

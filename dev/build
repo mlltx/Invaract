@@ -93,8 +93,6 @@ if [ "${SKIP_TESTS:-}" = "1" ]; then
   echo "SKIP_TESTS=1 set, building without the unit tests."
 fi
 
-# start_module MODULE SBT_COMMAND — launches the build in the background
-# and records its PID/log file; does not wait for it.
 case "${INVARACT_TEST_SPARK_VERSION:-}" in
   4.*)
     # One at a time and without `clean`, which would delete these modules' Scala 2.12 jars too.
@@ -113,6 +111,8 @@ case "${INVARACT_TEST_SPARK_VERSION:-}" in
     ;;
 esac
 
+# start_module MODULE SBT_COMMAND — launches the build in the background
+# and records its PID/log file; does not wait for it.
 start_module() {
   local module="$1"
   local sbt_command="$2"

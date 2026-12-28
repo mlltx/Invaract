@@ -142,7 +142,7 @@ class VersionCompatibilityGuardSpec extends AnyFunSuite with BeforeAndAfterAll {
     // sparkVersion default and the properties file's spark.verified list
     // ever disagreed, this would fail here, independently of the CI-only
     // matrix-drift-check job in test.yml.
-    val verified = VersionCompatibilityGuard.verifiedVersions(SparkClasses.VerifiedKeys + "spark.verified")
+    val verified = VersionCompatibilityGuard.verifiedVersions("spark.verified")
     assert(verified.nonEmpty, "supported-versions.properties failed to load - spark.verified was empty")
     assert(warningFor("Spark", spark.sparkContext.version, verified).isEmpty)
   }
@@ -153,7 +153,7 @@ class VersionCompatibilityGuardSpec extends AnyFunSuite with BeforeAndAfterAll {
     // uses, with the real class name, against whatever delta-spark version
     // sbt actually resolved for this test run (INVARACT_TEST_DELTA_VERSION,
     // defaulting to supported-versions.properties's own delta.primary).
-    val verified = VersionCompatibilityGuard.verifiedVersions(SparkClasses.VerifiedKeys + "delta.verified")
+    val verified = VersionCompatibilityGuard.verifiedVersions("delta.verified")
     assert(verified.nonEmpty, "supported-versions.properties failed to load - delta.verified was empty")
     val warning = VersionCompatibilityGuard.libraryFinding(
       "org.apache.spark.sql.delta.DeltaLog",
@@ -166,7 +166,7 @@ class VersionCompatibilityGuardSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("the real Iceberg jar on this module's test classpath is itself in supported-versions.properties's verified list") {
     // Same reasoning as the Delta case above, for Iceberg's IcebergBuild.version().
-    val verified = VersionCompatibilityGuard.verifiedVersions(SparkClasses.VerifiedKeys + "iceberg.verified")
+    val verified = VersionCompatibilityGuard.verifiedVersions("iceberg.verified")
     assert(verified.nonEmpty, "supported-versions.properties failed to load - iceberg.verified was empty")
     val warning = VersionCompatibilityGuard.libraryFinding(
       "org.apache.iceberg.IcebergBuild",

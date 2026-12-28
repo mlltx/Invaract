@@ -1,7 +1,8 @@
 package com.invaract.sparkadapter
 
 import com.invaract.contract.ContractParser
-import com.invaract.verification.notification.{ContractValidationEvent, JobInfo, DryRunSummaryEvent, NotificationEvent, NotificationSink}
+import com.invaract.verification.notification.{ContractValidationEvent, DryRunSummaryEvent, JobInfo, TestNotificationSink}
+import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.connect.service.{SessionHolderInfo, SparkConnectService, SparkListenerConnectSessionClosed}
 import org.scalatest.BeforeAndAfterAll
@@ -20,11 +21,8 @@ class ConnectClientsSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
   override def afterAll(): Unit = { SparkConnectService.sessions = Nil; spark.stop() }
 
-  private class Recorder extends NotificationSink {
-    val events = new CopyOnWriteArrayList[NotificationEvent]()
+  private class Recorder extends TestNotificationSink {
     val ended = new CopyOnWriteArrayList[Option[JobInfo]]()
-    override def configure(properties: Map[String, String]): Unit = ()
-    override def publish(event: NotificationEvent): Unit = events.add(event)
     override def endRun(job: Option[JobInfo]): Unit = ended.add(job)
   }
 
@@ -39,13 +37,8 @@ class ConnectClientsSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   private def disconnect(user: String, id: String): Unit = {
     SparkConnectService.sessions = SparkConnectService.sessions.filterNot(s => s.userId == user && s.sessionId == id)
-    post(SparkListenerConnectSessionClosed(id, user))
-  }
-
-  private def post(event: org.apache.spark.scheduler.SparkListenerEvent): Unit = {
-    val bus = spark.sparkContext.getClass.getMethod("listenerBus").invoke(spark.sparkContext)
-    bus.getClass.getMethod("post", classOf[org.apache.spark.scheduler.SparkListenerEvent]).invoke(bus, event)
-    bus.getClass.getMethod("waitUntilEmpty").invoke(bus)
+    TestListenerBus.post(spark.sparkContext, SparkListenerConnectSessionClosed(id, user))
+    TestListenerBus.drain(spark.sparkContext)
   }
 
   private def contract(id: String) = ContractParser.parse(
@@ -77,7 +70,7 @@ class ConnectClientsSpec extends AnyFunSuite with BeforeAndAfterAll {
   test("a dry run's summary is published when its own client disconnects, once, and nothing of it stays attached") {
     val sink = new Recorder
     DryRunReporter.installFor(connect("ana", "s-4", "x"), sink)
-    def summaries = sink.events.asScala.collect { case s: DryRunSummaryEvent => s }.size
+    def summaries = sink.events.collect { case s: DryRunSummaryEvent => s }.size
     disconnect("ana", "s-other")
     disconnect("bo", "s-4")
     assert(summaries == 0, "another client's session, or another user's of the same id")
@@ -96,7 +89,7 @@ class ConnectClientsSpec extends AnyFunSuite with BeforeAndAfterAll {
     disconnect("bo", "s-6")
     assert(sink.events.isEmpty && sink.ended.isEmpty, "bo's end is not ana's")
     disconnect("ana", "s-5")
-    val missing = sink.events.asScala.collect { case v: ContractValidationEvent => v }
+    val missing = sink.events.collect { case v: ContractValidationEvent => v }
     assert(missing.map(_.job.flatMap(_.user)) == Seq(Some("ana")))
     assert(missing.head.violations.map(_.violationType) == List("MISSING_OUTPUT"))
     assert(sink.ended.asScala.map(_.flatMap(_.user)) == Seq(Some("ana")))

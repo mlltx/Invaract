@@ -204,8 +204,6 @@ private[sparkadapter] object RowMutationSupport {
     }
   }
 
-  private val RowOperationColumn = "__row_operation"
-
   /** Only reliably extractable for copy-on-write's `ReplaceData` — its
     * rewritten `query` is a `Project` where EVERY target column is
     * wrapped `Alias(If(matchCondition, assignedExpr, originalAttr), name)`,
@@ -231,12 +229,7 @@ private[sparkadapter] object RowMutationSupport {
   private def updatedColumnsOfReplaceData(rlw: RowLevelWrite): Option[List[String]] = rlw match {
     case rd: ReplaceData =>
       scala.util.Try {
-        // Spark 4 puts one more Project on top, which adds a column that says what each row is
-        val rows = rd.query match {
-          case Project(marker +: _, updated: Project) if marker.name == RowOperationColumn => updated
-          case other                                                                       => other
-        }
-        rows match {
+        AddedProjections.removedFromRowLevelWrite(rd.query) match {
           case Project(projectList, _) if projectList.size >= rd.originalTable.output.size =>
             val changes = projectList.zip(rd.originalTable.output).map {
               case (Alias(If(_, assigned, original), _), target) => Some(if (assigned.semanticEquals(original)) Nil else List(target.name))

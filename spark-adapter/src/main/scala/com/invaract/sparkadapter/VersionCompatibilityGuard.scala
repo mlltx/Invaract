@@ -77,9 +77,10 @@ private[sparkadapter] object VersionCompatibilityGuard {
       } finally in.close()
     }.toOption
 
+  /** The versions listed under `key` for the Spark line this jar is for. */
   private[sparkadapter] def verifiedVersions(key: String): Set[String] =
     properties
-      .flatMap(p => Option(p.getProperty(key)))
+      .flatMap(p => Option(p.getProperty(BuiltFor.KEYS + key)))
       .toList
       .flatMap(splitCommaSeparated)
       .toSet
@@ -111,18 +112,18 @@ private[sparkadapter] object VersionCompatibilityGuard {
     * "compare against an empty list" (no warning) - not a crash.
     */
   private[sparkadapter] def check(session: SparkSession): List[UnverifiedRelease] = {
-    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions(SparkClasses.VerifiedKeys + "spark.verified"))).toList ++
+    val found = Try(session.sparkContext.version).toOption.flatMap(VerifiedReleases.unverified("Spark", _, verifiedVersions("spark.verified"))).toList ++
       libraryFinding(
         "org.apache.spark.sql.delta.DeltaLog",
         klass => Option(klass.getPackage.getImplementationVersion),
         "Delta Lake",
-        verifiedVersions(SparkClasses.VerifiedKeys + "delta.verified")
+        verifiedVersions("delta.verified")
       ) ++
       libraryFinding(
         "org.apache.iceberg.IcebergBuild",
         klass => Try(klass.getMethod("version").invoke(null).asInstanceOf[String]).toOption,
         "Iceberg",
-        verifiedVersions(SparkClasses.VerifiedKeys + "iceberg.verified")
+        verifiedVersions("iceberg.verified")
       )
     found.foreach(u => logger.warn(warningOf(u)))
     found

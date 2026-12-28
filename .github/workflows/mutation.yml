@@ -629,7 +629,7 @@ jobs:
           # decides a mutant is the tests, which are the same on both.
           - name: spark-4
             spark4: true
-            files: "src/main/scala-spark-4/com/invaract/sparkadapter/AddedProjections.scala,src/main/scala-spark-4/com/invaract/sparkadapter/ConnectClients.scala,src/main/scala-spark-4/com/invaract/sparkadapter/EagerStatements.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SaveAsTableWrapper.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlFunctionBody.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariables.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariableSources.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SparkClasses.scala"
+            files: "src/main/scala-spark-4/com/invaract/sparkadapter/AddedProjections.scala,src/main/scala-spark-4/com/invaract/sparkadapter/ConnectClients.scala,src/main/scala-spark-4/com/invaract/sparkadapter/EagerStatements.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlFunctionBody.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariables.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariableSources.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SparkClasses.scala"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

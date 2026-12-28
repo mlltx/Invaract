@@ -40,7 +40,7 @@ val sparkLine = sparkVersion.split('.').take(2).mkString(".")
 val versionKeys = if (onSpark4) "spark4." else ""
 scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
 target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
-Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / (if (onSpark4) "scala-spark-4" else "scala-spark-3")
+Test / unmanagedSourceDirectories ++= (if (onSpark4) Nil else Seq((Test / sourceDirectory).value / "scala-spark-3"))
 val deltaVersion = supported(versionKeys + "delta.primary")
 val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 val icebergVersion = supported(versionKeys + "iceberg.primary")

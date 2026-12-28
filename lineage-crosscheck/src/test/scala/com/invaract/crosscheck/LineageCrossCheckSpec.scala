@@ -61,13 +61,10 @@ class LineageCrossCheckSpec extends AnyFunSuite {
     assert(results.size == Corpus.jobs.size, "every job ran")
     val ordered = Corpus.jobs.map(results)
     val baseline = Report.baseline(ordered)
-    // the page is of the released jar's Spark, 3.5
-    val page = if (Harness.onSpark4) "" else Report.page(ordered, versions)
     def read(p: Path) = if (Files.exists(p)) new String(Files.readAllBytes(p), StandardCharsets.UTF_8) else ""
     if (update) {
       Files.createDirectories(baselineFile.getParent)
       Files.write(baselineFile, baseline.getBytes(StandardCharsets.UTF_8))
-      if (!Harness.onSpark4) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
     } else {
       val was = read(baselineFile).split("\n").toSet
       val is = baseline.split("\n").toSet
@@ -75,7 +72,12 @@ class LineageCrossCheckSpec extends AnyFunSuite {
         "Invaract's lineage, or a reference's, changed since the baseline:\n" +
           (was -- is).toList.sorted.map("- " + _).mkString("\n") + "\n" + (is -- was).toList.sorted.map("+ " + _).mkString("\n") +
           "\nIf the change is right, explain it in Corpus.scala and run CROSSCHECK_UPDATE=true sbt test.")
-      if (!Harness.onSpark4) assert(read(pageFile) == page, s"$pageFile is out of date: run CROSSCHECK_UPDATE=true sbt test")
+    }
+    // the page is of the lineage on Spark 3.5
+    if (!Harness.onSpark4) {
+      val page = Report.page(ordered, versions)
+      if (update) Files.write(pageFile, page.getBytes(StandardCharsets.UTF_8))
+      else assert(read(pageFile) == page, s"$pageFile is out of date: run CROSSCHECK_UPDATE=true sbt test")
     }
   }
 

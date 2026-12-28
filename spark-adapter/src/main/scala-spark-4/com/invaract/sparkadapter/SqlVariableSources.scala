@@ -51,12 +51,18 @@ private[sparkadapter] final class SqlVariableSources(seesEveryUse: Boolean) {
 
   @volatile private var lost = false
 
-  private def follow(plan: LogicalPlan): Unit = synchronized {
+  private def follow(plan: LogicalPlan): Unit = {
+    val uses = usesIn(plan)
+    // almost every plan is another, and sessions analyse in parallel: none waits for the lock to look for variables in it
+    if (uses.nonEmpty || plan.isInstanceOf[Command] || SqlScriptingContextManager.get().isDefined) follow(plan, uses)
+  }
+
+  private def follow(plan: LogicalPlan, uses: Seq[VariableReference]): Unit = synchronized {
     val inScript = script
     def scopeOf(local: Boolean): Scope = if (local) inScript.getOrElse(ofSession) else ofSession
     def variable(v: VariableReference) = scopeOf(v.catalog == FakeLocalCatalog).variable(nameOf(v))
     // The first plan a use is seen in has the value the use has: the variable may be set again before a DataFrame is written.
-    usesIn(plan).foreach(v => if (v.getTagValue(UseTag).isEmpty) variable(v).sourcesOf(v).foreach(v.setTagValue(UseTag, _)))
+    uses.foreach(v => if (v.getTagValue(UseTag).isEmpty) variable(v).sourcesOf(v).foreach(v.setTagValue(UseTag, _)))
     plan match {
       case set: SetVariable =>
         val targets = set.targetVariables.collect { case v: VariableReference => v }
@@ -94,7 +100,10 @@ private[sparkadapter] final class SqlVariableSources(seesEveryUse: Boolean) {
           .transformAllExpressionsWithSubqueries {
             case v: VariableReference if hasTables(v) => v.getTagValue(UseTag).get.expression(v)
           }
-          .transformUp { case node if queriesHeldBy(node).exists(usesIn(_).exists(hasTables)) => withQueriesHeldBy(node)(inlined) }
+          .transformUp {
+            case node if queriesHeldBy(node).exists(usesIn(_).exists(hasTables)) =>
+              CheckpointRegistry.withReplaced(node, queriesHeldBy(node).map(q => q -> inlined(q)))
+          }
       }
   }
 }
@@ -112,8 +121,9 @@ private[sparkadapter] object SqlVariableSources {
   def isFollowed(statement: LogicalPlan): Boolean = statement.getTagValue(FollowedTag).isDefined
 
   /** Whether `plan`, as `inlined` leaves it, uses a variable whose value may have come from a table. */
-  def usesUnfollowed(plan: LogicalPlan): Boolean = usesIn(plan).exists(!_.getTagValue(UseTag).exists(_.queries.isEmpty))
+  def usesUnfollowed(plan: LogicalPlan): Boolean = !usesIn(plan).forall(hasNoTable)
 
+  private def hasNoTable(use: VariableReference): Boolean = use.getTagValue(UseTag).exists(_.queries.isEmpty)
   private def hasTables(use: VariableReference): Boolean = use.getTagValue(UseTag).exists(_.queries.nonEmpty)
 
   private def nameOf(v: VariableReference): String = nameOf(v.identifier.toString)
@@ -123,15 +133,6 @@ private[sparkadapter] object SqlVariableSources {
     * SELECT` does, and Delta's `MERGE` does not. */
   private def queriesHeldBy(node: LogicalPlan): Seq[LogicalPlan] =
     (node.innerChildren.iterator ++ node.productIterator).collect { case q: LogicalPlan if !node.children.exists(_ eq q) => q }.toSeq.distinctBy(System.identityHashCode)
-
-  /** `node` with each of those replaced by `change` of it. */
-  private def withQueriesHeldBy(node: LogicalPlan)(change: LogicalPlan => LogicalPlan): LogicalPlan = {
-    val held = queriesHeldBy(node)
-    node.makeCopy(node.productIterator.map {
-      case q: LogicalPlan if held.exists(_ eq q) => change(q)
-      case other                                 => other.asInstanceOf[AnyRef]
-    }.toArray)
-  }
 
   /** Every use of a variable in `plan`, its subqueries and the queries its nodes hold. */
   private def usesIn(plan: LogicalPlan): Seq[VariableReference] = {
@@ -153,34 +154,31 @@ private[sparkadapter] object SqlVariableSources {
 
   /** A query. Two are the same source when they differ only in constants: a loop runs one query with another value each time. */
   private final class Query(val plan: LogicalPlan) {
-    val key: Any = keyOf(plan)
+    lazy val key: Any = keyOf(plan)
     override def equals(other: Any): Boolean = other match { case q: Query => q.key == key; case _ => false }
     override def hashCode: Int = key.hashCode
   }
 
   private def keyOf(plan: LogicalPlan): Any = AnalysisHelper.allowInvokingTransformsInAnalyzer {
+    val own = withoutVariables(plan)
     // a default and not null: some constants are part of what an expression is, a struct's field names among them
-    val anyConstant = Try(withoutVariables(plan).transformAllExpressionsWithSubqueries { case l: Literal => Literal.default(l.dataType) }.canonicalized)
-    anyConstant.getOrElse(withoutVariables(plan).canonicalized)
+    Try(own.transformAllExpressionsWithSubqueries { case l: Literal => Literal.default(l.dataType) }.canonicalized).getOrElse(own.canonicalized)
   }
 
   // The variables a source uses are sources of their own, or constants: neither is looked at again.
-  private def withoutVariables(plan: LogicalPlan): LogicalPlan = AnalysisHelper.allowInvokingTransformsInAnalyzer {
-    plan.transformAllExpressionsWithSubqueries { case v: VariableReference => Literal(null, v.dataType) }
-  }
+  private def withoutVariables(plan: LogicalPlan): LogicalPlan =
+    if (!plan.containsPattern(VARIABLE_REFERENCE)) plan
+    else
+      AnalysisHelper.allowInvokingTransformsInAnalyzer {
+        plan.transformAllExpressionsWithSubqueries { case v: VariableReference => Literal(null, v.dataType) }
+      }
 
   private val NoTable = Sources(Nil, computed = false)
 
   /** All of `sources` together, each `None` when it is not known, and then so is the whole. */
   private def union(sources: List[Option[Sources]]): Option[Sources] =
     if (sources.contains(None)) None
-    else
-      Some(sources.flatten.filter(_.queries.nonEmpty) match {
-        case Nil         => NoTable
-        case only :: Nil => only
-        case several =>
-          Sources(several.flatMap(_.queries).distinct, computed = several.exists(_.computed))
-      })
+    else Some(Sources(sources.flatten.flatMap(_.queries).distinct, computed = sources.flatten.exists(_.computed)))
 
   /** Where the value of `query`'s one column comes from: the query, if it reads a table, and what the variables it uses came from. */
   private def sourcesOf(query: Project): Option[Sources] = {
@@ -203,8 +201,9 @@ private[sparkadapter] object SqlVariableSources {
     def variable(name: String): Variable = variables.getOrElseUpdate(name, new Variable)
 
     def add(query: LogicalPlan): Unit = {
-      val uses = usesIn(query).map(_.getTagValue(UseTag)).toSet
-      queries.getOrElseUpdate((keyOf(query), uses), query)
+      val uses = usesIn(query)
+      // one with no table in it gives a loop's row nothing to follow
+      if (SqlVariables.readsATable(query) || !uses.forall(hasNoTable)) queries.getOrElseUpdate((keyOf(query), uses.map(_.getTagValue(UseTag)).toSet), query)
     }
 
     /** Where the column called `name` comes from in each query that has one. */

@@ -33,6 +33,9 @@ private[sparkadapter] object WriteKeys {
   /** The key of the write a checked plan is, with the names it answers to (`LocationMatching.namesOf`). */
   private val Tag = TreeNodeTag[(String, List[String])]("invaract.writeKey")
 
+  /** The command Spark 4 runs a `saveAsTable`'s create and insert commands inside; Spark 3 has none. Private to Spark, so by name. */
+  private val SaveAsTableWrapper = "org.apache.spark.sql.execution.command.SaveAsV1TableCommand"
+
   private val counter = new AtomicLong()
 
   /** The key for the write `plan` (the plan the check rule was given) answering to `names`: the key of the checked write
@@ -49,7 +52,7 @@ private[sparkadapter] object WriteKeys {
       .getOrElse(s"${canonical.headOption.getOrElse("")}#${counter.incrementAndGet()}")
     plan.setTagValue(Tag, (key, canonical))
     // it writes nothing itself, so it has no key of its own for the next command inside it to find
-    SaveAsTableWrapper.among(enclosing).foreach(_.setTagValue(Tag, (key, canonical)))
+    enclosing.filter(_.getClass.getName == SaveAsTableWrapper).foreach(_.setTagValue(Tag, (key, canonical)))
     plan match {
       case c: AnalysisOnlyCommand if !c.isAnalyzed => unmarked.set(Some((c, key)))
       case _                                       => ()

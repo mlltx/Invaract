@@ -106,9 +106,10 @@ object ContractEnforcementRule {
     * SparkSession.builder().withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
     * }}}
     *
-    * On Spark 3 this is `extensions.injectCheckRule(rule)` and nothing else. On Spark 4 a check rule alone never sees a `CALL`
-    * before it runs, so this also has every `CALL` checked first (`EagerStatements`); and Spark 4 builds a session's check
-    * rules twice, where this builds one, so that what `rule` registers on the session is there once.
+    * On Spark 3 this is `extensions.injectCheckRule(rule)`, and a job with the jar for another Spark stops (`SparkRelease`). On
+    * Spark 4 a check rule alone never sees a `CALL` before it runs, nor the variables of a statement that Spark runs with their values
+    * in their place, so this also has those checked first (`EagerStatements`); and Spark 4 builds a session's check rules twice, where
+    * this builds one, so that what `rule` registers on the session is there once.
     */
   def install(extensions: SparkSessionExtensions, rule: SparkSession => LogicalPlan => Unit): Unit = {
     SparkRelease.check()
@@ -137,8 +138,8 @@ object ContractEnforcementRule {
     SparkSettingNames.check(session, enforcing = true)
     if (!EagerStatements.checkedFirst(session))
       logger.warn(
-        "Invaract: CALL statements are not checked in this session, because Spark 4 runs a procedure before a check rule sees it. " +
-          "Install Invaract with ContractEnforcementRule.install(extensions, rule) in place of extensions.injectCheckRule(rule)."
+        "Invaract: CALL statements are not checked in this session, because Spark 4 runs a procedure before a check rule sees it, and a " +
+          "SQL variable cannot be given a value from a table. Install Invaract with ContractEnforcementRule.install(extensions, rule) in place of extensions.injectCheckRule(rule)."
       )
     VersionCompatibilityGuard.checkBeforeEnforcing(session)
   }
@@ -149,7 +150,7 @@ object ContractEnforcementRule {
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
-      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
+      val checkpointRegistry = CheckpointRegistry.forSession(session)
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, None, None, None)
       (plan: LogicalPlan) =>
@@ -185,7 +186,7 @@ object ContractEnforcementRule {
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
       val job = Some(DryRunReporter.jobInfoOf(session))
       val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
-      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
+      val checkpointRegistry = CheckpointRegistry.forSession(session)
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, Some(sink), applicationId, job)
       (plan: LogicalPlan) =>
@@ -431,7 +432,7 @@ object ContractEnforcementRule {
     session => {
       SparkSettingNames.check(session, enforcing = false)
       VersionCompatibilityGuard.check(session)
-      val checkpointRegistry = new CheckpointRegistry(variables = Some(SqlVariableSources.in(session)))
+      val checkpointRegistry = CheckpointRegistry.forSession(session)
       (plan: LogicalPlan) => inferOrIgnore(plan, onInferred, Some(checkpointRegistry))
     }
 
@@ -634,17 +635,9 @@ object ContractEnforcementRule {
         // as unverifiable rather than passed unchecked (`PartitioningSupport`); the contract is held to be valid first, so
         // an invalid one is still reported as such.
         val partitioning = WriteCommandSupport.combined.lift(plan).flatMap(_.partitioning)
-        PartitioningSupport.refusal(contract, w, partitioning, plan.getClass.getSimpleName).foreach { operation =>
+        PartitioningSupport.refusal(contract, w, partitioning, plan.getClass.getSimpleName).orElse(refusalOfWrite(plan, translated.plan, options)).foreach { operation =>
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
           VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
-        }
-        hiddenSource(translated.plan, options).foreach { operation =>
-          VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
-          VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
-        }
-        if (SqlVariableSources.usesUnfollowed(plan)) {
-          VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
-          VerificationPipeline.rejectUnverifiableWrite(contract, SqlVariables.Unfollowed, translated.plan, sink, applicationId, job)
         }
         // One statement can be checked more than once (a saveAsTable, then the insert it runs): every check of it
         // publishes the same key (`WriteKeys`).
@@ -808,11 +801,19 @@ object ContractEnforcementRule {
   private[sparkadapter] val warnedTooDeep = new java.util.concurrent.atomic.AtomicBoolean(false)
   private[sparkadapter] val loggedForeachBatch = new java.util.concurrent.atomic.AtomicBoolean(false)
 
-  /** Why a write with this translated plan is refused whatever its contract says, if it is. With `rejectUndeclaredInputs`
+  /** Why the write `plan` is refused whatever its contract says, if it is. Enforcement and dry run's self-check both ask this, so
+    * a dry run cannot call a write ready that enforcement refuses.
+    */
+  private[sparkadapter] def refusalOfWrite(
+      plan: LogicalPlan,
+      translated: com.invaract.ir.Plan,
+      options: VerificationOptions
+  ): Option[com.invaract.verification.UnverifiableOperation] = hiddenSource(translated, options).orElse(SqlVariables.refusalOfWrite(plan))
+
+  /** Why a write with this translated plan is refused, if it is, for a source nobody can see. With `rejectUndeclaredInputs`
     * the platform asked for every input to be visible. A Dataset built from an RDD hides what it was computed from (it is
     * not a lineage boundary to see through, like a checkpoint: it is a source of its own), so the write cannot be shown to
-    * read only declared inputs, and is refused rather than passed. Enforcement and dry run's self-check both ask this, so
-    * a dry run cannot call a write ready that enforcement refuses.
+    * read only declared inputs, and is refused rather than passed.
     */
   private[sparkadapter] def hiddenSource(
       translated: com.invaract.ir.Plan,

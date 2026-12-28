@@ -11,5 +11,4 @@ private[sparkadapter] final class SqlVariableSources {
 
 private[sparkadapter] object SqlVariableSources {
   def in(session: SparkSession): SqlVariableSources = new SqlVariableSources
-  def usesUnfollowed(plan: LogicalPlan): Boolean = false
 }

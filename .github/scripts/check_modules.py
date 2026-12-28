@@ -271,7 +271,25 @@ def check_scala213(root, modules):
         first = first or (build, versions)
         if versions != first[1]:
             found.append(f"{build}: crossScalaVersions is {', '.join(versions)}, but {first[0]} has {', '.join(first[1])}")
+    # a module built for Spark 4 and not cross-built (the demo job, the cross-check) names the same 2.13
+    for m in modules if first else []:
+        if m.get("scala213"):
+            continue
+        build = f"{m['name']}/build.sbt"
+        for named in re.findall(r'^scalaVersion := .*"(2\.13\.[^"]+)"', read(root, build), re.M):
+            if named != first[1][1]:
+                found.append(f"{build}: scalaVersion is {named} for Spark 4, but {first[0]} has {first[1][1]}")
     return found
+
+
+def check_spark4_build(path, text, modules):
+    """dev/build's list of what to build for Scala 2.13 before spark-adapter, when it builds for Spark 4."""
+    expected = [m["name"] for m in modules if m.get("scala213") and not m.get("spark4")]
+    match = re.search(r"^\s*for module in ([a-z0-9 -]+); do\n\s*build_for_spark4 ", text, re.M)
+    actual = match.group(1).split() if match else []
+    if actual != expected:
+        return [f"{path}:{line_of(text, 'build_for_spark4')}: the Spark 4 build is out of step with modules.json ({diff_note(expected, actual)})"]
+    return []
 
 
 def check_adapter_uses_kit(root, adapters):
@@ -358,6 +376,7 @@ def check_all(root):
     found += check_adapter_uses_kit(root, adapters)
     found += check_sibling_pins(root, modules)
     found += check_scala213(root, modules)
+    found += check_spark4_build("dev/build", read(root, "dev/build"), modules)
     found += check_forked_tests_use_their_own_tmp(root, modules)
     found += check_foss_baselines(root, modules)
     return found

@@ -33,15 +33,24 @@ private[sparkadapter] object EagerStatements {
 
   private final class CheckFirst(session: SparkSession) extends Rule[LogicalPlan] {
     override def apply(plan: LogicalPlan): LogicalPlan = {
-      plan.foreach {
-        case statement: ExecutableDuringAnalysis =>
-          val unrun = statement.stageForExplain()
+      foreachWritten(plan) { node =>
+        val first = node match {
           // equal when the statement is already in that form: an EXPLAIN's, or this rule's own
-          if (unrun != statement) session.sessionState.analyzer.executeAndCheck(unrun, new QueryPlanningTracker)
-        case _ => ()
+          case statement: ExecutableDuringAnalysis => Some(statement.stageForExplain()).filter(_ != statement)
+          case _                                   => SqlVariables.lostIn(node, session)
+        }
+        first.foreach(session.sessionState.analyzer.executeAndCheck(_, new QueryPlanningTracker))
       }
-      SqlVariables.lostIn(plan, session).foreach(session.sessionState.analyzer.executeAndCheck(_, new QueryPlanningTracker))
       plan
     }
+
+    /** Every node of `plan` and its subqueries that Spark has yet to analyse: a DataFrame's plan has those it was made from, which were
+      * looked at when they were made. */
+    private def foreachWritten(plan: LogicalPlan)(f: LogicalPlan => Unit): Unit =
+      if (!plan.analyzed) {
+        f(plan)
+        plan.children.foreach(foreachWritten(_)(f))
+        plan.subqueries.foreach(foreachWritten(_)(f))
+      }
   }
 }
