@@ -72,7 +72,10 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
   private var plain = Map.empty[String, List[String]]
 
   override def beforeAll(): Unit = {
-    val without = { BenchmarkQueries.createData(bare(), root); start("") }
+    val making = bare()
+    BenchmarkQueries.createData(making, root)
+    making.stop() // an application of its own next, whose settings all its sessions have
+    val without = start("")
     // several at once, each in a session of its own for the database it uses
     val pool = Executors.newFixedThreadPool(4)
     try {
