@@ -1758,7 +1758,7 @@ class HiveConnectorSpec extends ConnectorSpecBase {
   // both the write AND the table registration in one call. Captured with a
   // real FileNotificationSink for both, to see how the actual published
   // traffic differs, not just whether each individually passes.
-  test("notifications: write-then-register (raw SQL) vs. saveAsTable() (write+register in one call) - real captured message counts differ") {
+  test("notifications: write-then-register (raw SQL) vs. saveAsTable() (write+register in one call) - one WriteEvent each, and two checks of the second") {
     // --- (A) raw SQL: write parquet directly, THEN register an EXTERNAL
     // Hive table over the already-existing data (schema-only DDL, no AS
     // SELECT - no data is written by this second statement). ---
@@ -1819,33 +1819,18 @@ class HiveConnectorSpec extends ConnectorSpecBase {
     val sinkB = new FileNotificationSink
     sinkB.configure(Map("path" -> eventsFileB.toString))
 
-    val capturedB = captureNotifications(contractFor(locB.stripPrefix("file:")), sinkB, eventsFileB, expectedWriteEvents = 2) {
+    val capturedB = captureNotifications(contractFor(locB.stripPrefix("file:")), sinkB, eventsFileB, expectedWriteEvents = 1) {
       df().write.format("parquet").option("path", locB).saveAsTable("hive_compare_saveastable_tbl")
     }
 
-    // The real, previously-unstated difference this test exists to show -
-    // and a real correction to an assumption carried over from Hive's own
-    // CreateHiveTableAsSelectCommand write-up (whose QueryExecutionListener
-    // genuinely does only fire once): CreateDataSourceTableAsSelectCommand
-    // is different. injectCheckRule sees BOTH nested Command plans
-    // .saveAsTable() produces and verifies each independently, so ONE
-    // .saveAsTable() call publishes TWO ContractValidationEvents - expected.
-    // But confirmed empirically (not assumed from the Hive precedent) that
-    // SparkAdapterListener.onSuccess ALSO fires twice here, not once: Spark
-    // executes CreateDataSourceTableAsSelectCommand's inner write as its
-    // own separate QueryExecution, so this specific V1 CTAS command
-    // produces TWO WriteEvents for one logical call - one for the real
-    // physical write (real rowCount/bytesWritten/fileCount, saveMode
-    // reported as Spark's own internal "overwrite" for the fresh table),
-    // and one for the outer command itself (saveMode "error" - the
-    // .saveAsTable() default for a brand-new table with no explicit
-    // .mode() - and no SQLMetrics at all, so rowCount/bytesWritten/
-    // fileCount are null). Scenario (A)'s explicit two-statement form has
-    // no such doubling on either channel - exactly one of each.
+    // One .saveAsTable() is two Command plans, and Spark runs the inner one, which writes the data, as a query of its own.
+    // injectCheckRule sees and checks both, so there are TWO ContractValidationEvents. There is ONE WriteEvent, as for scenario (A):
+    // the inner write's rows, bytes and files are in the statement's event, whose own node counts none (`WriteKeys`).
     assert(capturedA.validationLines.size == 1, s"expected exactly 1 ContractValidationEvent for the explicit write+register form, got ${capturedA.validationLines.size}")
     assert(capturedA.writeLines.size == 1, s"expected exactly 1 WriteEvent for the explicit write+register form, got ${capturedA.writeLines.size}")
     assert(capturedB.validationLines.size == 2, s"expected exactly 2 ContractValidationEvents for .saveAsTable() (one per nested Command plan), got ${capturedB.validationLines.size}")
-    assert(capturedB.writeLines.size == 2, s"expected exactly 2 WriteEvents for .saveAsTable() (the outer CTAS command AND its inner physical write each trigger onSuccess separately), got ${capturedB.writeLines.size}")
+    assert(capturedB.writeLines.size == 1, s"expected exactly 1 WriteEvent for .saveAsTable(), got ${capturedB.writeLines.size}")
+    assert(capturedB.writeLines.head.contains("\"rowCount\": 2") && capturedB.writeLines.head.contains("\"saveMode\": \"error\""), capturedB.writeLines)
     capturedB.validationLines.foreach(l => assert(l.contains("\"status\": \"PASSED\"")))
 
     // Real captured catalog identity, per scenario: (A)'s write happens
@@ -1855,7 +1840,7 @@ class HiveConnectorSpec extends ConnectorSpecBase {
     // very same call, so its WriteEvent(s) do carry a real Hive catalog
     // identity - confirmed against the actual captured JSON, not assumed.
     assert(capturedA.writeLines.forall(_.contains("\"catalog\": null")), s"scenario A's write predates catalog registration entirely: ${capturedA.writeLines}")
-    assert(capturedB.writeLines.exists(l => l.contains("\"technology\": \"hive\"")), s"expected at least one of scenario B's WriteEvents to carry a real Hive catalog identity: ${capturedB.writeLines}")
+    assert(capturedB.writeLines.forall(l => l.contains("\"technology\": \"hive\"")), s"expected scenario B's WriteEvent to carry a real Hive catalog identity: ${capturedB.writeLines}")
 
     // Surfaced for the human reading test output/docs, not asserted on
     // beyond the counts above - this is exactly the real captured JSON
