@@ -70,7 +70,7 @@ Three things can be different:
 |---|---|
 | **Two uses of SQL variables can be refused**, [below](#sql-variables-and-scripts) | Use `SELECT` in place of `VALUES`, or the statement in place of `EXECUTE IMMEDIATE` |
 | **A ClickHouse table read through a catalog has its catalog in its name**: `clickhouse.sales.orders`, not `sales.orders` | Declare the input's location with the catalog |
-| **Fingerprints**: Spark 4 turns ANSI mode on, so a job's `configuration` fingerprint changes. An Iceberg `MERGE` that copies files changes its `logic` fingerprint too, because Spark runs it another way | Expect these once, when the job moves. Other changes in `logic` are real |
+| **Fingerprints**: Spark 4 turns ANSI mode on, so a job's `configuration` fingerprint changes. The `logic` fingerprint changes too for an Iceberg `MERGE` that copies files, and for some queries that use a `WITH` table more than once, because Spark plans them another way | Expect these once, when the job moves. Other changes in `logic` are real |
 
 ## SQL variables and scripts
 

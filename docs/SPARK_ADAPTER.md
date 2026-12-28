@@ -4245,6 +4245,10 @@ jars, so a new version's commands fail it until each is judged.
 | A SQL script | Its statements are checked one at a time | |
 | `CREATE MATERIALIZED VIEW`, `CREATE STREAMING TABLE`, `CREATE FLOW` | Refused | They produce tables; Spark runs them only in a declarative pipeline |
 
+Two expressions differ as well. Spark 4 keeps `x BETWEEN a AND b` as a node of its own, and `BETWEEN` and `NULLIF` name the value they
+use twice (`With`, `CommonExpressionRef`) where Spark 3.5 writes it out. `SqlFunctionBody` translates both as what they stand for, so a
+range proves what it proved, and a query keeps its fingerprint. The benchmark queries found this: 48 of the 125 use one of them.
+
 #### SQL variables on Spark 4
 
 A plan that uses a variable names it and holds its value; nothing in it says

@@ -61,6 +61,10 @@ ways to write that avoid it. Spark 4.1 keeps the old table.
   `DRY_RUN_SUMMARY`, where each used to send its own.
 - **An application that never ends kept a record of every write**, to report outputs it never wrote. It now keeps only what is
   still unwritten. An OpenLineage run's closing event lists the first 1,000 datasets of a run.
+- **Some fingerprints could change from one run to the next.** A query that reads a table twice, once in a subquery whose `HAVING`
+  uses an aggregate it does not select (`WHERE id IN (SELECT id FROM t GROUP BY id HAVING sum(qty) > 1)`), had a fingerprint that
+  depended on what else the driver had run before it. It no longer does, and fingerprints now say `version` 7. **After you upgrade,
+  take a new baseline:** fingerprints of two versions are not compared. Only such a query's value differs from version 6.
 - **OpenLineage's `emission=endOfRun` repeated the `errorMessage` facet** in the closing event of a run with several refused writes.
   It now has the last one.
 - **A short stream's last report could be lost.** If a stream ended before Spark passed on its progress, the rows it wrote

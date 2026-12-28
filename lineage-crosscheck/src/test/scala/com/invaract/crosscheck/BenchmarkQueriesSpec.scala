@@ -27,6 +27,11 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
   private val baselineFile = Paths.get("src/test/resources/benchmark-fingerprints.txt")
   private val logic = scala.collection.mutable.LinkedHashMap.empty[String, String]
 
+  /** The queries whose logic fingerprint is another on Spark 4: each uses a WITH table more than once. Spark 4 gives the columns of each
+    * copy of it ids of their own; Spark 3.5 leaves the copies some in common, so a subquery in it has one name there and two on Spark 4
+    * (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15.2). */
+  private val repeatedWith = Set("q2", "q14a", "q14b", "q23a", "q23b", "q39a", "q39b", "q47", "q54", "q57", "q64", "q75").map("tpcds-" + _)
+
   private def start(extensions: String): SparkSession = {
     val s = SparkSession.builder().master("local[4]").appName("BenchmarkQueriesSpec").config("spark.ui.enabled", "false")
       .config("spark.sql.shuffle.partitions", "4").config("spark.sql.warehouse.dir", root.resolve("warehouse").toString)
@@ -127,10 +132,13 @@ class BenchmarkQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("the logic of every query has the fingerprint it had, on Spark 4 too") {
-    val current = logic.map { case (id, value) => s"$id $value" }.mkString("", "\n", "\n")
+    val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion.toString
+    val current = (("version" -> version) +: logic.toList).map { case (id, value) => s"$id $value" }.mkString("", "\n", "\n")
     if (sys.env.get("CROSSCHECK_UPDATE").contains("true") && !Harness.onSpark4) Files.write(baselineFile, current.getBytes(StandardCharsets.UTF_8))
     val was = new String(Files.readAllBytes(baselineFile), StandardCharsets.UTF_8).split("\n").map(_.split(" ")).map(a => a(0) -> a(1)).toMap
-    val moved = logic.collect { case (id, value) if !was.get(id).contains(value) => id }.toList
-    assert(moved.isEmpty && was.size == logic.size, "a changed fingerprint of an unchanged job needs FingerprintHasher.CurrentVersion bumped, then CROSSCHECK_UPDATE=true")
+    assert(was.get("version").contains(version) && was.size == logic.size + 1, "CROSSCHECK_UPDATE=true writes this version's")
+    val moved = logic.collect { case (id, value) if !was.get(id).contains(value) => id }.toSet
+    assert(moved == (if (Harness.onSpark4) repeatedWith else Set.empty),
+      "a changed fingerprint of an unchanged job needs FingerprintHasher.CurrentVersion bumped, then CROSSCHECK_UPDATE=true")
   }
 }

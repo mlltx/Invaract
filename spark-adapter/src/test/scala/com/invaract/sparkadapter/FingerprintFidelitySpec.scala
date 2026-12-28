@@ -165,6 +165,20 @@ class FingerprintFidelitySpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(!rendered.contains("max(id#"), rendered)
   }
 
+  test("a HAVING aggregate in a subquery over a table the query reads again, whose columns Spark numbers twice, fingerprints alike too") {
+    val files = java.nio.file.Files.createTempDirectory("fidelity").resolve("t").toString
+    base().write.parquet(files)
+    def again() = {
+      spark.read.parquet(files).createOrReplaceTempView("having_t")
+      spark.sql("SELECT name, qty FROM having_t WHERE id IN (SELECT id FROM having_t GROUP BY id HAVING sum(qty) > 1)")
+    }
+    val first = fp(again())
+    otherQueries(3)
+    assert(fp(again()) == first)
+    val rendered = com.invaract.ir.PlanPrinter.render(SparkPlanAdapter.translate(again().queryExecution.analyzed).plan)
+    assert(rendered.contains("sum(qty) = SUM(") && !rendered.contains("sum(qty#"), rendered)
+  }
+
   test("an ORDER BY aggregate the query does not select, and one inside a CTE, fingerprint alike however many ran before") {
     val ordered = "SELECT name, sum(qty) AS v FROM having_t GROUP BY name ORDER BY max(id)"
     val withCte = "WITH c AS (SELECT name, sum(qty) AS v FROM having_t GROUP BY name HAVING max(id) > 1) SELECT * FROM c"

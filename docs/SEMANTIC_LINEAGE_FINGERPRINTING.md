@@ -1641,6 +1641,19 @@ CTE query (used once and twice) to the same fingerprint after other queries ran;
 naming rule. Only a job with such an alias fingerprints differently under version 6; nothing else about how a plan
 is canonicalised or hashed changed, and no lineage changed (the alias is never an output column).
 
+### 15.2 Version 7: the same names, in a query that reads a table twice
+
+Running every TPC-DS and TPC-H query (`BenchmarkQueriesSpec`, docs/SPARK_ADAPTER.md) on Spark 3.5 and 4.1 showed names version 6
+missed: TPC-H's query 18, whose subquery has `HAVING sum(l_quantity) > 300` over a table the query reads again outside it. The
+analyzer names the alias, `sum(l_quantity#116)`, and then gives the subquery's columns new ids, because two reads of one table may not
+share them: `sum(l_quantity#187) AS sum(l_quantity#116)`. The id in the name was no longer one the alias reads, so it was kept, and
+moved with whatever else the JVM had analyzed. An alias whose name is its expression's text, ids aside, is now the analyzer's too
+(`GeneratedAliasNames`). Only a job with such an alias fingerprints differently under version 7. Spark 4 writes no ids in these names.
+
+Spark 4.1's fingerprints are Spark 3.5's for all but the queries `BenchmarkQueriesSpec` and `Corpus.fingerprintsOnSpark4` list, each
+with why. The commonest reason: where a query uses a `WITH` table twice, Spark 4 gives the columns of each copy ids of their own, and
+Spark 3.5 leaves the two copies some in common, so a subquery's alias inside it is one name on 3.5 (`foo#1`) and two on 4.1.
+
 ---
 
 ## 16. Performance
