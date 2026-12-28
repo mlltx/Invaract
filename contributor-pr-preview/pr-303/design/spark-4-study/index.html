@@ -111,8 +111,9 @@ in the trial a call the contract forbids went through. That is now closed (below
 </tbody>
 </table>
 <p>The tests ran with every dependency version pin removed (see “What it would take”, step 3). Not measured in the trial, and since then
-held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. Still not measured: a cluster of several
-machines, or any managed platform.</p>
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So is a
+standalone cluster, its processes on one machine, Java 17, and JDBC against real databases. Still not measured: several machines, YARN or
+Kubernetes, or any managed platform.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="the-gap-that-matters-iceberg-call">The gap that matters: Iceberg <code dir="auto">CALL</code></h2><a class="sl-anchor-link" href="#the-gap-that-matters-iceberg-call"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The gap that matters: Iceberg CALL”</span></a></div>
 <p>Spark 4 runs a stored procedure while it is still analysing the statement (<code dir="auto">InvokeProcedures</code>). Invaract’s check rule comes after
 analysis and sees only the procedure’s result. In the trial, a rollback the contract forbids removed the rows.</p>
@@ -262,11 +263,12 @@ vulnerabilities were worked out again for 4.1, and its libraries are scanned on 
 4.2 waits for Iceberg to release for it.</li>
 <li><strong>Close the gaps. Done:</strong> the <code dir="auto">CALL</code> hook, the rest of the 34, and a decision on each new command. CI runs the adapter’s tests on
 4.1.4.</li>
-<li><strong>Release it as a beta. Done, but for a written rule for when a version is dropped:</strong> <code dir="auto">invaract-spark-adapter-4.1_2.13</code> is in each
+<li><strong>Release it as a beta. Done:</strong> the rule for how long a version is supported and when one is dropped is in the user documentation
+(“Engine Version Support”), <code dir="auto">invaract-spark-adapter-4.1_2.13</code> is in each
 <code dir="auto">spark-v</code> release from 0.13.0, a job with the wrong jar stops with a message naming both versions, and the user documentation has
 “Use with Spark 4”. In the trial the wrong jar did not always stop a job: attached with <code dir="auto">spark.sql.extensions</code> it wrote unchecked.</li>
-<li><strong>Take it out of beta.</strong> CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, “Spark version compatibility”). Left: a cluster
-of several machines, the managed platforms users run, and some weeks of real jobs.</li>
+<li><strong>Take it out of beta.</strong> CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, “Spark version compatibility”). On a
+cluster too (<code dir="auto">check_spark_cluster.py</code>). Left: the managed platforms users run, each tested on its own, and some weeks of real jobs.</li>
 </ol>
 <div class="sl-heading-wrapper level-h2"><h2 id="how-other-projects-do-it">How other projects do it</h2><a class="sl-anchor-link" href="#how-other-projects-do-it"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “How other projects do it”</span></a></div>
 <p>Read from the builds of Delta Lake, Iceberg, Hudi, Comet and OpenLineage, and of Spark 3.5 itself, on 2026-12-27.</p>

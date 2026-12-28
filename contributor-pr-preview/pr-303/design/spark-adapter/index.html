@@ -2053,8 +2053,11 @@ connector-dependent <code dir="auto">Option[Long]</code> fields — <code dir="a
 Spark’s own <code dir="auto">QueryExecutionListener.onSuccess</code> callback already provides,
 converted to milliseconds — always populated, no connector dependency.</p>
 <p>The other three come from <code dir="auto">qe.executedPlan.metrics</code> — Spark’s own
-<code dir="auto">SQLMetric</code> map on the executed physical plan, read for the well-known
-keys <code dir="auto">numOutputRows</code>/<code dir="auto">numOutputBytes</code>/<code dir="auto">numFiles</code>. This was <strong>confirmed
+<code dir="auto">SQLMetric</code> map on the executed physical plan (the plan inside it, when
+Spark plans the write adaptively, as it does when the query shuffles), read for the well-known
+keys <code dir="auto">numOutputRows</code>/<code dir="auto">numOutputBytes</code>/<code dir="auto">numFiles</code>. An execution whose plan is a
+<code dir="auto">CommandResultExec</code> publishes nothing: it is <code dir="auto">spark.sql("INSERT ...").collect()</code> reading back
+what a statement returned that ran, and was reported, when it was made. This was <strong>confirmed
 empirically, not assumed</strong>, to behave differently across connectors:</p>
 <ul>
 <li><strong>Populated</strong> for ordinary V1 writes (<code dir="auto">InsertIntoHadoopFsRelationCommand</code>
@@ -4183,12 +4186,16 @@ own, <code dir="auto">invaract-spark-adapter-4.1_2.13</code>, released with the 
 </thead>
 <tbody>
 <tr>
-<td>The adapter’s tests, coverage, Windows</td>
+<td>The adapter’s tests, coverage, Windows, Java 17</td>
 <td><code dir="auto">spark-4</code></td>
 </tr>
 <tr>
-<td>Blocking real jobs (<code dir="auto">dev/regression</code>), the wrong jar, Spark Connect</td>
+<td>Blocking real jobs (<code dir="auto">dev/regression</code>), the wrong jar, Spark Connect, a cluster</td>
 <td><code dir="auto">spark-4-jobs</code></td>
+</tr>
+<tr>
+<td>JDBC against real databases</td>
+<td>the Spark 4 leg of <code dir="auto">jdbc-databases</code></td>
 </tr>
 <tr>
 <td>Lineage of every job, compared with the other tools and with Spark 3.5; driver memory</td>
@@ -4198,36 +4205,21 @@ own, <code dir="auto">invaract-spark-adapter-4.1_2.13</code>, released with the 
 <td>Mutation testing of what only Spark 4 compiles</td>
 <td><code dir="auto">mutation.yml</code>’s <code dir="auto">spark-4</code> shard</td>
 </tr>
-<tr>
-<td><code dir="auto">build.sbt</code>, and which security pins apply (<code dir="auto">docs/CVE_REMEDIATION.md</code>, section</td>
-<td></td>
-</tr>
-<tr>
-<td>7ao). The source is shared but for a few small files per Spark major version</td>
-<td></td>
-</tr>
-<tr>
-<td>(<code dir="auto">src/main/scala-spark-3</code> and <code dir="auto">src/main/scala-spark-4</code>): <code dir="auto">SparkClasses</code>, the</td>
-<td></td>
-</tr>
-<tr>
-<td>classes Spark 4 renamed or moved, and one for each thing below that Spark 3</td>
-<td></td>
-</tr>
-<tr>
-<td>does not have. Test code that</td>
-<td></td>
-</tr>
-<tr>
-<td>differs per Scala version is in <code dir="auto">src/test/scala-2.12</code> and</td>
-<td></td>
-</tr>
-<tr>
-<td><code dir="auto">src/test/scala-2.13</code>.</td>
-<td></td>
-</tr>
 </tbody>
 </table>
+<p><strong>On a cluster.</strong> Every other real job in CI runs with <code dir="auto">local[*]</code>, driver and tasks in one process.
+<code dir="auto">.github/scripts/check_spark_cluster.py</code> starts a standalone master and two workers and submits jobs that know nothing of Invaract, in
+client and in cluster mode: the jar, settings and contract have to reach a driver wherever it starts, the plugin loads in every
+executor, and an executor dies half way through a write. The processes share one machine and its disk, so a network, YARN, Kubernetes
+and the managed platforms are not covered. It runs on any Spark the jar is for (<code dir="auto">--spark-home</code>, <code dir="auto">--jar</code>).</p>
+<p>The Spark version chooses the Scala version in
+<code dir="auto">build.sbt</code>, and which security pins apply (<code dir="auto">docs/CVE_REMEDIATION.md</code>, section
+7ao). The source is shared but for a few small files per Spark major version
+(<code dir="auto">src/main/scala-spark-3</code> and <code dir="auto">src/main/scala-spark-4</code>): <code dir="auto">SparkClasses</code>, the
+classes Spark 4 renamed or moved, and one for each thing below that Spark 3
+does not have. Test code that
+differs per Scala version is in <code dir="auto">src/test/scala-2.12</code> and
+<code dir="auto">src/test/scala-2.13</code>.</p>
 <p><strong>A jar on the wrong Spark.</strong> Spark takes an extension it cannot load for a
 missing one: it logs a warning and runs the job. So a jar for another Spark,
 attached with <code dir="auto">spark.sql.extensions</code>, let every write through unchecked, in both
