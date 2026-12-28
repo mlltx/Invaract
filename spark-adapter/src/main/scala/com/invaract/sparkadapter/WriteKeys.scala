@@ -13,6 +13,9 @@ import org.apache.spark.sql.execution.SQLExecution
 import java.util.concurrent.atomic.AtomicLong
 import scala.util.Try
 
+/** The rows, bytes and files of a write, as far as Spark counts them. */
+private[sparkadapter] final case class WriteCounts(rows: Option[Long], bytes: Option[Long], files: Option[Long])
+
 /** Which write a check is of (docs/SPARK_ADAPTER_HARDENING_PLAN.md, H-16), published as
   * `ContractValidationEvent.writeKey`. Spark analyzes a statement, then, while running it, the commands it runs inside
   * it: a `saveAsTable` is checked as the table's creation and again as the insert that fills it, a Delta
@@ -30,8 +33,21 @@ import scala.util.Try
   */
 private[sparkadapter] object WriteKeys {
 
-  /** The key of the write a checked plan is, with the names it answers to (`LocationMatching.namesOf`). */
-  private val Tag = TreeNodeTag[(String, List[String])]("invaract.writeKey")
+  /** The write a checked plan is: its key, the names it answers to (`LocationMatching.namesOf`), and the write it was run by, when it is
+    * one a statement runs inside its own (the insert that fills a new table). */
+  private[sparkadapter] final class CheckedWrite(val key: String, val names: List[String], val runBy: Option[CheckedWrite]) {
+
+    /** What Spark counted for a write this one ran: the statement's own node counts nothing. */
+    @volatile private[sparkadapter] var counted: Option[WriteCounts] = None
+
+    /** The statement itself. */
+    def statement: CheckedWrite = runBy.fold(this)(_.statement)
+  }
+
+  private val Tag = TreeNodeTag[CheckedWrite]("invaract.writeKey")
+
+  /** The write `plan` was checked as, if it was. */
+  def of(plan: LogicalPlan): Option[CheckedWrite] = plan.getTagValue(Tag)
 
   /** The command Spark 4 runs a `saveAsTable`'s create and insert commands inside; Spark 3 has none. Private to Spark, so by name. */
   private val SaveAsTableWrapper = "org.apache.spark.sql.execution.command.SaveAsV1TableCommand"
@@ -43,35 +59,31 @@ private[sparkadapter] object WriteKeys {
     * `<canonical first name>#<n>`. Recorded on `plan`, for the checks of the writes it runs in turn. */
   def keyFor(plan: LogicalPlan, names: List[String]): String = {
     val canonical = names.map(Locations.canonical)
-    val key = markedTwin(plan)
-      .orElse(
-        enclosing.iterator
-          .flatMap(_.getTagValue(Tag))
-          .collectFirst { case (k, enclosingNames) if enclosingNames.exists(canonical.contains) => k }
-      )
-      .getOrElse(s"${canonical.headOption.getOrElse("")}#${counter.incrementAndGet()}")
-    plan.setTagValue(Tag, (key, canonical))
+    val write = markedTwin(plan)
+      .orElse(enclosing.iterator.flatMap(of).find(_.names.exists(canonical.contains)).map(e => new CheckedWrite(e.key, canonical, Some(e))))
+      .getOrElse(new CheckedWrite(s"${canonical.headOption.getOrElse("")}#${counter.incrementAndGet()}", canonical, None))
+    plan.setTagValue(Tag, write)
     // it writes nothing itself, so it has no key of its own for the next command inside it to find
-    enclosing.filter(_.getClass.getName == SaveAsTableWrapper).foreach(_.setTagValue(Tag, (key, canonical)))
+    enclosing.filter(_.getClass.getName == SaveAsTableWrapper).foreach(_.setTagValue(Tag, write))
     plan match {
-      case c: AnalysisOnlyCommand if !c.isAnalyzed => unmarked.set(Some((c, key)))
+      case c: AnalysisOnlyCommand if !c.isAnalyzed => unmarked.set(Some((c, write)))
       case _                                       => ()
     }
-    key
+    write.key
   }
 
-  // The last command checked on this thread before the analyzer marked it analyzed, with its key.
-  private val unmarked = new ThreadLocal[Option[(AnalysisOnlyCommand, String)]] {
-    override def initialValue(): Option[(AnalysisOnlyCommand, String)] = None
+  // The last command checked on this thread before the analyzer marked it analyzed.
+  private val unmarked = new ThreadLocal[Option[(AnalysisOnlyCommand, CheckedWrite)]] {
+    override def initialValue(): Option[(AnalysisOnlyCommand, CheckedWrite)] = None
   }
 
   /** A `CREATE TABLE ... AS SELECT` (any `AnalysisOnlyCommand`) is checked twice before it runs: as analyzed, then as
-    * the copy the analyzer marks analyzed (`markAsAnalyzed`). The second is the same statement: the key of the first,
+    * the copy the analyzer marks analyzed (`markAsAnalyzed`). The second is the same statement: the first's write,
     * when `plan` is exactly the first marked. */
-  private def markedTwin(plan: LogicalPlan): Option[String] = plan match {
+  private def markedTwin(plan: LogicalPlan): Option[CheckedWrite] = plan match {
     case c: AnalysisOnlyCommand if c.isAnalyzed =>
       val twin = unmarked.get.collect {
-        case (first, key) if Try(first.markAsAnalyzed(AnalysisContext.get) == c).toOption.contains(true) => key
+        case (first, write) if Try(first.markAsAnalyzed(AnalysisContext.get) == c).toOption.contains(true) => write
       }
       unmarked.set(None)
       twin

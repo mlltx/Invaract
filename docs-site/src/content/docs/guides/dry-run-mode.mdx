@@ -335,9 +335,9 @@ sink up: a `notifyConfig` that can't be read, or names a class that doesn't exis
 `WARN` and falls back to logging the inferred contract, instead of failing the job (enforcement
 mode, by contrast, still fails loudly on a bad `notifyConfig`). Delivery to an HTTP
 endpoint is asynchronous, and at application end the sink is given up to ten seconds to
-finish what it already accepted, so a short job doesn't lose its last events. Each
-`SparkSession` a job creates reports on its own; a job that spawns child sessions sends one
-summary per session.
+finish what it already accepted, so a short job doesn't lose its last events. The sessions a job
+creates report together, in one summary; a session with other `spark.invaract.*` settings has a
+summary of its own.
 </Aside>
 
 ## Migrating a job: from dry-run to enforcement

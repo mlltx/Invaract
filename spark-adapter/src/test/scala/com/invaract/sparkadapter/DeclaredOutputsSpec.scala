@@ -142,6 +142,23 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(none.get.getMessage.contains("the job's writes: none)"), "and says so when there were none")
   }
 
+  test("a job that writes to very many places keeps a few of them for the message, and still knows which outputs it wrote") {
+    val out = Files.createTempDirectory("declared-outputs-many")
+    def ended(last: String*) = {
+      val outputs = new DeclaredOutputs(contract(out), None, None, None)
+      (1 to DeclaredOutputs.MaxShown).foreach(i => outputs.record(s"$out/elsewhere/$i"))
+      assert(outputs.locations.size == DeclaredOutputs.MaxShown)
+      last.foreach(l => outputs.record(s"$out/$l"))
+      assert(outputs.locations.size == DeclaredOutputs.MaxShown)
+      outputs.finish()
+    }
+    assert(ended("report", "audit").isEmpty)
+    val missing = ended("audit", "audit").get
+    assert(missing.result.violations.map(_.location) == List(Some(s"$out/report")))
+    assert(missing.getMessage.contains(s"$out/elsewhere/${DeclaredOutputs.MaxShown}, ...)"), "and says there were more")
+    assert(!ended("elsewhere/1").get.getMessage.contains("..."), "one it already shows is no more")
+  }
+
   test("a write recorded with its table counts for an output that names the table; the plan still shows where it landed") {
     val c = ContractParser.parse(
       """id: t
@@ -224,6 +241,36 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     complete.record(s"$out/audit")
     DeclaredOutputs.exitHook(complete, halted += _).run()
     assert(halted.isEmpty)
+  }
+
+  test("inside YARN's application master the exit hook runs before Spark's shutdown, ends the application itself, and leaves a failing job alone") {
+    val out = Files.createTempDirectory("declared-outputs-yarn")
+    def run(failing: Boolean, written: String*): (List[Int], Boolean) = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      try {
+        val outputs = new DeclaredOutputs(contract(out), None, None, None)
+        written.foreach(w => outputs.record(s"$out/$w"))
+        val halted = ListBuffer.empty[(Int, Boolean)]
+        DeclaredOutputs.yarnExitHook(spark.sparkContext, outputs, status => halted += (status -> spark.sparkContext.isStopped), () => failing).run()
+        assert(halted.forall(_._2), "halted before the application had ended")
+        (halted.map(_._1).toList, spark.sparkContext.isStopped)
+      } finally spark.stop()
+    }
+    assert(run(failing = false, "report") == ((List(DeclaredOutputs.ExitStatus), true)))
+    assert(run(failing = false, "report", "audit") == ((Nil, true)))
+    assert(run(failing = true, "report") == ((Nil, false)), "Spark reports the job's own failure")
+
+    /** When the hook runs, for an application that says it runs so. */
+    def priority(settings: (String, String)*): Int = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      try {
+        settings.foreach { case (k, v) => org.apache.spark.TestSparkConf.set(spark.sparkContext, k, v) }
+        DeclaredOutputs.exitHookFor(spark.sparkContext, new DeclaredOutputs(contract(out), None, None, None), _ => ())._2
+      } finally spark.stop()
+    }
+    val sparks = 40 // where Spark registers its own shutdown with Hadoop's: ShutdownHookManager.install
+    assert(priority("spark.master" -> "yarn", "spark.submit.deployMode" -> "cluster") > sparks)
+    for (other <- List(Nil, List("spark.master" -> "yarn"), List("spark.submit.deployMode" -> "cluster"))) assert(priority(other: _*) < sparks, other)
   }
 
   test("finishAll ends and forgets every contract an application enforces; discardAll forgets them unjudged") {

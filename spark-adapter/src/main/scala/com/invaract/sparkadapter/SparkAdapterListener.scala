@@ -134,7 +134,12 @@ class SparkAdapterListener(
   private def written(qe: QueryExecution, durationNs: Long): Unit =
     WriteCommandSupport.combined.lift(qe.analyzed).foreach { info =>
       _lastWrite = Some(SparkAdapterListener.translationFor(qe.analyzed))
-      sink.foreach { s =>
+      val checked = WriteKeys.of(qe.analyzed)
+      val statement = checked.map(_.statement)
+      // A write another statement runs inside its own (the insert that fills the table of a `saveAsTable`) ends first, and is no write
+      // of its own: the statement is reported when it ends, with what was counted here, which its own node does not count.
+      if (checked != statement) statement.foreach(_.counted = Some(SparkAdapterListener.countsOf(qe)))
+      else sink.foreach { s =>
         // rowCount/bytesWritten/fileCount come from Spark's own SQLMetrics
         // on the executed plan - confirmed empirically (not assumed)
         // present for a plain V1 write (InsertIntoHadoopFsRelationCommand,
@@ -146,7 +151,10 @@ class SparkAdapterListener(
         // yields None rather than a wrong guess. See WriteEvent's own doc
         // for why Delta/Iceberg need a separate, connector-specific
         // mechanism for the same counts, not attempted here.
-        val metrics = SparkAdapterListener.ranBy(qe.executedPlan).metrics
+        val own = SparkAdapterListener.countsOf(qe)
+        val ran = statement.flatMap(_.counted)
+        // where a table this write created is stored, which its location (the table's name) does not say
+        lazy val createdAt = info.createdAt.orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))
         s.publish(
           WriteEvent(
             contract = contractRef,
@@ -157,19 +165,21 @@ class SparkAdapterListener(
             timestamp = System.currentTimeMillis(),
             metadata = metadata,
             durationMs = durationNs / 1000000L,
-            rowCount = metrics.get("numOutputRows").map(_.value),
-            bytesWritten = metrics.get("numOutputBytes").map(_.value),
-            fileCount = metrics.get("numFiles").map(_.value),
+            rowCount = own.rows.orElse(ran.flatMap(_.rows)),
+            bytesWritten = own.bytes.orElse(ran.flatMap(_.bytes)),
+            fileCount = own.files.orElse(ran.flatMap(_.files)),
             runId = Some(qe.sparkSession.sparkContext.applicationId),
-            deltaVersion = if (info.format.contains("delta")) SparkAdapterListener.deltaVersionOf(qe.sparkSession, info.location) else None,
+            deltaVersion =
+              if (info.format.contains("delta"))
+                SparkAdapterListener.deltaVersionOf(qe.sparkSession, info.location).orElse(createdAt.flatMap(SparkAdapterListener.deltaVersionOf(qe.sparkSession, _)))
+              else None,
             icebergSnapshotId = info.catalogTableRef.flatMap { case (catalog, identifier) =>
               SparkAdapterListener.icebergSnapshotIdOf(catalog, identifier)
             },
             operation = info.operation,
             // a table the write created: where it is stored (WriteCommandInfo.createdAt), as the check's lineage names it
             // (and, for one its catalog placed, where the catalog put it, looked up now that it exists)
-            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(info.createdAt)
-              .orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))))),
+            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(createdAt)))),
             partitionColumns = info.partitionColumns,
             datasetType = datasetTypeFor(info.location, info.catalogIdentity),
             job = Some(DryRunReporter.jobInfoOf(qe.sparkSession))
@@ -182,6 +192,13 @@ class SparkAdapterListener(
 }
 
 private[sparkadapter] object SparkAdapterListener {
+
+  /** What Spark counted for the write `qe` ran. */
+  private def countsOf(qe: QueryExecution): WriteCounts = {
+    val metrics = ranBy(qe.executedPlan).metrics
+    def count(name: String) = metrics.get(name).map(_.value)
+    WriteCounts(count("numOutputRows"), count("numOutputBytes"), count("numFiles"))
+  }
 
   /** The node that did what `plan` was for. Spark plans a query that shuffles (a join, an aggregation) adaptively, and a write of it
     * is then inside the adaptive plan; Spark 4 has it in a query stage in there. */
@@ -269,7 +286,7 @@ private[sparkadapter] object SparkAdapterListener {
         .invoke(null, session, path)
       val snapshot = deltaLog.getClass.getMethod("snapshot").invoke(deltaLog)
       snapshot.getClass.getMethod("version").invoke(snapshot).asInstanceOf[java.lang.Long].longValue()
-    }.toOption
+    }.toOption.filter(_ >= 0) // -1 where there is no Delta table
 
   /** A fresh `TableCatalog.loadTable(identifier)` call, followed by
     * `SparkTable.table().refresh().currentSnapshot().snapshotId()` via

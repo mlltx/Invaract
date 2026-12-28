@@ -69,6 +69,12 @@ libraryDependencies ++= Seq(
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "io.acryl" %% "acryl-spark-lineage" % "1.9.0" % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
+  // The TPC-DS and TPC-H queries (BenchmarkQueries), which Spark keeps in its tests, and the data for them. Trino's generators
+  // want only Guava, which is here (the rest of what they ask for is their command line's); these are their last releases for Java 8.
+  ("org.apache.spark" %% "spark-sql" % sparkVersion % "test" classifier "tests").intransitive(),
+  ("org.apache.spark" %% "spark-catalyst" % sparkVersion % "test" classifier "tests").intransitive(),
+  ("io.trino.tpcds" % "tpcds" % "1.4" % "test").intransitive(),
+  ("io.trino.tpch" % "tpch" % "1.1" % "test").intransitive(),
   // The maintained fork of the archived org.lz4:lz4-java (excluded below), as spark-adapter, notification-kafka and
   // beam-adapter pin it: same net.jpountz classes, which Spark's shuffle compression and Kafka's LZ4 codec use.
   "at.yawk.lz4" % "lz4-java" % "1.11.4" % "test"

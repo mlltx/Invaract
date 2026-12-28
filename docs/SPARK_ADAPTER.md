@@ -1258,8 +1258,12 @@ With `spark.invaract.failOnMissingOutput=true` (`InvaractConf.FailOnMissingOutpu
 (`DeclaredOutputs.ExitStatus`), so a scheduler or CI step running the job sees it fail and stops what depends on it. The
 exit is made by a Hadoop `ShutdownHookManager` hook at priority 0, after Spark's own shutdown (40) and the file systems'
 close (10); it calls `Runtime.halt`, which ends any other JVM shutdown hook still running (the last log lines can be
-lost). In YARN cluster mode a failed attempt may be retried (`spark.yarn.maxAppAttempts`), which runs the job again. A
-write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
+lost). In YARN cluster mode the driver runs inside YARN's application master, and what becomes of the job is what Spark's own
+shutdown tells YARN: that a `main` that returned succeeded, whatever the process exits with afterwards. There the hook runs before
+Spark's shutdown (`yarnExitHook`, priority 50), stops the context itself, and halts with YARN told nothing, which YARN takes as a
+failure and retries up to `spark.yarn.maxAppAttempts` times, as for a job that throws. A job that is failing anyway is left to Spark,
+which tells YARN why; whether it is, is read from the application master by reflection. The staging directory of a run halted so stays
+in HDFS, as after any application master that dies. A write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
 `DeclaredOutputsSpec` runs a real job in a JVM of its own and reads its exit status. The conformance kit's Spark runner
 ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declared-output-never-written` conforms on Spark.
 
@@ -1313,6 +1317,12 @@ clients, in CI's `spark-4-jobs`. On Spark 3.5 Connect is not looked for: a clien
   Connect, the Iceberg forms (covered by construction where a catalyst class such as
   `AlterTableCommand`, `DropTable` or `TruncateTable` is matched), and cluster managers other
   than `local`.
+- **On Spark 3.5, a refused `saveAsTable` with mode `overwrite` leaves no table.** For a table that is not Delta's or Iceberg's,
+  `DataFrameWriter.saveAsTable` calls `catalog.dropTable` and only then plans the write that creates the new one, which is the first
+  Invaract, or any check rule, is given. The refusal stops the new table; a managed table's rows are gone by then (an external table's
+  files are not). Spark 4.1 replaces the table within the write, and keeps it. The other ways to replace a table's contents
+  (`insertInto`, `INSERT OVERWRITE`) are checked before anything is removed, on both. `RefusedOverwriteSpec` holds all of this. Users
+  are told in "What Invaract on Spark Cannot See".
 - **No `SparkSessionExtensions`-based capture.** Only a `DataFrame`'s own
   `.queryExecution` or a registered `QueryExecutionListener` are used to
   obtain a plan. This is deliberate (see *Integration point* above), not
@@ -2396,6 +2406,10 @@ overload that takes one:
 The plan (H-16) suggested a per-thread "same location within 60 seconds" rule; it would have
 merged two genuine writes of the same place and missed the marked twin, which the probe that
 drove this design found. `WriteKeysSpec` holds the cases.
+
+A write that Spark runs as a statement and an insert inside it is still one `WriteEvent`: the insert hands the rows it counted to
+the statement (`WriteKeys`, `CheckedWrite.counted`), whose event has them. Without the enforcement rule there is no key to tell the two
+are one, and a `SparkAdapterListener` registered alone reports both.
 
 ## Location resolution
 
@@ -4142,7 +4156,9 @@ own, `invaract-spark-adapter-4.1_2.13`, released with the 3.5 one.
 | | CI job |
 |---|---|
 | The adapter's tests, coverage, Windows, Java 17 | `spark-4` |
-| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect, a cluster | `spark-4-jobs` |
+| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect, a standalone cluster | `spark-4-jobs` |
+| The same jobs on YARN, with their data in HDFS | `spark-4-yarn` |
+| Every TPC-DS and TPC-H query; memory over thousands of writes | the Spark 4 legs of `lineage-crosscheck` |
 | JDBC against real databases | the Spark 4 leg of `jdbc-databases` |
 | Lineage of every job, compared with the other tools and with Spark 3.5; driver memory | the Spark 4 legs of `lineage-crosscheck` and `lineage-crosscheck-pyspark` |
 | Mutation testing of what only Spark 4 compiles | `mutation.yml`'s `spark-4` shard |
@@ -4150,8 +4166,27 @@ own, `invaract-spark-adapter-4.1_2.13`, released with the 3.5 one.
 **On a cluster.** Every other real job in CI runs with `local[*]`, driver and tasks in one process.
 `.github/scripts/check_spark_cluster.py` starts a standalone master and two workers and submits jobs that know nothing of Invaract, in
 client and in cluster mode: the jar, settings and contract have to reach a driver wherever it starts, the plugin loads in every
-executor, and an executor dies half way through a write. The processes share one machine and its disk, so a network, YARN, Kubernetes
-and the managed platforms are not covered. It runs on any Spark the jar is for (`--spark-home`, `--jar`).
+executor, and an executor dies half way through a write. With `--yarn HADOOP_HOME` the cluster is Hadoop's instead: a resource
+manager, two node managers, and HDFS for the data, with a contract sent by `--files` and one read from HDFS besides. The processes
+share one machine, so a network, Kubernetes and the managed platforms are not covered. It runs on any Spark the jar is for
+(`--spark-home`, `--jar`).
+
+**Benchmark queries.** `BenchmarkQueriesSpec` (`lineage-crosscheck`) takes each TPC-DS and TPC-H query, 125 statements nobody here
+wrote, through adoption: a dry run drafts a contract, whose inputs have to be the tables the query's text names; enforcing the draft
+lets the query through; with an input, then a column, taken out of it, the query is refused and what was there before is left alone.
+Every result is held to the same query's without Invaract, and every logic fingerprint to one file on both Sparks.
+
+**Applications that go on.** A server or a stream writes for months, so nothing may be kept of each write or each session.
+`LongRunSpec` (`lineage-crosscheck`) makes thousands of writes in one driver, many in sessions of their own, and holds how fast the
+live heap grows to that of the same application without Invaract. `ParallelSessionsSpec` has 32 sessions with a contract each write at
+once, some refused: no contract decides another session's write, and no event names another's. What this needs of the code:
+
+- one notification sink per distinct configuration in a process (`AttachSetup`), and one dry-run reporter per application, client and
+  settings (`DryRunReporter.installFor`), not one per session;
+- a session is asked for its streams (`SparkSession.streams`) only once it reads one (`StreamingProgressReporter.onFirstStream`): Spark
+  adds the session to the application's listeners when it is first asked, and never takes it off;
+- `DeclaredOutputs` keeps which outputs are still unwritten, not every write, and an OpenLineage run the first 1,000 datasets
+  (`OpenLineageMapper.maxRunDatasets`).
 
 The Spark version chooses the Scala version in
 `build.sbt`, and which security pins apply (`docs/CVE_REMEDIATION.md`, section

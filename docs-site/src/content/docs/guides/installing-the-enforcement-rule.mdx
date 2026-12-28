@@ -348,7 +348,7 @@ spark-submit \
 ```
 
 The driver then exits with status 1 after Spark has shut down. Two things to know: in YARN
-cluster mode a failed attempt may be retried (`spark.yarn.maxAppAttempts`), which runs the job
-again; and a write Invaract cannot see (an RDD `saveAsTextFile`) counts as not written. An engine
+cluster mode YARN runs a failed job again (up to `spark.yarn.maxAppAttempts` times), as it does for a
+job that throws; and a write Invaract cannot see (an RDD `saveAsTextFile`) counts as not written. An engine
 that sees the whole job before it runs, such as Beam, refuses such a job before it starts instead
 (see [Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/)).

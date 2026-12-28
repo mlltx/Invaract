@@ -27,9 +27,9 @@ in the trial a call the contract forbids went through. That is now closed (below
 | Today's jar (0.12.2, Scala 2.12) on Spark 4.1.4 | The job stops with `NoClassDefFoundError: scala/Serializable`. Nothing is written, but the message does not say why |
 
 The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured in the trial, and since then
-held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So is a
-standalone cluster, its processes on one machine, Java 17, and JDBC against real databases. Still not measured: several machines, YARN or
-Kubernetes, or any managed platform.
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So are a
+standalone cluster and YARN with HDFS, their processes on one machine, Java 17, JDBC against real databases, every TPC-DS and TPC-H
+query, and an application that makes thousands of writes. Still not measured: several machines, Kubernetes, or any managed platform.
 
 ## The gap that matters: Iceberg `CALL`
 

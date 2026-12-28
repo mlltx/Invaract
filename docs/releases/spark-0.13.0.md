@@ -11,8 +11,8 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 
 ## New
 
-- **Spark 4.1, as a beta.** The same settings, contracts and violations as on Spark 3.5. It is tested on a small standalone
-  cluster, but not across several machines or on a managed platform: try it there in dry run first.
+- **Spark 4.1, as a beta.** The same settings, contracts and violations as on Spark 3.5. It is tested on small
+  standalone and YARN clusters, but not across several machines, on Kubernetes or on a managed platform: try it there in dry run first.
   [Use with Spark 4](https://mlltx.github.io/Invaract/guides/using-invaract-with-spark-4/) says what changes when a job moves,
   and the two uses of SQL variables that are refused.
 - **SQL variables and scripts are followed, on Spark 4.1.** A write that uses a variable is checked, and its lineage shown, as
@@ -31,6 +31,13 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 - **Contract metadata is in the logged draft too.** `spark.invaract.contract.metadata.owner=...` only reached the drafts sent
   to a sink.
 
+## Know before you enforce on Spark 3.5
+
+A refused `df.write.mode("overwrite").saveAsTable(...)` leaves no table at all, unless it is a Delta or Iceberg table: Spark 3.5
+drops the old one before Invaract is asked. This is not new, but was not documented.
+[What Invaract Cannot See](https://mlltx.github.io/Invaract/concepts/what-invaract-cannot-see/#refused-but-too-late-on-spark-35) has the
+ways to write that avoid it. Spark 4.1 keeps the old table.
+
 ## Fixed
 
 - **A job with the jar for another Spark could write unchecked.** Attached with `spark.sql.extensions`, an Invaract jar that
@@ -43,7 +50,19 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
   such a `MERGE` as an append, and Invaract took its look at the target for a read of another table.
 - **`rowCount`, `bytesWritten` and `fileCount` were missing from `WRITE` events** of Parquet, CSV, JSON and ORC writes whose
   query joins or aggregates.
-- **`spark.sql("INSERT ...").collect()` sent a second `WRITE` event**, with a `rowCount` of 0. It now sends one.
+- **Some writes sent two `WRITE` events.** `saveAsTable`, `CREATE TABLE ... AS SELECT`, `INSERT OVERWRITE DIRECTORY`, and
+  `spark.sql("INSERT ...").collect()` now each send one, with the rows, bytes and files written. A new Delta table's event has its
+  `deltaVersion`, which was -1. If you halved your own counts to make up for this, stop.
+- **`spark.invaract.failOnMissingOutput=true` had no effect in YARN cluster mode.** The driver exited with a failure, but YARN had
+  already been told the job succeeded. YARN now reports a failure, and may run the job again (`spark.yarn.maxAppAttempts`).
+- **A driver that starts many sessions kept them all in memory.** With a notification sink or OpenLineage on, each session a
+  Thrift server, notebook server or similar started stayed in memory until the application ended, and had a sink of its own (with the
+  Kafka sink, a connection each). Sessions are now let go of, and share a sink. A dry run's sessions also share one
+  `DRY_RUN_SUMMARY`, where each used to send its own.
+- **An application that never ends kept a record of every write**, to report outputs it never wrote. It now keeps only what is
+  still unwritten. An OpenLineage run's closing event lists the first 1,000 datasets of a run.
+- **OpenLineage's `emission=endOfRun` repeated the `errorMessage` facet** in the closing event of a run with several refused writes.
+  It now has the last one.
 - **A short stream's last report could be lost.** If a stream ended before Spark passed on its progress, the rows it wrote
   were never reported to your notification sink or OpenLineage. They now are.
 - **Dry run's log keeps each finding on one line.** With no sink, a line break in a location, a policy's description or an

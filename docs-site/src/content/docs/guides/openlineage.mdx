@@ -269,7 +269,7 @@ tests:
   ordinary job holds a few MB.
 - At the end of the job, at most `shutdownTimeoutMs` is spent sending what is left, and only when something is left.
 
-To publish less: `emission=endOfRun` sends two events per run, `failuresOnly=true` sends only failed runs,
+To publish less: `emission=endOfRun` sends two events per run (a run that touches over 1,000 datasets also sends one for each later write), `failuresOnly=true` sends only failed runs,
 `facets.disabled=columnLineage,schema` drops the largest facets, and `compression=gzip` shrinks what is sent.
 
 <Aside type="caution" title="Delivery is best effort">

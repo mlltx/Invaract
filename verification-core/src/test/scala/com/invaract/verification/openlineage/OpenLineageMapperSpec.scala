@@ -514,6 +514,53 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(OpenLineageSchema.errors(json.writeValueAsString(end)).isEmpty)
   }
 
+  test("endOfRun: several refused writes are one error message, the last one's") {
+    val m = mapper(settings.copy(emission = Emission.EndOfRun))
+    def refusal(message: String) = ContractValidationEvent("pipe@1.0.0", "FAILED",
+      List(com.invaract.verification.Violation("UNDECLARED_INPUT", message, "r")), 1L, Map.empty, job = Some(job))
+    published(m, refusal("the first"), refusal("the last"))
+    val text = JsonText.render(m.closeAll().last)
+    assert("\"errorMessage\"".r.findAllIn(text).size == 1, text)
+    assert(text.contains("the last") && !text.contains("the first"), text)
+  }
+
+  private def bounded(s: OpenLineageSettings) = new OpenLineageMapper(s, () => Instant.EPOCH, "/w", maxRunDatasets = 3)
+  private def rows(location: String, n: Long) = WriteEvent(None, location, None, None, Nil, 1L, Map.empty, rowCount = Some(n), job = Some(job))
+  private def outputs(event: JsonNode) =
+    event.get("outputs").elements().asScala.map(o => o.get("name").asText() -> o.path("outputFacets").path("outputStatistics").get("rowCount").asLong).toList
+
+  test("a run that writes somewhere new for ever keeps the first maxRunDatasets of it for its end, and reports the rest as it goes") {
+    val m = bounded(settings)
+    val running = published(m, (1 to 5).map(i => rows(s"/out/$i", i)) :+ rows("/out/2", 20): _*).tail
+    assert(running.flatMap(outputs) == List("/out/1" -> 1L, "/out/2" -> 2L, "/out/3" -> 3L, "/out/4" -> 4L, "/out/5" -> 5L, "/out/2" -> 20L))
+    val end = terminal(m)
+    assert(outputs(end) == List("/out/1" -> 1L, "/out/2" -> 20L, "/out/3" -> 3L), "one it already keeps is still brought up to date")
+    assert(end.path("run").path("facets").get("invaract_run").get("writes").asLong == 6L)
+  }
+
+  test("inputs and outputs both count towards maxRunDatasets, and a full run's lineage no longer grows") {
+    val m = bounded(settings)
+    published(m, checkOf(amount), rows("/out/2", 2)) // in/orders, out/report, /out/2: full
+    published(m, checkOf(amount, extra = List("note" -> ColumnReference(ColumnRef("id", Some(orders))))))
+    val lineage = terminal(m).get("outputs").get(0).path("facets").path("columnLineage").get("fields")
+    assert(names(lineage) == List("id", "total"))
+  }
+
+  test("endOfRun: a full run's later writes are published as they happen, its START first and once") {
+    val m = bounded(settings.copy(emission = Emission.EndOfRun))
+    assert(published(m, (1 to 3).map(i => rows(s"/out/$i", i)): _*).isEmpty)
+    assert(types(published(m, rows("/out/4", 4), rows("/out/5", 5))) == List("START", "RUNNING", "RUNNING"))
+    val List(end) = closed(m)
+    assert(end.get("eventType").asText() == "COMPLETE" && outputs(end).map(_._1) == List("/out/1", "/out/2", "/out/3"))
+  }
+
+  test("failuresOnly: a full run that has not failed still publishes nothing") {
+    for (emission <- List(Emission.EndOfRun, settings.emission)) {
+      val m = bounded(settings.copy(emission = emission, failuresOnly = true))
+      assert(published(m, (1 to 5).map(i => rows(s"/out/$i", i)): _*).isEmpty && m.closeAll().isEmpty)
+    }
+  }
+
   // --- the run's terminal event carries the run's datasets ---------------------------------------------------------
 
   /** The run's terminal event, held to the OpenLineage schema. */

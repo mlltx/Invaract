@@ -102,7 +102,8 @@ don't present it as something external consumers would bind to.
   explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). `DriverMemorySpec` (same module)
   measures the driver's memory with each tool attached, in a JVM of its own per run: CI holds Invaract's live heap and the
   heap a 300-step `withColumn` job needs to the driver with no lineage tool's (a CI job of its own), and `CROSSCHECK_UPDATE=true` regenerates
-  docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). The run also pins every job's
+  docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). `LongRunSpec` holds what is kept of each of thousands of
+  writes to that driver's, and `BenchmarkQueriesSpec` takes every TPC-DS and TPC-H query through dry run, enforcement and refusal, on both Sparks. The run also pins every job's
   fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
   needs `FingerprintHasher.CurrentVersion` bumped
 - **Optional extension**: `notification-kafka` (a `NotificationSink`
@@ -1071,9 +1072,9 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
   `check_modules.py` holds the modules' `crossScalaVersions` to the registry.
-- **`spark-4`, `spark-4-jobs`**: Spark 4.1 held to what 3.5 is: `spark-adapter`'s tests with coverage, and on Windows; then real jobs
+- **`spark-4`, `spark-4-jobs`, `spark-4-yarn`**: Spark 4.1 held to what 3.5 is: `spark-adapter`'s tests with coverage, and on Windows; then real jobs
   (`./dev/regression`, `check_wrong_spark.py`, `check_spark_connect.py` against real Spark Connect servers, and `check_spark_cluster.py` on a
-  standalone cluster, in client and cluster mode, on Java 17). The cross-check jobs and `mutation.yml` have Spark 4 legs too
+  standalone cluster and, in `spark-4-yarn`, on YARN with HDFS, in client and cluster mode, on Java 17). The cross-check jobs and `mutation.yml` have Spark 4 legs too
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every

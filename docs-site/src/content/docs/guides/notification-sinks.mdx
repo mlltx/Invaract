@@ -527,6 +527,9 @@ event.** A second write to the same place gets a new key. `writeKey` is `null` o
 is not a write's check (a refused `DROP TABLE`, an Iceberg `CALL`), and from the engines that
 check each write once.
 
+`WRITE` events need no such care: a write that completes sends one, however many times it was checked.
+(A stream sends one every minute or so, each with the rows written since the last.)
+
 ## Validate events and build an endpoint to receive them
 
 A JSON Schema covering every event type is published at:
@@ -1034,7 +1037,9 @@ class MySink extends NotificationSink {
 ```
 
 Point `sink.class` at it (it needs a public no-arg constructor — configuration happens
-separately, via `configure`) and it's picked up the same way the built-in sinks are.
+separately, via `configure`) and it's picked up the same way the built-in sinks are. All the sessions
+of a job that are given the same sink configuration share one instance, so `publish` can be called
+from several threads at once.
 
 <Aside type="tip" title="A broken sink can't break your job">
 Every sink returned by `NotificationSinkFactory.create` is wrapped so that an exception

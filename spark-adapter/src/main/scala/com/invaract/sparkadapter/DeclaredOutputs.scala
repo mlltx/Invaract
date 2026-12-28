@@ -6,14 +6,14 @@ package com.invaract.sparkadapter
 import com.invaract.verification.LogText
 import com.invaract.contract.Contract
 import com.invaract.ir.{UnknownPlan, Write}
-import com.invaract.verification.{ConfigSource, ContractViolationException, InvaractConf, OutputChecker, VerificationPipeline}
+import com.invaract.verification.{ConfigSource, ContractViolationException, InvaractConf, LocationMatching, OutputChecker, VerificationPipeline}
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
 import org.apache.spark.SparkContext
 import org.apache.spark.scheduler.SparkListener
 import org.apache.spark.sql.SparkSession
 import org.slf4j.LoggerFactory
 
-import java.util.concurrent.{ConcurrentHashMap, ConcurrentLinkedQueue}
+import java.util.concurrent.ConcurrentHashMap
 import scala.collection.JavaConverters._
 import scala.util.control.NonFatal
 
@@ -37,25 +37,38 @@ private[sparkadapter] final class DeclaredOutputs(
     applicationId: Option[String],
     job: Option[JobInfo]
 ) {
-  /** Each write recorded: where it landed, and every name it answers to (`LocationMatching.namesOf`). */
-  private val written = new ConcurrentLinkedQueue[(String, List[String])]()
+  // What `check` needs of the writes and no more: an application can go on writing for months (a Spark Connect server, a stream).
+  private val written = new Object
+  private var unwritten = contract.outputs
+  private var matched = List.empty[String]
+  private val shown = scala.collection.mutable.LinkedHashSet.empty[String]
+  private var notShown = false
   private var outcome: Option[Option[ContractViolationException]] = None
   private var ended = false
   /** What `finish` and `end` hold: a lock of their own, so nothing outside this class can block them by locking the object. */
   private val lock = new Object
 
   /** A write the enforcement rule checked, wherever it landed. */
-  def record(location: String): Unit = written.add(location -> List(location))
+  def record(location: String): Unit = record(location, List(location))
 
   /** A write the enforcement rule checked: a declared output naming its table counts as written, as one naming its
     * location does (`OutputChecker.namesOf`). */
-  def record(write: Write): Unit = written.add(write.dataset.location -> OutputChecker.namesOf(write))
+  def record(write: Write): Unit = record(write.dataset.location, OutputChecker.namesOf(write))
 
-  /** The locations recorded so far, each once, in the order first written. */
-  def locations: List[String] = written.asScala.toList.map(_._1).distinct
+  private def record(location: String, answersTo: List[String]): Unit = written.synchronized {
+    if (shown.size < DeclaredOutputs.MaxShown) shown += location
+    else if (!shown.contains(location)) notShown = true
+    val (found, still) = unwritten.partition(o => LocationMatching.matchesAny(o.location, answersTo))
+    // the first write of all counts wherever it landed: a contract with one output is not missing it (`OutputChecker.unwrittenOutputs`)
+    if (found.nonEmpty || matched.isEmpty) matched = matched ++ answersTo
+    unwritten = still
+  }
 
-  /** Every name the recorded writes answer to, each once. */
-  private def names: List[String] = written.asScala.toList.flatMap(_._2).distinct
+  /** The first locations recorded (at most `MaxShown`), each once, in the order first written. */
+  def locations: List[String] = written.synchronized(shown.toList)
+
+  /** The names of the writes that count: for each declared output written, those of the first that landed on it. */
+  private def names: List[String] = written.synchronized(matched)
 
   /** Whether every declared output was written, decided once: the first call publishes the FAILED validation (when one
     * is due) and later calls return the same answer without publishing again. */
@@ -75,7 +88,7 @@ private[sparkadapter] final class DeclaredOutputs(
   }
 
   private def check(): Option[ContractViolationException] = {
-    val writes = locations
+    val writes = locations ++ written.synchronized(if (notShown) List("...") else Nil)
     try {
       VerificationPipeline.requireOutputsWritten(
         contract, names, UnknownPlan(s"the job's writes: ${if (writes.isEmpty) "none" else writes.mkString(", ")}", "SparkApplication"), sink, applicationId, job
@@ -88,11 +101,17 @@ private[sparkadapter] final class DeclaredOutputs(
 private[sparkadapter] object DeclaredOutputs {
   private val logger = LoggerFactory.getLogger(classOf[DeclaredOutputs])
 
+  /** How many of the places a job wrote to the message about a missing output names. */
+  val MaxShown = 50
+
   /** The driver's exit status with `spark.invaract.failOnMissingOutput=true` when a declared output was never written. */
   val ExitStatus = 1
 
   /** Runs after Spark's own shutdown (its hooks run at 40 and the file systems close at 10, highest first). */
   private val ShutdownHookPriority = 0
+
+  /** Runs before Spark's own shutdown (`yarnExitHook`). */
+  private val BeforeSparkPriority = 50
 
   private final case class Attached(outputs: DeclaredOutputs, listener: SparkListener, hook: Option[Runnable])
 
@@ -133,9 +152,9 @@ private[sparkadapter] object DeclaredOutputs {
       finally byJob.remove((sc, contract, client))
     }
     // not for one client of a server: its exit status is the server's
-    val hook = if (client.isEmpty && failOnMissingOutput(session)) Some(exitHook(outputs, halt)) else None
-    hook.foreach(h => org.apache.hadoop.util.ShutdownHookManager.get().addShutdownHook(h, ShutdownHookPriority))
-    Attached(outputs, listener, hook)
+    val hook = if (client.isEmpty && failOnMissingOutput(session)) Some(exitHookFor(sc, outputs, halt)) else None
+    hook.foreach { case (h, priority) => org.apache.hadoop.util.ShutdownHookManager.get().addShutdownHook(h, priority) }
+    Attached(outputs, listener, hook.map(_._1))
   }
 
   /** At shutdown, after Spark has stopped: the application-end report (made now if it never came) decides the exit status. */
@@ -144,6 +163,33 @@ private[sparkadapter] object DeclaredOutputs {
       logger.error(s"Invaract: exiting with status $ExitStatus because the job never wrote an output its contract declares (spark.invaract.failOnMissingOutput)")
       halt(ExitStatus)
     }
+
+  /** The exit hook for the application `sc`, and when in the shutdown it runs. */
+  private[sparkadapter] def exitHookFor(sc: SparkContext, outputs: DeclaredOutputs, halt: Int => Unit): (Runnable, Int) =
+    if (sc.master == "yarn" && sc.deployMode == "cluster") (yarnExitHook(sc, outputs, halt, failingOnYarn), BeforeSparkPriority)
+    else (exitHook(outputs, halt), ShutdownHookPriority)
+
+  /** The same for a driver that runs inside YARN's application master (cluster mode): what becomes of the job is not its
+    * process's exit status but what Spark's own shutdown tells YARN, which is that a `main` that returned succeeded. So this
+    * comes before that shutdown, ends the application as it would, and halts with YARN told nothing, which YARN takes as the
+    * failure it is (and tries again up to `spark.yarn.maxAppAttempts` times, as for a job that throws). A job `failing` anyway
+    * is left to Spark, which tells YARN why. */
+  private[sparkadapter] def yarnExitHook(sc: SparkContext, outputs: DeclaredOutputs, halt: Int => Unit, failing: () => Boolean): Runnable = () =>
+    if (!failing()) {
+      sc.stop()
+      exitHook(outputs, halt).run()
+    }
+
+  /** Whether Spark's application master, in this process, already has a failure to tell YARN of: `false` where it cannot be
+    * asked, so that a missing output is not passed over. */
+  private val failingOnYarn: () => Boolean = () => scala.util.Try {
+    val name = "org.apache.spark.deploy.yarn.ApplicationMaster"
+    val companion = Class.forName(name + "$").getField("MODULE$").get(null)
+    val master = companion.getClass.getMethod(name.replace('.', '$') + "$$master").invoke(companion)
+    val exitCode = master.getClass.getDeclaredField("exitCode")
+    exitCode.setAccessible(true)
+    exitCode.getInt(master) != 0
+  }.getOrElse(false)
 
   private def failOnMissingOutput(session: SparkSession): Boolean =
     ConfigSource.flag(SparkConfigSource(session), InvaractConf.FailOnMissingOutput)

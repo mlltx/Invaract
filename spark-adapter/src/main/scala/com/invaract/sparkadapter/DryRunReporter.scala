@@ -28,6 +28,7 @@ import com.invaract.verification.notification.{
   WriteLineage
 }
 
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.slf4j.LoggerFactory
@@ -86,7 +87,8 @@ private[sparkadapter] final class DryRunReporter(
   import DryRunReporter._
 
   private val lock = new Object
-  private val reported = mutable.Set.empty[String]
+  // a hash of each: the whole text of every draft would be kept for as long as the application runs
+  private val reported = mutable.Set.empty[java.util.UUID]
   private val counts = mutable.LinkedHashMap.empty[String, Long]
   private val drafts = mutable.ListBuffer.empty[Contract]
   // The names of every table a statement removed data from (DROP TABLE, TRUNCATE, DROP PARTITION).
@@ -97,9 +99,12 @@ private[sparkadapter] final class DryRunReporter(
     * past this point - inference, classification, self-check, fingerprinting, rendering -
     * is inside one failure boundary, so no bug in any of it can reach the job.
     */
-  def check(plan: LogicalPlan): Unit =
+  def check(plan: LogicalPlan): Unit = check(plan, registry)
+
+  /** The same, for a plan of the session whose rule `checkpoints` belongs to. */
+  def check(plan: LogicalPlan, checkpoints: CheckpointRegistry): Unit =
     try {
-      infer(plan, registry).foreach {
+      infer(plan, checkpoints).foreach {
         case inferred: InferenceOutcome.Inferred => reportInferred(inferred)
         case InferenceOutcome.Skipped(status, reason) =>
           record(s"$status:$reason", status, None)(eventOf(status, Some(reason), None, None, None, Nil, Nil, None))
@@ -236,7 +241,7 @@ private[sparkadapter] final class DryRunReporter(
     */
   private def record(key: String, status: String, draft: Option[Contract])(event: => ContractInferenceEvent): Unit = {
     val firstSighting = lock.synchronized {
-      val isNew = reported.add(key)
+      val isNew = reported.add(java.util.UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
       if (isNew) {
         counts(status) = counts.getOrElse(status, 0L) + 1L
         draft.foreach(drafts += _)
@@ -344,22 +349,43 @@ private[sparkadapter] object DryRunReporter {
     )
   }
 
-  /** Builds the reporter for `session` and arranges for its summary to be published
-    * when the job ends (`SparkJobs.onEnd`): the application, normally. Spark delivers `SparkListenerApplicationEnd` from
-    * `SparkContext.stop`, which its own shutdown hook calls for a job that never
+  /** The reporters of the applications still running: one for each client and set of Invaract settings, shared by the sessions
+    * that have both. A server or a notebook starts a session for every user or query; with a reporter each, every one would stay
+    * in memory until the application ends, and each would then publish a "job" summary of its own. */
+  private val byJob = new java.util.concurrent.ConcurrentHashMap[(SparkContext, Option[ConnectClient], Map[String, String]), DryRunReporter]()
+
+  /** What `session`'s check rule does with each plan: hands it to the reporter of the job the session is part of, which is made
+    * on first use. The reporter's summary is published when the job ends (`SparkJobs.onEnd`): the application, normally. Spark
+    * delivers `SparkListenerApplicationEnd` from `SparkContext.stop`, which its own shutdown hook calls for a job that never
     * stops the session itself.
     */
-  def installFor(session: SparkSession, sink: NotificationSink): DryRunReporter = {
+  def installFor(session: SparkSession, sink: NotificationSink): LogicalPlan => Unit = {
     VersionCompatibilityGuard.check(session)
-    val reporter = new DryRunReporter(
+    val sc = session.sparkContext
+    val client = SparkJobs.clientOf(session)
+    val key = (sc, client, session.conf.getAll.filter(_._1.startsWith(SparkConfigSource.Prefix)))
+    def made = new DryRunReporter(
       sink,
       jobInfoOf(session),
       ContractEnforcementRule.resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session),
       contractMetadata = contractMetadataOf(session),
-      policy = DryRunPolicy.of(SparkConfigSource(session)),
-      registry = CheckpointRegistry.forSession(session)
+      policy = DryRunPolicy.of(SparkConfigSource(session))
     )
-    SparkJobs.onEnd(session, SparkJobs.clientOf(session))(() => reporter.finish())
-    reporter
+    val reporter =
+      if (sc.isStopped) made
+      else byJob.computeIfAbsent(key, _ => {
+        val reporter = made
+        SparkJobs.onEnd(session, client) { () =>
+          try reporter.finish()
+          finally byJob.remove(key)
+        }
+        reporter
+      })
+    // the session's own, held by its rule alone: a session that is over goes, whatever the reporter still has to do
+    val checkpoints = CheckpointRegistry.forSession(session)
+    plan => reporter.check(plan, checkpoints)
   }
+
+  /** How many reporters `sc`'s sessions share (for tests). */
+  private[sparkadapter] def reportersOf(sc: SparkContext): Int = byJob.keySet.stream.filter(_._1 eq sc).count.toInt
 }

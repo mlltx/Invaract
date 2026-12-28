@@ -59,6 +59,10 @@ input field with every way it reached the column, the columns sorted by name and
 any other facet is the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only
 `START` and the terminal event.
 
+A run keeps the first 1,000 datasets it reports for that event (`maxRunDatasets`), so an application that never ends and writes
+somewhere new each time does not fill the driver's memory. What it reads and writes after that is in its `RUNNING` events alone,
+which `endOfRun` then sends too, from that point on, so that nothing is lost.
+
 The run ends when the adapter says so - `NotificationSink.endRun(job)`, a neutral signal every wrapping sink passes on and
 every other sink ignores (a `JobSummaryEvent` or `DryRunSummaryEvent` ends it too) - or, failing that, when the process
 ends (a JVM shutdown hook, bounded by `shutdownTimeoutMs`). A run that saw a refused write ends `FAIL`; otherwise

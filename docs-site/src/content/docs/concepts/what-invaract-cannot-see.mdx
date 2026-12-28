@@ -31,6 +31,23 @@ the tables its value came from, and refuses the few uses it cannot follow.
 A write Invaract does see but cannot check is refused, not passed: see
 [Fail-Closed by Default](/concepts/fail-closed/).
 
+## Refused, but too late on Spark 3.5
+
+`df.write.mode("overwrite").saveAsTable("orders")` is checked, and a write that breaks the contract is
+refused. But on Spark 3.5, for a table that is not Delta or Iceberg, Spark itself drops the old
+`orders` first, and only then plans the write that Invaract checks. After a refusal the new table is not
+there, and **the old one is gone too**, with its rows unless the table is external.
+
+Spark 4.1 doesn't do this: the old table stays. On Spark 3.5, replace a table's contents in a way that is
+checked before anything is removed:
+
+```python
+df.write.mode("overwrite").insertInto("orders")          # an existing table, columns in the table's order
+spark.sql("INSERT OVERWRITE TABLE orders SELECT ...")
+```
+
+or use a Delta or Iceberg table, which keeps its rows until the new ones are committed.
+
 ## Closing what can be closed
 
 On Spark, a read of an undeclared dataset and a write of an undeclared column are refused by
@@ -47,5 +64,5 @@ cannot turn those checks off, and can close two more gaps:
 <Aside>
 The rest (RDD actions, code on the executors, data that has left Spark, a file moved by
 hand) cannot be seen by checking query plans at all. Keep jobs writing through the
-DataFrame API, `INSERT`, and `saveAsTable`, and review code that does otherwise.
+DataFrame API, `INSERT`, and `saveAsTable` (with [one caution](#refused-but-too-late-on-spark-35)), and review code that does otherwise.
 </Aside>
