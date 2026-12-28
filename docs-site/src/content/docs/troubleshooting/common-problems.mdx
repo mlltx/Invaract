@@ -48,7 +48,8 @@ Contract file not found: /path/to/contract.yaml. If a Spark job runs in cluster 
 With `--deploy-mode cluster` the driver runs on a machine of the cluster, where the path you
 gave does not exist. Name the file by a URI the cluster can read
 (`--conf spark.invaract.contract=s3a://bucket/contracts/orders.yaml`), or ship it with
-`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. See
+`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. On a Spark
+standalone cluster only the URI works, because Spark doesn't send `--files` to the driver there. See
 [Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
 
 ## A location doesn't match even though it "looks right"

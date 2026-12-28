@@ -1072,7 +1072,8 @@ newest commit waits, so a commit pushed in between is tested with the next one:
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
   `check_modules.py` holds the modules' `crossScalaVersions` to the registry.
 - **`spark-4`, `spark-4-jobs`**: Spark 4.1 held to what 3.5 is: `spark-adapter`'s tests with coverage, and on Windows; then real jobs
-  (`./dev/regression`, `check_wrong_spark.py`, and `check_spark_connect.py` against real Spark Connect servers). The cross-check jobs and `mutation.yml` have Spark 4 legs too
+  (`./dev/regression`, `check_wrong_spark.py`, `check_spark_connect.py` against real Spark Connect servers, and `check_spark_cluster.py` on a
+  standalone cluster, in client and cluster mode, on Java 17). The cross-check jobs and `mutation.yml` have Spark 4 legs too
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every

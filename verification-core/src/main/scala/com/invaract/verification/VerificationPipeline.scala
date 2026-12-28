@@ -73,7 +73,10 @@ final case class CheckedWrite(
     configuration: Option[Set[String]] = None,
     // the write lays the target's own rows out again and adds none (Iceberg's rewrite_data_files): like a row-level
     // change, its read of the target is not an input, and there is no value in it to prove
-    rewritesInPlace: Boolean = false
+    rewritesInPlace: Boolean = false,
+    // the write adds only the rows its target does not have yet, and reads the target to tell (an insert-only MERGE, which Spark
+    // runs as an append): that read is not an input either. Unlike `rewritesInPlace`, its rows are new, and their values checked
+    comparesWithTarget: Boolean = false
 )
 
 /** How a write lays out its data: the columns it partitions by, in order (empty when it does not partition), and what an
@@ -182,7 +185,7 @@ object VerificationPipeline {
 
     // A row-level change (DELETE / UPDATE / MERGE) or a compaction happens in place: the table it reads is the one it
     // changes.
-    val inPlaceTarget = if (checked.rowMutation.isDefined || checked.rewritesInPlace) writeLocation else None
+    val inPlaceTarget = if (checked.rowMutation.isDefined || checked.rewritesInPlace || checked.comparesWithTarget) writeLocation else None
     val structuralResult =
       StructuralVerifier.verify(
         contract, planFacts, checked.inputSchemas, checked.outputSchema, options, checked.caseSensitive, checked.lineageBoundaryTypes, inPlaceTarget

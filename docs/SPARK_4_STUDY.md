@@ -27,8 +27,9 @@ in the trial a call the contract forbids went through. That is now closed (below
 | Today's jar (0.12.2, Scala 2.12) on Spark 4.1.4 | The job stops with `NoClassDefFoundError: scala/Serializable`. Nothing is written, but the message does not say why |
 
 The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured in the trial, and since then
-held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. Still not measured: a cluster of several
-machines, or any managed platform.
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So is a
+standalone cluster, its processes on one machine, Java 17, and JDBC against real databases. Still not measured: several machines, YARN or
+Kubernetes, or any managed platform.
 
 ## The gap that matters: Iceberg `CALL`
 
@@ -108,11 +109,12 @@ minor release.
    4.2 waits for Iceberg to release for it.
 4. **Close the gaps. Done:** the `CALL` hook, the rest of the 34, and a decision on each new command. CI runs the adapter's tests on
    4.1.4.
-5. **Release it as a beta. Done, but for a written rule for when a version is dropped:** `invaract-spark-adapter-4.1_2.13` is in each
+5. **Release it as a beta. Done:** the rule for how long a version is supported and when one is dropped is in the user documentation
+   ("Engine Version Support"), `invaract-spark-adapter-4.1_2.13` is in each
    `spark-v` release from 0.13.0, a job with the wrong jar stops with a message naming both versions, and the user documentation has
    "Use with Spark 4". In the trial the wrong jar did not always stop a job: attached with `spark.sql.extensions` it wrote unchecked.
-6. **Take it out of beta.** CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, "Spark version compatibility"). Left: a cluster
-   of several machines, the managed platforms users run, and some weeks of real jobs.
+6. **Take it out of beta.** CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, "Spark version compatibility"). On a
+   cluster too (`check_spark_cluster.py`). Left: the managed platforms users run, each tested on its own, and some weeks of real jobs.
 
 ## How other projects do it
 

@@ -12,9 +12,12 @@ finds the same violations.
 
 <Aside type="caution" title="What beta means here">
 Every change to Invaract is tested on Spark 4.1.4: its own tests on Linux and Windows, real jobs whose
-bad writes must be blocked, and a real Spark Connect server. It has **not** been run on a cluster of
-several machines, or on a managed platform such as Databricks, EMR or Dataproc. Try it there in
+bad writes must be blocked, a real Spark Connect server, and a Spark standalone cluster with two
+workers, all on one machine. It has **not** been run across several machines, on YARN or Kubernetes, or on a
+managed platform such as Databricks, EMR or Dataproc. Try it there in
 [dry run](/guides/dry-run-mode/), which blocks nothing, before you enforce.
+[How long each Spark version is supported](/reference/spark-version-support/#how-long-a-spark-version-is-supported)
+says what beta means for upgrades.
 </Aside>
 
 ## What you need

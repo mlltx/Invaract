@@ -328,7 +328,7 @@ write's meaning).
 `WriteEvent`'s `durationMs` is always populated, straight from Spark's own listener
 callback. `rowCount`, `bytesWritten`, and `fileCount` come from Spark's internal
 `SQLMetric`s and are only populated for plain file-format writes (Parquet, CSV, JSON,
-ORC) via `DataFrameWriter.save`/`.parquet`/etc. **They are `null` for Delta Lake and
+ORC), whether through `DataFrameWriter.save`/`.parquet`/etc. or a SQL `INSERT`. **They are `null` for Delta Lake and
 Iceberg writes** — neither connector populates these particular metrics on the plan
 node Invaract observes, confirmed against a real local write of each. A sink
 implementation should treat these three fields as always-optional, not assume they're

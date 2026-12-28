@@ -1872,8 +1872,11 @@ Spark's own `QueryExecutionListener.onSuccess` callback already provides,
 converted to milliseconds — always populated, no connector dependency.
 
 The other three come from `qe.executedPlan.metrics` — Spark's own
-`SQLMetric` map on the executed physical plan, read for the well-known
-keys `numOutputRows`/`numOutputBytes`/`numFiles`. This was **confirmed
+`SQLMetric` map on the executed physical plan (the plan inside it, when
+Spark plans the write adaptively, as it does when the query shuffles), read for the well-known
+keys `numOutputRows`/`numOutputBytes`/`numFiles`. An execution whose plan is a
+`CommandResultExec` publishes nothing: it is `spark.sql("INSERT ...").collect()` reading back
+what a statement returned that ran, and was reported, when it was made. This was **confirmed
 empirically, not assumed**, to behave differently across connectors:
 
 - **Populated** for ordinary V1 writes (`InsertIntoHadoopFsRelationCommand`
@@ -4138,10 +4141,19 @@ own, `invaract-spark-adapter-4.1_2.13`, released with the 3.5 one.
 
 | | CI job |
 |---|---|
-| The adapter's tests, coverage, Windows | `spark-4` |
-| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect | `spark-4-jobs` |
+| The adapter's tests, coverage, Windows, Java 17 | `spark-4` |
+| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect, a cluster | `spark-4-jobs` |
+| JDBC against real databases | the Spark 4 leg of `jdbc-databases` |
 | Lineage of every job, compared with the other tools and with Spark 3.5; driver memory | the Spark 4 legs of `lineage-crosscheck` and `lineage-crosscheck-pyspark` |
-| Mutation testing of what only Spark 4 compiles | `mutation.yml`'s `spark-4` shard | The Spark version chooses the Scala version in
+| Mutation testing of what only Spark 4 compiles | `mutation.yml`'s `spark-4` shard |
+
+**On a cluster.** Every other real job in CI runs with `local[*]`, driver and tasks in one process.
+`.github/scripts/check_spark_cluster.py` starts a standalone master and two workers and submits jobs that know nothing of Invaract, in
+client and in cluster mode: the jar, settings and contract have to reach a driver wherever it starts, the plugin loads in every
+executor, and an executor dies half way through a write. The processes share one machine and its disk, so a network, YARN, Kubernetes
+and the managed platforms are not covered. It runs on any Spark the jar is for (`--spark-home`, `--jar`).
+
+The Spark version chooses the Scala version in
 `build.sbt`, and which security pins apply (`docs/CVE_REMEDIATION.md`, section
 7ao). The source is shared but for a few small files per Spark major version
 (`src/main/scala-spark-3` and `src/main/scala-spark-4`): `SparkClasses`, the

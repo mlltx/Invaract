@@ -95,6 +95,10 @@ spark-submit \
   my-real-job.jar
 ```
 
+Shipping it works on YARN and Kubernetes. A Spark **standalone** cluster doesn't send `--files` to a
+driver in cluster mode, so name the contract by a URI there, and
+[check how the job ended](#a-refused-job-on-a-standalone-cluster).
+
 When the application is launched with a contract, a running job cannot change Invaract's
 settings: `spark.conf.set("spark.invaract.dryRun", "true")`, on the session or a
 `newSession()`, is ignored with a warning. A job that builds the application itself can
@@ -305,6 +309,22 @@ Only a plan that translates to a recognized write is verified — everything els
 recognized today, and
 [Fail-Closed by Default](/concepts/fail-closed/) for what happens when your job
 writes via a shape Invaract doesn't recognize at all.
+
+## A refused job on a standalone cluster
+
+A refused write fails the job, and `spark-submit` normally exits with a failure status, so the
+scheduler running it sees that. There is one exception, in Spark itself: on a standalone cluster with
+`--deploy-mode cluster`, `spark-submit` exits with status 0 **whatever happened to the job**. The write is
+still blocked, but nothing downstream is told.
+
+Set `spark.standalone.submit.waitAppCompletion=true`, so that `spark-submit` waits for the job, and look for
+the state it prints:
+
+```
+State of driver driver-20261228132501-0000 is FAILED, exiting spark-submit JVM.
+```
+
+Or submit with `--deploy-mode client`, where the exit status is right.
 
 ## Every declared output must be written
 

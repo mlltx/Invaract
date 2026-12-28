@@ -509,6 +509,33 @@ class IcebergConnectorSpec extends ConnectorSpecBase {
     assert(spark.table(tableName).count() == 6, "the MERGE must actually have run: 5 original rows + 1 inserted")
   }
 
+  test("a MERGE's read of the table it changes is no undeclared input, one that only inserts included; an INSERT's read of its own table is") {
+    val table = "local.db.merge_strict_tbl"
+    spark.sql(s"CREATE TABLE $table (id BIGINT, doubled BIGINT) USING iceberg")
+    spark.range(5).withColumn("doubled", col("id") * 2).writeTo(table).append()
+    spark.range(10).createOrReplaceTempView("merge_strict_source") // a range is no dataset
+    val yaml =
+      """id: enforcement_demo
+        |version: "1.0.0"
+        |outputs:
+        |  - {name: out, location: db/merge_strict_tbl, schema: {fields: [{name: id, type: long}, {name: doubled, type: long}]}}
+        |""".stripMargin
+    val strict = VerificationOptions(rejectUndeclaredInputs = true)
+    def merge(clauses: String) = s"MERGE INTO $table t USING (SELECT id, id * 3 AS doubled FROM merge_strict_source) s ON t.id = s.id $clauses"
+    def ids = spark.table(table).collect().map(_.getLong(0)).toList.sorted
+    withContract(yaml, strict) {
+      spark.sql(merge("WHEN NOT MATCHED AND s.id < 7 THEN INSERT (id, doubled) VALUES (s.id, s.doubled)"))
+      assert(ids == (0L to 6L).toList)
+      spark.sql(merge("WHEN NOT MATCHED AND s.id = 7 THEN INSERT (id, doubled) VALUES (s.id, 0) WHEN NOT MATCHED AND s.id = 8 THEN INSERT (id, doubled) VALUES (s.id, 1)"))
+      assert(ids == (0L to 8L).toList)
+      spark.sql(merge("WHEN MATCHED THEN UPDATE SET doubled = s.doubled WHEN NOT MATCHED THEN INSERT (id, doubled) VALUES (s.id, s.doubled)"))
+      assert(ids == (0L to 9L).toList)
+      val refused = intercept[ContractViolationException](spark.sql(s"INSERT INTO $table SELECT id + 100, doubled FROM $table"))
+      assert(refused.result.violations.map(_.violationType) == List(ViolationType.UndeclaredInput))
+      assert(ids == (0L to 9L).toList)
+    }
+  }
+
   test("FAIL: a MERGE INTO an Iceberg table whose target violates its contract's declared output schema is aborted before touching the table") {
     val tableName = "local.db.merge_fail_tbl"
     val expectedLocation = tableName

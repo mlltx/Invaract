@@ -1819,7 +1819,7 @@ jobs:
   # 3.5 is held on it too. The adapter's tests, their coverage and Windows here, enforcement in `spark-4-jobs`, lineage and memory
   # in the cross-check jobs' Spark 4 legs, mutation testing in mutation.yml's `spark-4` shard.
   spark-4:
-    name: Spark 4 (spark-adapter's tests, ${{ matrix.os }})
+    name: Spark 4 (spark-adapter's tests, ${{ matrix.os }}, Java ${{ matrix.java }})
     runs-on: ${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.engine == 'true'
@@ -1830,8 +1830,14 @@ jobs:
         include:
           # coverageFailOnMinimum: held to the same thresholds as on Spark 3.5
           - os: ubuntu-latest
+            java: '21'
             run: coverage; test; coverageReport
           - os: windows-latest
+            java: '21'
+            run: test
+          # the oldest Java Spark 4 runs on, and the one in its own Docker images
+          - os: ubuntu-latest
+            java: '17'
             run: test
     steps:
       - name: Checkout code
@@ -1839,8 +1845,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up JDK 21 and sbt
+      - name: Set up JDK ${{ matrix.java }} and sbt
         uses: $/.github/actions/setup-jdk-sbt
+        with:
+          java-version: ${{ matrix.java }}
 
       - name: Set up winutils.exe (Windows local-write support)
         if: runner.os == 'Windows'
@@ -1861,13 +1869,14 @@ jobs:
         run: cd spark-adapter && sbt -batch "$RUN"
 
   spark-4-jobs:
-    name: Spark 4 (real jobs and Spark Connect)
+    name: Spark 4 (real jobs, a cluster and Spark Connect)
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.engine == 'true'
     timeout-minutes: 60
     # What the unit tests cannot show: the jar people install, in a real Spark 4. It blocks what it should (dev/regression), a job
-    # with the jar for another Spark stops instead of writing unchecked, and the clients of a Spark Connect server are checked.
+    # with the jar for another Spark stops instead of writing unchecked, the clients of a Spark Connect server are checked, and on a
+    # cluster, where driver and executors are processes of their own, all of it still holds.
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1926,6 +1935,29 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/connect"
           "$RUNNER_TEMP/connect/bin/pip" install -q "pyspark-client==$INVARACT_TEST_SPARK_VERSION"
           "$RUNNER_TEMP/connect/bin/python" .github/scripts/check_spark_connect.py --spark-home "$SPARK_HOME" --jar "$SPARK4_JAR"
+
+      # From Google's mirror of Maven Central, which does not rate-limit; .github/downloads.txt has Maven Central's checksums
+      - name: Get Delta Lake and Iceberg
+        shell: bash
+        run: |
+          primary() { sed -n "s/^spark4\\.$1\\.primary=//p" spark-adapter/src/main/resources/supported-versions.properties; }
+          delta="$(primary delta)"; iceberg="$(primary iceberg)"; line="${INVARACT_TEST_SPARK_VERSION%.*}"
+          maven=https://maven-central.storage-download.googleapis.com/maven2
+          mkdir -p "$RUNNER_TEMP/tables"
+          for jar in "io/delta/delta-spark_${line}_2.13/$delta/delta-spark_${line}_2.13-$delta.jar" "io/delta/delta-storage/$delta/delta-storage-$delta.jar" \
+              "org/apache/iceberg/iceberg-spark-runtime-${line}_2.13/$iceberg/iceberg-spark-runtime-${line}_2.13-$iceberg.jar"; do
+            .github/scripts/fetch "$maven/$jar" "$RUNNER_TEMP/tables/${jar##*/}"
+          done
+
+      # On Java 17, which Spark's own images for a cluster have; the steps above ran on 21
+      - name: Check jobs on a cluster
+        shell: bash
+        env:
+          SPARK4_JAR: ${{ steps.jars.outputs.spark4 }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          test -x "$JAVA_HOME/bin/javac"
+          python3 .github/scripts/check_spark_cluster.py --spark-home "$SPARK_HOME" --jar "$SPARK4_JAR" --table-jars "$RUNNER_TEMP"/tables/*.jar
 
   notification-kafka:
     name: Build and test notification-kafka
@@ -2101,7 +2133,7 @@ jobs:
         run: cd lineage-crosscheck && sbt "testOnly com.invaract.crosscheck.LineageCrossCheckSpec"
 
   jdbc-databases:
-    name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     # spark-adapter's JdbcDatabasesSpec against real database servers, started as service containers: a table read or
     # written by dbtable, by a query or through a JDBC catalog is one location, the URL's credentials never shown, and
@@ -2109,6 +2141,13 @@ jobs:
     # having no server. Only when an engine module or this workflow changes, as the version matrices.
     needs: changes
     if: needs.changes.outputs.engine == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
+          - name: JDBC on Spark 4 against PostgreSQL, MySQL, SQL Server and Oracle
+            spark4: true
     services:
       postgres:
         image: postgres:16-alpine
@@ -2161,6 +2200,12 @@ jobs:
 
       - name: Publish the engine modules locally
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ matrix.spark4 && '2.13' || '2.12' }}
+
+      - name: Use Spark 4
+        if: matrix.spark4
+        uses: $/.github/actions/use-spark-4
 
       - name: Run the JDBC database tests
         shell: bash

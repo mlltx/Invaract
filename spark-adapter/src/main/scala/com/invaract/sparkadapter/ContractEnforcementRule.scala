@@ -891,7 +891,8 @@ object ContractEnforcementRule {
       publishLineage = !WriteCommandSupport.namedByInnerWrite(plan),
       // the settings the write's results depend on, for the configuration fingerprint; only when one is computed
       configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None,
-      rewritesInPlace = rewritesInPlace(plan)
+      rewritesInPlace = rewritesInPlace(plan),
+      comparesWithTarget = comparesWithTarget(plan)
     )
   }
 
@@ -902,6 +903,16 @@ object ContractEnforcementRule {
   private def rewritesInPlace(plan: LogicalPlan): Boolean = plan match {
     case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
       append.writeOptions.keys.exists(_.equalsIgnoreCase(IcebergRewriteOption))
+    case _ => false
+  }
+
+  /** Whether `plan` is a MERGE that only inserts, into an Iceberg table or another V2 one. Spark runs it as an append of the source's
+    * rows that match none of the table's, which it reads to tell: the very relation it writes to, with the same attribute ids. An
+    * INSERT whose query reads its own table is another matter, a table Spark looked up twice, and that read is one the contract has to
+    * name. */
+  private def comparesWithTarget(plan: LogicalPlan): Boolean = plan match {
+    case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
+      append.query.exists { case read: DataSourceV2Relation => read.outputSet == append.table.outputSet; case _ => false }
     case _ => false
   }
 

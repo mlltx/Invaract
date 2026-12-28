@@ -127,6 +127,31 @@ class SparkAdapterListenerSpec extends AnyFunSuite with BeforeAndAfterAll {
   // sinks" section): Delta's write shapes never populate Spark's own
   // SQLMetric keys on the executed plan node SparkAdapterListener
   // observes - None is the honest, correct value here, not a bug.
+  test("a write whose query shuffles, which Spark plans adaptively as a whole, has its row, byte and file counts too") {
+    val sink = new TestNotificationSink
+    val listener = new SparkAdapterListener(Some(sink), Some("orders@1.0.0"), Map.empty)
+    spark.listenerManager.register(listener)
+    try {
+      spark.range(30).selectExpr("id % 3 AS k").groupBy("k").count().write.parquet(scratchDir.resolve("shuffled").toString)
+      val e = awaitEvent(sink)
+      assert(e.rowCount.contains(3L) && e.fileCount.contains(1L) && e.bytesWritten.exists(_ > 0L), e)
+    } finally spark.listenerManager.unregister(listener)
+  }
+
+  test("collecting the result of an INSERT, which ran when the statement was made, is not reported as a second write") {
+    val sink = new TestNotificationSink
+    val listener = new SparkAdapterListener(Some(sink), Some("orders@1.0.0"), Map.empty)
+    spark.sql(s"CREATE TABLE inserted_once (id BIGINT) USING parquet LOCATION '${scratchDir.resolve("inserted_once").toString.replace('\\', '/')}'")
+    spark.listenerManager.register(listener)
+    try {
+      val insert = spark.sql("INSERT INTO inserted_once SELECT id FROM range(7)")
+      insert.collect()
+      insert.show()
+      org.apache.spark.TestListenerBus.drain(spark.sparkContext)
+      assert(sink.events.collect { case e: WriteEvent => e.rowCount } == List(Some(7L)))
+    } finally spark.listenerManager.unregister(listener)
+  }
+
   test("a Delta write publishes a WriteEvent with rowCount/bytesWritten/fileCount all None") {
     val outputPath = scratchDir.resolve("listener_delta_write").toString
     val sink = new TestNotificationSink

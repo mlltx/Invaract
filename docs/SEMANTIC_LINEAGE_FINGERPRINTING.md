@@ -1661,6 +1661,10 @@ the same write with no check installed (analysis, optimization, planning, and wr
 | union of 50 branches | 2 | 2,152 | 1.6 | 4.9 | 2.8 | 704 | 10,449 | 0.4 |
 | star join of 20 tables | 21 | 621 | 1.7 | 7.3 | 4.5 | 706 | 13,635 | 0.8 |
 
+On Spark 4.1.4 it costs the same. Both measured on one machine, one after the other, on 2026-12-28 (check with fingerprinting on, in ms, 3.5.9
+then 4.1.4): 5.4 and 4.3 for the first job, 25.8 and 17.3 at a hundred columns, 199 and 154 at a thousand, 22.5 and 16.3 for the 200
+steps, 8.2 and 6.9 for the union, 5.9 and 4.5 for the star join.
+
 **What it costs.** About 1% of Spark's own time for the write on an ordinary job (a few milliseconds), 3% at a hundred
 output columns, 10% at a thousand: the cost is linear in the plan, about 0.12 ms an output column, and most of it is now
 SHA-256 itself. A self-referencing chain (`v = v + v`, which inlined as a tree would be `2^22` copies) costs nothing

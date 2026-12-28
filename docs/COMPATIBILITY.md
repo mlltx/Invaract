@@ -98,7 +98,7 @@ engine code changes, not a one-time spot check. See
 | 3.5.10 | <!-- generate-version-docs:BEGIN spark 3.5.10 -->✓ Verified<!-- generate-version-docs:END --> | Newest verified patch. Not the default: the full suite and the fingerprint baselines pass on it unchanged, and nothing in it calls for moving every build off 3.5.9. |
 | Other 3.5.x ≥ 3.5.6 | Expected, unverified | Spark's own patch releases don't change Catalyst's plan shapes, but only the verified rows above are actually CI-checked. |
 | 3.4.x | Not supported | Never verified; not a claim this repo makes. |
-| 4.1 | Beta, verified on 4.1.4 | A jar of its own, held to the checks 3.5 is held to; not yet run on a cluster or a managed platform: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). |
+| 4.1 | Beta, verified on 4.1.4 | A jar of its own, held to the checks 3.5 is held to; not yet run on YARN, Kubernetes or a managed platform: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). |
 | 4.0, 4.2, 4.3 | Not supported | The 4.1 jar stops a job there. 4.2 and later wait for Iceberg. |
 
 ### Why Spark 3.5.x

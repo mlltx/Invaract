@@ -49,6 +49,25 @@ Invaract relies on between them. See [Use with Spark 4](/guides/using-invaract-w
 | 4.2, 4.3 | Not yet: Iceberg has no release for them | |
 | 4.0 | Not planned | |
 
+## How long a Spark version is supported
+
+"Supported" means that a release's jar is tested on that Spark on every change to Invaract, that its
+bugs are fixed, and that it is in every Invaract release.
+
+| | What you can rely on |
+|---|---|
+| **Spark 3.5** | Supported for as long as Apache Spark releases fixes for it, and for 6 months after its last one |
+| **A Spark 4 release** (4.1, then 4.2, ...) | Supported until 6 months after Invaract supports the next one, or 6 months after its last fix from Apache Spark, whichever is later |
+| **A new Spark 4 release** | Gets a jar once Delta Lake and Iceberg both have a release for it, and every check that holds the others passes. It starts as a beta |
+| **A new patch release** (4.1.4 to 4.1.5) | The jar you have runs on it. Until it is tested, Invaract logs a warning; [`requireVerifiedVersions`](/guides/installing-the-enforcement-rule/#version-compatibility-warnings) turns that into a refusal |
+| **Dropping a version** | Said in the release notes at least 6 months before. The jars already released stay available |
+| **Managed platforms** (Databricks, EMR, Dataproc, ...) | Not tested. Each runs a Spark of its own, so try Invaract there in dry run first |
+
+**Beta** means the jar passes the same checks as the others, and bugs in it are fixed the same way, but
+it hasn't yet been proven on real jobs in production. Fingerprints and the refusals listed in
+[Use with Spark 4](/guides/using-invaract-with-spark-4/#moving-a-job-from-spark-35) can still change
+between releases; the release notes say when they do.
+
 ## The wrong jar
 
 Each jar runs only on the Spark it is for: the Spark 3.5 jar on Spark 3 with Scala 2.12, a Spark 4 jar on

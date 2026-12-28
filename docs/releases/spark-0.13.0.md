@@ -11,8 +11,8 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 
 ## New
 
-- **Spark 4.1, as a beta.** The same settings, contracts and violations as on Spark 3.5. It has not been run on a cluster of
-  several machines or on a managed platform: try it there in dry run first.
+- **Spark 4.1, as a beta.** The same settings, contracts and violations as on Spark 3.5. It is tested on a small standalone
+  cluster, but not across several machines or on a managed platform: try it there in dry run first.
   [Use with Spark 4](https://mlltx.github.io/Invaract/guides/using-invaract-with-spark-4/) says what changes when a job moves,
   and the two uses of SQL variables that are refused.
 - **SQL variables and scripts are followed, on Spark 4.1.** A write that uses a variable is checked, and its lineage shown, as
@@ -39,6 +39,11 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
   `Cannot use com.invaract.sparkadapter.InvaractSparkSessionExtension to configure session extensions`.
 - **`forbid_unconditional_delete` let `DELETE FROM t WHERE 1 = 1` through.** A predicate that is true for every row now
   counts as no predicate, so the delete is refused with `RULE_UNCONDITIONAL_DELETE`.
+- **A `MERGE` that only inserts was refused on Iceberg tables**, with `UNDECLARED_INPUT` for the table it writes to. Spark runs
+  such a `MERGE` as an append, and Invaract took its look at the target for a read of another table.
+- **`rowCount`, `bytesWritten` and `fileCount` were missing from `WRITE` events** of Parquet, CSV, JSON and ORC writes whose
+  query joins or aggregates.
+- **`spark.sql("INSERT ...").collect()` sent a second `WRITE` event**, with a `rowCount` of 0. It now sends one.
 - **A short stream's last report could be lost.** If a stream ended before Spark passed on its progress, the rows it wrote
   were never reported to your notification sink or OpenLineage. They now are.
 - **Dry run's log keeps each finding on one line.** With no sink, a line break in a location, a policy's description or an

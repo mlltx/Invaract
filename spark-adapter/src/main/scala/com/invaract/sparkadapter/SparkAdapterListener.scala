@@ -12,7 +12,8 @@ import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.catalyst.trees.TreeNodeTag
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
-import org.apache.spark.sql.execution.QueryExecution
+import org.apache.spark.sql.execution.{CommandResultExec, QueryExecution, SparkPlan}
+import org.apache.spark.sql.execution.adaptive.{AdaptiveSparkPlanExec, QueryStageExec}
 import org.apache.spark.sql.util.QueryExecutionListener
 
 /** A `QueryExecutionListener` that captures the translated IR for every
@@ -124,7 +125,11 @@ class SparkAdapterListener(
   // not necessarily this query's: what reads the session (the catalog's technology and warehouse, a created table's
   // path) reads the query's own (`withActiveSession`)
   override def onSuccess(funcName: String, qe: QueryExecution, durationNs: Long): Unit =
-    SparkAdapterListener.withActiveSession(qe.sparkSession)(written(qe, durationNs))
+    qe.executedPlan match {
+      // `spark.sql("INSERT ...")` wrote when it was made, and was reported then: this only reads back what the statement returned
+      case _: CommandResultExec => ()
+      case _                    => SparkAdapterListener.withActiveSession(qe.sparkSession)(written(qe, durationNs))
+    }
 
   private def written(qe: QueryExecution, durationNs: Long): Unit =
     WriteCommandSupport.combined.lift(qe.analyzed).foreach { info =>
@@ -141,7 +146,7 @@ class SparkAdapterListener(
         // yields None rather than a wrong guess. See WriteEvent's own doc
         // for why Delta/Iceberg need a separate, connector-specific
         // mechanism for the same counts, not attempted here.
-        val metrics = qe.executedPlan.metrics
+        val metrics = SparkAdapterListener.ranBy(qe.executedPlan).metrics
         s.publish(
           WriteEvent(
             contract = contractRef,
@@ -177,6 +182,15 @@ class SparkAdapterListener(
 }
 
 private[sparkadapter] object SparkAdapterListener {
+
+  /** The node that did what `plan` was for. Spark plans a query that shuffles (a join, an aggregation) adaptively, and a write of it
+    * is then inside the adaptive plan; Spark 4 has it in a query stage in there. */
+  @scala.annotation.tailrec
+  private def ranBy(plan: SparkPlan): SparkPlan = plan match {
+    case adaptive: AdaptiveSparkPlanExec => ranBy(adaptive.executedPlan)
+    case stage: QueryStageExec           => ranBy(stage.plan)
+    case node                            => node
+  }
 
   private val sessionOfPlan = new ThreadLocal[SparkSession]
 
