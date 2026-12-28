@@ -331,7 +331,7 @@ install instructions to docs-site/ per CLAUDE.md’s Documentation Policy.</p>
 namespace verification)</li>
 <li class="task-list-item"><input type="checkbox" checked disabled> GitHub Releases with binaries — done: <code dir="auto">publish-spark-jars.yml</code>
 republishes <code dir="auto">contract</code>/<code dir="auto">ir</code>/<code dir="auto">spark-adapter</code>/<code dir="auto">fingerprint</code> jars as
-GitHub Release assets on the rolling <code dir="auto">spark-jars-latest</code> tag on every
+GitHub Release assets on the rolling <code dir="auto">jars-latest</code> tag on every
 push to <code dir="auto">main</code> that passes CI.</li>
 <li class="task-list-item"><input type="checkbox" disabled> Documentation on artifact locations (docs-site/, once a real
 release exists)</li>
@@ -362,10 +362,8 @@ line, see Phase 1c’s “Spark version compatibility matrix” sub-phase</li>
 </li>
 <li class="task-list-item">
 <p><input type="checkbox" checked disabled> <strong>Scala compatibility</strong> — <code dir="auto">docs/COMPATIBILITY.md</code> documents the
-supported Scala 2.12.18 binary, explicitly scopes cross-compilation as
-future work (“No cross-compilation needed for Phase 0”; Scala 2.13 via
-cross-compilation planned for 0.2.0+), and covers the Spark 4.x /
-Scala-2.13-only implication.</p>
+supported Scala 2.12.18 binary and the Scala 2.13 build of
+<code dir="auto">spark-adapter</code> and its shared modules, which Spark 4.x needs.</p>
 <ul>
 <li>Supported Scala versions</li>
 <li>Binary compatibility guarantees</li>
@@ -1274,12 +1272,8 @@ Spark binary download, <code dir="auto">docker/Dockerfile</code>,
 <code dir="auto">.devcontainer/post-create.sh</code>) — the exact propagation-gap class
 the note above once caught is now a single source of truth instead
 of six hand-synced copies.</li>
-<li><strong>Deferred, not attempted</strong>: Spark 4.x. Every module here pins
-<code dir="auto">scalaVersion := "2.12.18"</code> with no cross-build configured, and
-Spark 4.0 requires Scala 2.13 — supporting 4.x is a real
-cross-compilation project (all 5 modules, likely new connector
-version pins too) plus a fresh Catalyst plan-shape investigation,
-not an additional matrix leg. Tracked here, not silently dropped.</li>
+<li><strong>In progress</strong>: Spark 4.1 and later. The steps, and which are done, are in
+docs/SPARK_4_STUDY.md’s “What it would take”.</li>
 <li>Full detail in docs/SPARK_ADAPTER.md’s “Spark version compatibility”
 section and docs-site’s “Spark Version Support” reference page.</li>
 </ul>
@@ -4001,6 +3995,14 @@ input never read -> blocking <code dir="auto">MISSING_INPUT</code>, no output, n
 <code dir="auto">derivedFrom</code> contract run twice under <code dir="auto">rejectUndeclaredInputs</code>: a write
 that reads only its own output’s inputs passes, one that reads an input
 outside its <code dir="auto">derivedFrom</code> is aborted with <code dir="auto">UNDECLARED_INPUT</code>.</li>
+<li class="task-list-item"><input type="checkbox" checked disabled> <strong>Follow-up: <code dir="auto">./dev/regression</code> installs the shipped jar as users do</strong> (10 -> 15 cases).
+Every case had installed the engine in the job’s own code, from the harness’s jar, so the
+pack passed 10/10 with <code dir="auto">InvaractSparkPlugin</code> and <code dir="auto">InvaractSparkSessionExtension</code> deleted.
+Cases 3 to 10 now submit <code dir="auto">PlainSparkJob</code> (<code dir="auto">plugin/</code>, no Invaract code) with the
+<code dir="auto">spark-adapter</code> jar in <code dir="auto">--jars</code>, <code dir="auto">spark.plugins</code> and <code dir="auto">--conf</code> alone, and check for exactly
+the expected violations. New: a refused overwrite keeps the previous output (11), a dry run’s
+draft enforced on the same job (12/13), a job that swallows the refusal still fails (14),
+executors in a process of their own (15, Linux).</li>
 <li class="task-list-item"><input type="checkbox" checked disabled> <strong>Follow-up: merge dry-run drafts (<code dir="auto">ContractDraftMerger</code>/<code dir="auto">MergeDraftsCli</code>)</strong>
 (<code dir="auto">contract</code> module, pure and Spark-free, additive - no MiMa break): the
 per-write drafts dry-run prints (positional <code dir="auto">input</code>, <code dir="auto">input_1</code>, …) are
@@ -4139,12 +4141,13 @@ does not offer); tested on Beam 2.60 to 2.77 in CI’s version matrix, with a ha
 to Flink proven; a check-only mode (<code dir="auto">--invaractCheckOnly=true</code>) checks an unmodified job in CI without running
 it or building its runner</li>
 <li class="task-list-item"><input type="checkbox" checked disabled> Beam Python pipelines (docs/BEAM_PYTHON_ADAPTER.md): the <code dir="auto">invaract_beam</code> package’s wrapper runner writes the
-pipeline’s portable form and runs a Java checker on it, which translates it with the Beam adapter’s own
+pipeline’s portable form and runs a checker on it, which translates it with the Beam adapter’s own
 translator; conforms to 44 scenarios (13 by refusing safely: transformation-shape rules and analyses are
 unsupported), real Python pipelines in CI’s <code dir="auto">beam-python</code> job, a matrix over Python SDK releases from 2.68
 that records the test pipelines afresh with each. A refusal’s advice is the adapter’s own
-(<code dir="auto">UnverifiableOperation</code>), with the flag spelled for the SDK. Publishing the package and the checker jar is
-still to do</li>
+(<code dir="auto">UnverifiableOperation</code>), with the flag spelled for the SDK. The package’s wheels for Linux and macOS carry the
+checker as a native program, so no Java is needed and a check takes about 0.02 s; they are attached to the rolling
+<code dir="auto">jars-latest</code> release. Publishing them to PyPI is still to do</li>
 <li class="task-list-item"><input type="checkbox" checked disabled> Every declared output must be written (<code dir="auto">check.outputsWritten</code>): Beam refuses the pipeline before it
 runs; Spark reports at application end, with an opt-in failing exit status</li>
 <li class="task-list-item"><input type="checkbox" disabled> Python I/O adapter (docs/PYTHON_IO_ADAPTER_DESIGN.md, decisions settled 2026-11-01): Python jobs read and

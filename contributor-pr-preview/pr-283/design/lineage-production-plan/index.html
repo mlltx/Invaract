@@ -685,7 +685,8 @@ joins (docs/OPENLINEAGE.md), so the run ends when the application does.</li>
 <li>every batch, with no interval;</li>
 <li><code dir="auto">foreachBatch</code>;</li>
 <li>a failing sink;</li>
-<li>installing twice.</li>
+<li>installing twice;</li>
+<li>a query that has ended before Spark hands over its progress, which Spark does on a thread of its own.</li>
 </ul>
 <p><code dir="auto">KafkaConnectorSpec</code> covers a stream into Kafka.</p>
 <p><strong>The plan as written:</strong></p>

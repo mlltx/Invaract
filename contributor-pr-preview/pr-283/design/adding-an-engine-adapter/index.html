@@ -196,8 +196,8 @@ run (<code dir="auto">adapter-scaffold-check</code>), so it cannot rot.</p>
 <p><code dir="auto">check_modules.py</code> is the to-do list. It fails until each of these agrees with <code dir="auto">modules.json</code>; it prints the file
 and line, and what is missing:</p>
 <ul>
-<li><code dir="auto">.github/workflows/test.yml</code>: the <code dir="auto">for module in</code> loops (API compatibility, coverage), the engine-change filter,
-a <code dir="auto">mutation-testing-&#x3C;engine>-adapter</code> job and its place in <code dir="auto">summary</code>’s <code dir="auto">needs</code>;</li>
+<li><code dir="auto">.github/workflows/test.yml</code>: the <code dir="auto">for module in</code> loops (API compatibility, coverage) and the engine-change filter;</li>
+<li><code dir="auto">.github/workflows/mutation.yml</code>: a <code dir="auto">mutation-testing-&#x3C;engine>-adapter</code> job, started when its <code dir="auto">plan</code> job names the module;</li>
 <li><code dir="auto">.github/workflows/release.yml</code> (a <code dir="auto">Publish</code> step, in dependency order) and <code dir="auto">release-dry-run.yml</code>;</li>
 <li><code dir="auto">dev/build</code> (build order), <code dir="auto">.claude/hooks/session-start.sh</code> (warm-up), <code dir="auto">dependency-graph.yml</code>;</li>
 <li>the adapter’s own parts: its capability declaration, a test that extends <code dir="auto">AdapterConformanceSpec</code>, one that
