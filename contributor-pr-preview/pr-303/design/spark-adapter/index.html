@@ -1863,7 +1863,8 @@ the job’s own <code dir="auto">spark.invaract.*</code> conf over what enforcem
 configured”. <code dir="auto">ContractValidator</code> runs first (<code dir="auto">INVALID</code>); an exception in the
 check is <code dir="auto">ERROR</code>, with the cause in <code dir="auto">diagnostics</code>. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under <code dir="auto">rejectUndeclaredInputs</code>) is <code dir="auto">FAILED</code> with that
-refusal: <code dir="auto">ContractEnforcementRule.hiddenSource</code> is the one place that decides it, and both ask it (the self-check through
+refusal, and so is one that uses a SQL variable whose value nothing followed: <code dir="auto">ContractEnforcementRule.refusalOfWrite</code> is the one
+place that decides it, and both ask it (the self-check through
 <code dir="auto">DryRunSelfCheck.of</code>’s <code dir="auto">refusal</code>), so a new
 refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
 the same check (<code dir="auto">DryRunPolicy</code> in <code dir="auto">verification-core</code>, so every adapter’s dry run does it; <code dir="auto">OrgPolicyLayers</code> applies the
