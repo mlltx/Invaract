@@ -1501,8 +1501,12 @@ that is attached to nothing, for the same reason. The exit hook below holds the 
 (<code dir="auto">DeclaredOutputs.ExitStatus</code>), so a scheduler or CI step running the job sees it fail and stops what depends on it. The
 exit is made by a Hadoop <code dir="auto">ShutdownHookManager</code> hook at priority 0, after Spark’s own shutdown (40) and the file systems’
 close (10); it calls <code dir="auto">Runtime.halt</code>, which ends any other JVM shutdown hook still running (the last log lines can be
-lost). In YARN cluster mode a failed attempt may be retried (<code dir="auto">spark.yarn.maxAppAttempts</code>), which runs the job again. A
-write Invaract cannot see (an RDD <code dir="auto">saveAsTextFile</code>) is not recorded, so its output counts as never written.
+lost). In YARN cluster mode the driver runs inside YARN’s application master, and what becomes of the job is what Spark’s own
+shutdown tells YARN: that a <code dir="auto">main</code> that returned succeeded, whatever the process exits with afterwards. There the hook runs before
+Spark’s shutdown (<code dir="auto">yarnExitHook</code>, priority 50), stops the context itself, and has the application master tell YARN that the application
+failed, and why (<code dir="auto">YarnMaster</code>, by reflection). YARN shows the reason to whoever submitted the job and does not run it again, as it would
+one whose driver throws or dies: this job’s other writes are done. A job that is failing anyway is left to Spark, which tells YARN why.
+Where the master cannot be reached the driver halts. A write Invaract cannot see (an RDD <code dir="auto">saveAsTextFile</code>) is not recorded, so its output counts as never written.
 <code dir="auto">DeclaredOutputsSpec</code> runs a real job in a JVM of its own and reads its exit status. The conformance kit’s Spark runner
 ends each scenario’s job with <code dir="auto">DeclaredOutputs.finishAll</code>, which is how <code dir="auto">declared-output-never-written</code> conforms on Spark.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="spark-connect">Spark Connect</h2><a class="sl-anchor-link" href="#spark-connect"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Spark Connect”</span></a></div>
@@ -1574,6 +1578,12 @@ contract: they have no location a contract could name. A source with no location
 Connect, the Iceberg forms (covered by construction where a catalyst class such as
 <code dir="auto">AlterTableCommand</code>, <code dir="auto">DropTable</code> or <code dir="auto">TruncateTable</code> is matched), and cluster managers other
 than <code dir="auto">local</code>.</li>
+<li><strong>On Spark 3.5, a refused <code dir="auto">saveAsTable</code> with mode <code dir="auto">overwrite</code> leaves no table.</strong> For a table that is not Delta’s or Iceberg’s,
+<code dir="auto">DataFrameWriter.saveAsTable</code> calls <code dir="auto">catalog.dropTable</code> and only then plans the write that creates the new one, which is the first
+Invaract, or any check rule, is given. The refusal stops the new table; a managed table’s rows are gone by then (an external table’s
+files are not). Spark 4.1 replaces the table within the write, and keeps it. The other ways to replace a table’s contents
+(<code dir="auto">insertInto</code>, <code dir="auto">INSERT OVERWRITE</code>) are checked before anything is removed, on both. <code dir="auto">RefusedOverwriteSpec</code> holds all of this. Users
+are told in “What Invaract on Spark Cannot See”.</li>
 <li><strong>No <code dir="auto">SparkSessionExtensions</code>-based capture.</strong> Only a <code dir="auto">DataFrame</code>’s own
 <code dir="auto">.queryExecution</code> or a registered <code dir="auto">QueryExecutionListener</code> are used to
 obtain a plan. This is deliberate (see <em>Integration point</em> above), not
@@ -2549,6 +2559,9 @@ checked write).</li>
 <p>The plan (H-16) suggested a per-thread “same location within 60 seconds” rule; it would have
 merged two genuine writes of the same place and missed the marked twin, which the probe that
 drove this design found. <code dir="auto">WriteKeysSpec</code> holds the cases.</p>
+<p>A write that Spark runs as a statement and an insert inside it is still one <code dir="auto">WriteEvent</code>: the insert hands the rows it counted to
+the statement (<code dir="auto">WriteKeys</code>, <code dir="auto">CheckedWrite.counted</code>), whose event has them. Without the enforcement rule there is no key to tell the two
+are one, and a <code dir="auto">SparkAdapterListener</code> registered alone reports both.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="location-resolution">Location resolution</h2><a class="sl-anchor-link" href="#location-resolution"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Location resolution”</span></a></div>
 <p><code dir="auto">com.invaract.verification.location</code>
 (<code dir="auto">spark-adapter/src/main/scala/com/invaract/verification/location/</code>) answers a
@@ -4190,8 +4203,16 @@ own, <code dir="auto">invaract-spark-adapter-4.1_2.13</code>, released with the 
 <td><code dir="auto">spark-4</code></td>
 </tr>
 <tr>
-<td>Blocking real jobs (<code dir="auto">dev/regression</code>), the wrong jar, Spark Connect, a cluster</td>
+<td>Blocking real jobs (<code dir="auto">dev/regression</code>), the wrong jar, Spark Connect, a standalone cluster</td>
 <td><code dir="auto">spark-4-jobs</code></td>
+</tr>
+<tr>
+<td>The same jobs on YARN, with their data in HDFS</td>
+<td><code dir="auto">spark-4-yarn</code></td>
+</tr>
+<tr>
+<td>Every TPC-DS and TPC-H query; memory over thousands of writes</td>
+<td>the Spark 4 legs of <code dir="auto">lineage-crosscheck</code></td>
 </tr>
 <tr>
 <td>JDBC against real databases</td>
@@ -4210,8 +4231,26 @@ own, <code dir="auto">invaract-spark-adapter-4.1_2.13</code>, released with the 
 <p><strong>On a cluster.</strong> Every other real job in CI runs with <code dir="auto">local[*]</code>, driver and tasks in one process.
 <code dir="auto">.github/scripts/check_spark_cluster.py</code> starts a standalone master and two workers and submits jobs that know nothing of Invaract, in
 client and in cluster mode: the jar, settings and contract have to reach a driver wherever it starts, the plugin loads in every
-executor, and an executor dies half way through a write. The processes share one machine and its disk, so a network, YARN, Kubernetes
-and the managed platforms are not covered. It runs on any Spark the jar is for (<code dir="auto">--spark-home</code>, <code dir="auto">--jar</code>).</p>
+executor, and an executor dies half way through a write. With <code dir="auto">--yarn HADOOP_HOME</code> the cluster is Hadoop’s instead: a resource
+manager, two node managers, and HDFS for the data, with a contract sent by <code dir="auto">--files</code> and one read from HDFS besides. The processes
+share one machine, so a network, Kubernetes and the managed platforms are not covered. It runs on any Spark the jar is for
+(<code dir="auto">--spark-home</code>, <code dir="auto">--jar</code>).</p>
+<p><strong>Benchmark queries.</strong> <code dir="auto">BenchmarkQueriesSpec</code> (<code dir="auto">lineage-crosscheck</code>) takes each TPC-DS and TPC-H query, 125 statements nobody here
+wrote, through adoption: a dry run drafts a contract, whose inputs have to be the tables the query’s text names; enforcing the draft
+lets the query through; with an input, then a column, taken out of it, the query is refused and what was there before is left alone.
+Every result is held to the same query’s without Invaract, and every logic fingerprint to one file on both Sparks.</p>
+<p><strong>Applications that go on.</strong> A server or a stream writes for months, so nothing may be kept of each write or each session.
+<code dir="auto">LongRunSpec</code> (<code dir="auto">lineage-crosscheck</code>) makes thousands of writes in one driver, many in sessions of their own, and holds how fast the
+live heap grows to that of the same application without Invaract. <code dir="auto">ParallelSessionsSpec</code> has 32 sessions with a contract each write at
+once, some refused: no contract decides another session’s write, and no event names another’s. What this needs of the code:</p>
+<ul>
+<li>one notification sink per distinct configuration in a process (<code dir="auto">AttachSetup</code>), and one dry-run reporter per application, client and
+settings (<code dir="auto">DryRunReporter.installFor</code>), not one per session;</li>
+<li>a session is asked for its streams (<code dir="auto">SparkSession.streams</code>) only once it reads one (<code dir="auto">StreamingProgressReporter.onFirstStream</code>): Spark
+adds the session to the application’s listeners when it is first asked, and never takes it off;</li>
+<li><code dir="auto">DeclaredOutputs</code> keeps which outputs are still unwritten, not every write, and an OpenLineage run the first 1,000 datasets
+(<code dir="auto">OpenLineageMapper.maxRunDatasets</code>).</li>
+</ul>
 <p>The Spark version chooses the Scala version in
 <code dir="auto">build.sbt</code>, and which security pins apply (<code dir="auto">docs/CVE_REMEDIATION.md</code>, section
 7ao). The source is shared but for a few small files per Spark major version
@@ -4299,6 +4338,9 @@ jars, so a new version’s commands fail it until each is judged.</p>
 </tr>
 </tbody>
 </table>
+<p>Two expressions differ as well. Spark 4 keeps <code dir="auto">x BETWEEN a AND b</code> as a node of its own, and <code dir="auto">BETWEEN</code> and <code dir="auto">NULLIF</code> name the value they
+use twice (<code dir="auto">With</code>, <code dir="auto">CommonExpressionRef</code>) where Spark 3.5 writes it out. <code dir="auto">SqlFunctionBody</code> translates both as what they stand for, so a
+range proves what it proved, and a query keeps its fingerprint. The benchmark queries found this: 48 of the 125 use one of them.</p>
 <div class="sl-heading-wrapper level-h4"><h4 id="sql-variables-on-spark-4">SQL variables on Spark 4</h4><a class="sl-anchor-link" href="#sql-variables-on-spark-4"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “SQL variables on Spark 4”</span></a></div>
 <p>A plan that uses a variable names it and holds its value; nothing in it says
 which table the value came from. <code dir="auto">SqlVariableSources</code> follows that, in the check

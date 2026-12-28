@@ -111,9 +111,9 @@ in the trial a call the contract forbids went through. That is now closed (below
 </tbody>
 </table>
 <p>The tests ran with every dependency version pin removed (see “What it would take”, step 3). Not measured in the trial, and since then
-held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So is a
-standalone cluster, its processes on one machine, Java 17, and JDBC against real databases. Still not measured: several machines, YARN or
-Kubernetes, or any managed platform.</p>
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So are a
+standalone cluster and YARN with HDFS, their processes on one machine, Java 17, JDBC against real databases, every TPC-DS and TPC-H
+query, and an application that makes thousands of writes. Still not measured: several machines, Kubernetes, or any managed platform.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="the-gap-that-matters-iceberg-call">The gap that matters: Iceberg <code dir="auto">CALL</code></h2><a class="sl-anchor-link" href="#the-gap-that-matters-iceberg-call"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “The gap that matters: Iceberg CALL”</span></a></div>
 <p>Spark 4 runs a stored procedure while it is still analysing the statement (<code dir="auto">InvokeProcedures</code>). Invaract’s check rule comes after
 analysis and sees only the procedure’s result. In the trial, a rollback the contract forbids removed the rows.</p>

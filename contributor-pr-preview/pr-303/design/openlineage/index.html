@@ -136,6 +136,9 @@ its column lineage is rendered, as any event’s is, from the lineage of every r
 input field with every way it reached the column, the columns sorted by name and cut to <code dir="auto">columnLineage.maxFields</code>), and
 any other facet is the latest report’s (<code dir="auto">OpenLineageMapper.merged</code>). For fewer requests, <code dir="auto">emission=endOfRun</code> sends only
 <code dir="auto">START</code> and the terminal event.</p>
+<p>A run keeps the first 1,000 datasets it reports for that event (<code dir="auto">maxRunDatasets</code>), so an application that never ends and writes
+somewhere new each time does not fill the driver’s memory. What it reads and writes after that is in its <code dir="auto">RUNNING</code> events alone,
+which <code dir="auto">endOfRun</code> then sends too, from that point on, so that nothing is lost.</p>
 <p>The run ends when the adapter says so - <code dir="auto">NotificationSink.endRun(job)</code>, a neutral signal every wrapping sink passes on and
 every other sink ignores (a <code dir="auto">JobSummaryEvent</code> or <code dir="auto">DryRunSummaryEvent</code> ends it too) - or, failing that, when the process
 ends (a JVM shutdown hook, bounded by <code dir="auto">shutdownTimeoutMs</code>). A run that saw a refused write ends <code dir="auto">FAIL</code>; otherwise
