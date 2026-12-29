@@ -66,16 +66,22 @@ class Fetch(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def serve(self, *statuses):
-        """Fetches from a server that answers each request with the next of ``statuses``; returns the result and how many
-        requests it had."""
+        """Fetches from a server that answers each request with the next of ``statuses`` (0: drops the connection, -1: in the
+        middle of the file); returns the result and how many requests it had."""
         left, asked = list(statuses), []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 asked.append(self.path)
-                self.send_response(left.pop(0) if left else 500)
+                status = left.pop(0) if left else 500
+                if status == 0:
+                    return
+                self.send_response(status if status > 0 else 200)
                 self.send_header("Content-Length", str(len(b"the archive")))
                 self.end_headers()
+                if status < 0:
+                    self.wfile.write(b"the")
+                    return
                 self.wfile.write(b"the archive")
 
             def log_message(self, *args):
@@ -90,6 +96,11 @@ class Fetch(unittest.TestCase):
 
     def test_a_server_that_is_briefly_unavailable_is_asked_again(self):
         result, asked = self.serve(503, 502, 200)
+        self.assertEqual((result.returncode, asked), (0, 3), result.stderr)
+        self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def test_a_server_that_drops_the_connection_is_asked_again(self):
+        result, asked = self.serve(0, -1, 200)
         self.assertEqual((result.returncode, asked), (0, 3), result.stderr)
         self.assertEqual(self.out.read_bytes(), b"the archive")
 

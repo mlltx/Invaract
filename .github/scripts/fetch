@@ -5,8 +5,8 @@
 # once it is checked, so nothing unchecked is ever at FILE. Exits 0 when FILE is there and checked, 1 otherwise.
 #
 # A server that is busy or restarting (429, 500, 502, 503, 504), times out or refuses the connection is asked again for about
-# two minutes (after 1, 2, 4, ... 64 seconds): an outage of a few seconds must not fail a CI run that takes an hour. Any
-# other answer (404) fails at once.
+# two minutes (after 1, 2, 4, ... 64 seconds): an outage of a few seconds must not fail a CI run that takes an hour. So is one
+# that drops the connection, which curl does not retry by itself, after 1, 2, 4 and 8 seconds. Any other answer (404) fails at once.
 #
 #   INVARACT_DOWNLOADS   the list, when it is not .github/downloads.txt next to this script's directory (docker/Dockerfile)
 set -euo pipefail
@@ -27,7 +27,17 @@ esac
 
 part="$file.unchecked"
 trap 'rm -f "$part"' EXIT
-curl -fsSL --connect-timeout 20 --retry 7 --retry-connrefused --retry-max-time 180 "$url" -o "$part"
+download() { curl -fsSL --connect-timeout 20 --retry 7 --retry-connrefused --retry-max-time 180 "$url" -o "$part"; }
+for wait in 1 2 4 8 0; do
+  status=0
+  download || status=$?
+  case "$status" in
+    # the connection was dropped: in the middle of the file, while connecting securely, before an answer, while receiving, or by HTTP/2
+    18 | 35 | 52 | 56 | 92) [ "$wait" = 0 ] || { echo "fetch: the connection was dropped; asking again in $wait s" >&2; sleep "$wait"; } ;;
+    *) break ;;
+  esac
+done
+[ "$status" = 0 ] || exit "$status"
 # read from standard input, so that no file name (a Windows path) is printed or escaped; macOS has shasum only
 if command -v "sha${bits}sum" >/dev/null 2>&1; then
   actual="$("sha${bits}sum" < "$part")"
