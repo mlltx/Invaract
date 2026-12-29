@@ -3,135 +3,170 @@
 
 package com.invaract.ir
 
-/** Extracts the `ColumnPropertyState` facts a boolean condition
-  * *unconditionally* establishes about the columns it references, given
-  * that the condition is asserted `true` (or `false`, for a `CASE`
-  * branch already ruled out) — the mechanism `PropertyAnalysis` uses for
-  * both a `Filter`'s condition and a `Conditional`'s per-branch narrowing.
+/** The facts a condition establishes about the columns it names: what a `Filter`, a join's condition and a `CASE` branch let
+  * `PropertyAnalysis` know of a column (docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.4).
   *
-  * Structurally the same polarity-aware, De Morgan-/`NOT`-aware top-level
-  * walk `com.invaract.verification.EqualityConditions` already implements
-  * for `merge_condition`/`required_join_columns` — generalized from "which
-  * columns are equality-paired" to a broader vocabulary of facts (not
-  * null, equals/one-of a constant, a numeric bound). That existing logic
-  * is not imported here: it lives in `spark-adapter` (used by
-  * `RuleVerifier`, which needs `contract` types this module must not
-  * depend on — see `ir`'s own module doc), while this is the same *pattern*
-  * applied where it belongs, at the `ir` level, with no `contract`
-  * dependency. See docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.4.
+  * A SQL condition is true, false or null, and only a row for which it is true passes a filter. A `CASE` branch that was not taken
+  * is one whose condition was false *or null*, which says less: `amount < 0` not being true leaves a null amount possible. So a
+  * condition is read under one of four assumptions (`Is`).
   *
-  * Only a flat top-level `AND` of recognized conjuncts contributes
-  * anything under a `true` assertion (an `OR` only guarantees "at least
-  * one side," not which, so contributes nothing) — the same
-  * "under-claim rather than guess" discipline every other conservative
-  * analysis in this codebase already follows.
+  * Whatever it does not recognise establishes nothing.
   */
 object PredicateFacts {
 
-  def requiredFacts(expr: Expr, negated: Boolean = false): Map[ColumnRef, ColumnPropertyState] = expr match {
-    case BooleanExpr("AND", List(left, right)) =>
-      if (!negated) merge(requiredFacts(left, negated), requiredFacts(right, negated))
-      else Map.empty
-    case BooleanExpr("OR", List(left, right)) =>
-      if (negated) merge(requiredFacts(left, negated), requiredFacts(right, negated))
-      else Map.empty
-    case BooleanExpr("NOT", List(child)) =>
-      requiredFacts(child, !negated)
+  private sealed abstract class Is(val opposite: () => Is)
+  private object Is {
+    case object True extends Is(() => False)
+    case object False extends Is(() => True)
 
-    case Function("ISNOTNULL", List(ColumnReference(c))) =>
-      Map(c -> ColumnPropertyState(notNull = if (!negated) NullabilityFact.Proven else NullabilityFact.Refuted))
-    case Function("ISNULL", List(ColumnReference(c))) =>
-      Map(c -> ColumnPropertyState(notNull = if (!negated) NullabilityFact.Refuted else NullabilityFact.Proven))
+    /** False or null. */
+    case object NotTrue extends Is(() => NotFalse)
 
-    // IN (...) only contributes under a true assertion - "NOT IN" asserted
-    // true tells us the value ISN'T any of a set, which doesn't tighten a
-    // OneOf/Range the same way membership does, so it's left unmodeled
-    // (Set.empty), the same "asserted false adds nothing" treatment `=`
-    // already gets below.
-    case Function("IN", ColumnReference(c) :: candidates) if !negated && candidates.nonEmpty =>
-      literalsOf(candidates) match {
-        case Some(vals) => Map(c -> ColumnPropertyState(oneOf = Some(Property.OneOf(vals.map(_._1).toSet, vals.head._2))))
-        case None        => Map.empty
+    /** True or null. */
+    case object NotFalse extends Is(() => NotTrue)
+  }
+
+  /** What holds of each column where `expr` is true; `negated`, where it is not true (false or null), as for a `CASE` branch that was
+    * not taken. */
+  def requiredFacts(expr: Expr, negated: Boolean = false): Map[ColumnRef, ColumnPropertyState] =
+    facts(expr, if (negated) Is.NotTrue else Is.True)
+
+  private def facts(expr: Expr, is: Is): Map[ColumnRef, ColumnPropertyState] = expr match {
+    case BooleanExpr("AND", List(left, right)) => if (is == Is.True || is == Is.NotFalse) both(left, right, is) else either(left, right, is)
+    case BooleanExpr("OR", List(left, right))  => if (is == Is.False || is == Is.NotTrue) both(left, right, is) else either(left, right, is)
+    case BooleanExpr("NOT", List(child))       => facts(child, is.opposite())
+
+    // never null themselves, so not true is false
+    case Function("ISNOTNULL", List(e)) => nullness(e, isNull = is == Is.False || is == Is.NotTrue)
+    case Function("ISNULL", List(e))    => nullness(e, isNull = is == Is.True || is == Is.NotFalse)
+
+    case Function("IN", e :: candidates) if candidates.nonEmpty => merge(notNull(List(e), is), column(e).fold(NoFacts)(membership(_, candidates, is)))
+
+    case Comparison("<=>", left, right) =>
+      if (is == Is.True || is == Is.NotFalse) constantSide(left, right).fold(NoFacts) { case (e, v, _) =>
+        merge(column(e).fold(NoFacts)(c => Map(c -> equalTo(v))), strictColumns(e).map(_ -> Proven).toMap)
       }
+      else constantSide(left, right).flatMap { case (e, v, _) => column(e).map(c => Map(c -> ColumnPropertyState(excluded = Set(v)))) }.getOrElse(NoFacts)
 
-    // Null-safe equality: unlike plain `=`, `c <=> literal` asserted true
-    // with a non-null literal proves NotNull too (SQL's null-safe equality
-    // is only true when neither side is null, given the other side is a
-    // non-null literal) - a real, if minor, bonus fact plain `=` can't
-    // give (see Comparison's own Expr.scala doc on the two operators).
-    case Comparison("<=>", ColumnReference(c), Literal(v, t)) if !negated && v != null =>
-      Map(c -> equalsFact(c, v, t, alsoNotNull = true))
-    case Comparison("<=>", Literal(v, t), ColumnReference(c)) if !negated && v != null =>
-      Map(c -> equalsFact(c, v, t, alsoNotNull = true))
+    case Comparison(op, left, right) =>
+      val bound = constantSide(left, right).flatMap { case (e, v, flipped) => column(e).flatMap(c => compared(if (flipped) flip(op) else op, v, is).map(c -> _)) }
+      merge(notNull(List(left, right), is), bound.toMap)
 
-    case Comparison("=", ColumnReference(c), Literal(v, t)) if !negated && v != null =>
-      Map(c -> equalsFact(c, v, t, alsoNotNull = false))
-    case Comparison("=", Literal(v, t), ColumnReference(c)) if !negated && v != null =>
-      Map(c -> equalsFact(c, v, t, alsoNotNull = false))
+    case ColumnReference(c) => is match {
+      case Is.True  => Map(c -> equalTo(true).tightenWith(Proven))
+      case Is.False => Map(c -> equalTo(false).tightenWith(Proven))
+      case _        => NoFacts
+    }
 
-    case Comparison(op, ColumnReference(c), Literal(v, t)) if NumericLiterals.isNumeric(t) =>
-      rangeFact(c, op, v, negated)
-    // A literal on the left (`0 <= amount`) is the mirror comparison with
-    // the operator flipped, not a new case: `0 <= amount` means the same
-    // thing as `amount >= 0`.
-    case Comparison(op, Literal(v, t), ColumnReference(c)) if NumericLiterals.isNumeric(t) =>
-      rangeFact(c, flip(op), v, negated)
+    // LIKE, RLIKE, startswith(...): a null argument makes them null
+    case Function(name, args) if NullStrict(name) => notNull(args, is)
 
-    case _ => Map.empty
+    case _ => NoFacts
+  }
+
+  private val NoFacts = Map.empty[ColumnRef, ColumnPropertyState]
+  private val Proven = ColumnPropertyState(notNull = NullabilityFact.Proven)
+
+  private def both(left: Expr, right: Expr, is: Is): Map[ColumnRef, ColumnPropertyState] = merge(facts(left, is), facts(right, is))
+
+  /** One of the two holds, not which: what they agree on (`status = 'A' OR status = 'B'` is one of the two). */
+  private def either(left: Expr, right: Expr, is: Is): Map[ColumnRef, ColumnPropertyState] = {
+    val l = facts(left, is)
+    val r = facts(right, is)
+    (l.keySet intersect r.keySet).map(c => c -> l(c).unionWith(r(c))).toMap
   }
 
   def merge(a: Map[ColumnRef, ColumnPropertyState], b: Map[ColumnRef, ColumnPropertyState]): Map[ColumnRef, ColumnPropertyState] =
-    (a.keySet ++ b.keySet).map { k =>
-      k -> a.getOrElse(k, ColumnPropertyState.Unknown).tightenWith(b.getOrElse(k, ColumnPropertyState.Unknown))
-    }.toMap
+    b.foldLeft(a) { case (m, (c, state)) => m.updated(c, m.get(c).fold(state)(_.tightenWith(state))) }
 
-  private def equalsFact(c: ColumnRef, v: Any, t: String, alsoNotNull: Boolean): ColumnPropertyState = {
-    val pointRange =
-      if (NumericLiterals.isNumeric(t)) NumericLiterals.toBigDecimal(v).map(bd => Property.Range(gte = Some(bd), lte = Some(bd))) else None
-    ColumnPropertyState(
-      notNull = if (alsoNotNull) NullabilityFact.Proven else NullabilityFact.Unknown,
-      equalsConstant = Some(Property.EqualsConstant(v, t)),
-      range = pointRange
-    )
+  private def nullness(e: Expr, isNull: Boolean): Map[ColumnRef, ColumnPropertyState] =
+    if (!isNull) strictColumns(e).map(_ -> Proven).toMap
+    else e match {
+      case ColumnReference(c) => Map(c -> ColumnPropertyState(notNull = NullabilityFact.Refuted))
+      case _                  => NoFacts // which of its columns is null, or whether it is a cast that failed, is not known
+    }
+
+  /** A condition that is true or false (not null) has no null in it: none of `exprs` is null, nor any column that would make one so. */
+  private def notNull(exprs: List[Expr], is: Is): Map[ColumnRef, ColumnPropertyState] =
+    if (is == Is.True || is == Is.False) exprs.flatMap(strictColumns).map(_ -> Proven).toMap else NoFacts
+
+  /** The columns of which a null makes `expr` null. */
+  private def strictColumns(expr: Expr): Set[ColumnRef] = expr match {
+    case ColumnReference(c)                       => Set(c)
+    case Alias(_, inner)                          => strictColumns(inner)
+    case Cast(inner, _, _)                        => strictColumns(inner)
+    case Arithmetic(_, operands)                  => operands.flatMap(strictColumns).toSet
+    case Function(name, args) if NullStrict(name) => args.flatMap(strictColumns).toSet
+    case _                                        => Set.empty
   }
 
-  /** `asserted` is the operator as written (`>`/`>=`/`<`/`<=`) after any
-    * literal-on-the-left flip has already been applied by the caller;
-    * `negated` says whether the whole comparison is asserted true or
-    * false. The negation table itself (asserted-false swaps to the
-    * opposite-direction, opposite-inclusivity bound) is what makes a
-    * `CASE` branch's `ELSE` provable from its own condition's negation —
-    * see docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.4's own table and
-    * Example 4.
-    */
-  private def rangeFact(c: ColumnRef, asserted: String, v: Any, negated: Boolean): Map[ColumnRef, ColumnPropertyState] = {
-    val result = for {
-      bd    <- NumericLiterals.toBigDecimal(v)
-      range <- (asserted, negated) match {
-                 case (">", false)  => Some(Property.Range(gt = Some(bd)))
-                 case (">", true)   => Some(Property.Range(lte = Some(bd)))
-                 case (">=", false) => Some(Property.Range(gte = Some(bd)))
-                 case (">=", true)  => Some(Property.Range(lt = Some(bd)))
-                 case ("<", false)  => Some(Property.Range(lt = Some(bd)))
-                 case ("<", true)   => Some(Property.Range(gte = Some(bd)))
-                 case ("<=", false) => Some(Property.Range(lte = Some(bd)))
-                 case ("<=", true)  => Some(Property.Range(gt = Some(bd)))
-                 case _              => None
-               }
-    } yield Map(c -> ColumnPropertyState(range = Some(range)))
-    result.getOrElse(Map.empty)
+  /** Functions that are null whenever an argument is. */
+  private val NullStrict: Set[String] = Set("UPPER", "LOWER", "TRIM", "LTRIM", "RTRIM", "LENGTH", "CHAR_LENGTH", "CHARACTER_LENGTH", "ABS", "SUBSTRING",
+    "LIKE", "RLIKE", "CONTAINS", "STARTSWITH", "ENDSWITH")
+
+  /** The column whose values `expr` has, unchanged: itself, or cast to a type that keeps them all. */
+  private def column(expr: Expr): Option[ColumnRef] = expr match {
+    case ColumnReference(c)                                                   => Some(c)
+    case Alias(_, inner)                                                      => column(inner)
+    case Cast(inner, target, source) if ValueCasts.keepsValues(source, target) => column(inner)
+    case _                                                                    => None
   }
 
-  private def flip(op: String): String = op match {
-    case ">"  => "<"
-    case ">=" => "<="
-    case "<"  => ">"
-    case "<=" => ">="
+  /** The side of a comparison that is not a constant, the constant, and whether the constant is on the left. */
+  private def constantSide(left: Expr, right: Expr): Option[(Expr, Any, Boolean)] =
+    ConstantValues.of(right).map((left, _, false)).orElse(ConstantValues.of(left).map((right, _, true)))
+
+  private def equalTo(v: Any): ColumnPropertyState =
+    ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant(v, typeOf(v)))).withBoundsOfValues
+
+  /** A null in the list makes no row's `IN` true, and no value in it. */
+  private def membership(c: ColumnRef, candidates: List[Expr], is: Is): Map[ColumnRef, ColumnPropertyState] = {
+    val values = candidates.filter { case Literal(null, _) => false; case Cast(Literal(null, _), _, _) => false; case _ => true }.map(ConstantValues.of)
+    if (is == Is.True || is == Is.NotFalse) {
+      // under NotFalse a null in the list can be what kept it from being false
+      if (values.isEmpty || values.exists(_.isEmpty) || (is == Is.NotFalse && values.size < candidates.size)) NoFacts
+      else Map(c -> ColumnPropertyState(oneOf = Some(Property.OneOf(values.flatten.toSet, typeOf(values.head.get)))).withBoundsOfValues)
+    } else Map(c -> ColumnPropertyState(excluded = values.flatten.toSet))
+  }
+
+  private def typeOf(v: Any): String = v match {
+    case _: BigDecimal => "decimal"
+    case _: Boolean    => "boolean"
+    case _             => "string"
+  }
+
+  /** What `column op v` says of the column, `op` being as it reads with the column on the left. */
+  private def compared(op: String, v: Any, is: Is): Option[ColumnPropertyState] = {
+    val holds = is == Is.True || is == Is.NotFalse
+    (op, v) match {
+      case ("=", _)                     => Some(if (holds) equalTo(v) else ColumnPropertyState(excluded = Set(v)))
+      case ("!=", _)                    => Some(if (holds) ColumnPropertyState(excluded = Set(v)) else equalTo(v))
+      case (_, n: BigDecimal)           => bound(if (holds) op else negation(op), n).map(r => ColumnPropertyState(range = Some(r)))
+      case _                            => None
+    }
+  }
+
+  private def bound(op: String, v: BigDecimal): Option[Property.Range] = op match {
+    case ">"  => Some(Property.Range(gt = Some(v)))
+    case ">=" => Some(Property.Range(gte = Some(v)))
+    case "<"  => Some(Property.Range(lt = Some(v)))
+    case "<=" => Some(Property.Range(lte = Some(v)))
+    case _    => None
+  }
+
+  private def negation(op: String): String = op match {
+    case ">"   => "<="
+    case ">="  => "<"
+    case "<"   => ">="
+    case "<="  => ">"
     case other => other
   }
 
-  private def literalsOf(exprs: List[Expr]): Option[List[(Any, String)]] = {
-    val values = exprs.collect { case Literal(v, t) => (v, t) }
-    if (values.size == exprs.size) Some(values) else None
+  private def flip(op: String): String = op match {
+    case ">"   => "<"
+    case ">="  => "<="
+    case "<"   => ">"
+    case "<="  => ">="
+    case other => other
   }
 }

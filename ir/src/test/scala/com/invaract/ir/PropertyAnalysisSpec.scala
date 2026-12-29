@@ -111,13 +111,13 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(leftSideState(JoinType.LeftAnti).notNull == NullabilityFact.Proven)
   }
 
-  test("Join: LEFT SEMI/ANTI also preserve (never demote) a right-side reference, even though real Spark output never projects one") {
+  test("Join: LEFT SEMI: a right-side reference is a subquery's value, null when the subquery has no row") {
     val transactions = Read(DatasetRef("raw.transactions"), alias = Some("t"))
     val customers = Read(DatasetRef("raw.customers"), alias = Some("c"))
     val axioms = Map(ColumnRef("customer_id", Some("c")) -> ColumnPropertyState(notNull = NullabilityFact.Proven))
     val joined = Join(transactions, customers, JoinType.LeftSemi, Some(Comparison("=", col("id", Some("t")), col("customer_id", Some("c")))))
     val state = analyzeOne(project(joined, "customer_id", col("customer_id", Some("c"))), axioms)
-    assert(state.notNull == NullabilityFact.Proven)
+    assert(state.notNull == NullabilityFact.Unknown)
   }
 
   test("Join: outputsOfT's own Join case (a bare Join directly beneath Write, no Project above it) demotes correctly too") {
@@ -258,16 +258,16 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(state.range.contains(Property.Range(gte = Some(6))))
   }
 
-  test("Range: multiplying by a NEGATIVE literal on the LEFT is also excluded from the whitelist") {
+  test("Range: multiplying by a negative literal on the left swaps the bound's side") {
     val axioms = Map(ColumnRef("amount", Some(source.location)) -> ColumnPropertyState(range = Some(Property.Range(gte = Some(2)))))
     val state = analyzeOne(project(read(), "x", Arithmetic("*", List(Literal(-3, "integer"), col("amount", Some(source.location))))), axioms)
-    assert(state.range.isEmpty)
+    assert(state.range.contains(Property.Range(lte = Some(-6))))
   }
 
-  test("Range: multiplying by a NEGATIVE literal is deliberately not on the whitelist (no false Guaranteed from a wrong sign flip)") {
+  test("Range: multiplying by a negative literal on the right swaps the bound's side") {
     val axioms = Map(ColumnRef("amount", Some(source.location)) -> ColumnPropertyState(range = Some(Property.Range(gte = Some(2)))))
     val state = analyzeOne(project(read(), "x", Arithmetic("*", List(col("amount", Some(source.location)), Literal(-3, "integer")))), axioms)
-    assert(state.range.isEmpty, s"a negative scaling factor must not be treated as a plain scale; got ${state.range}")
+    assert(state.range.contains(Property.Range(lte = Some(-6))))
   }
 
   test("Range: a Filter establishing a lower bound, tightened by a second AND-ed upper bound") {
@@ -284,21 +284,23 @@ class PropertyAnalysisSpec extends AnyFunSuite {
 
   // --- Cast --------------------------------------------------------------------
 
-  test("Cast: preserves NotNull but drops Range/EqualsConstant/OneOf") {
+  test("Cast: with the source type unknown, nothing is known of the result, not even that it is not null") {
     val axioms = Map(ColumnRef("amount", Some(source.location)) -> ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(0)))))
     val state = analyzeOne(project(read(), "x", Cast(col("amount", Some(source.location)), "double")), axioms)
-    assert(state.notNull == NullabilityFact.Proven)
-    assert(state.range.isEmpty)
+    assert(state == ColumnPropertyState.Unknown)
   }
 
-  // --- Aggregate/Window (MVP: Unknown, groupBy passthrough excepted) -----------
+  // --- Aggregate/Window --------------------------------------------------------
 
-  test("Aggregate: a non-groupBy aggregate output is Unknown-with-unsupported even over a Proven-axiom column") {
+  test("Aggregate: over the whole input, a sum of not-null values can be null: the input may be empty") {
     val axioms = Map(ColumnRef("amount", Some(source.location)) -> ColumnPropertyState(notNull = NullabilityFact.Proven))
     val agg = Aggregate(read(), groupBy = Nil, aggregates = List(NamedExpr("total", AggregateCall("SUM", col("amount", Some(source.location))))))
     val state = analyzeOne(agg, axioms)
-    assert(state.notNull == NullabilityFact.Unknown)
-    assert(state.unsupported)
+    assert(state == ColumnPropertyState.Unknown)
+    val count = analyzeOne(Aggregate(read(), Nil, List(NamedExpr("n", AggregateCall("COUNT", Literal("*", "wildcard"))))))
+    assert(count == ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(0)))), "a count is never null, and can be 0")
+    val opaque = analyzeOne(Aggregate(read(), Nil, List(NamedExpr("n", AggregateCall("SKEWNESS", col("amount"))))))
+    assert(opaque == ColumnPropertyState.Unsupported)
   }
 
   test("Aggregate: a reference from an outer Project to the aggregate's own declared name resolves the same way outputsOfT would") {
@@ -306,14 +308,14 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     val agg = Aggregate(
       read(),
       groupBy = List(col("customer_id", Some(source.location))),
-      aggregates = List(NamedExpr("customer_id", col("customer_id", Some(source.location))), NamedExpr("total", AggregateCall("SUM", col("amount"))))
+      aggregates = List(NamedExpr("customer_id", col("customer_id", Some(source.location))), NamedExpr("total", AggregateCall("COUNT", Literal(1, "integer"))))
     )
     val outer = Project(agg, List(NamedExpr("out", col("customer_id"))))
     val state = analyzeOne(outer, axioms)
     assert(state.notNull == NullabilityFact.Proven)
 
     val outerTotal = Project(agg, List(NamedExpr("out", col("total"))))
-    assert(analyzeOne(outerTotal, axioms).unsupported)
+    assert(analyzeOne(outerTotal, axioms) == ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(1)))), "a group has a row")
   }
 
   test("Aggregate: a bare groupBy passthrough column keeps its own axiom") {
@@ -328,10 +330,11 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(!state.unsupported)
   }
 
-  test("Window: every windowed output column is Unknown-with-unsupported in MVP") {
+  test("Window: a row's number is at least 1 and never null; another row's value is not reasoned about") {
     val windowed = Window(read(), windowExprs = List(NamedExpr("rn", Function("ROW_NUMBER", Nil))))
-    val state = analyzeOne(project(windowed, "rn", col("rn")))
-    assert(state.unsupported)
+    assert(analyzeOne(project(windowed, "rn", col("rn"))) == ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(1)))))
+    val lag = Window(read(), windowExprs = List(NamedExpr("before", Function("LAG", List(Literal(1, "integer"))))))
+    assert(analyzeOne(project(lag, "before", col("before"))) == ColumnPropertyState.Unsupported)
   }
 
   // --- Unsupported-construct propagation (§3.7) --------------------------------
@@ -360,9 +363,9 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(state.unsupported)
   }
 
-  test("an AggregateCall appearing outside a real Aggregate/Window (a malformed hand-built plan) resolves safely to Unknown-unsupported") {
-    val state = analyzeOne(project(read(), "x", AggregateCall("SUM", col("amount"))))
-    assert(state.unsupported)
+  test("an AggregateCall outside an Aggregate or Window (a malformed hand-built plan) resolves as one with no group") {
+    val state = analyzeOne(project(read(), "x", AggregateCall("SUM", Literal(1, "integer"))))
+    assert(state.notNull == NullabilityFact.Unknown)
   }
 
   test("a reference an inner Project simply doesn't declare resolves to Unknown, not a crash") {
@@ -550,9 +553,9 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(lower.length.contains(Property.Length(exact = Some(5))))
   }
 
-  test("Length: TRIM narrows an exact argument length to an upper bound only, not the same exact value") {
+  test("Length: TRIM of a known text is that text trimmed") {
     val state = analyzeOne(project(read(), "x", Function("TRIM", List(Literal("  hi  ", "string")))))
-    assert(state.length.contains(Property.Length(max = Some(6))), s"expected an upper bound of 6 (the untrimmed length), got ${state.length}")
+    assert(state.values.contains(Set("hi")) && state.length.contains(Property.Length(exact = Some(2))))
   }
 
   test("Length: TRIM over an argument with only a known max keeps that same max, not a fresh exact") {
@@ -694,19 +697,183 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(state.equalsConstant.contains(Property.EqualsConstant("94107", "string")))
   }
 
-  test("a generator or an expansion keeps nothing proven of its input's columns, and defines no column's expression") {
+  test("a generator or an expansion keeps what is proven of its input's columns, and defines no column's expression") {
     val orders = Read(DatasetRef("orders"))
     val id = ColumnReference(ColumnRef("id", Some("orders")))
     val notNull = Map(ColumnRef("id", Some("orders")) -> ColumnPropertyState(notNull = NullabilityFact.Proven))
     val g = Generate(Project(orders, List(NamedExpr("id", id))), Function("explode", List(id)), List("x"))
     val e = Expand(Project(orders, List(NamedExpr("id", id))), List(List(id)), List("id"))
     for (node <- List(g, e)) {
-      assert(PropertyAnalysis.analyze(Write(DatasetRef("out"), node), notNull).isEmpty)
+      assert(PropertyAnalysis.analyze(Write(DatasetRef("out"), node), notNull).head.state.notNull == NullabilityFact.Proven)
       val above = Project(node, List(NamedExpr("id", ColumnReference(ColumnRef("id")))))
-      assert(PropertyAnalysis.analyze(Write(DatasetRef("out"), above), notNull).head.state.notNull == NullabilityFact.Unknown)
+      assert(PropertyAnalysis.analyze(Write(DatasetRef("out"), above), notNull).head.state.notNull == NullabilityFact.Proven)
       assert(PropertyAnalysis.definingExpr(node, "id").isEmpty)
     }
     assert(PropertyAnalysis.analyze(Write(DatasetRef("out"), Project(Project(orders, List(NamedExpr("id", id))), List(NamedExpr("id", ColumnReference(ColumnRef("id")))))), notNull)
       .head.state.notNull == NullabilityFact.Proven, "the same projection without one keeps it: the control")
+  }
+
+  // --- Columns told apart, and plans as an engine writes them --------------------
+
+  private val at = source.location
+  private def given(states: (String, ColumnPropertyState)*) = states.map { case (n, s) => ColumnRef(n, Some(at)) -> s }.toMap
+  private val positive = ColumnPropertyState(range = Some(Property.Range(gte = Some(0))))
+  private val proven = ColumnPropertyState(notNull = NullabilityFact.Proven)
+  private def named(plan: Plan, name: String, axioms: Map[ColumnRef, ColumnPropertyState] = Map.empty) = PropertyAnalysis.analyzeColumn(Write(DatasetRef("out"), plan), name, axioms)
+  private def select(input: Plan, columns: (String, Expr)*) = Project(input, columns.map { case (n, e) => NamedExpr(n, e) }.toList)
+  private def atLeast(c: Expr, n: Int) = Comparison(">=", c, Literal(n, "integer"))
+
+  test("a read with nothing above it is asked for its columns by name, in either case") {
+    assert(named(read(), "amount", given("amount" -> positive)) == positive && named(read(), "Amount", given("amount" -> positive)) == positive)
+    assert(named(read(), "other", given("amount" -> positive)) == ColumnPropertyState.Unknown)
+  }
+
+  test("a filter counts wherever it is: under a projection, over one, and over a read") {
+    val bounded = Property.Range(gte = Some(0))
+    assert(named(Filter(read(), atLeast(col("amount", Some(at)), 0)), "amount").range.contains(bounded))
+    assert(named(Filter(select(read(), "amount" -> col("amount", Some(at))), atLeast(col("amount", Some(at)), 0)), "amount").range.contains(bounded))
+    assert(named(Filter(select(read(), "amount" -> col("amount", Some(at)), "x" -> Literal(1, "integer")), atLeast(col("x"), 0)), "amount").range.isEmpty)
+  }
+
+  test("a filter on one of two columns of a name says nothing of the other") {
+    val (a, b) = (Read(DatasetRef("a"), Some("a")), Read(DatasetRef("b"), Some("b")))
+    val filtered = Filter(Join(a, b, JoinType.Inner), atLeast(col("n", Some("a")), 0))
+    assert(named(select(filtered, "x" -> col("n", Some("a"))), "x").range.isDefined && named(select(filtered, "x" -> col("n", Some("b"))), "x").range.isEmpty)
+    val both = select(Join(a, b, JoinType.Inner), "n" -> col("n", Some("a")), "n" -> col("n", Some("b")))
+    assert(named(Filter(both, atLeast(col("n", Some("a")), 0)), "n").range.isEmpty, "the output is one of the two")
+  }
+
+  test("two columns of one name are told apart by identity, and otherwise only what is true of both is claimed") {
+    def id(n: Long) = ColumnReference(ColumnRef("id", Some(at), Some(n)))
+    val inner = select(read(), "id" -> id(1), "id" -> id(2))
+    val twice = Project(Union(List(select(read(), "id" -> Literal(1, "integer"), "id" -> Literal(null, "integer")))), List(NamedExpr("x", col("id"))))
+    assert(named(twice, "x").notNull == NullabilityFact.Unknown)
+    val filtered = Filter(inner, Function("ISNOTNULL", List(id(1))))
+    assert(named(select(filtered, "x" -> id(1)), "x").notNull == NullabilityFact.Proven && named(select(filtered, "x" -> id(2)), "x").notNull == NullabilityFact.Unknown)
+  }
+
+  test("a union matches its inputs by position, whatever they call the column") {
+    val union = Union(List(select(read(), "x" -> col("amount", Some(at)), "y" -> col("qty", Some(at))), select(read(), "a" -> col("qty", Some(at)), "x" -> col("amount", Some(at)))))
+    val states = given("amount" -> positive)
+    assert(named(union, "x", states).range.isEmpty && named(select(union, "out" -> col("x")), "out", states).range.isEmpty)
+    assert(named(select(union, "out" -> col("x")), "out", states ++ given("qty" -> positive)).range.isDefined)
+    assert(named(select(union, "out" -> col("a")), "out", states) == ColumnPropertyState.Unknown, "only the first input's names are the union's")
+    val reads = Union(List(read(), Read(DatasetRef("other"))))
+    assert(named(select(reads, "out" -> col("amount")), "out", states).range.isEmpty, "nothing is known of the other read")
+    assert(named(select(Union(List(read(), read())), "out" -> col("amount")), "out", states) == positive)
+  }
+
+  test("a join's condition holds of the rows it keeps, and a side filled with nulls loses only that it is not null") {
+    val (l, r) = (Read(DatasetRef("l"), Some("l")), Read(DatasetRef("r"), Some("r")))
+    val axioms = Map(ColumnRef("n", Some("r")) -> positive.copy(notNull = NullabilityFact.Proven), ColumnRef("n", Some("l")) -> positive.copy(notNull = NullabilityFact.Proven))
+    def of(kind: JoinType, side: String, column: String) =
+      named(select(Join(l, r, kind, Some(Comparison("=", col("id", Some("l")), col("id", Some("r"))))), "x" -> col(column, Some(side))), "x", axioms)
+    import JoinType._
+    val keyNotNull = List((Inner, true, true), (Cross, true, true), (LeftOuter, false, false), (RightOuter, false, false), (FullOuter, false, false), (LeftSemi, true, false), (LeftAnti, false, false))
+    keyNotNull.foreach { case (kind, left, right) =>
+      assert((of(kind, "l", "id").notNull == NullabilityFact.Proven) == left, s"$kind, left key")
+      assert((of(kind, "r", "id").notNull == NullabilityFact.Proven) == right, s"$kind, right key")
+      assert(of(kind, "l", "n").range == positive.range && of(kind, "r", "n").range == positive.range, s"$kind keeps the range")
+    }
+    val stays = List((Inner, true, true), (LeftOuter, true, false), (RightOuter, false, true), (FullOuter, false, false), (LeftSemi, true, false), (LeftAnti, true, false))
+    stays.foreach { case (kind, left, right) =>
+      assert((of(kind, "l", "n").notNull == NullabilityFact.Proven) == left && (of(kind, "r", "n").notNull == NullabilityFact.Proven) == right, s"$kind, not null")
+    }
+  }
+
+  test("a name both sides of a join have is the side's that has the column") {
+    def id(q: String, n: Long) = ColumnReference(ColumnRef("id", Some(q), Some(n)))
+    val (l, r) = (select(Read(DatasetRef("l"), Some("l")), "id" -> id("l", 1)), select(Read(DatasetRef("r"), Some("r")), "id" -> id("r", 2)))
+    val axioms = Map(ColumnRef("id", Some("l")) -> proven)
+    def out(c: Expr) = named(select(Join(l, r, JoinType.Cross), "x" -> c), "x", axioms).notNull
+    assert(out(id("x", 1)) == NullabilityFact.Proven && out(id("x", 2)) == NullabilityFact.Unknown && out(col("id")) == NullabilityFact.Unknown)
+    assert(PropertyAnalysis.analyze(Join(l, r, JoinType.LeftSemi), axioms).map(_.output.name) == List("id"), "a semi join gives its left columns")
+    assert(PropertyAnalysis.analyze(Join(l, r, JoinType.Cross), axioms).size == 2)
+  }
+
+  test("a constant the code writes is remembered until rows may be dropped") {
+    val written = select(read(), "s" -> Conditional(List((col("f"), Literal("OLD", "string"))), Some(col("s"))))
+    assert(named(written, "s").written == Set("OLD") && named(Sort(written, Nil), "s").written == Set("OLD"))
+    List(Filter(written, col("f")), Limit(written, 5), Join(written, read(), JoinType.Inner), Generate(written, col("xs"), List("x"))).foreach { plan =>
+      assert(named(plan, "s").written.isEmpty, plan.getClass.getSimpleName)
+      assert(named(select(plan, "s" -> col("s")), "s").written.isEmpty, plan.getClass.getSimpleName)
+    }
+    List(Join(written, read(), JoinType.LeftOuter), Join(read(), written, JoinType.RightOuter), Generate(written, col("xs"), List("x"), outer = true)).foreach { plan =>
+      assert(named(plan, "s").written == Set("OLD"), plan.getClass.getSimpleName)
+    }
+  }
+
+  test("CASE: without an ELSE the other rows are null, and a branch no row can reach is left out") {
+    val status = col("status", Some(at))
+    def is(v: String) = Comparison("=", status, Literal(v, "string"))
+    val known = given("status" -> ColumnPropertyState(notNull = NullabilityFact.Proven, oneOf = Some(Property.OneOf(Set("A", "B"), "string"))))
+    val covering = select(read(), "n" -> Conditional(List((is("A"), Literal(1, "integer")), (is("B"), Literal(2, "integer"))), None))
+    val all = named(covering, "n", known)
+    assert(all.notNull == NullabilityFact.Proven && all.range.contains(Property.Range(gte = Some(1), lte = Some(2))))
+    assert(named(covering, "n").notNull == NullabilityFact.Unknown && named(covering, "n").range.contains(Property.Range(gte = Some(1), lte = Some(2))))
+    val dead = select(read(), "n" -> Conditional(List((is("C"), Literal(9, "integer")), (Function("ISNULL", List(status)), Literal(8, "integer"))), Some(Literal(1, "integer"))))
+    assert(named(dead, "n", known).values.contains(Set(BigDecimal(1))) && named(dead, "n").values.contains(Set(BigDecimal(1), BigDecimal(8), BigDecimal(9))))
+  }
+
+  test("CASE: what a branch's condition says counts in all of its value, not only when that is the bare column") {
+    val amount = col("amount", Some(at))
+    val clamped = Conditional(List((Comparison("<", amount, Literal(0, "integer")), Literal(0, "integer"))), Some(Arithmetic("*", List(amount, Literal(2, "integer")))))
+    assert(named(select(read(), "x" -> clamped), "x").range.contains(Property.Range(gte = Some(0))))
+  }
+
+  test("dividing can give null, unless by a constant that is not zero") {
+    val states = given("a" -> positive.copy(notNull = NullabilityFact.Proven))
+    def over(op: String, d: Expr) = named(select(read(), "x" -> Arithmetic(op, List(col("a", Some(at)), d))), "x", states)
+    assert(over("/", Literal(4, "integer")) == ColumnPropertyState(NullabilityFact.Proven, range = Some(Property.Range(gte = Some(0)))))
+    assert(over("/", Literal(-4, "integer")).range.contains(Property.Range(lte = Some(0))))
+    assert(over("/", Literal(0, "integer")) == ColumnPropertyState.Unknown && over("/", col("a", Some(at))) == ColumnPropertyState.Unknown)
+    assert(over("%", Literal(4, "integer")).notNull == NullabilityFact.Proven && over("%", Literal(0, "integer")).notNull == NullabilityFact.Unknown)
+    assert(over("/", Literal(3, "integer")).range.isEmpty, "a third is no exact decimal")
+    assert(over("+", Literal(0, "integer")).notNull == NullabilityFact.Proven && over("*", col("a", Some(at))).range.contains(Property.Range(gte = Some(0))))
+  }
+
+  test("an expansion's column is any of its projections', a key it repeats included; what an untranslated node has is not known") {
+    val key = col("k", Some(at))
+    val expand = Expand(read(), List(List(key, key), List(key, Literal(null, "string"))), List("k", "k"))
+    assert(named(select(expand, "x" -> col("k")), "x", given("k" -> proven)).notNull == NullabilityFact.Unknown)
+    assert(named(select(Expand(read(), List(List(key)), List("k")), "x" -> col("k")), "x", given("k" -> proven)).notNull == NullabilityFact.Proven)
+    assert(named(select(UnknownPlan("x", "x", List(read())), "x" -> col("k")), "x") == ColumnPropertyState.Unsupported)
+    assert(named(select(Generate(read(), key, List("e")), "x" -> col("e")), "x") == ColumnPropertyState.Unsupported)
+  }
+
+  test("null-safe equality is never null; a function's written parameters are not arguments") {
+    assert(named(select(read(), "x" -> Comparison("<=>", col("a"), col("b"))), "x") == proven)
+    val hashed = Function("HASH", List(Literal(1, "integer"), Literal("seed=42", "parameter")))
+    assert(named(select(read(), "x" -> hashed), "x").notNull == NullabilityFact.Proven)
+    val upper = Function("UPPER", List(Literal("a", "string"), Literal("x=y", "parameter")))
+    assert(named(select(read(), "x" -> upper), "x").values.contains(Set("A")))
+  }
+
+  test("a read's columns are its own: a reference to another read finds nothing in it") {
+    val (l, r) = (Read(DatasetRef("l"), Some("l")), Read(DatasetRef("r"), Some("r")))
+    val axioms = Map(ColumnRef("n", Some("l")) -> proven, ColumnRef("n", Some("r")) -> positive)
+    val joined = Join(l, r, JoinType.Cross)
+    assert(named(select(joined, "x" -> col("n", Some("l"))), "x", axioms) == proven && named(select(joined, "x" -> col("n", Some("r"))), "x", axioms) == positive)
+    assert(named(select(l, "x" -> col("n", Some("other"))), "x", axioms) == ColumnPropertyState.Unknown)
+  }
+
+  test("of two columns of a name, the one passing the reference on is meant, not the other") {
+    def id(n: Long) = ColumnReference(ColumnRef("id", Some(at), Some(n)))
+    val axioms = given("a" -> proven)
+    val inner = select(read(), "id" -> id(1), "id" -> Alias("made", col("a", Some(at))))
+    assert(named(select(inner, "x" -> id(1)), "x", axioms).notNull == NullabilityFact.Unknown)
+    val filtered = Filter(select(read(), "id" -> id(1), "id" -> id(2)), Function("ISNOTNULL", List(id(2))))
+    assert(named(select(filtered, "x" -> id(2)), "x").notNull == NullabilityFact.Proven && named(select(filtered, "x" -> id(1)), "x").notNull == NullabilityFact.Unknown)
+  }
+
+  test("a generator keeps its input's columns when asked for by name: its own are unknown, an outer one's rows all stay") {
+    val written = select(read(), "s" -> Conditional(List((col("f"), Literal("OLD", "string"))), Some(col("s"))))
+    val outer = Generate(written, col("xs"), List("a", "b"), outer = true)
+    assert(named(select(outer, "x" -> col("s")), "x").written == Set("OLD") && named(select(outer, "x" -> col("a")), "x") == ColumnPropertyState.Unsupported)
+    assert(named(select(Generate(written, col("xs"), List("a", "b")), "x" -> col("s")), "x").written.isEmpty)
+  }
+
+  test("null-safe equality with something opaque is still never null, and still opaque") {
+    assert(named(select(read(), "x" -> Comparison("<=>", UDF(None, Nil), Literal(1, "integer"))), "x") == proven.copy(unsupported = true))
   }
 }

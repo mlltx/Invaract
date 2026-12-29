@@ -290,11 +290,10 @@ computes the same thing, not just whether it satisfies its contract. With
 [Read the manifest yourself](/guides/finding-what-changed/#read-the-manifest-yourself) walks
 through one. Keep these events: an earlier run can't be fingerprinted after the fact.
 
-`dataQuality` is `[]` unless you've opted into [static data-quality
-verification](/guides/verifying-static-data-quality/) with a contract that declares field
-`constraints` — populated the same way on both a PASSED and a FAILED check, since most
-verdicts (`Guaranteed`/`NotGuaranteed`/`NotStaticallyVerifiable`) never block the write on
-their own; only a `Violated` entry does, and only that one also shows up in `violations`.
+`dataQuality` has the verdict on each data-quality rule the output declares (its fields'
+`constraints` and `nullable: false`), on both a PASSED and a FAILED check: see [Verify Static
+Data Quality](/guides/verifying-static-data-quality/#read-the-results). It is `[]` when the output
+declares no `constraints` and `staticDataQuality` is off.
 
 `roleConformance` is `[]` unless you've opted into [role-consistency
 checking](/guides/declaring-input-and-output-types/) (`spark.invaract.roleConsistency=true`)

@@ -438,22 +438,13 @@ def verify(contract: Contract, plan: Plan): List[DataQualityCheckResult]
 def violations(results: List[DataQualityCheckResult]): List[Violation]
 ```
 
-Same division of labor `SensitivityLineage` above already establishes:
-`ir.PropertyAnalysis` knows nothing about `Contract`, so the piece that
-needs both — matching a plan's real `Read` scopes against
-`contract.inputs` to seed axioms, and matching the `Write` against
-`contract.outputs` (the same location-based `matchOutput` rule
-`StructuralVerifier.verify` itself uses) — lives here.
+`ir.PropertyAnalysis` knows nothing about `Contract`, so what needs both lives here: matching the plan's reads to `contract.inputs`, whose
+fields' declarations it trusts, and the `Write` to `contract.outputs`. Each output field with `nullable: false` or `constraints` gives one
+`DataQualityCheckResult(field, constraint, verdict)` for each.
 
-Each output field with a declared `nullable: false` and/or `constraints`
-produces one `DataQualityCheckResult(field, constraint, verdict)`, `verdict`
-being one of `DataQualityVerdict.{Guaranteed, NotGuaranteed, Violated,
-NotStaticallyVerifiable}`. Only `Violated` becomes a real `Violation`
-(`ViolationType.DataQualityViolation`) — `Guaranteed`/`NotGuaranteed`/
-`NotStaticallyVerifiable` are reporting-only, exactly like
-`SensitivityLineage`'s tags, and never affect `VerificationResult.passed`
-on their own; the load-bearing principle is that an *absence* of proof
-must never look like a failure to a caller only checking `passed`.
+`Violated` is a `DATA_QUALITY_VIOLATION`. A value constraint that is `NotGuaranteed` or `NotStaticallyVerifiable` is a
+`DATA_QUALITY_UNPROVEN` under `requireProvenConstraints`, the default, and only reported without it. `nullable: false` is not in that
+list: the schema check holds every write to it. "What holds today" in docs/STATIC_DATA_QUALITY_VERIFICATION.md says what each verdict claims.
 
 **Partitioning.** `check.partitioning` (an output's declared partition keys and
 `partitionOverwriteMode`, `OUTPUT_PARTITIONING_MISMATCH`) is declared `partial`. Each
@@ -532,21 +523,9 @@ A check inside the write itself (an assertion projected into the plan, the
 way Delta's CHECK constraints are enforced) would be the route to supporting
 it; it is not built.
 
-**Opt-in, off by default**: `VerificationOptions.staticDataQuality`
-(fourth flag alongside `rejectUndeclaredInputs`/`rejectUndeclaredFields`/
-`computeFingerprint`), attachable purely via `spark-submit --conf
-spark.invaract.staticDataQuality=true` against a job whose source you
-don't own — `ContractEnforcementRule.resolveVerificationOptions`'s same
-established `||`-overlay mechanism every other flag uses (see CLAUDE.md's
-"External Attachability Requirement"). When `true`,
-`ContractEnforcementRule.verifyOrThrow` runs `StaticDataQualityVerifier.verify`
-against the plan already translated for structural checking, folds any
-`Violated` results into the check's `violations` (aborting the write, the
-same as any other structural violation), and always populates
-`VerificationResult.dataQuality` with every result regardless of verdict.
-When `false` (the default), none of this runs at all — no `dataQuality`
-entries, no possibility of a `DataQualityViolation`, matching every
-existing caller's current behavior exactly.
+**When it runs**: whenever the output declares `constraints` and `requireProvenConstraints` is on (the default), or with
+`staticDataQuality` (`spark.invaract.staticDataQuality=true`), which reports every verdict, `nullable: false` included, and refuses a
+`Violated` one even with `requireProvenConstraints` off. With neither, none of it runs.
 
 `StructuralVerifier`'s existing `nullable`/`required` schema check is
 **unchanged** and runs regardless of this flag — the two are

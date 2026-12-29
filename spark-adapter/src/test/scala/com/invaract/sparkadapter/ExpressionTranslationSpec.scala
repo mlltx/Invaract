@@ -143,7 +143,7 @@ class ExpressionTranslationSpec extends AnyFunSuite with BeforeAndAfterAll {
     // for being *a* literal (bare or Cast-wrapped), not an exact shape.
     def isLiteralOperand(e: Expr): Boolean = e match {
       case Literal(_, _)       => true
-      case Cast(Literal(_, _), _) => true
+      case Cast(Literal(_, _), _, _) => true
       case _                     => false
     }
     def opAndCol(name: String): (String, String) = byName(name) match {

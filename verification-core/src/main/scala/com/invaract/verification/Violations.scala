@@ -413,10 +413,11 @@ private[invaract] object Violations {
   def dataQuality(field: String, constraint: String, location: Option[String]): Violation =
     Violation(
       ViolationType.DataQualityViolation,
-      s"the transformation's own semantics prove that output field '$field' cannot always satisfy its declared $constraint property",
+      s"the job's own code breaks the constraint the contract declares for output field '$field' ($constraint): it writes a value the constraint " +
+        "does not allow, or can write none that meets it",
       remediation =
-        s"Review the transformation logic producing '$field' — it can produce a value that violates the contract's declared constraint. " +
-          "If the constraint is no longer correct, relax or remove it from the contract instead.",
+        s"Look at how the job computes '$field': a constant in a CASE or a fallback, a sign, a filter. If the constraint is no longer right, " +
+          "change it in the contract.",
       column = Some(field),
       location = location,
       expected = Some(constraint)

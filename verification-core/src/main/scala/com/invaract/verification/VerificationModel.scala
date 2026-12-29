@@ -324,46 +324,26 @@ case class RoleConformanceCheckResult(
     Map("dataset" -> dataset, "datasetType" -> datasetType.name, "verdict" -> verdict.toString, "detail" -> detail)
 }
 
-/** The four-state verdict `StaticDataQualityVerifier` reaches for one
-  * output field against one of its contract-declared static properties
-  * (`nullable: false`, or a `FieldConstraint`) — see
-  * docs/STATIC_DATA_QUALITY_VERIFICATION.md §2.1. Deliberately never
-  * collapsed to pass/fail: `NotGuaranteed` and `NotStaticallyVerifiable`
-  * both mean "verification did not block this write," but they are not the
-  * same claim, and `VerificationResult.dataQuality` keeps them distinct so
-  * a human or downstream tool can tell "the transformation might still
-  * violate this at runtime" apart from "this needs a runtime DQ check,
-  * static analysis has nothing to say about it at all."
+/** The verdict `StaticDataQualityVerifier` reaches for one output field against one of its declared rules (`nullable: false`, or a
+  * `FieldConstraint`); docs/STATIC_DATA_QUALITY_VERIFICATION.md, "What holds today". Never collapsed to pass or fail: `NotGuaranteed` and
+  * `NotStaticallyVerifiable` are not proofs that anything is wrong. Under `VerificationOptions.requireProvenConstraints`, the default, a
+  * value constraint with either is refused all the same (`DATA_QUALITY_UNPROVEN`).
   */
 sealed trait DataQualityVerdict
 object DataQualityVerdict {
 
-  /** The transformation's own semantics prove this property holds for
-    * every possible row that reaches the output — no runtime check needed.
-    */
+  /** Every value the job's code can write to the field meets the rule. */
   case object Guaranteed extends DataQualityVerdict
 
-  /** Static analysis could not prove the property holds, but also found no
-    * proof that it's violated. The common, honest "I don't know" result —
-    * covers everything from "this column merely passes through a filter
-    * that happens not to narrow it" to "this depends on input data static
-    * analysis correctly refuses to assume anything about." Runtime DQ
-    * checking remains necessary.
-    */
+  /** The code neither guarantees the rule nor breaks it: whether it holds depends on the data. */
   case object NotGuaranteed extends DataQualityVerdict
 
-  /** The transformation's own semantics prove this property CANNOT hold —
-    * becomes a `Violation` (`ViolationType.DataQualityViolation`) and
-    * blocks the write, the same as any other structural violation.
-    */
+  /** The code breaks the rule: it writes a constant the rule does not allow, or can write no value that meets it. A
+    * `DATA_QUALITY_VIOLATION`, which refuses the write. */
   case object Violated extends DataQualityVerdict
 
-  /** The output column's derivation involves something this analysis
-    * deliberately does not attempt to reason about (a UDF, a window
-    * function, an aggregate, ...) — distinct from `NotGuaranteed` so a
-    * consumer can tell "nothing to prove" apart from "declined to even
-    * try, this needs a real runtime check."
-    */
+  /** As `NotGuaranteed`, because the field comes from something the analysis does not look inside (a UDF, `lag`, an untranslated
+    * node): no change of a filter or a constant would decide it. Also what a constraint of a type nothing checks gets. */
   case object NotStaticallyVerifiable extends DataQualityVerdict
 }
 
