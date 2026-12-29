@@ -137,8 +137,8 @@ class RefusedOverwriteSpec extends AnyFunSuite with BeforeAndAfterAll {
   if (!SparkTestClasses.onSpark4) {
     /** A rule whose rehearsals and checks are counted, `rehearse` being run in each rehearsal. */
     final class Counted(rehearse: () => Unit = () => (), write: () => Option[TableIdentifier => Unit] = () => TableReplacements.writeOnStack) extends (LogicalPlan => Unit) {
-      var rehearsals, checks = 0
-      private val rule = TableReplacements.checkedBeforeDrop(_ => { rehearsals += 1; rehearse() }, _ => checks += 1, write)
+      var rehearsals, checks, writersSought = 0
+      private val rule = TableReplacements.checkedBeforeDrop(_ => { rehearsals += 1; rehearse() }, _ => checks += 1, () => { writersSought += 1; write() })
       override def apply(plan: LogicalPlan): Unit = rule(plan)
     }
 
@@ -149,9 +149,9 @@ class RefusedOverwriteSpec extends AnyFunSuite with BeforeAndAfterAll {
         rows("counted")
         permitted.write.mode("append").saveAsTable("counted")
         overwrite(permitted).insertInto("counted")
-        assert(counted.rehearsals == 0 && counted.checks > 0)
+        assert(counted.rehearsals == 0 && counted.writersSought == 0 && counted.checks > 0)
         overwrite(permitted).saveAsTable("counted")
-        assert(counted.rehearsals == 1)
+        assert(counted.rehearsals == 1 && counted.writersSought == 1)
       }
       assert(rows("counted") == 3)
     }
