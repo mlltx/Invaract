@@ -173,6 +173,8 @@ class Yarn(Cluster):
             "core-site": {"fs.defaultFS": self.data.hdfs, "hadoop.tmp.dir": self.directory / "hadoop"},
             "hdfs-site": {"dfs.replication": 1, "dfs.namenode.http-address": f"{here}:{self.web}", "dfs.namenode.rpc-address": f"{here}:{self.rpc}",
                           "dfs.datanode.address": f"{here}:0", "dfs.datanode.http.address": f"{here}:0", "dfs.datanode.ipc.address": f"{here}:0",
+                          # where WebHDFS sends a client to write: the machine's own name otherwise, at which nothing here listens
+                          "dfs.datanode.hostname": here,
                           "dfs.namenode.secondary.http-address": f"{here}:0", "dfs.permissions.enabled": "false"},
             "yarn-site": {**self.manager, "yarn.resourcemanager.hostname": here, "yarn.resourcemanager.am.max-attempts": 2,
                           "yarn.nodemanager.resource.memory-mb": 8192, "yarn.nodemanager.resource.cpu-vcores": 8, "yarn.scheduler.minimum-allocation-mb": 256,

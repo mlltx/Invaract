@@ -583,8 +583,8 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     Files.write(contract, s"""id: streams
          |version: "1.0.0"
          |outputs:
-         |  - { name: batch, location: "$out/batch" }
-         |  - { name: stream, location: "$out/stream" }
+         |  - { name: batch, location: "${out.replace('\\', '/')}/batch" }
+         |  - { name: stream, location: "${out.replace('\\', '/')}/stream" }
          |""".stripMargin.getBytes("UTF-8"))
     val spark = buildSession(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.rejectUndeclaredInputs" -> "false",
       InvaractSparkSessionExtension.NotifyConfigConfKey -> fileSinkProps(events).toString)
