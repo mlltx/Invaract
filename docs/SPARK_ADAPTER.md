@@ -1179,6 +1179,39 @@ procedure that changes a table's state is (`StateChangingCallSupport`):
 A statement `SchemaDdlSupport` does not recognize (properties, constraints, a view) keeps its
 place on the safe list. `SchemaDdlSupportSpec` holds these on parquet and Delta tables.
 
+## A table replaced by `saveAsTable`
+
+For a table that is not Delta's or Iceberg's, Spark 3.5's `DataFrameWriter.saveAsTable` with mode `overwrite` calls
+`catalog.dropTable` and only then plans the write that creates the new one, the first a check rule is given of it. A refusal then
+leaves no table, and a managed table's rows are gone. Spark 4.1 replaces the table within the write, and keeps it.
+
+`TableReplacements` checks the write before the drop. Spark reads the old table first (to see that the job does not replace a table it
+reads), which the check rule is given on the same thread, with the writer on the stack:
+
+1. The plan is a table's, and the nearest `DataFrameWriter` method on the stack is `saveAsTable`. Any other read costs one stack trace.
+2. The writer is taken off the stack, and its private `createTable` is called, as Spark is about to. Spark plans the write and gives it
+   to the check rule, on the same thread, which knows it for a rehearsal.
+3. The write is checked, telling no sink and recording no output. Whatever the verdict, an exception ends the rehearsal there: nothing
+   runs. A refused write is checked again as any other is, which publishes its one `FAILED` event, and the violation is thrown out of
+   `saveAsTable` before the drop. One that passes is checked, and reported, when Spark makes it.
+
+An error of Spark's own in the rehearsal is left for Spark to raise when it makes the write.
+
+**It rests on three things that are not public:**
+
+- Spark reads the old table, from `saveAsTable`, before it drops it.
+- `createTable(TableIdentifier)` is private to Spark.
+- The writer comes from `java.lang.LiveStackFrame`, a JDK class with no public door, reached by reflection: Java 9 or later, with
+  `java.base/java.lang` open, as Spark's launcher always sets. It was tried on Java 17 and 21, from PySpark, and with the writer's methods
+  compiled by C2.
+
+The version matrix runs `RefusedOverwriteSpec` on each verified 3.5 release, which fails if one of them changes. Where the writer or its
+method cannot be had, the job goes on as before, and a warning names the table and the ways to write that are always checked first
+(`insertInto`, `INSERT OVERWRITE`). A vendor's Spark that did not make that first read would be neither rehearsed nor warned about.
+
+**What is left:** a write refused because its event cannot be delivered (`requireEventDelivery`) is refused after the drop. The event says
+the write was let through, so it cannot be sent for a rehearsal.
+
 ## `foreachBatch` streams
 
 `df.writeStream.foreachBatch(f).start()` analyzes to a `WriteToStream` whose sink is Spark's
@@ -1317,12 +1350,8 @@ clients, in CI's `spark-4-jobs`. On Spark 3.5 Connect is not looked for: a clien
   Connect, the Iceberg forms (covered by construction where a catalyst class such as
   `AlterTableCommand`, `DropTable` or `TruncateTable` is matched), and cluster managers other
   than `local`.
-- **On Spark 3.5, a refused `saveAsTable` with mode `overwrite` leaves no table.** For a table that is not Delta's or Iceberg's,
-  `DataFrameWriter.saveAsTable` calls `catalog.dropTable` and only then plans the write that creates the new one, which is the first
-  Invaract, or any check rule, is given. The refusal stops the new table; a managed table's rows are gone by then (an external table's
-  files are not). Spark 4.1 replaces the table within the write, and keeps it. The other ways to replace a table's contents
-  (`insertInto`, `INSERT OVERWRITE`) are checked before anything is removed, on both. `RefusedOverwriteSpec` holds all of this. Users
-  are told in "What Invaract on Spark Cannot See".
+- **On Spark 3.5, a `saveAsTable` that replaces a table can still be refused after Spark dropped it**: where the write cannot be
+  rehearsed, and when `requireEventDelivery` refuses it. See "A table replaced by `saveAsTable`".
 - **No `SparkSessionExtensions`-based capture.** Only a `DataFrame`'s own
   `.queryExecution` or a registered `QueryExecutionListener` are used to
   obtain a plan. This is deliberate (see *Integration point* above), not

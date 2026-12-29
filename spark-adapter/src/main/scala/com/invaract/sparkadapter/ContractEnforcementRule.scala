@@ -97,7 +97,7 @@ object ContractEnforcementRule {
       // OpenLineage attaches through configuration alone, to a job that installs Invaract in code too
       AttachSetup.openLineageSink(SparkConfigSource(session)) match {
         case Some(openLineage) => forContract(contract, options, openLineage)(session)
-        case None              => withoutSink(contract, options)(session)
+        case None              => enforcing(contract, options, None)(session)
       }
 
   /** Installs `rule` - `forContract`'s or `dryRun`'s - in a session being built:
@@ -144,19 +144,6 @@ object ContractEnforcementRule {
     VersionCompatibilityGuard.checkBeforeEnforcing(session)
   }
 
-  private def withoutSink(contract: Contract, options: VerificationOptions): SparkSession => LogicalPlan => Unit =
-    session => {
-      beforeEnforcing(session)
-      val resolvedContract = resolveContractLocations(contract, session)
-      val resolvedOptions = resolveVerificationOptions(options, session)
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
-      val checkpointRegistry = CheckpointRegistry.forSession(session)
-      // every write checked is recorded, so a declared output never written is reported when the job ends
-      val outputs = DeclaredOutputs.forJob(session, governedContract, None, None, None)
-      (plan: LogicalPlan) =>
-        verifyOrThrow(governedContract, plan, governedOptions, None, None, Some(checkpointRegistry), SparkCapabilities.declared, None, outputs.record)
-    }
-
   /** Same as `forContract(contract, options)`, but additionally publishes a
     * `ContractValidationEvent` to `sink` for every check this session's
     * enforcement performs — PASS or FAIL, not just the failures a caller
@@ -175,22 +162,26 @@ object ContractEnforcementRule {
     * example.
     */
   def forContract(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
-    session => withSink(contract, options, AttachSetup.withOpenLineage(Some(sink), SparkConfigSource(session)).get)(session)
+    session => enforcing(contract, options, AttachSetup.withOpenLineage(Some(sink), SparkConfigSource(session)))(session)
 
-  private def withSink(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
+  private def enforcing(contract: Contract, options: VerificationOptions, sink: Option[NotificationSink]): SparkSession => LogicalPlan => Unit =
     session => {
       beforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
-      val applicationId = Some(session.sparkContext.applicationId)
+      val applicationId = sink.map(_ => session.sparkContext.applicationId)
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
-      val job = Some(DryRunReporter.jobInfoOf(session))
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
-      val checkpointRegistry = CheckpointRegistry.forSession(session)
+      val job = sink.map(_ => DryRunReporter.jobInfoOf(session))
+      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, sink, applicationId, job)
+      val checkpointRegistry = Some(CheckpointRegistry.forSession(session))
       // every write checked is recorded, so a declared output never written is reported when the job ends
-      val outputs = DeclaredOutputs.forJob(session, governedContract, Some(sink), applicationId, job)
-      (plan: LogicalPlan) =>
-        verifyOrThrow(governedContract, plan, governedOptions, Some(sink), applicationId, Some(checkpointRegistry), SparkCapabilities.declared, job, outputs.record)
+      val outputs = DeclaredOutputs.forJob(session, governedContract, sink, applicationId, job)
+      // only the verdict is wanted of a rehearsal, so nothing is told, and no fingerprint computed
+      val rehearsed = governedOptions.copy(requireEventDelivery = false, computeFingerprint = false, fingerprintManifest = None)
+      TableReplacements.checkedBeforeDrop(
+        rehearse = verifyOrThrow(governedContract, _, rehearsed, checkpointRegistry = checkpointRegistry),
+        check = verifyOrThrow(governedContract, _, governedOptions, sink, applicationId, checkpointRegistry, SparkCapabilities.declared, job, outputs.record)
+      )
     }
 
   /** Spark configuration key naming an `id=location` `.properties` file
@@ -650,8 +641,8 @@ object ContractEnforcementRule {
         // having been written (`DeclaredOutputs`). A write that passes here and then fails while Spark runs it is still
         // recorded; that failure reaches the job as an exception of its own.
         written(w)
-        // Passed: if this creates a data-source table, the insert Spark runs next fills it (see `TableCreations`).
-        plan match {
+        // Passed: if this creates a data-source table, the insert Spark runs next fills it (see `TableCreations`). A rehearsal runs nothing.
+        if (!TableReplacements.isRehearsing) plan match {
           case _: org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand =>
             w.catalog.foreach(TableCreations.expect(w.dataset.location, _))
           case _ => ()

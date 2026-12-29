@@ -31,15 +31,13 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 - **Contract metadata is in the logged draft too.** `spark.invaract.contract.metadata.owner=...` only reached the drafts sent
   to a sink.
 
-## Know before you enforce on Spark 3.5
-
-A refused `df.write.mode("overwrite").saveAsTable(...)` leaves no table at all, unless it is a Delta or Iceberg table: Spark 3.5
-drops the old one before Invaract is asked. This is not new, but was not documented.
-[What Invaract Cannot See](https://mlltx.github.io/Invaract/concepts/what-invaract-cannot-see/#refused-but-too-late-on-spark-35) has the
-ways to write that avoid it. Spark 4.1 keeps the old table.
-
 ## Fixed
 
+- **On Spark 3.5, a refused `df.write.mode("overwrite").saveAsTable(...)` left no table at all**, unless it was a Delta or Iceberg
+  table: Spark drops the old table before it plans the new write. Invaract now checks the write before the drop, so the old table
+  keeps its rows. This needs a job started with `spark-submit`, on Java 9 or later; elsewhere a warning in the log says so.
+  [What Invaract Cannot See](https://mlltx.github.io/Invaract/concepts/what-invaract-cannot-see/#replacing-a-table-with-saveastable-on-spark-35)
+  has the two cases that are left.
 - **A job with the jar for another Spark could write unchecked.** Attached with `spark.sql.extensions`, an Invaract jar that
   Spark could not load left one warning in the log, and the job went on. A job with the wrong jar now stops when it starts,
   and the message names both versions. If you already moved jobs to Spark 4 with an older jar, search their logs for

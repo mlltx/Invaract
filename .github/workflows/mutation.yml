@@ -615,9 +615,9 @@ jobs:
           # mutant count, the first main run took 279 minutes for shard-9's half (66 mutants, about 3.9 minutes a mutant: the
           # checkpoint and streaming tests are slow) and 228 for shard-13's 79 (2.6 a mutant). So CheckpointRegistry, the heavy
           # one (36 mutants), is shard-14 on its own with three runners, and shard-9 keeps the other three files (30 mutants):
-          # about 165 and 140 minutes.
+          # about 165 and 140 minutes. TableReplacements (one of the smaller files) joined shard-9 later.
           - name: shard-9
-            files: "src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/SparkJobs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/TableReplacements.scala,src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/SparkJobs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
           - name: shard-13
             files: "src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala"
           - name: shard-14
