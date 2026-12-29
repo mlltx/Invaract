@@ -5,6 +5,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.notification.{NotificationSink, WriteEvent, WriteFieldInfo}
 import org.apache.spark.sql.SparkSession
+import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.catalyst.streaming.WriteToStream
 import org.apache.spark.sql.streaming.{StreamingQuery, StreamingQueryListener}
 
@@ -96,11 +97,20 @@ private[sparkadapter] object StreamingProgressReporter {
   def installFor(session: SparkSession, sink: NotificationSink, contract: Option[String]): Unit =
     if (registered.synchronized(registered.add(session))) session.streams.addListener(new StreamingProgressReporter(session, sink, contract))
 
+  /** `rule`, that also starts reporting `session`'s streams once it is given a plan that reads one, which every stream begins
+    * with. Not before: Spark keeps a session whose streams have been asked for (`SparkSession.streams`) for as long as the
+    * application runs, and an application that starts a session for every user or query would keep them all. */
+  def onFirstStream(session: SparkSession, sink: NotificationSink, contract: Option[String])(rule: LogicalPlan => Unit): LogicalPlan => Unit =
+    plan => {
+      if (plan.isStreaming) installFor(session, sink, contract)
+      rule(plan)
+    }
+
   /** Where `query` writes: its write plan's target, or its Kafka topic; `None` for a `foreachBatch` stream, a sink
     * Invaract cannot place, or a query it cannot reach. */
   def targetOf(query: StreamingQuery): Option[Target] = Try {
     val execution = query match {
-      case w: org.apache.spark.sql.execution.streaming.StreamingQueryWrapper => w.streamingQuery
+      case w: SparkClasses.StreamingQueryWrapper => w.streamingQuery
       case other                                                             => other
     }
     targetOf(field[WriteToStream](execution, "plan"), Try(field[scala.collection.Map[String, String]](execution, "extraOptions")).getOrElse(Map.empty))

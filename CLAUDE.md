@@ -102,7 +102,8 @@ don't present it as something external consumers would bind to.
   explain it, then `CROSSCHECK_UPDATE=true sbt test` (docs/OPENLINEAGE.md, section 11). `DriverMemorySpec` (same module)
   measures the driver's memory with each tool attached, in a JVM of its own per run: CI holds Invaract's live heap and the
   heap a 300-step `withColumn` job needs to the driver with no lineage tool's (a CI job of its own), and `CROSSCHECK_UPDATE=true` regenerates
-  docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). The run also pins every job's
+  docs-site's "Driver Memory" page from a full run (docs/OPENLINEAGE.md, section 5). `LongRunSpec` holds what is kept of each of thousands of
+  writes to that driver's, and `BenchmarkQueriesSpec` takes every TPC-DS and TPC-H query through dry run, enforcement and refusal, on both Sparks. The run also pins every job's
   fingerprints (`fingerprint-baseline*.txt`), on every tested Spark version (CI's `fingerprint-spark-matrix`): one that moves
   needs `FingerprintHasher.CurrentVersion` bumped
 - **Optional extension**: `notification-kafka` (a `NotificationSink`
@@ -112,7 +113,11 @@ don't present it as something external consumers would bind to.
 - **Spark Version**: 3.5.9 (`spark.primary` in `spark-adapter/src/main/resources/supported-versions.properties`,
   the one source for the versions built and tested against)
 - **Scala Version**: 2.12.18. The modules `modules.json` marks `scala213` (`spark-adapter` and what it is built from) also build on
-  2.13 for Spark 4: `sbt "++2.13.x" test` (docs/SPARK_4_STUDY.md). Nothing for 2.13 is published yet
+  2.13 for Spark 4: `sbt "++2.13.x" test` (docs/SPARK_4_STUDY.md). `INVARACT_TEST_SPARK_VERSION=4.1.4` builds `spark-adapter` for
+  Spark 4.1, on 2.13; what differs per Spark major version is in `src/main/scala-spark-3` and `scala-spark-4`
+  (`SparkClasses`, `EagerStatements`, `SqlVariables`, ...), and the same under `src/test`. The same variable makes `plugin`, `runner`, `lineage-crosscheck`,
+  `./dev/build` and `./dev/regression` use Spark 4.1. Its jar, `invaract-spark-adapter-4.1_2.13`, is released with the 3.5 one, as a beta; a job with the
+  jar for another Spark stops (`SparkRelease`)
 - **Java Version**: 21 (sbt 1.9.8 for `contract`/`plugin`/`runner`/
   `notification-kafka`; sbt 1.11.7 for `ir`/`spark-adapter`/`fingerprint`,
   required by Stryker4s — see "Mutation Testing Requirement")
@@ -217,7 +222,7 @@ touching many files is spread over 8 runners instead of outrunning one
 runner's 6-hour limit — see docs/SPARK_ADAPTER.md's "Incremental checking
 in CI.")
 
-**Adding a new file under `spark-adapter/src/main/scala` also means updating
+**Adding a new file under `spark-adapter/src/main/scala` (or `scala-spark-4`, for the `spark-4` shard) also means updating
 `.github/workflows/mutation.yml`.** `spark-adapter`'s whole-module mutation run is
 sharded across a matrix job (`mutation-testing-spark-adapter`), and each
 shard's file list is hand-written (`strategy.matrix.include`, one
@@ -885,7 +890,7 @@ If `./dev/test` fails:
   the engine-neutral verification code; `spark-adapter`'s fat jar bundles it
   (same `sbt-assembly` dependency bundling as `fingerprint`), so a consumer
   installing only the spark-adapter jar needs nothing extra
-- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar` — via
+- `spark-adapter/target/scala-2.12/invaract-spark-adapter-0.13.0.jar` — via
   `sbt-assembly`'s ordinary dependency-bundling (not `unmanagedJars`, the
   same as `contract`/`ir`), this fat jar already contains
   `com.invaract.fingerprint`'s compiled classes too (confirmed directly:
@@ -1066,12 +1071,15 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   `test` job covers. It also gates the Beam matrix,
   `pythonio-native-checker`, `pythonio-python` and `pythonio-lint` on a change to their own module or what they are built from
 - **`scala-213`**: builds and tests the `scala213` modules of `modules.json` on Scala 2.13, for Spark 4 (when an engine module changed).
-  `check_modules.py` holds the modules' `crossScalaVersions` to the registry
+  `check_modules.py` holds the modules' `crossScalaVersions` to the registry.
+- **`spark-4`, `spark-4-jobs`, `spark-4-yarn`**: Spark 4.1 held to what 3.5 is: `spark-adapter`'s tests with coverage, and on Windows; then real jobs
+  (`./dev/regression`, `check_wrong_spark.py`, `check_spark_connect.py` against real Spark Connect servers, and `check_spark_cluster.py` on a
+  standalone cluster and, in `spark-4-yarn`, on YARN with HDFS, in client and cluster mode, on Java 17). The cross-check jobs and `mutation.yml` have Spark 4 legs too
 - **`sbom`**: generates the CycloneDX SBOMs on pushes only; a PR has no use for the artifact and
   the job rebuilds every module
 - **`foss-scan`** (`.github/workflows/foss-scan.yml`, also daily on `main`): `./dev/foss-scan <module>` checks every
   open-source component a module uses (every configuration, the copies bundled inside jars, the sbt plugins) for
-  known vulnerabilities and holds the result to `<module>/foss-baseline.txt`. It covers every sbt module in `modules.json`
+  known vulnerabilities and holds the result to `<module>/foss-baseline.txt` (`spark-adapter@spark4` is its Spark 4 build, with a baseline of its own). It covers every sbt module in `modules.json`
   (a `plan` job picks the ones a change can affect; `check_modules.py` fails a module with no baseline); the report (by severity, with how to
   fix each finding) is the job's summary. A dependency change that adds a finding fails it until the finding is fixed or
   given a disposition in the baseline (`--update-baseline`, then edit the line); docs/CVE_REMEDIATION.md, section 9.
@@ -1241,7 +1249,7 @@ Edit `demo/input/sample.csv` and run `./dev/test`.
 
 ```bash
 # Start Spark shell with the engine + plugin JARs
-spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.12.2.jar
+spark-shell --jars plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar,spark-adapter/target/scala-2.12/invaract-spark-adapter-0.13.0.jar
 
 # Then in shell:
 // scala> val df = spark.read.csv("demo/input/sample.csv", header=true, inferSchema=true)

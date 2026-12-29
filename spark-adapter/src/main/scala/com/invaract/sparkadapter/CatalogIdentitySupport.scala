@@ -28,7 +28,7 @@ import org.apache.spark.sql.connector.catalog.{CatalogPlugin, Identifier}
   */
 private[sparkadapter] object CatalogIdentitySupport {
 
-  private def activeSession: Option[SparkSession] = scala.util.Try(SparkSession.active).toOption
+  private def activeSession: Option[SparkSession] = scala.util.Try(SparkAdapterListener.activeSession).toOption
 
   /** Spark's own `spark.sql.catalogImplementation` conf value - literally
     * `"hive"` or `"in-memory"` (Spark's own two built-in session catalog

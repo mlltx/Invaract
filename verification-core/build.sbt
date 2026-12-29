@@ -235,6 +235,9 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.InferredWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$"),
+  // Deliberate break: what an OpenLineage run holds for its end keeps one facet of a name, so its `endFacets` is a map. The
+  // mapper and its run state are private[openlineage]: nothing outside that package can name them.
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.openlineage.OpenLineageMapper#RunState.endFacets"),
   // Deliberate break: CatalogInfo gained `warehouse`, carried from ir.CatalogIdentity's new field, the last parameter,
   // defaulted; the generated apply/copy/constructor take one more argument. OpenLineage names a catalog table by its
   // catalog's warehouse, as openlineage-spark does, and the catalog facet's warehouseUri is now the warehouse.

@@ -115,6 +115,18 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     assert(!types(evaluate(inPlace = true)).contains(ViolationType.DataQualityUnproven))
   }
 
+  test("a write that reads its target only to add what it does not have needs no input for that, and its values are still to be proven") {
+    val target = Read(DatasetRef("out/path"))
+    def evaluate(plan: Plan, compares: Boolean) = types(VerificationPipeline.evaluateWrite(
+      constrained,
+      CheckedWrite(Write(DatasetRef("out/path"), plan), Nil, Cols().add("amount", LogicalType.LongType), caseSensitive = false, None, Set.empty, comparesWithTarget = compares),
+      VerificationOptions(rejectUndeclaredInputs = true), None))
+    assert(evaluate(target, compares = false).contains(ViolationType.UndeclaredInput))
+    assert(!evaluate(target, compares = true).contains(ViolationType.UndeclaredInput))
+    assert(evaluate(target, compares = true).contains(ViolationType.DataQualityUnproven))
+    assert(evaluate(Read(DatasetRef("elsewhere")), compares = true).contains(ViolationType.UndeclaredInput), "only its target")
+  }
+
   test("an output with no value constraints is not analysed: nullable false alone is the schema check's business") {
     val plain = contract(List(Field("amount", "long", nullable = false)))
     val result = check(plain)

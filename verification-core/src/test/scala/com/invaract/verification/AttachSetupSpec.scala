@@ -91,6 +91,15 @@ class AttachSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(dry.sink.isDefined)
   }
 
+  test("sessions attached with the same sink configuration share the sink, whatever file it is in; another configuration has its own") {
+    def sink(path: String, mode: (String, String)): NotificationSink = AttachSetup.select(config(mode, InvaractConf.NotifyConfig -> path)).sink.get
+    val enforcing = InvaractConf.Contract -> contractPath
+    val content = s"sink.enabled=true\nsink.class=${classOf[RecordingTestSink].getName}\n"
+    assert(sink(goodSink, enforcing) eq sink(goodSink, enforcing))
+    assert(sink(goodSink, enforcing) eq sink(file("copy.properties", content), InvaractConf.DryRun -> "true"))
+    assert(sink(goodSink, enforcing) ne sink(file("other.properties", content + "sink.property.topic=other\n"), enforcing))
+  }
+
   test("a sink config with sink.enabled=false yields no sink in either mode") {
     assert(AttachSetup.select(config(InvaractConf.Contract -> contractPath, InvaractConf.NotifyConfig -> disabledSink)).sink.isEmpty)
     assert(AttachSetup.select(config(InvaractConf.DryRun -> "true", InvaractConf.NotifyConfig -> disabledSink)).sink.isEmpty)

@@ -59,6 +59,10 @@ input field with every way it reached the column, the columns sorted by name and
 any other facet is the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only
 `START` and the terminal event.
 
+A run keeps the first 1,000 datasets it reports for that event (`maxRunDatasets`), so an application that never ends and writes
+somewhere new each time does not fill the driver's memory. What it reads and writes after that is in its `RUNNING` events alone,
+which `endOfRun` then sends too, from that point on, so that nothing is lost.
+
 The run ends when the adapter says so - `NotificationSink.endRun(job)`, a neutral signal every wrapping sink passes on and
 every other sink ignores (a `JobSummaryEvent` or `DryRunSummaryEvent` ends it too) - or, failing that, when the process
 ends (a JVM shutdown hook, bounded by `shutdownTimeoutMs`). A run that saw a refused write ends `FAIL`; otherwise
@@ -419,6 +423,13 @@ rewrites the baseline and the page. CI runs it (`lineage-crosscheck`) on every p
 
 The same run pins each job's fingerprints (`fingerprint-baseline.txt`, `fingerprint-baseline-pyspark.txt`): one that
 moves without `FingerprintHasher.CurrentVersion` bumped fails, and `CROSSCHECK_UPDATE` will not rewrite it.
+
+**On Spark 4** (`INVARACT_TEST_SPARK_VERSION=4.1.4`) both corpora run again, without Spline, whose agent has no release for it, and with
+baselines of their own (`crosscheck-baseline-spark4.txt`, `crosscheck-baseline-pyspark-spark4.txt`). Invaract's lineage of every job has to
+be what it is on 3.5, and so do the fingerprints, but for the jobs `Corpus.fingerprintsOnSpark4` names. ANSI mode is off in both, since it
+is meant to change a configuration fingerprint. The run found two defects no unit test had, both fixed: the last write of a job named its table
+without the warehouse, and SQL inserts and Iceberg deletes had other fingerprints (docs/SPARK_ADAPTER.md, "Spark version compatibility").
+
 `CROSSCHECK_ONLY=fingerprints` with `INVARACT_TEST_SPARK_VERSION=<version>` checks only that, on another Spark: CI's
 `fingerprint-spark-matrix` does so on every Spark version spark-adapter is tested against
 (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15).

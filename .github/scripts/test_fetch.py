@@ -25,10 +25,10 @@ class Fetch(unittest.TestCase):
         self.url = self.source.as_uri()
         self.out = self.dir / "out.tgz"
 
-    def fetch(self, *entries):
+    def fetch(self, *entries, **env):
         listed = self.dir / "downloads.txt"
         listed.write_text("# a comment\n" + "".join(f"{sum_} {url}\n" for sum_, url in entries))
-        return subprocess.run([str(FETCH), self.url, str(self.out)], env=dict(os.environ, INVARACT_DOWNLOADS=str(listed)),
+        return subprocess.run([str(FETCH), self.url, str(self.out)], env=dict(os.environ, INVARACT_DOWNLOADS=str(listed), **env),
                               capture_output=True, text=True)
 
     def test_a_file_with_its_listed_checksum_is_kept(self):
@@ -66,16 +66,22 @@ class Fetch(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def serve(self, *statuses):
-        """Fetches from a server that answers each request with the next of ``statuses``; returns the result and how many
-        requests it had."""
+        """Fetches from a server that answers each request with the next of ``statuses`` (0: drops the connection, -1: in the
+        middle of the file); returns the result and how many requests it had."""
         left, asked = list(statuses), []
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 asked.append(self.path)
-                self.send_response(left.pop(0) if left else 500)
+                status = left.pop(0) if left else 500
+                if status == 0:
+                    return
+                self.send_response(status if status > 0 else 200)
                 self.send_header("Content-Length", str(len(b"the archive")))
                 self.end_headers()
+                if status < 0:
+                    self.wfile.write(b"the")
+                    return
                 self.wfile.write(b"the archive")
 
             def log_message(self, *args):
@@ -92,6 +98,48 @@ class Fetch(unittest.TestCase):
         result, asked = self.serve(503, 502, 200)
         self.assertEqual((result.returncode, asked), (0, 3), result.stderr)
         self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def test_a_server_that_drops_the_connection_is_asked_again(self):
+        result, asked = self.serve(0, -1, 200)
+        self.assertEqual((result.returncode, asked), (0, 3), result.stderr)
+        self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def fetch_with_curl(self, url, answers):
+        """Fetches ``url`` with a curl that answers by address: a file's content, or the code it fails with. Returns the result
+        and the addresses asked, in order."""
+        bin_, asked = self.dir / "bin", self.dir / "asked"
+        bin_.mkdir()
+        does = {address: f"exit {a}" if isinstance(a, int) else f"printf %s '{a}' > \"$out\"" for address, a in answers.items()}
+        cases = "".join(f"  {address}) {what} ;;\n" for address, what in does.items())
+        (bin_ / "curl").write_text(f'#!/usr/bin/env bash\nurl="${{@: -3:1}}"; out="${{@: -1}}"\necho "$url" >> {asked}\ncase "$url" in\n{cases}  *) exit 22 ;;\nesac\n')
+        (bin_ / "sleep").write_text("#!/bin/sh\n")
+        for tool in bin_.iterdir():
+            tool.chmod(0o755)
+        self.url = url
+        result = self.fetch((hashlib.sha256(b"the archive").hexdigest(), url), PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}")
+        return result, asked.read_text().split()
+
+    ARCHIVE, NETWORK = "https://archive.apache.org/dist/spark/a.tgz", "https://dlcdn.apache.org/spark/a.tgz"
+
+    def test_what_apaches_archive_does_not_give_its_download_network_does(self):
+        result, asked = self.fetch_with_curl(self.ARCHIVE, {self.ARCHIVE: 35, self.NETWORK: "the archive"})
+        self.assertEqual((result.returncode, asked), (0, [self.ARCHIVE, self.NETWORK]), result.stderr)
+        self.assertEqual(self.out.read_bytes(), b"the archive")
+
+    def test_the_download_network_is_held_to_the_same_checksum(self):
+        result, _ = self.fetch_with_curl(self.ARCHIVE, {self.ARCHIVE: 28, self.NETWORK: "something else"})
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(self.out.exists())
+
+    def test_a_file_neither_gives_fails_in_the_end(self):
+        result, asked = self.fetch_with_curl(self.ARCHIVE, {self.ARCHIVE: 35, self.NETWORK: 22})
+        self.assertEqual((result.returncode, asked), (35, [self.ARCHIVE, self.NETWORK] * 7))
+        self.assertFalse(self.out.exists())
+
+    def test_only_apaches_archive_has_another_address(self):
+        elsewhere = "https://example.com/dist/a.tgz"
+        result, asked = self.fetch_with_curl(elsewhere, {elsewhere: 56})
+        self.assertEqual((result.returncode, set(asked)), (56, {elsewhere}))
 
     def test_a_file_that_is_not_there_fails_at_once(self):
         result, asked = self.serve(404, 200)

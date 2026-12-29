@@ -61,6 +61,7 @@ export default defineConfig({
 							label: 'Install',
 							items: [
 								{ label: 'Install on Spark', slug: 'guides/installing-the-enforcement-rule' },
+								{ label: 'Use with Spark 4 (Beta)', slug: 'guides/using-invaract-with-spark-4' },
 								{ label: 'Install and Configure in Code', slug: 'guides/calling-invaract-explicitly' },
 								{ label: 'Use the Jar from Maven or Gradle', slug: 'guides/using-prebuilt-jars-without-sbt' },
 								{ label: 'Use with Apache Beam (Java)', slug: 'guides/using-invaract-with-apache-beam' },

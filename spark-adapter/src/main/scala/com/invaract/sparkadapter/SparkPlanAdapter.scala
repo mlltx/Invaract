@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 import java.util.Locale
 import com.invaract.ir
 
+import com.invaract.sparkadapter.SparkClasses.{MapInArrow, MicroBatchRelation, StreamingRelation}
 import org.apache.spark.sql.SaveMode
 import org.apache.spark.sql.catalyst.expressions.{
   And,
@@ -76,7 +77,6 @@ import org.apache.spark.sql.catalyst.plans.logical.{
   MergeRows,
   Offset,
   Project,
-  PythonMapInArrow,
   RebalancePartitions,
   Repartition,
   RepartitionByExpression,
@@ -97,10 +97,8 @@ import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.datasources.{FileFormat, HadoopFsRelation, LogicalRelation}
-import org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation
 import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.streaming.StreamingRelation
 import org.apache.spark.sql.execution.LogicalRDD
 import org.apache.spark.sql.sources.{BaseRelation, DataSourceRegister}
 import org.apache.spark.sql.types._
@@ -384,7 +382,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
         SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.output.map(_.exprId.id)
       case sr2: StreamingRelationV2 if isBare(sr2.output) =>
         SparkPlanAdapter.streamingRelationV2LocationOf(sr2) -> sr2.output.map(_.exprId.id)
-      case s: StreamingDataSourceV2Relation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+      case s: MicroBatchRelation if isBare(s.output) && SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
         SparkPlanAdapter.microBatchLocationsOf(s).get.head -> s.output.map(_.exprId.id)
     }
     val fromBareLeaves: Map[Long, String] = disambiguateByKey(bareLeafOccurrences)
@@ -483,7 +481,10 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // touches this method — it touches WriteCommandSupport instead.
       case Some(info) =>
         info.diagnostic.foreach(d => report(d.nodeType, d.message))
-        ir.Write(ir.DatasetRef(info.location), withOutputProjection(info.query, translatePlan(info.query)), info.format, info.saveMode, info.catalogIdentity)
+        val query = withOutputProjection(info.query, translatePlan(info.query))
+        lazy val inQuery = info.query.collectWithSubqueries { case node => subqueryExpressionsOf(node) }.flatten.map(_.exprId).toSet
+        val ofCommand = if (info.queryIsWhole) Nil else subqueryExpressionsOf(plan).filterNot(s => inQuery(s.exprId))
+        ir.Write(ir.DatasetRef(info.location), withSubqueries(ofCommand)(query), info.format, info.saveMode, info.catalogIdentity)
 
       case None => translateNonWritePlan(plan)
     }
@@ -509,17 +510,18 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       * `EXISTS`, a scalar subquery - not off the plan's children, so without this its reads, joins and filters were
       * invisible to every check, and its value had no lineage.
       */
-    private def translateNonWritePlan(plan: LogicalPlan): ir.Plan = {
-      val subqueries = subqueryExpressionsOf(plan)
+    private def translateNonWritePlan(plan: LogicalPlan): ir.Plan = withSubqueries(subqueryExpressionsOf(plan))(translateNode(plan))
+
+    private def withSubqueries(subqueries: List[SubqueryExpression])(translated: => ir.Plan): ir.Plan = {
+      // numbered first: the node's own expressions name them
       subqueries.foreach { s =>
         if (!subqueryNumbers.contains(s.exprId.id)) {
           subqueryNumbers(s.exprId.id) = nextSubquery
           nextSubquery += 1
         }
       }
-      val node = translateNode(plan)
-      if (subqueries.isEmpty) node
-      else attachSubqueries(node, subqueries.map(s => translateSubquery(subqueryNumbers(s.exprId.id), s.plan)))
+      if (subqueries.isEmpty) translated
+      else attachSubqueries(translated, subqueries.map(s => translateSubquery(subqueryNumbers(s.exprId.id), s.plan)))
     }
 
     /** The subquery expressions in `plan`'s own expressions (not in its children's), each once. */
@@ -670,7 +672,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
 
       // A micro-batch's Kafka source: the topics its stream reads (`KafkaSupport`). Any other micro-batch source stays
       // opaque, as before.
-      case s: StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+      case s: MicroBatchRelation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
         val locations = SparkPlanAdapter.microBatchLocationsOf(s).get
         val primary = ir.Read(ir.DatasetRef(locations.head), bareLeafAliasOf(locations.head, s.output))
         if (locations.size == 1) primary else ir.Union(primary :: locations.tail.map(l => ir.Read(ir.DatasetRef(l))))
@@ -1007,7 +1009,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // or an Arrow batch. As for a typed Dataset operation, what it computes is opaque and which columns it is given
       // is not: each column it returns is an opaque computation of every one of them.
       case m: MapInPandas      => opaqueRows("MapInPandas", m.child, m.output, udfCode(m.functionExpr))
-      case m: PythonMapInArrow => opaqueRows("PythonMapInArrow", m.child, m.output, udfCode(m.functionExpr))
+      case m: MapInArrow       => opaqueRows("PythonMapInArrow", m.child, m.output, udfCode(m.functionExpr))
       case g: FlatMapGroupsInPandas =>
         opaqueGroups("FlatMapGroupsInPandas", g.child, g.groupingAttributes, g.output, g.child.output, udfCode(g.functionExpr))
       case g: FlatMapGroupsInPandasWithState =>
@@ -1071,10 +1073,10 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       )
     }
 
-    /** A plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. It is
+    /** What a function written in SQL does, where one is called (Spark 4). Otherwise a plan node with no translation: an opaque placeholder over its translated children, with a diagnostic. It is
       * described by its kind and how many columns it gives, never by Spark's own rendering of it, which can quote the
       * values the job works with (a literal, a script's command line): the description reaches refusals and events. */
-    private def opaque(other: LogicalPlan): ir.Plan = {
+    private def opaque(other: LogicalPlan): ir.Plan = SqlFunctionBody.of(other).map(translatePlan).getOrElse {
       val description = s"${other.getClass.getSimpleName} (${scala.util.Try(other.output.size).getOrElse(0)} column(s))"
       report(other.getClass.getSimpleName, "No translation for this plan node; using an opaque placeholder")
       ir.UnknownPlan(description, other.getClass.getSimpleName, other.children.map(translatePlan).toList)
@@ -1135,7 +1137,8 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       attrs.headOption.flatMap(attr => aliasDisambiguation.get(attr.exprId.id)).filter(_ != rawLocation)
 
     /** `expr` translated, with the parameters it is written with that `ir` has no field for (`ExpressionParameters`). */
-    def translateExpr(expr: Expression): ir.Expr = ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr))
+    def translateExpr(expr: Expression): ir.Expr =
+      SqlFunctionBody.of(expr).map(translateExpr).getOrElse(ExpressionParameters.attach(translateExprBare(expr), ExpressionParameters.of(expr)))
 
     private def translateExprBare(expr: Expression): ir.Expr = expr match {
       case a: AttributeReference =>

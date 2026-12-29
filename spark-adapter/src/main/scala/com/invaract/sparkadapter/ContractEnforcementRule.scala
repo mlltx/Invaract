@@ -9,13 +9,13 @@ import com.invaract.verification.{AdapterCapabilities, AttachSetup, DeepPlans, S
 import com.invaract.contract.{Contract, LogicalSchema, OrgPolicy}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 
-import org.apache.spark.sql.SparkSession
+import com.invaract.sparkadapter.SparkClasses.{MicroBatchRelation, StreamingRelation}
+import org.apache.spark.sql.{SparkSession, SparkSessionExtensions}
 import org.apache.spark.sql.catalyst.catalog.HiveTableRelation
 import org.apache.spark.sql.catalyst.plans.logical.{Command, LogicalPlan}
 import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.execution.datasources.LogicalRelation
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.streaming.StreamingRelation
 import org.apache.spark.sql.internal.SQLConf
 import org.apache.spark.sql.types.StructType
 import org.slf4j.LoggerFactory
@@ -97,27 +97,52 @@ object ContractEnforcementRule {
       // OpenLineage attaches through configuration alone, to a job that installs Invaract in code too
       AttachSetup.openLineageSink(SparkConfigSource(session)) match {
         case Some(openLineage) => forContract(contract, options, openLineage)(session)
-        case None              => withoutSink(contract, options)(session)
+        case None              => enforcing(contract, options, None)(session)
       }
 
-  /** What every enforcing entry point checks of a session before its first plan: the setting names, and the releases it runs. */
-  private def beforeEnforcing(session: SparkSession): Unit = {
-    SparkSettingNames.check(session, enforcing = true)
-    VersionCompatibilityGuard.checkBeforeEnforcing(session)
+  /** Installs `rule` - `forContract`'s or `dryRun`'s - in a session being built:
+    *
+    * {{{
+    * SparkSession.builder().withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
+    * }}}
+    *
+    * On Spark 3 this is `extensions.injectCheckRule(rule)`, and a job with the jar for another Spark stops (`SparkRelease`). On
+    * Spark 4 a check rule alone never sees a `CALL` before it runs, nor the variables of a statement that Spark runs with their values
+    * in their place, so this also has those checked first (`EagerStatements`); and Spark 4 builds a session's check rules twice, where
+    * this builds one, so that what `rule` registers on the session is there once.
+    */
+  def install(extensions: SparkSessionExtensions, rule: SparkSession => LogicalPlan => Unit): Unit = {
+    SparkRelease.check()
+    extensions.injectCheckRule(oncePerSession(rule))
+    EagerStatements.checkFirst(extensions)
   }
 
-  private def withoutSink(contract: Contract, options: VerificationOptions): SparkSession => LogicalPlan => Unit =
-    session => {
-      beforeEnforcing(session)
-      val resolvedContract = resolveContractLocations(contract, session)
-      val resolvedOptions = resolveVerificationOptions(options, session)
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
-      val checkpointRegistry = new CheckpointRegistry
-      // every write checked is recorded, so a declared output never written is reported when the job ends
-      val outputs = DeclaredOutputs.forJob(session, governedContract, None, None, None)
-      (plan: LogicalPlan) =>
-        verifyOrThrow(governedContract, plan, governedOptions, None, None, Some(checkpointRegistry), SparkCapabilities.declared, None, outputs.record)
-    }
+  /** `rule`, built once for a session however often it is asked for. The session's analyzer holds what was built; here it is held
+    * weakly, because it holds the session in turn. */
+  private[sparkadapter] def oncePerSession(rule: SparkSession => LogicalPlan => Unit): SparkSession => LogicalPlan => Unit = {
+    val built = new java.util.WeakHashMap[SparkSession, java.lang.ref.WeakReference[LogicalPlan => Unit]]
+    session =>
+      built.synchronized {
+        Option(built.get(session)).flatMap(r => Option(r.get)).getOrElse {
+          val made = rule(session)
+          built.put(session, new java.lang.ref.WeakReference(made))
+          made
+        }
+      }
+  }
+
+  /** What every enforcing entry point checks of a session before its first plan: the setting names, how the rule was
+    * installed, and the releases it runs. */
+  private def beforeEnforcing(session: SparkSession): Unit = {
+    SparkRelease.check()
+    SparkSettingNames.check(session, enforcing = true)
+    if (!EagerStatements.checkedFirst(session))
+      logger.warn(
+        "Invaract: CALL statements are not checked in this session, because Spark 4 runs a procedure before a check rule sees it, and a " +
+          "SQL variable cannot be given a value from a table. Install Invaract with ContractEnforcementRule.install(extensions, rule) in place of extensions.injectCheckRule(rule)."
+      )
+    VersionCompatibilityGuard.checkBeforeEnforcing(session)
+  }
 
   /** Same as `forContract(contract, options)`, but additionally publishes a
     * `ContractValidationEvent` to `sink` for every check this session's
@@ -137,22 +162,26 @@ object ContractEnforcementRule {
     * example.
     */
   def forContract(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
-    session => withSink(contract, options, AttachSetup.withOpenLineage(Some(sink), SparkConfigSource(session)).get)(session)
+    session => enforcing(contract, options, AttachSetup.withOpenLineage(Some(sink), SparkConfigSource(session)))(session)
 
-  private def withSink(contract: Contract, options: VerificationOptions, sink: NotificationSink): SparkSession => LogicalPlan => Unit =
+  private def enforcing(contract: Contract, options: VerificationOptions, sink: Option[NotificationSink]): SparkSession => LogicalPlan => Unit =
     session => {
       beforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
-      val applicationId = Some(session.sparkContext.applicationId)
+      val applicationId = sink.map(_ => session.sparkContext.applicationId)
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
-      val job = Some(DryRunReporter.jobInfoOf(session))
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
-      val checkpointRegistry = new CheckpointRegistry
+      val job = sink.map(_ => DryRunReporter.jobInfoOf(session))
+      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, sink, applicationId, job)
+      val checkpointRegistry = Some(CheckpointRegistry.forSession(session))
       // every write checked is recorded, so a declared output never written is reported when the job ends
-      val outputs = DeclaredOutputs.forJob(session, governedContract, Some(sink), applicationId, job)
-      (plan: LogicalPlan) =>
-        verifyOrThrow(governedContract, plan, governedOptions, Some(sink), applicationId, Some(checkpointRegistry), SparkCapabilities.declared, job, outputs.record)
+      val outputs = DeclaredOutputs.forJob(session, governedContract, sink, applicationId, job)
+      // only the verdict is wanted of a rehearsal, so nothing is told, and no fingerprint computed
+      val rehearsed = governedOptions.copy(requireEventDelivery = false, computeFingerprint = false, fingerprintManifest = None)
+      TableReplacements.checkedBeforeDrop(
+        rehearse = verifyOrThrow(governedContract, _, rehearsed, checkpointRegistry = checkpointRegistry),
+        check = verifyOrThrow(governedContract, _, governedOptions, sink, applicationId, checkpointRegistry, SparkCapabilities.declared, job, outputs.record)
+      )
     }
 
   /** Spark configuration key naming an `id=location` `.properties` file
@@ -394,7 +423,7 @@ object ContractEnforcementRule {
     session => {
       SparkSettingNames.check(session, enforcing = false)
       VersionCompatibilityGuard.check(session)
-      val checkpointRegistry = new CheckpointRegistry
+      val checkpointRegistry = CheckpointRegistry.forSession(session)
       (plan: LogicalPlan) => inferOrIgnore(plan, onInferred, Some(checkpointRegistry))
     }
 
@@ -414,7 +443,7 @@ object ContractEnforcementRule {
     case lr: LogicalRelation => SparkPlanAdapter.locationsOf(lr, declaredInputs).map(_ -> lr.schema)
     case sr: StreamingRelation => List(SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.schema)
     case sr2: StreamingRelationV2 => SparkPlanAdapter.streamingRelationV2LocationsOf(sr2).map(_ -> sr2.schema)
-    case s: org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
+    case s: MicroBatchRelation if SparkPlanAdapter.microBatchLocationsOf(s).isDefined =>
       SparkPlanAdapter.microBatchLocationsOf(s).get.map(_ -> s.schema)
     // A batch DataSourceV2 catalog read - see SparkPlanAdapter's own
     // DataSourceV2Relation case for why this is needed at all (any "pure"
@@ -476,9 +505,10 @@ object ContractEnforcementRule {
       case None => (analyzedPlan, Nil)
       case Some(r) =>
         failSafe("resolve", (analyzedPlan, List.empty[Diagnostic])) {
+          r.variables.foreach(_.observe(analyzedPlan))
           r.bind(analyzedPlan)
           val substitution = r.substitute(analyzedPlan)
-          (substitution.plan, substitution.diagnostics)
+          (r.variables.fold(substitution.plan)(_.inlined(substitution.plan)), substitution.diagnostics)
         }
     }
 
@@ -596,11 +626,7 @@ object ContractEnforcementRule {
         // as unverifiable rather than passed unchecked (`PartitioningSupport`); the contract is held to be valid first, so
         // an invalid one is still reported as such.
         val partitioning = WriteCommandSupport.combined.lift(plan).flatMap(_.partitioning)
-        PartitioningSupport.refusal(contract, w, partitioning, plan.getClass.getSimpleName).foreach { operation =>
-          VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
-          VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
-        }
-        hiddenSource(translated.plan, options).foreach { operation =>
+        PartitioningSupport.refusal(contract, w, partitioning, plan.getClass.getSimpleName).orElse(refusalOfWrite(plan, translated.plan, options)).foreach { operation =>
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
           VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
         }
@@ -615,8 +641,8 @@ object ContractEnforcementRule {
         // having been written (`DeclaredOutputs`). A write that passes here and then fails while Spark runs it is still
         // recorded; that failure reaches the job as an exception of its own.
         written(w)
-        // Passed: if this creates a data-source table, the insert Spark runs next fills it (see `TableCreations`).
-        plan match {
+        // Passed: if this creates a data-source table, the insert Spark runs next fills it (see `TableCreations`). A rehearsal runs nothing.
+        if (!TableReplacements.isRehearsing) plan match {
           case _: org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand =>
             w.catalog.foreach(TableCreations.expect(w.dataset.location, _))
           case _ => ()
@@ -651,7 +677,7 @@ object ContractEnforcementRule {
               case None =>
                 SchemaDdlSupport.extract(plan) match {
                   case Some(ddl) => checkTableChange(contract, ddl, options, sink, applicationId, job)
-                  case None if plan.isInstanceOf[Command] && !FailClosedCommands.isKnownSafe(plan) =>
+                  case None if FailClosedCommands.isUnrecognized(plan) =>
                     VerificationPipeline.rejectUnverifiableWrite(
                       contract, FailClosedCommands.unverifiable(plan), translated.plan, sink, applicationId, job
                     )
@@ -766,11 +792,19 @@ object ContractEnforcementRule {
   private[sparkadapter] val warnedTooDeep = new java.util.concurrent.atomic.AtomicBoolean(false)
   private[sparkadapter] val loggedForeachBatch = new java.util.concurrent.atomic.AtomicBoolean(false)
 
-  /** Why a write with this translated plan is refused whatever its contract says, if it is. With `rejectUndeclaredInputs`
+  /** Why the write `plan` is refused whatever its contract says, if it is. Enforcement and dry run's self-check both ask this, so
+    * a dry run cannot call a write ready that enforcement refuses.
+    */
+  private[sparkadapter] def refusalOfWrite(
+      plan: LogicalPlan,
+      translated: com.invaract.ir.Plan,
+      options: VerificationOptions
+  ): Option[com.invaract.verification.UnverifiableOperation] = hiddenSource(translated, options).orElse(SqlVariables.refusalOfWrite(plan))
+
+  /** Why a write with this translated plan is refused, if it is, for a source nobody can see. With `rejectUndeclaredInputs`
     * the platform asked for every input to be visible. A Dataset built from an RDD hides what it was computed from (it is
     * not a lineage boundary to see through, like a checkpoint: it is a source of its own), so the write cannot be shown to
-    * read only declared inputs, and is refused rather than passed. Enforcement and dry run's self-check both ask this, so
-    * a dry run cannot call a write ready that enforcement refuses.
+    * read only declared inputs, and is refused rather than passed.
     */
   private[sparkadapter] def hiddenSource(
       translated: com.invaract.ir.Plan,
@@ -848,7 +882,8 @@ object ContractEnforcementRule {
       publishLineage = !WriteCommandSupport.namedByInnerWrite(plan),
       // the settings the write's results depend on, for the configuration fingerprint; only when one is computed
       configuration = if (fingerprinting) Some(ExpressionParameters.configurationOf(plan)) else None,
-      rewritesInPlace = rewritesInPlace(plan)
+      rewritesInPlace = rewritesInPlace(plan),
+      comparesWithTarget = comparesWithTarget(plan)
     )
   }
 
@@ -859,6 +894,16 @@ object ContractEnforcementRule {
   private def rewritesInPlace(plan: LogicalPlan): Boolean = plan match {
     case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
       append.writeOptions.keys.exists(_.equalsIgnoreCase(IcebergRewriteOption))
+    case _ => false
+  }
+
+  /** Whether `plan` is a MERGE that only inserts, into an Iceberg table or another V2 one. Spark runs it as an append of the source's
+    * rows that match none of the table's, which it reads to tell: the very relation it writes to, with the same attribute ids. An
+    * INSERT whose query reads its own table is another matter, a table Spark looked up twice, and that read is one the contract has to
+    * name. */
+  private def comparesWithTarget(plan: LogicalPlan): Boolean = plan match {
+    case append: org.apache.spark.sql.catalyst.plans.logical.AppendData =>
+      append.query.exists { case read: DataSourceV2Relation => read.outputSet == append.table.outputSet; case _ => false }
     case _ => false
   }
 
@@ -1039,7 +1084,7 @@ object ContractEnforcementRule {
                 ddl.target.all
               )
             )
-          case None if plan.isInstanceOf[Command] && !FailClosedCommands.isKnownSafe(plan) =>
+          case None if FailClosedCommands.isUnrecognized(plan) =>
             Some(
               InferenceOutcome.Skipped(
                 InferenceStatus.SkippedUnrecognized,
@@ -1058,7 +1103,7 @@ object ContractEnforcementRule {
   private[sparkadapter] def draftDatasets(plan: LogicalPlan): List[String] = {
     val queries = plan :: WriteCommandSupport.combined.lift(plan).map(_.query).toList
     queries.flatMap(_.collectWithSubqueries {
-      case LogicalRelation(h: org.apache.spark.sql.execution.datasources.HadoopFsRelation, _, _, _) =>
+      case FilesOf(h) =>
         // compared in canonical form: Spark spells a file `file:/x` in one list and `file:///x` in the other
         lazy val files = scala.util.Try(h.location.inputFiles.map(com.invaract.contract.Locations.canonical).toSet).getOrElse(Set.empty[String])
         h.location.rootPaths.map(p => ReadLocations.datasetRoot(p.toString, files.contains(com.invaract.contract.Locations.canonical(p.toString)))).toList

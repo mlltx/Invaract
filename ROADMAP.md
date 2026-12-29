@@ -1138,8 +1138,8 @@ stable node-by-node release to release (see docs/SPARK_ADAPTER.md's
       `.devcontainer/post-create.sh`) — the exact propagation-gap class
       the note above once caught is now a single source of truth instead
       of six hand-synced copies.
-    - **In progress**: Spark 4.1 and later. The steps, and which are done, are in
-      docs/SPARK_4_STUDY.md's "What it would take".
+    - **Beta**: Spark 4.1, with a jar of its own from 0.13.0. What is left before
+      it is out of beta is in docs/SPARK_4_STUDY.md's "What it would take".
     - Full detail in docs/SPARK_ADAPTER.md's "Spark version compatibility"
       section and docs-site's "Spark Version Support" reference page.
 

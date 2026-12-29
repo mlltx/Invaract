@@ -329,7 +329,7 @@ data survives the allowed drop.
 
 The two write paths this document compares throughout don't just differ
 in which `WriteCommandSupport` case handles them — they publish a
-genuinely different amount of notification traffic for what looks, from
+different amount of notification traffic for what looks, from
 the caller's side, like "one write." `HiveConnectorSpec`'s comparison
 test wires a real `FileNotificationSink` (the same sink
 `demo/notify.properties`/`./dev/test` use — not a mock) into both forms,
@@ -392,51 +392,31 @@ one call doing both, for the exact same input data:
 df.write.format("parquet").option("path", path).saveAsTable("t")
 ```
 
-Real captured output — **two of each event**, for what the caller
-experiences as one write:
+Real captured output (paths and unrelated fields shortened) — **two validations and one write**:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "timestamp": 1789196783942, "contract": "enforcement_demo@1.0.0", "status": "PASSED", "violations": [], "runId": "local-1789196775261", "fingerprints": null}
-{"eventType": "CONTRACT_VALIDATION", "timestamp": 1789196783958, "contract": "enforcement_demo@1.0.0", "status": "PASSED", "violations": [], "runId": "local-1789196775261", "fingerprints": null}
+{"eventType": "CONTRACT_VALIDATION", "timestamp": 1798490526621, "contract": "enforcement_demo@1.0.0", "status": "PASSED", "violations": [], "writeKey": "/tmp/.../external_compare_saveastable#34"}
+{"eventType": "CONTRACT_VALIDATION", "timestamp": 1798490526645, "contract": "enforcement_demo@1.0.0", "status": "PASSED", "violations": [], "writeKey": "/tmp/.../external_compare_saveastable#34"}
 ```
 ```json
-{"eventType": "WRITE", "timestamp": 1789196784087, "contract": "enforcement_demo@1.0.0", "location": "file:/tmp/invaract-hive-test.../external_compare_saveastable", "format": "parquet", "saveMode": "overwrite", "schema": [{"name": "id", "type": "long", "nullable": false}, {"name": "value", "type": "long", "nullable": false}], "durationMs": 127, "rowCount": 2, "bytesWritten": 1435, "fileCount": 2, "runId": "local-1789196775261"}
-{"eventType": "WRITE", "timestamp": 1789196784147, "contract": "enforcement_demo@1.0.0", "location": "file:///tmp/invaract-hive-test.../external_compare_saveastable", "format": "parquet", "saveMode": "error", "schema": [{"name": "id", "type": "long", "nullable": false}, {"name": "value", "type": "long", "nullable": false}], "durationMs": 201, "rowCount": null, "bytesWritten": null, "fileCount": null, "runId": "local-1789196775261"}
+{"eventType": "WRITE", "timestamp": 1798490526914, "contract": "enforcement_demo@1.0.0", "location": "file:///tmp/.../external_compare_saveastable", "format": "parquet", "saveMode": "error", "rowCount": 2, "bytesWritten": 1435, "catalog": {"technology": "hive", "catalogName": "spark_catalog", "namespace": ["default"], "table": "hive_compare_saveastable_tbl"}}
 ```
 
-**Why two, and a real correction to what this document previously assumed
-from the Hive-specific write-up above:** `.saveAsTable()` on a new table
-analyzes to two nested `Command` plans
-(`CreateDataSourceTableAsSelectCommand` wrapping an inner
-`InsertIntoHadoopFsRelationCommand`), and `injectCheckRule` sees and
-verifies both independently — hence two `ContractValidationEvent`s, both
-`PASSED`, for one logical call. That part was expected, the same
-"one call, two Command-shaped plans" pitfall already documented for
-Hive's own `CreateHiveTableAsSelectCommand`/`InsertIntoHiveTable` pair
-above. What's **not** the same as the Hive case: this document's
-`CreateHiveTableAsSelectCommand` write-up states
-`SparkAdapterListener`'s `QueryExecutionListener` "only observes the
-top-level query" — true for *that* command, but confirmed here (not
-assumed to generalize) that `CreateDataSourceTableAsSelectCommand` is
-different: Spark executes its inner write as its own separate
-`QueryExecution`, so `onSuccess` genuinely fires **twice**, producing two
-`WriteEvent`s — one for the real physical write (accurate
-`rowCount`/`bytesWritten`/`fileCount`, `saveMode` reported as Spark's own
-internal `"overwrite"` for the fresh table) and one for the outer command
-itself (`saveMode: "error"` — `.saveAsTable()`'s default for a brand-new
-table with no explicit `.mode()` — with `rowCount`/`bytesWritten`/`fileCount`
-all `null`, since the outer command's own executed plan carries no
-`SQLMetric`s at all). A subscriber consuming `WriteEvent`s from a
-`.saveAsTable()` call needs to expect this pair, not a single event, and
-know to prefer the one with real metrics over the metrics-free duplicate.
+**Why two validations:** `.saveAsTable()` on a new table analyzes to two nested `Command` plans
+(`CreateDataSourceTableAsSelectCommand` wrapping an inner `InsertIntoHadoopFsRelationCommand`), and
+`injectCheckRule` sees and verifies both. They share a `writeKey`. Spark also executes the inner write
+as a `QueryExecution` of its own, so `SparkAdapterListener.onSuccess` fires twice; until 0.13.0 each
+published a `WriteEvent`, one with the counts and one with the statement's save mode and catalog and no
+counts. The inner write now hands its counts to the statement, which publishes the one event
+(docs/SPARK_ADAPTER.md, "One write, several checks").
 
 Both forms' events carry the table's *real, external* `location` (never
 a warehouse-relative or catalog-identifier form) and the same
 `contract`/`runId` pair — nothing about being external changes
 the shape or correctness of what's published. The real difference this
-comparison surfaces is entirely about *event cardinality*: one write
-statement, one validation and one write event; one `.saveAsTable()` call,
-two of each.
+comparison surfaces is entirely about how often a write is *checked*: once
+for a write statement, twice for one `.saveAsTable()` call. Each publishes
+one write event.
 
 ## Catalog registration checks
 
@@ -541,12 +521,7 @@ eventually pass some other test") — `.saveAsTable()` vs. `CREATE TABLE
 INTO ... SELECT` for an existing one, each run for both Parquet and
 Delta. Each builds twin tables via both paths, asserts the resolved
 `ir.CatalogIdentity` matches field-for-field, and confirms a shared
-"wrong technology" contract rejects both the same way. A real
-confirmation along the way: both paths emit **two** nested `WriteEvent`s
-per call (one before the catalog registration lands, one after) — the
-same asymmetry the "write-then-register vs. saveAsTable" comparison above
-already found for event *counts*; these tests filter specifically for
-`_.catalog.isDefined` to avoid a race between the two.
+"wrong technology" contract rejects both the same way.
 
 ## `.writeTo()` and streaming writes — N/A, confirmed by Spark itself
 

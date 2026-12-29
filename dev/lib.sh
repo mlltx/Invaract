@@ -2,11 +2,20 @@
 # Shared helpers for dev/test, dev/regression, and dev/dry-run. Not meant to
 # be run directly — source it after cd-ing to the repo root.
 
-PLUGIN_JAR="plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar"
-RUNNER_JAR="runner/target/scala-2.12/invaract-spark-runner.jar"
-# The jar users install (`spark-adapter`'s assembly). Its name carries its version, so it is looked for, not written here
-# again; `sbt clean` leaves one.
+# INVARACT_TEST_SPARK_VERSION=4.1.4: the harness built for Spark 4, to run on a Spark 4 install (whose bin has to be on PATH).
+# ADAPTER_JAR_PATTERN is the jar users install (`spark-adapter`'s assembly). Its name carries its version, so it is looked for, not
+# written here again; `sbt clean` leaves one.
+BUILT_IN="target/scala-2.12"
 ADAPTER_JAR_PATTERN="spark-adapter/target/scala-2.12/invaract-spark-adapter-[0-9]*.jar"
+case "${INVARACT_TEST_SPARK_VERSION:-}" in
+  4.*)
+    SPARK_LINE="$(echo "$INVARACT_TEST_SPARK_VERSION" | cut -d. -f1,2)"
+    BUILT_IN="target/spark-$SPARK_LINE/scala-2.13"
+    ADAPTER_JAR_PATTERN="spark-adapter/target/spark-$SPARK_LINE/assembly/invaract-spark-adapter-${SPARK_LINE}_*.jar"
+    ;;
+esac
+PLUGIN_JAR="plugin/$BUILT_IN/invaract-spark-plugin-0.2.0.jar"
+RUNNER_JAR="runner/$BUILT_IN/invaract-spark-runner.jar"
 
 # ANSI color codes every dev/ script's console output uses.
 RED='\033[0;31m'
@@ -134,7 +143,7 @@ submit_spark_job() {
     # where Spark's jars are (runner/build.sbt's `sparkClasspath`). Passed as
     # an argument file (Java 9+), since that many paths are longer than a
     # Windows command line may be.
-    local spark_cp="runner/target/spark-classpath.txt" cp_args="runner/target/demo-classpath.args"
+    local spark_cp="runner/$(dirname "$BUILT_IN")/spark-classpath.txt" cp_args="runner/$(dirname "$BUILT_IN")/demo-classpath.args"
     if [ ! -f "$spark_cp" ]; then
       echo "No spark-submit on PATH, and $spark_cp is missing: run ./dev/build first." >&2
       return 1

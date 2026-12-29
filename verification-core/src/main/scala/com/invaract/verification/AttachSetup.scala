@@ -95,7 +95,7 @@ object AttachSetup {
   /** The sinks the settings name - `notifyConfig`'s, and OpenLineage's (`openLineageUrl`/`openLineageConfig`) - failing
     * loudly if one cannot be built. */
   def strictSink(config: ConfigSource): Option[NotificationSink] =
-    signed(combine(config.get(InvaractConf.NotifyConfig).flatMap(path => NotificationSinkFactory.create(notificationConfig(config, path))),
+    signed(combine(config.get(InvaractConf.NotifyConfig).flatMap(notifySink(config, _)),
       openLineageSink(config)), signingKey(config))
 
   /** The key `fingerprintSigningKeyEnv` names (`FingerprintSigning`), or `None` when it names none; throws
@@ -146,6 +146,14 @@ object AttachSetup {
       case (a, b)             => a.orElse(b)
     }
 
+  /** The sink the file at `path` describes, if it is enabled: one per distinct configuration in a process, as OpenLineage's
+    * is. An application that serves many sessions, each attached with the same settings, would otherwise open a connection
+    * (and for Kafka's a thread) for every one, and nothing closes them before the process ends. */
+  private def notifySink(config: ConfigSource, path: String): Option[NotificationSink] =
+    notifySinks.computeIfAbsent(notificationConfig(config, path), c => NotificationSinkFactory.create(c))
+
+  private val notifySinks = new java.util.concurrent.ConcurrentHashMap[NotificationConfig, Option[NotificationSink]]()
+
   /** The file `notifyConfig` names, refused with the setting's name when it is not there. */
   private def notificationConfig(config: ConfigSource, path: String): NotificationConfig = {
     if (!new java.io.File(path).isFile) {
@@ -191,7 +199,7 @@ object AttachSetup {
 
   private def lenientNotifySink(config: ConfigSource): Option[NotificationSink] =
     config.get(InvaractConf.NotifyConfig).flatMap { path =>
-      try NotificationSinkFactory.create(notificationConfig(config, path))
+      try notifySink(config, path)
       catch {
         case NonFatal(e) =>
           logger.warn(

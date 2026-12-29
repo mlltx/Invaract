@@ -84,7 +84,7 @@ private[sparkadapter] object PartitioningSupport {
     * brought up to date first (`update`, with its default arguments, whatever the Delta release names them). */
   def deltaTablePartitionColumns(location: String): Option[List[String]] =
     Try {
-      val session = SparkSession.active
+      val session = SparkAdapterListener.activeSession
       val log = Class.forName("org.apache.spark.sql.delta.DeltaLog")
         .getMethod("forTable", classOf[SparkSession], classOf[org.apache.hadoop.fs.Path])
         .invoke(null, session, new org.apache.hadoop.fs.Path(location))

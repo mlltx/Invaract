@@ -78,9 +78,9 @@ name := "invaract-spark-adapter"
 // Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
 // is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
 // 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
-// 0.12.1 -> 0.12.2: dry run checks the organizational policy, WHERE 1 = 1 counts as no predicate, Spark 3.5.10 verified
-// (docs/releases/spark-0.12.2.md); no public API changed.
-ThisBuild / version := "0.12.2"
+// 0.12.1 -> 0.13.0 (0.12.2 was never released): a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, dry run
+// checks the organizational policy, WHERE 1 = 1 counts as no predicate (docs/releases/spark-0.13.0.md); no public API removed.
+ThisBuild / version := "0.13.0"
 scalaVersion := "2.12.18"
 // Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
 // `sbt "++2.13.x" <task>` builds 2.13, on the same Spark 3.5.
@@ -214,6 +214,38 @@ def primaryVersion(key: String): String = {
 // across this same 3.5.x line.
 val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersion("spark.primary"))
 
+// Spark 4 (docs/SPARK_4_STUDY.md) has a jar of its own: INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for it. The Spark version
+// chooses everything else here, the Scala version included, so that no build mixes two. What it builds goes in a directory of
+// its own under target.
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+val sparkMajor = sparkVersion.takeWhile(_ != '.')
+val onSpark4 = sparkMajor == "4"
+val versionKeys = if (onSpark4) "spark4." else ""
+crossScalaVersions := (if (onSpark4) crossScalaVersions.value.takeRight(1) else crossScalaVersions.value)
+scalaVersion := (if (onSpark4) crossScalaVersions.value.last else scalaVersion.value)
+// As Delta's and Iceberg's artifacts from Spark 4 on: invaract-spark-adapter-4.1_2.13
+moduleName := (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else moduleName.value)
+target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
+Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / s"scala-spark-$sparkMajor"
+Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-spark-$sparkMajor"
+// What this jar is for, which SparkRelease compares with what it runs on
+Compile / sourceGenerators += Def.task {
+  val file = (Compile / sourceManaged).value / "com" / "invaract" / "sparkadapter" / "BuiltFor.java"
+  IO.write(file,
+    s"""package com.invaract.sparkadapter;
+       |
+       |/** Written by build.sbt: the start of this jar's keys in supported-versions.properties, and the Spark and Scala versions it is for. */
+       |final class BuiltFor {
+       |  static final String KEYS = "$versionKeys";
+       |  static final String SPARK = "${primaryVersion(versionKeys + "spark.primary")}";
+       |  static final String SCALA = "${scalaBinaryVersion.value}";
+       |
+       |  private BuiltFor() {}
+       |}
+       |""".stripMargin)
+  Seq(file)
+}.taskValue
+
 // Test-scope only, not provided: empirical investigation (see
 // docs/SPARK_ADAPTER.md's "Delta Lake support" section) found that Delta
 // writes go through Spark's own generic SaveIntoDataSourceCommand +
@@ -274,7 +306,7 @@ val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersi
 // docs/connectors/delta.md's "Version compatibility" section for the full
 // citation trail. A plain local `sbt test` is unaffected - the env var is
 // unset, so this still resolves to 3.3.3.
-val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion("delta.primary"))
+val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion(s"${versionKeys}delta.primary"))
 
 // Same test-scope-only reasoning as Delta above - the shaded "runtime" jar
 // for exactly this Spark/Scala combination (3.5_2.12), needed only to spin
@@ -304,7 +336,7 @@ val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersi
 // leg, but the extra CI complexity of an expected-failure leg was traded
 // away for a simpler job). A plain local `sbt test` is unaffected - the
 // env var is unset, so this still resolves to iceberg.primary (1.12.0).
-val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion("iceberg.primary"))
+val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion(s"${versionKeys}iceberg.primary"))
 
 // Hive support, unlike Delta/Iceberg above, is not an external connector
 // library - it's Spark's own first-party integration module, split out of
@@ -366,7 +398,8 @@ val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
   "org.apache.spark" %% "spark-sql" % sparkVersion % "provided",
-  "io.delta" %% "delta-spark" % deltaVersion % "test",
+  // Delta names the Spark release in its artifact from Spark 4 on
+  "io.delta" %% (if (onSpark4) s"delta-spark_$sparkLine" else "delta-spark") % deltaVersion % "test",
   "org.apache.spark" %% "spark-hive" % sparkHiveVersion % "test",
   "org.apache.spark" %% "spark-avro" % sparkAvroVersion % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
@@ -458,7 +491,7 @@ libraryDependencies ++= Seq(
 libraryDependencies ++= {
   if (scala.util.Properties.isJavaAtLeast("17"))
     Seq(
-      "org.apache.iceberg" %% "iceberg-spark-runtime-3.5" % icebergVersion % "test",
+      "org.apache.iceberg" %% s"iceberg-spark-runtime-$sparkLine" % icebergVersion % "test",
       // Confirmed empirically, not assumed: iceberg-spark-runtime-3.5_2.12's
       // SQL extensions parser (IcebergSparkSqlExtensionsParser.isIcebergProcedure,
       // exercised specifically by `CALL <catalog>.system.<proc>(...)` syntax -
@@ -490,7 +523,7 @@ libraryDependencies ++= {
 // precedent.
 libraryDependencies ++= {
   if (scala.util.Properties.isWin) Seq.empty
-  else Seq("com.clickhouse.spark" %% "clickhouse-spark-runtime-3.5" % clickhouseVersion % "test")
+  else Seq("com.clickhouse.spark" %% s"clickhouse-spark-runtime-$sparkLine" % clickhouseVersion % "test")
 }
 
 // The ClickHouse connector's .writeTo(...) path serializes batches via
@@ -1096,7 +1129,15 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.12.2.jar"
+assembly / assemblyJarName := {
+  if (onSpark4) s"${moduleName.value}_${scalaBinaryVersion.value}-${version.value}.jar"
+  else "invaract-spark-adapter-0.13.0.jar"
+}
+// On Spark 4 that is also the name sbt's `package` gives the library jar, without what it is built from: a directory of its own,
+// so that neither replaces the other.
+assembly / assemblyOutputPath := {
+  if (onSpark4) target.value / "assembly" / (assembly / assemblyJarName).value else (assembly / assemblyOutputPath).value
+}
 
 // The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
 // Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,
@@ -1288,6 +1329,8 @@ Test / javaOptions ++= Seq(
   "--add-opens=jdk.unsupported/sun.misc=ALL-UNNAMED"
 )
 
+// SparkRelease and the generated BuiltFor, the only Java here: for the same Java 8 as the Scala below
+javacOptions ++= Seq("--release", "8", "-Xlint:-options")
 scalacOptions ++= Seq(
   "-target:jvm-1.8",
   "-deprecation",
@@ -1741,4 +1784,30 @@ dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
 // takes the query instead of where the query writes. Nothing outside the reporter can name it; MiMa sees its bytecode.
 mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
+)
+
+// The pins on Spark 4 (docs/CVE_REMEDIATION.md, section 7ao). Last in this file, so that it covers every pin above.
+// A pin above that raises what Spark 4.1 brings applies there too. These would lower it (Spark 4.1 brings Netty 4.2, Jackson 2.21,
+// Arrow 18, Avro 1.12, ...), so they are for Spark 3.5 only:
+val spark35PinsByGroup = Set("com.fasterxml.jackson.core", "com.fasterxml.jackson.module", "io.netty", "org.apache.arrow")
+val spark35Pins = Set("avro", "commons-lang3", "ivy", "jakarta.annotation-api", "jakarta.servlet-api", "protobuf-java", "zstd-jni")
+// Netty and Jackson are each one family and have to move together: every Netty module that spark-core 4.1's netty-all brings, and
+// the Jackson modules at Spark's own version (jackson-annotations has no patch releases since 2.20).
+val spark4Pins = Seq(
+  "all", "buffer", "codec", "codec-base", "codec-classes-quic", "codec-compression", "codec-dns", "codec-haproxy", "codec-http",
+  "codec-http2", "codec-http3", "codec-marshalling", "codec-memcache", "codec-mqtt", "codec-native-quic", "codec-protobuf",
+  "codec-redis", "codec-smtp", "codec-socks", "codec-stomp", "codec-xml", "common", "handler", "handler-proxy", "handler-ssl-ocsp",
+  "resolver", "resolver-dns", "resolver-dns-classes-macos", "resolver-dns-native-macos", "transport", "transport-classes-epoll",
+  "transport-classes-io_uring", "transport-classes-kqueue", "transport-native-epoll", "transport-native-io_uring",
+  "transport-native-kqueue", "transport-native-unix-common", "transport-rxtx", "transport-sctp", "transport-udt"
+).map(module => "io.netty" % s"netty-$module" % "4.2.22.Final") ++ Seq(
+  "com.fasterxml.jackson.core" % "jackson-core" % "2.21.10",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.21.10",
+  "com.fasterxml.jackson.datatype" % "jackson-datatype-jsr310" % "2.21.10",
+  "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.21.10",
+  "org.apache.logging.log4j" % "log4j-layout-template-json" % "2.25.5" // with the other Log4j modules, pinned above
+)
+dependencyOverrides := (
+  if (onSpark4) dependencyOverrides.value.filterNot(m => spark35PinsByGroup(m.organization) || spark35Pins(m.name)) ++ spark4Pins
+  else dependencyOverrides.value
 )

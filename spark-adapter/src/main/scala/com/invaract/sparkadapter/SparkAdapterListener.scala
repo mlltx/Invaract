@@ -12,7 +12,8 @@ import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.catalyst.trees.TreeNodeTag
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
-import org.apache.spark.sql.execution.QueryExecution
+import org.apache.spark.sql.execution.{CommandResultExec, QueryExecution, SparkPlan}
+import org.apache.spark.sql.execution.adaptive.{AdaptiveSparkPlanExec, QueryStageExec}
 import org.apache.spark.sql.util.QueryExecutionListener
 
 /** A `QueryExecutionListener` that captures the translated IR for every
@@ -124,12 +125,21 @@ class SparkAdapterListener(
   // not necessarily this query's: what reads the session (the catalog's technology and warehouse, a created table's
   // path) reads the query's own (`withActiveSession`)
   override def onSuccess(funcName: String, qe: QueryExecution, durationNs: Long): Unit =
-    SparkAdapterListener.withActiveSession(qe.sparkSession)(written(qe, durationNs))
+    qe.executedPlan match {
+      // `spark.sql("INSERT ...")` wrote when it was made, and was reported then: this only reads back what the statement returned
+      case _: CommandResultExec => ()
+      case _                    => SparkAdapterListener.withActiveSession(qe.sparkSession)(written(qe, durationNs))
+    }
 
   private def written(qe: QueryExecution, durationNs: Long): Unit =
     WriteCommandSupport.combined.lift(qe.analyzed).foreach { info =>
       _lastWrite = Some(SparkAdapterListener.translationFor(qe.analyzed))
-      sink.foreach { s =>
+      val own = SparkAdapterListener.countsOf(qe)
+      // A write another statement runs inside its own (the insert that fills the table of a `saveAsTable`) ends first, and is no write
+      // of its own: the statement is reported when it ends, with what was counted here, which its own node does not count.
+      val write = WriteKeys.of(qe.analyzed)
+      if (write.exists(_.runBy.isDefined)) write.foreach(_.statement.counted = Some(own))
+      else sink.foreach { s =>
         // rowCount/bytesWritten/fileCount come from Spark's own SQLMetrics
         // on the executed plan - confirmed empirically (not assumed)
         // present for a plain V1 write (InsertIntoHadoopFsRelationCommand,
@@ -141,7 +151,9 @@ class SparkAdapterListener(
         // yields None rather than a wrong guess. See WriteEvent's own doc
         // for why Delta/Iceberg need a separate, connector-specific
         // mechanism for the same counts, not attempted here.
-        val metrics = qe.executedPlan.metrics
+        val counts = write.flatMap(_.counted).fold(own)(own.orElse)
+        // where a table this write created is stored, which its location (the table's name) does not say
+        lazy val createdAt = info.createdAt.orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))
         s.publish(
           WriteEvent(
             contract = contractRef,
@@ -152,19 +164,19 @@ class SparkAdapterListener(
             timestamp = System.currentTimeMillis(),
             metadata = metadata,
             durationMs = durationNs / 1000000L,
-            rowCount = metrics.get("numOutputRows").map(_.value),
-            bytesWritten = metrics.get("numOutputBytes").map(_.value),
-            fileCount = metrics.get("numFiles").map(_.value),
+            rowCount = counts.rows,
+            bytesWritten = counts.bytes,
+            fileCount = counts.files,
             runId = Some(qe.sparkSession.sparkContext.applicationId),
-            deltaVersion = if (info.format.contains("delta")) SparkAdapterListener.deltaVersionOf(qe.sparkSession, info.location) else None,
+            deltaVersion =
+              if (info.format.contains("delta")) SparkAdapterListener.deltaVersionOf(qe.sparkSession, createdAt.getOrElse(info.location)) else None,
             icebergSnapshotId = info.catalogTableRef.flatMap { case (catalog, identifier) =>
               SparkAdapterListener.icebergSnapshotIdOf(catalog, identifier)
             },
             operation = info.operation,
             // a table the write created: where it is stored (WriteCommandInfo.createdAt), as the check's lineage names it
             // (and, for one its catalog placed, where the catalog put it, looked up now that it exists)
-            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(info.createdAt)
-              .orElse(WriteCommandSupport.createdTableLocationAfterCommit(qe.analyzed))))),
+            catalog = info.catalogIdentity.map(c => CatalogInfo.from(c.copy(location = c.location.orElse(createdAt)))),
             partitionColumns = info.partitionColumns,
             datasetType = datasetTypeFor(info.location, info.catalogIdentity),
             job = Some(DryRunReporter.jobInfoOf(qe.sparkSession))
@@ -178,12 +190,38 @@ class SparkAdapterListener(
 
 private[sparkadapter] object SparkAdapterListener {
 
+  /** What Spark counted for the write `qe` ran. */
+  private def countsOf(qe: QueryExecution): WriteCounts = {
+    val metrics = ranBy(qe.executedPlan).metrics
+    def count(name: String) = metrics.get(name).map(_.value)
+    WriteCounts(count("numOutputRows"), count("numOutputBytes"), count("numFiles"))
+  }
+
+  /** The node that did what `plan` was for. Spark plans a query that shuffles (a join, an aggregation) adaptively, and a write of it
+    * is then inside the adaptive plan; Spark 4 has it in a query stage in there. */
+  @scala.annotation.tailrec
+  private def ranBy(plan: SparkPlan): SparkPlan = plan match {
+    case adaptive: AdaptiveSparkPlanExec => ranBy(adaptive.executedPlan)
+    case stage: QueryStageExec           => ranBy(stage.plan)
+    case node                            => node
+  }
+
+  private val sessionOfPlan = new ThreadLocal[SparkSession]
+
+  /** The session the plan at hand is of: the one `withActiveSession` was given, else Spark's active one. Spark 4 gives no active
+    * session once its application is stopping, and that is when the last write of a job that ends with it is reported. */
+  def activeSession: SparkSession = Option(sessionOfPlan.get).getOrElse(SparkSession.active)
+
   /** Runs `f` with `session` as the thread's active session, then puts back the one it had (or none). */
   def withActiveSession[A](session: SparkSession)(f: => A): A = {
-    val previous = SparkSession.getActiveSession
+    val (previous, previousOfPlan) = (SparkSession.getActiveSession, sessionOfPlan.get)
     SparkSession.setActiveSession(session)
+    sessionOfPlan.set(session)
     try f
-    finally previous.fold(SparkSession.clearActiveSession())(SparkSession.setActiveSession)
+    finally {
+      previous.fold(SparkSession.clearActiveSession())(SparkSession.setActiveSession)
+      if (previousOfPlan == null) sessionOfPlan.remove() else sessionOfPlan.set(previousOfPlan)
+    }
   }
 
   /** A translation, and the plan it was made for. Catalyst copies a node's tags
@@ -245,7 +283,7 @@ private[sparkadapter] object SparkAdapterListener {
         .invoke(null, session, path)
       val snapshot = deltaLog.getClass.getMethod("snapshot").invoke(deltaLog)
       snapshot.getClass.getMethod("version").invoke(snapshot).asInstanceOf[java.lang.Long].longValue()
-    }.toOption
+    }.toOption.filter(_ >= 0) // -1 where there is no Delta table
 
   /** A fresh `TableCatalog.loadTable(identifier)` call, followed by
     * `SparkTable.table().refresh().currentSnapshot().snapshotId()` via

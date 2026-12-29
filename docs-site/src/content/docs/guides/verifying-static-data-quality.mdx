@@ -92,7 +92,7 @@ broken, and reports the rest:
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.requireProvenConstraints=false \
@@ -113,7 +113,8 @@ Setting it explicitly in code works the same way too:
 import com.invaract.sparkadapter.{ContractEnforcementRule}
 import com.invaract.verification.{VerificationOptions}
 val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(
+  .withExtensions(ContractEnforcementRule.install(
+    _,
     ContractEnforcementRule.forContract(contract, VerificationOptions(staticDataQuality = true))
   ))
   .getOrCreate()

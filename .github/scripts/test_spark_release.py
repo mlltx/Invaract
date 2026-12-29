@@ -14,9 +14,9 @@ if [ "$1 $2" = "release view" ]; then
   [ -n "${GH_EXISTS:-}" ] && exit 0 || exit 1
 fi
 if [ "$1 $2" = "release create" ]; then
-  # keep a copy of the checksum file, which the script's temporary folder does not outlive
+  # keep a copy of the checksum files, which the script's temporary folder does not outlive
   for arg in "$@"; do
-    case "$arg" in *.sha256) cp "$arg" "$GH_LOG.sha256" ;; esac
+    case "$arg" in *.sha256) cat "$arg" >> "$GH_LOG.sha256" ;; esac
   done
 fi
 if [ "$1" = "api" ]; then
@@ -27,12 +27,17 @@ fi
 
 @unittest.skipIf(os.name == "nt", "a bash script, run on Linux")
 class SparkReleaseTest(unittest.TestCase):
-    def run_script(self, jars=("invaract-spark-adapter-1.2.3.jar",), notes="1.2.3", exists=False, mutation_passed=True):
+    def run_script(self, jars=("invaract-spark-adapter-1.2.3.jar",), notes="1.2.3", exists=False, mutation_passed=True,
+                   spark4=("4.1/assembly/invaract-spark-adapter-4.1_2.13-1.2.3.jar",)):
         root = Path(self.temp.name)
         target = root / "spark-adapter" / "target" / "scala-2.12"
         target.mkdir(parents=True)
         for jar in jars:
             (target / jar).write_bytes(b"jar bytes")
+        for jar in spark4:
+            path = root / "spark-adapter" / "target" / f"spark-{jar}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"spark 4 jar bytes")
         if notes:
             (root / "docs" / "releases").mkdir(parents=True)
             (root / "docs" / "releases" / f"spark-{notes}.md").write_text("notes")
@@ -69,8 +74,21 @@ class SparkReleaseTest(unittest.TestCase):
         self.assertIn("release create spark-v1.2.3 --target abc123", create)
         self.assertIn("--notes-file docs/releases/spark-1.2.3.md", create)
         self.assertIn("invaract-spark-adapter-1.2.3.jar.sha256", create)
-        checksum = (Path(self.temp.name) / "gh.log.sha256").read_text().split()
-        self.assertEqual(checksum, [hashlib.sha256(b"jar bytes").hexdigest(), "invaract-spark-adapter-1.2.3.jar"])
+        self.assertIn("invaract-spark-adapter-4.1_2.13-1.2.3.jar.sha256", create)
+        checksums = {name: digest for digest, name in (line.split() for line in (Path(self.temp.name) / "gh.log.sha256").read_text().splitlines())}
+        self.assertEqual(checksums, {
+            "invaract-spark-adapter-1.2.3.jar": hashlib.sha256(b"jar bytes").hexdigest(),
+            "invaract-spark-adapter-4.1_2.13-1.2.3.jar": hashlib.sha256(b"spark 4 jar bytes").hexdigest(),
+        })
+
+    def test_without_this_version_s_spark_4_jar_nothing_is_released(self):
+        for spark4 in ((), ("4.1/assembly/invaract-spark-adapter-4.1_2.13-1.2.2.jar",)):
+            self.temp.cleanup()
+            self.temp = tempfile.TemporaryDirectory()
+            done, calls = self.run_script(spark4=spark4)
+            self.assertEqual(done.returncode, 1, spark4)
+            self.assertIn("expected the Spark 4 jar of version 1.2.3", done.stderr)
+            self.assertEqual(calls, [], spark4)
 
     def test_a_version_already_released_is_left_alone(self):
         done, calls = self.run_script(exists=True)

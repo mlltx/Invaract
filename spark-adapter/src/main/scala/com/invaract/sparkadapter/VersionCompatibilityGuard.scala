@@ -77,9 +77,10 @@ private[sparkadapter] object VersionCompatibilityGuard {
       } finally in.close()
     }.toOption
 
+  /** The versions listed under `key` for the Spark line this jar is for. */
   private[sparkadapter] def verifiedVersions(key: String): Set[String] =
     properties
-      .flatMap(p => Option(p.getProperty(key)))
+      .flatMap(p => Option(p.getProperty(BuiltFor.KEYS + key)))
       .toList
       .flatMap(splitCommaSeparated)
       .toSet

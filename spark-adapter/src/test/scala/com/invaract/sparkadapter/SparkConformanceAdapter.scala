@@ -156,7 +156,7 @@ class SparkConformanceAdapter extends ConformanceAdapter with AutoCloseable {
       // A step the adapter has no translation for (it becomes an `ir.UnknownPlan` over the translated plan beneath it):
       // `OpaqueStep`, which keeps every column, so the projection still refers to the inputs' own attributes.
       val opaque =
-        if (job.opaqueStep) new org.apache.spark.sql.Dataset[Row](spark, OpaqueStep(filtered.queryExecution.logical), filtered.encoder)
+        if (job.opaqueStep) SparkTestClasses.dataFrame(OpaqueStep(filtered.queryExecution.analyzed), like = filtered)
         else filtered
       // branches that rejoin: the same data down both sides of a union, merged again each time
       val stepped = (1 to job.rejoins).foldLeft(opaque)((below, _) => below.union(below))

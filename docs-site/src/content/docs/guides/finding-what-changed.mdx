@@ -51,7 +51,7 @@ own tooling on the events, also [Read the manifest yourself](#read-the-manifest-
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.12.2.jar \
+     --jars invaract-spark-adapter-0.13.0.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \
      --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \
@@ -91,7 +91,7 @@ strips `+tags` from addresses).
 
 ```
 orders_daily: CHANGED - 2 columns, the rows it keeps, 1 function
-  fingerprint version 6 on both sides
+  fingerprint version 7 on both sides
 
 What changed
   - Column email_norm: a function it calls was edited
@@ -158,7 +158,7 @@ other way round, and Spark treats the two as the same expression:
 
 ```
 orders_daily: REWRITTEN, SAME MEANING
-  fingerprint version 6 on both sides
+  fingerprint version 7 on both sides
   Every change is a rewrite Spark treats as the same expression (conditions reordered, comparisons flipped).
 
 What changed
@@ -247,7 +247,7 @@ With `fingerprintManifest=all`, the job's age cut-off and its country both chang
 
 ```
 customers_daily: CHANGED - the rows it keeps
-  fingerprint version 6 on both sides
+  fingerprint version 7 on both sides
 
 What changed
   - Rows: the job keeps different rows (this affects every column)
@@ -320,7 +320,7 @@ Each hash then names the key it was made with, by an id that tells keys apart an
 nothing of the key away:
 
 ```json
-{"version": 6, "algorithm": "HMAC-SHA256/7a6b0bee", "value": "0522b823d324262142a5aa5de059f78c47b1488189cecc72128f870d1ff17103"}
+{"version": 7, "algorithm": "HMAC-SHA256/7a6b0bee", "value": "0522b823d324262142a5aa5de059f78c47b1488189cecc72128f870d1ff17103"}
 ```
 
 Runs compare only with runs made with the same key. `./dev/fingerprint-diff` refuses to
@@ -352,7 +352,7 @@ and a note says so:
 
 ```
 orders_daily: CHANGED - 2 columns, 1 function
-  fingerprint version 6 on both sides
+  fingerprint version 7 on both sides
 
 What changed
   - Column email_norm: a function it calls was edited
@@ -514,7 +514,7 @@ people to read. To decide something in code, use `severity`, `levels` and the na
 
 ## When the two runs used different Invaract releases
 
-A fingerprint carries the version of the rules that computed it (`fingerprint version 6 on
+A fingerprint carries the version of the rules that computed it (`fingerprint version 7 on
 both sides`). An Invaract release that learns to see more of a job can change the version
 and the fingerprints of jobs that didn't change. The report then separates the two: changes
 the upgrade explains are listed under "Changed by the Invaract upgrade, not by the job", and

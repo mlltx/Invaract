@@ -153,4 +153,12 @@ class OpenLineageConformanceTest extends AnyFunSuite {
     val dead = URI.create(OpenLineageConformance.unreachableUrl() + "/").toURL.openConnection().asInstanceOf[HttpURLConnection]
     assert(scala.util.Try(dead.getResponseCode).isFailure)
   }
+
+  test("no two scenarios are given one URL, even on one port: a sink kept for it would still hold the earlier one's run") {
+    val endpoints = List.fill(2)(OpenLineageConformance.endpoint())
+    endpoints.foreach(_.server.stop(0))
+    val urls = endpoints.map(_.url) ++ List.fill(2)(OpenLineageConformance.unreachableUrl())
+    assert(urls.map(u => URI.create(u).getPath).distinct.size == 4, urls)
+    assert(endpoints.head.url == endpoints.head.url)
+  }
 }

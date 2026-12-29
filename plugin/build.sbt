@@ -16,7 +16,15 @@ organization := "com.invaract"
 // 3.5.7 was still affected) - see spark-adapter/build.sbt's comment for
 // the full detail, including why 3.5.9 rather than the bare-minimum
 // 3.5.8.
-val sparkVersion = "3.5.9"
+val spark35 = "3.5.9"
+
+// INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for Spark 4, as it does spark-adapter, for `dev/regression` there
+// (docs/SPARK_4_STUDY.md). What it builds goes in a directory of its own under target. Another Spark 3.5 changes nothing here.
+val spark4 = sys.env.get("INVARACT_TEST_SPARK_VERSION").filter(_.startsWith("4."))
+val sparkVersion = spark4.getOrElse(spark35)
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+scalaVersion := (if (spark4.isDefined) "2.13.17" else scalaVersion.value)
+target := (if (spark4.isDefined) target.value / s"spark-$sparkLine" else target.value)
 
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
@@ -271,3 +279,7 @@ dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1
 // parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
 // `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
 dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+// The pins above are for what Spark 3.5 brings, and would lower much of what Spark 4 does. Its build of this module, a test harness that
+// is never published, runs on whatever the Spark install has. Last in this file, so that it covers every pin.
+dependencyOverrides := (if (spark4.isDefined) Seq.empty else dependencyOverrides.value)

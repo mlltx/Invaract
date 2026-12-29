@@ -24,7 +24,7 @@ import org.apache.spark.sql.catalyst.streaming.WriteToStream
 import org.apache.spark.sql.connector.catalog.StagedTable
 import org.apache.spark.sql.execution.command.{CreateDataSourceTableAsSelectCommand, InsertIntoDataSourceDirCommand}
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.datasources.{DataSourceUtils, HadoopFsRelation, InsertIntoHadoopFsRelationCommand, LogicalRelation, SaveIntoDataSourceCommand}
+import org.apache.spark.sql.execution.datasources.{DataSourceUtils, InsertIntoHadoopFsRelationCommand, SaveIntoDataSourceCommand}
 import org.apache.spark.sql.SaveMode
 import org.apache.spark.sql.types.{StructField, StructType}
 
@@ -125,7 +125,11 @@ private[sparkadapter] case class WriteCommandInfo(
   // configuration says (`createdTableLocation`; it has no storage yet), or one a row-level operation rewrites
   // (`storedTableLocation`) - the location openlineage-spark names it by. Lineage and notifications only - never
   // checked, never the catalog identity a contract's `catalog` is held to.
-  createdAt: Option[String] = None
+  createdAt: Option[String] = None,
+  // Whether everything the job wrote in the statement is in `query`, subqueries included. False for a command that holds some of it
+  // beside its query: the value an UPDATE sets, the condition of a DELETE. True for one Spark has rewritten for a V2 table, whose
+  // command holds a condition of Spark's own instead: which files to read.
+  queryIsWhole: Boolean = false
 )
 
 /** One entry per Spark write-command *shape* this module recognizes — see
@@ -163,7 +167,7 @@ private[sparkadapter] object WriteCommandSupport {
     case cmd: InsertIntoHadoopFsRelationCommand =>
       WriteCommandInfo(
         location = cmd.outputPath.toString,
-        query = unwrapWriteWrapper(cmd.query),
+        query = cmd.catalogTable.fold(unwrapWriteWrapper(cmd.query))(_ => AddedProjections.removedFromInsert(unwrapWriteWrapper(cmd.query))),
         format = SparkPlanAdapter.formatOf(cmd.fileFormat),
         saveMode = SparkPlanAdapter.saveModeOf(cmd.mode),
         outputSchema = cmd.query.schema,
@@ -284,7 +288,7 @@ private[sparkadapter] object WriteCommandSupport {
         case Some(uri) => (uri.toString, None)
         case None =>
           scala.util.Try(
-            org.apache.spark.sql.SparkSession.active.sessionState.catalog.defaultTablePath(cmd.table.identifier)
+            SparkAdapterListener.activeSession.sessionState.catalog.defaultTablePath(cmd.table.identifier)
           ) match {
             case scala.util.Success(uri) => (uri.toString, None)
             case scala.util.Failure(_) =>
@@ -512,7 +516,7 @@ private[sparkadapter] object WriteCommandSupport {
     * already fully constructed on Spark's own public, `provided`-dependency
     * class, not modifying anything.
     */
-  private def reflectivePrivateField(obj: AnyRef, fieldName: String): Option[AnyRef] =
+  private[sparkadapter] def reflectivePrivateField(obj: AnyRef, fieldName: String): Option[AnyRef] =
     scala.util.Try {
       val f = obj.getClass.getDeclaredField(fieldName)
       f.setAccessible(true)
@@ -762,7 +766,7 @@ private[sparkadapter] object WriteCommandSupport {
 
   private def defaultTableLocation(catalog: org.apache.spark.sql.connector.catalog.CatalogPlugin, identifier: org.apache.spark.sql.connector.catalog.Identifier): Option[String] =
     scala.util.Try {
-      val session = org.apache.spark.sql.SparkSession.active
+      val session = SparkAdapterListener.activeSession
       val prefix = s"spark.sql.catalog.${catalog.name}"
       if (CatalogIdentitySupport.technologyOfCatalogPlugin(catalog) == "iceberg") {
         // Iceberg's Hadoop and JDBC catalogs store a new table at <warehouse>/<namespace levels>/<table>; any other
@@ -1100,7 +1104,7 @@ private[sparkadapter] object WriteCommandSupport {
           // still a relation over the table's own directory, which Delta's file index reports as its root path - the
           // same location a read of the table is given.
           val targetPath = target.collectFirst {
-            case LogicalRelation(h: HadoopFsRelation, _, _, _) if h.location.rootPaths.size == 1 => h.location.rootPaths.head.toString
+            case FilesOf(h) if h.location.rootPaths.size == 1 => h.location.rootPaths.head.toString
           }
           val (location, diagnostic) = catalogTable.flatMap(_.storage.locationUri).map(_.toString).orElse(targetPath) match {
             case Some(loc) => (loc, None)
@@ -1232,7 +1236,7 @@ private[sparkadapter] object WriteCommandSupport {
     scala.util.Try {
       val log = Class.forName("org.apache.spark.sql.delta.DeltaLog")
         .getMethod("forTable", classOf[org.apache.spark.sql.SparkSession], classOf[org.apache.hadoop.fs.Path])
-        .invoke(null, org.apache.spark.sql.SparkSession.active, new org.apache.hadoop.fs.Path(location))
+        .invoke(null, SparkAdapterListener.activeSession, new org.apache.hadoop.fs.Path(location))
       val snapshot = log.getClass.getMethod("snapshot").invoke(log)
       val schema = snapshot.getClass.getMethod("schema").invoke(snapshot).asInstanceOf[org.apache.spark.sql.types.StructType]
       schema.fields.toList.collect {
@@ -1273,7 +1277,8 @@ private[sparkadapter] object WriteCommandSupport {
             if (assigned.nonEmpty) Coalesce(own +: assigned.map(_._2))
             else if (clause.inserts) Literal(null, own.dataType)
             else own)
-          Alias(value, name)()
+          // Delta 4 writes a null of no type for an added column a clause leaves: a union's branches have to agree on it
+          Alias(if (value.dataType == org.apache.spark.sql.types.NullType) Literal(null, own.dataType) else value, name)()
         }
         Project(values, clause.condition.fold(joined: LogicalPlan)(Filter(_, joined)))
       }
@@ -1394,7 +1399,8 @@ private[sparkadapter] object WriteCommandSupport {
       val (location, format, diagnostic) = namedRelationLocationAndFormat(cmd.table)
       WriteCommandInfo(
         location = location,
-        query = cmd.query,
+        query = AddedProjections.removedFromRowLevelWrite(cmd.query),
+        queryIsWhole = true,
         format = format,
         saveMode = None,
         outputSchema = cmd.table.schema,
@@ -1542,7 +1548,7 @@ private[sparkadapter] object WriteCommandSupport {
           val (location, diagnostic) = tableDesc.storage.locationUri match {
             case Some(uri) => (uri.toString, None)
             case None =>
-              scala.util.Try(org.apache.spark.sql.SparkSession.active.sessionState.catalog.defaultTablePath(tableDesc.identifier)) match {
+              scala.util.Try(SparkAdapterListener.activeSession.sessionState.catalog.defaultTablePath(tableDesc.identifier)) match {
                 case scala.util.Success(uri) => (uri.toString, None)
                 case scala.util.Failure(_) =>
                   val msg = s"No storage location on new Hive table '${tableDesc.identifier}', and its default " +
@@ -1613,7 +1619,7 @@ private[sparkadapter] object WriteCommandSupport {
           }
           WriteCommandInfo(
             location = location,
-            query = query,
+            query = AddedProjections.removedFromInsert(query),
             format = Some(table.provider.getOrElse("hive")),
             saveMode = Some(if (overwrite) "overwrite" else "append"),
             outputSchema = outputSchema,

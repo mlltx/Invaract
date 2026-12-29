@@ -13,6 +13,7 @@ import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 import scala.collection.JavaConverters._
 import scala.util.Try
 
@@ -41,9 +42,15 @@ object OpenLineageConformance {
 
   private val Terminal = Set("COMPLETE", "FAIL", "ABORT")
 
+  private val urls = new AtomicLong()
+
+  /** A URL no other scenario of this process is given, although the port may have been another's: Invaract keeps one sink for each
+    * OpenLineage URL for as long as the process runs, and one kept from an earlier scenario still holds that scenario's run. */
+  private def urlOn(port: Int): String = s"http://127.0.0.1:$port/scenario-${urls.incrementAndGet()}"
+
   /** An endpoint on a free local port that records the body of every event POSTed to it. */
   final class Endpoint private[OpenLineageConformance] (val server: HttpServer, val received: ConcurrentLinkedQueue[String]) {
-    def url: String = s"http://127.0.0.1:${server.getAddress.getPort}"
+    val url: String = urlOn(server.getAddress.getPort)
   }
 
   def endpoint(): Endpoint = {
@@ -51,7 +58,7 @@ object OpenLineageConformance {
     val server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/", (exchange: HttpExchange) => {
       val body = new String(exchange.getRequestBody.readAllBytes(), StandardCharsets.UTF_8)
-      val ok = exchange.getRequestMethod == "POST" && exchange.getRequestURI.getPath == Path
+      val ok = exchange.getRequestMethod == "POST" && exchange.getRequestURI.getPath.matches("/scenario-\\d+" + Path)
       if (ok) received.add(body)
       exchange.sendResponseHeaders(if (ok) 200 else 404, -1)
       exchange.close()
@@ -68,7 +75,7 @@ object OpenLineageConformance {
         channel.bind(new InetSocketAddress(java.net.InetAddress.getLoopbackAddress, 0))
         channel.socket.getLocalPort
       } finally channel.close()
-    s"http://127.0.0.1:$port"
+    urlOn(port)
   }
 
   /** Waits (at most `waitMs`) for a terminal event among `received`, then judges them: `None` when they hold, else what

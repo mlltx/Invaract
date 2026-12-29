@@ -6,7 +6,7 @@ package com.invaract.sparkadapter
 import com.invaract.contract.{Contract, RuleType}
 import com.invaract.verification.{MutationKind, OutputChecker, RuleVerifier, UnverifiableOperation, Violation, Violations}
 import org.apache.spark.sql.catalyst.analysis.{ResolvedIdentifier, ResolvedTable}
-import org.apache.spark.sql.catalyst.plans.logical.{DropPartitions, DropTable, LogicalPlan, TruncatePartition, TruncateTable}
+import org.apache.spark.sql.catalyst.plans.logical.{DropPartitions, DropTable, LogicalPlan, TruncatePartition, TruncateTable, UnaryNode}
 import org.apache.spark.sql.execution.command.{AlterTableDropPartitionCommand, DropTableCommand, TruncateTableCommand}
 
 /** `DROP TABLE`, `TRUNCATE TABLE` and `ALTER TABLE ... DROP PARTITION` (docs/SPARK_ADAPTER_HARDENING_PLAN.md, H-10):
@@ -44,6 +44,8 @@ private[sparkadapter] object DestructiveDdlSupport {
   val TruncatePartitionStatement = "TRUNCATE TABLE ... PARTITION"
   val DropPartitionStatement = "ALTER TABLE ... DROP PARTITION"
 
+  private val DeltaTruncateClassName = "org.apache.spark.sql.delta.commands.TruncateDeltaTableCommand"
+
   /** The statement `plan` is, if it removes a table's data. The analyzed plan is a catalyst command for a table of a
     * V2 catalog (Delta, Iceberg, and `DROP TABLE` of any table), and an `execution.command` for a V1 table.
     */
@@ -55,6 +57,12 @@ private[sparkadapter] object DestructiveDdlSupport {
       val whole = t.partitionSpec.isEmpty
       TableTargets.ofV1(t.tableName).map(DestructiveDdl(if (whole) TruncateTableStatement else TruncatePartitionStatement, _, removesEverything = whole))
     case TruncateTable(rt: ResolvedTable) => Some(DestructiveDdl(TruncateTableStatement, TableTargets.ofResolvedTable(rt), removesEverything = true))
+    // Delta's own command for it, on Spark 4
+    case t: UnaryNode if t.getClass.getName == DeltaTruncateClassName =>
+      t.child match {
+        case rt: ResolvedTable => Some(DestructiveDdl(TruncateTableStatement, TableTargets.ofResolvedTable(rt), removesEverything = true))
+        case _                 => None
+      }
     case a: AlterTableDropPartitionCommand => TableTargets.ofV1(a.tableName).map(DestructiveDdl(DropPartitionStatement, _, removesEverything = false))
     case d: DropPartitions =>
       d.table match {

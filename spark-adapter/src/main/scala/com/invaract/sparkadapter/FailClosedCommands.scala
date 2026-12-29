@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.verification.UnverifiableOperation
-import org.apache.spark.sql.catalyst.plans.logical.{DropNamespace, LogicalPlan}
+import org.apache.spark.sql.catalyst.plans.logical.{Command, DropNamespace, LogicalPlan}
 import org.apache.spark.sql.execution.command.DropTableCommand
 
 /** The known-safe exemption list for `ContractEnforcementRule`'s fail-closed
@@ -72,8 +72,15 @@ private[sparkadapter] object FailClosedCommands {
         "DROP DATABASE ... CASCADE deletes every table in the database, so Invaract cannot check it against the contract",
         "Drop the tables this job is allowed to remove one at a time, then drop the empty database without CASCADE."
       )
-    case _ => unverifiable(plan.getClass.getSimpleName)
+    case _ => SqlVariables.refusal(plan).getOrElse(unverifiable(plan.getClass.getSimpleName))
   }
+
+  /** Whether `plan` is a statement that may change data and that nothing here knows to be safe. */
+  def isUnrecognized(plan: LogicalPlan): Boolean =
+    (plan.isInstanceOf[Command] || EagerStatements.isOne(plan)) && !isKnownSafe(plan)
+
+  /** Whether the list below names this class of command. */
+  def isListed(className: String): Boolean = knownSafe.contains(className)
 
   /** Whether `plan` is known not to change any table's rows. Keyed by the class of the *analyzed* plan (what the check
     * rule sees), which for many statements is a catalyst command, not the `execution.command` class it later becomes.
@@ -86,7 +93,7 @@ private[sparkadapter] object FailClosedCommands {
     // a view holds no data. DROP TABLE is judged against the contract instead (DestructiveDdlSupport).
     case d: DropTableCommand                                => d.isView
     case _ if plan.getClass.getName == icebergCallClassName => isKnownSafeIcebergProcedureCall(plan)
-    case _                                                  => knownSafe.contains(plan.getClass.getName)
+    case _                                                  => isListed(plan.getClass.getName) && SqlVariables.refusal(plan).isEmpty
   }
 
   // Iceberg's Call node (see the "Iceberg CALL procedures" comment at the
@@ -106,8 +113,7 @@ private[sparkadapter] object FailClosedCommands {
 
   private[sparkadapter] def isKnownSafeIcebergProcedureCall(plan: LogicalPlan): Boolean =
     try {
-      val procedure = plan.getClass.getMethod("procedure").invoke(plan)
-      safeIcebergProcedureClasses.contains(procedure.getClass.getName)
+      safeIcebergProcedureClasses.contains(StateChangingCallSupport.procedureOf(plan).getClass.getName)
     } catch {
       case _: Throwable => false
     }
@@ -278,6 +284,8 @@ private[sparkadapter] object FailClosedCommands {
     "org.apache.spark.sql.execution.command.RefreshTableCommand",
     "org.apache.spark.sql.execution.command.RepairTableCommand",
     "org.apache.spark.sql.execution.command.ResetCommand",
+    // Spark 4's saveAsTable: writes nothing itself, but runs the create or insert command, which is checked as on Spark 3
+    "org.apache.spark.sql.execution.command.SaveAsV1TableCommand",
     "org.apache.spark.sql.execution.command.SetCatalogCommand",
     "org.apache.spark.sql.execution.command.SetCommand",
     "org.apache.spark.sql.execution.command.SetNamespaceCommand",
@@ -287,11 +295,38 @@ private[sparkadapter] object FailClosedCommands {
     "org.apache.spark.sql.execution.command.ShowCreateTableCommand",
     "org.apache.spark.sql.execution.command.ShowCurrentNamespaceCommand",
     "org.apache.spark.sql.execution.command.ShowFunctionsCommand",
+    "org.apache.spark.sql.execution.command.ShowNamespacesCommand", // Spark 4's SHOW DATABASES
     "org.apache.spark.sql.execution.command.ShowPartitionsCommand",
     "org.apache.spark.sql.execution.command.ShowTablePropertiesCommand",
     "org.apache.spark.sql.execution.command.ShowTablesCommand",
     "org.apache.spark.sql.execution.command.ShowViewsCommand",
     "org.apache.spark.sql.execution.command.StreamingExplainCommand",
+
+    // -- New in Spark 4 (docs/SPARK_ADAPTER.md, "New commands in Spark 4"): constraints, clustering, collations and schema
+    // binding (metadata; no row changes), functions written in SQL (translated where they are called), and SHOW and DESCRIBE.
+    "org.apache.spark.sql.catalyst.plans.logical.AddCheckConstraint",
+    "org.apache.spark.sql.catalyst.plans.logical.AddConstraint",
+    "org.apache.spark.sql.catalyst.plans.logical.AlterColumns", // several AlterColumn (above) in one; judged by SchemaDdlSupport first
+    "org.apache.spark.sql.catalyst.plans.logical.AlterTableClusterBy",
+    "org.apache.spark.sql.catalyst.plans.logical.AlterTableCollation", // for columns added later; those it has keep theirs
+    "org.apache.spark.sql.catalyst.plans.logical.AlterViewSchemaBinding",
+    "org.apache.spark.sql.catalyst.plans.logical.CreateUserDefinedFunction",
+    "org.apache.spark.sql.catalyst.plans.logical.DropConstraint",
+    "org.apache.spark.sql.catalyst.plans.logical.ShowTablePartition",
+    "org.apache.spark.sql.catalyst.plans.logical.ShowTablesExtended",
+    "org.apache.spark.sql.delta.commands.ShowDeltaPartitionsCommand",
+    "org.apache.spark.sql.execution.command.AlterViewSchemaBindingCommand",
+    "org.apache.spark.sql.execution.command.CreateSQLFunctionCommand",
+    "org.apache.spark.sql.execution.command.DescribeProcedureCommand",
+    "org.apache.spark.sql.execution.command.DescribeRelationJsonCommand",
+    "org.apache.spark.sql.execution.command.SetNamespaceCollationCommand",
+    "org.apache.spark.sql.execution.command.ShowProceduresCommand",
+    "org.apache.spark.sql.execution.command.UnsetNamespacePropertiesCommand",
+    // Session variables, but for the statements SqlVariables refuses.
+    "org.apache.spark.sql.catalyst.plans.logical.CreateVariable",
+    "org.apache.spark.sql.catalyst.plans.logical.DropVariable",
+    "org.apache.spark.sql.catalyst.plans.logical.SetVariable",
+    "com.invaract.sparkadapter.LostVariables",
 
     // -- datasources package - metadata/cache only.
     "org.apache.spark.sql.execution.datasources.CreateTempViewUsing",

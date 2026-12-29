@@ -48,7 +48,8 @@ Contract file not found: /path/to/contract.yaml. If a Spark job runs in cluster 
 With `--deploy-mode cluster` the driver runs on a machine of the cluster, where the path you
 gave does not exist. Name the file by a URI the cluster can read
 (`--conf spark.invaract.contract=s3a://bucket/contracts/orders.yaml`), or ship it with
-`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. See
+`--files /path/to/contract.yaml` and set `spark.invaract.contract=contract.yaml`. On a Spark
+standalone cluster only the URI works, because Spark doesn't send `--files` to the driver there. See
 [Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
 
 ## A location doesn't match even though it "looks right"
@@ -196,6 +197,22 @@ Fix the spelling where the job is launched. The names are case-sensitive, as all
 are: `spark.invaract.dryrun` is refused, `spark.invaract.dryRun` is read. Every setting is listed
 in [Configuration Settings](/reference/configuration/). In dry-run mode the same message is only
 a warning, and the misspelt setting has no effect.
+
+## The job stops with "Invaract: this jar is for Spark ..."
+
+```
+Invaract: this jar is for Spark 3.5 on Scala 2.12, and this job runs Spark 4.1.4 on Scala 2.13. The job was stopped, because what it writes could go unchecked. ...
+```
+
+The job has the jar for another Spark. Use the one for the version the message says the job runs:
+[Engine Version Support](/reference/spark-version-support/) lists them. If there is none, Invaract
+cannot check that job yet.
+
+Before 0.13.0, the wrong jar did not always stop a job. Attached with `spark.plugins` it failed with
+`NoClassDefFoundError: scala/Serializable` or `scala/collection/...`. Attached with
+`spark.sql.extensions`, Spark logged
+[one warning](#spark-the-job-runs-but-nothing-is-checked) and the job wrote its data
+unchecked. If you moved jobs to Spark 4 with an older jar, look for that warning in their logs.
 
 ## `ClassNotFoundException: ...SupportsNonDeterministicExpression` installing the enforcement rule
 

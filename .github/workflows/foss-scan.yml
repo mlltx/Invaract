@@ -16,6 +16,9 @@ name: FOSS scan
 # advisory published since: reported, not failed (foss_scan.py --pr-base). The daily schedule runs on main and fails on
 # those, so they surface without anyone pushing. check_modules.py fails when a module in modules.json has no baseline.
 #
+# A module modules.json marks `spark4` is scanned twice: its Spark 4 build has other libraries, so it is a scan of its own,
+# `<module>@spark4`, held to <module>/foss-baseline-spark4.txt.
+#
 # The `packages` job does the same for what is not an sbt module: the documentation sites' npm packages and the Python
 # packages (./dev/foss-scan packages).
 on:
@@ -123,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # every module in modules.json (check_modules.py holds each to a <module>/foss-baseline.txt)
+        # every module in modules.json, and the Spark 4 build of those it marks (check_modules.py holds each to a baseline)
         module: ${{ fromJSON(needs.plan.outputs.modules) }}
     steps:
       - name: Checkout code
@@ -137,9 +140,30 @@ jobs:
       - name: Set up JDK 21 and sbt
         uses: $/.github/actions/setup-jdk-sbt
 
-      # the module resolves the engine modules by their published coordinates
+      # The module's directory and where its report goes
+      - name: Choose the build
+        id: build
+        shell: bash
+        env:
+          SCAN: ${{ matrix.module }}
+        run: |
+          module="${SCAN%@spark4}"
+          echo "module=$module" >> "$GITHUB_OUTPUT"
+          if [ "$module" = "$SCAN" ]; then
+            echo "report=$module/target/foss" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "report=$module/target/foss-spark4" >> "$GITHUB_OUTPUT"
+
+      - name: Use Spark 4
+        if: endsWith(matrix.module, '@spark4')
+        uses: $/.github/actions/use-spark-4
+
+      # the module resolves the engine modules by their published coordinates; Spark 4 is for Scala 2.13 only
       - name: Publish the engine modules locally
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ endsWith(matrix.module, '@spark4') && '2.13' || '2.12' }}
 
       # dev/foss-scan installs OSV-Scanner with `go install`, checked against Go's checksum database. OSV-Scanner v2.7.1
       # needs Go 1.27.3 or later, and setup-go sets GOTOOLCHAIN=local, so Go cannot fetch a newer release by itself.
@@ -175,7 +199,7 @@ jobs:
         id: assemble
         shell: bash
         env:
-          MODULE: ${{ matrix.module }}
+          MODULE: ${{ steps.build.outputs.module }}
         run: |
           if [ ! -f "$MODULE/project/assembly.sbt" ]; then
             echo "$MODULE has no assembly: no jar to check."
@@ -215,8 +239,8 @@ jobs:
         with:
           name: foss-report-${{ matrix.module }}
           path: |
-            ${{ matrix.module }}/target/foss/report.md
-            ${{ matrix.module }}/target/foss/report.json
-            ${{ matrix.module }}/target/foss/comment.md
-            ${{ matrix.module }}/target/foss/bom.cdx.json
+            ${{ steps.build.outputs.report }}/report.md
+            ${{ steps.build.outputs.report }}/report.json
+            ${{ steps.build.outputs.report }}/comment.md
+            ${{ steps.build.outputs.report }}/bom.cdx.json
           if-no-files-found: ignore

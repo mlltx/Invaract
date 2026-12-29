@@ -25,7 +25,7 @@ throws an exception if the write breaks the contract.
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn --deploy-mode client \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my-real-job.jar
@@ -88,12 +88,16 @@ ship it with the job and name it by its file name:
 ```bash
 spark-submit \
   --master yarn --deploy-mode cluster \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --files /path/to/contract.yaml \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=contract.yaml \
   my-real-job.jar
 ```
+
+Shipping it works on YARN and Kubernetes. A Spark **standalone** cluster doesn't send `--files` to a
+driver in cluster mode, so name the contract by a URI there, and
+[check how the job ended](#a-refused-job-on-a-standalone-cluster).
 
 When the application is launched with a contract, a running job cannot change Invaract's
 settings: `spark.conf.set("spark.invaract.dryRun", "true")`, on the session or a
@@ -176,7 +180,7 @@ in the job imports Invaract:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.13.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my_job.py
@@ -264,6 +268,9 @@ why these are two separate mechanisms rather than one.
 
 ## Version compatibility warnings
 
+This is about releases of the Spark line the jar is for. A jar for another line, such as the Spark 3.5 jar on
+Spark 4, [stops the job](/reference/spark-version-support/#the-wrong-jar).
+
 Every time you build a `SparkSession` with `ContractEnforcementRule` installed (`forContract`
 or [dry-run mode](/guides/dry-run-mode/)), it also checks the running Spark version — and,
 if either is on the classpath, the running Delta Lake/Iceberg version — against this
@@ -303,6 +310,22 @@ recognized today, and
 [Fail-Closed by Default](/concepts/fail-closed/) for what happens when your job
 writes via a shape Invaract doesn't recognize at all.
 
+## A refused job on a standalone cluster
+
+A refused write fails the job, and `spark-submit` normally exits with a failure status, so the
+scheduler running it sees that. There is one exception, in Spark itself: on a standalone cluster with
+`--deploy-mode cluster`, `spark-submit` exits with status 0 **whatever happened to the job**. The write is
+still blocked, but nothing downstream is told.
+
+Set `spark.standalone.submit.waitAppCompletion=true`, so that `spark-submit` waits for the job, and look for
+the state it prints:
+
+```
+State of driver driver-20261228132501-0000 is FAILED, exiting spark-submit JVM.
+```
+
+Or submit with `--deploy-mode client`, where the exit status is right.
+
 ## Every declared output must be written
 
 A contract that declares an output promises the job writes it. Spark checks each write as it
@@ -324,8 +347,9 @@ spark-submit \
   ...
 ```
 
-The driver then exits with status 1 after Spark has shut down. Two things to know: in YARN
-cluster mode a failed attempt may be retried (`spark.yarn.maxAppAttempts`), which runs the job
-again; and a write Invaract cannot see (an RDD `saveAsTextFile`) counts as not written. An engine
+The driver then exits with status 1 after Spark has shut down. In YARN cluster mode, YARN reports
+the application as failed, with Invaract's message, and does not run it again, because its other
+writes would be done twice. A write Invaract cannot see (an RDD `saveAsTextFile`) counts as not
+written. An engine
 that sees the whole job before it runs, such as Beam, refuses such a job before it starts instead
 (see [Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/)).

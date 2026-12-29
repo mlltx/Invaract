@@ -27,7 +27,8 @@ private[openlineage] final class OpenLineageMapper(
     settings: OpenLineageSettings,
     now: () => Instant = () => Instant.now(),
     workingDirectory: String = System.getProperty("user.dir"),
-    maxOpenRuns: Int = 256
+    maxOpenRuns: Int = 256,
+    maxRunDatasets: Int = 1000
 ) {
   import OpenLineageMapper._
 
@@ -129,29 +130,40 @@ private[openlineage] final class OpenLineageMapper(
   /** The run's `RUNNING` event with these datasets, preceded by its `START` if this is its first event; accumulated
     * instead when only the run's end is published (`endOfRun`, `failuresOnly`). Either way the datasets are kept for the
     * run's terminal event (`merged`), and the output's column lineage (`lineage`, of the one output a check reports)
-    * with every other the run reported for that dataset. */
+    * with every other the run reported for that dataset. An application that never ends and writes somewhere new each time
+    * would keep more and more, so past `maxRunDatasets` nothing new is kept: what such a run does from then on is in its
+    * `RUNNING` events, published as they happen even where only the end was asked for. */
   private def progress(run: RunState, inputs: List[Obj], outputs: List[Obj], runFacets: List[(String, Any)],
                        lineage: Option[Traced] = None): List[Obj] = {
     val start = if (run.started) Nil else { run.started = true; List(event("START", run, Nil, Nil, Nil, terminal = false)) }
     val running = List(event("RUNNING", run, inputs, outputs, runFacets, terminal = false))
-    inputs.foreach(d => keep(run.inputs, d))
-    outputs.foreach(d => keep(run.outputs, d))
-    for (t <- lineage; output <- outputs.headOption) {
+    val full = run.inputs.size + run.outputs.size >= maxRunDatasets
+    inputs.foreach(d => keep(run.inputs, d, full))
+    outputs.foreach(d => keep(run.outputs, d, full))
+    for (t <- lineage if !full; output <- outputs.headOption) {
       val id = idOf(output)
       run.lineage(id) = run.lineage.get(id).fold(t)(_ ++ t)
     }
-    if (settings.emission == Emission.EndOfRun || settings.failuresOnly) {
+    val endOnly = settings.emission == Emission.EndOfRun
+    if (settings.failuresOnly || (endOnly && !full)) {
       run.held ++= start
-      if (settings.emission == Emission.EndOfRun) run.endFacets ++= runFacets
+      // one of a name, as in any event: the last refusal's message, for a run with several
+      if (endOnly) run.endFacets ++= runFacets
       else if (run.held.size < MaxHeldEvents) run.held ++= running
       Nil
-    } else start ++ running
+    } else {
+      val held = run.held.toList // the START of an `endOfRun` run, until it was full
+      run.held.clear()
+      held ++ start ++ running
+    }
   }
 
-  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`). */
-  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj): Unit = {
+  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`); not kept if it is new
+    * and the run is `full`. */
+  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj, full: Boolean): Unit = {
     val id = idOf(d)
-    kept(id) = kept.get(id).fold(d)(merged(_, d))
+    val before = kept.get(id)
+    if (!full || before.isDefined) kept(id) = before.fold(d)(merged(_, d))
   }
 
   private def end(run: RunState): List[Obj] = {
@@ -432,7 +444,7 @@ private[openlineage] object OpenLineageMapper {
     val inputs = mutable.LinkedHashMap.empty[(String, String), Obj]
     val outputs = mutable.LinkedHashMap.empty[(String, String), Obj]
     val lineage = mutable.LinkedHashMap.empty[(String, String), Traced]
-    val endFacets = mutable.ListBuffer.empty[(String, Any)]
+    val endFacets = mutable.LinkedHashMap.empty[String, Any]
     val held = mutable.ListBuffer.empty[Obj]
   }
 }

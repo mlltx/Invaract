@@ -72,6 +72,25 @@ object Report {
     sb.toString
   }
 
+  /** Holds Invaract's lineage of each job to what the baseline of another Spark version says. */
+  def assertSameLineage(outcomes: List[Outcome], baseline: java.nio.file.Path): Unit = {
+    val was = invaractSections(new String(java.nio.file.Files.readAllBytes(baseline), java.nio.charset.StandardCharsets.UTF_8))
+    val moved = outcomes.filterNot(o => was.get(o.job.id).contains(o.invaract))
+    assert(moved.isEmpty, s"Invaract's lineage is not what $baseline has:\n" + moved.map { o =>
+      val before = was.getOrElse(o.job.id, Nil)
+      s"${o.job.id}:\n" + before.diff(o.invaract).map("  - " + _).mkString("\n") + "\n" + o.invaract.diff(before).map("  + " + _).mkString("\n")
+    }.mkString("\n"))
+  }
+
+  /** Invaract's lineage of each job, as a `baseline` holds it: job id -> its lines. */
+  private def invaractSections(baseline: String): Map[String, List[String]] = {
+    val sections = baseline.split("\n\n").toList.flatMap(_.split("\n(?=\\[)")).map(_.trim)
+    sections.collect { case s if s.linesIterator.next().endsWith(" invaract]") =>
+      val lines = s.linesIterator.toList
+      lines.head.stripPrefix("[").stripSuffix(" invaract]") -> lines.tail.map(_.trim)
+    }.toMap
+  }
+
   private def cell(o: Outcome, reference: Reference): String =
     if (o.diffs(reference).isEmpty) "✓ agrees"
     else s"[differs](#${o.job.id}): ${o.job.notes.get(reference).map(_.cause.label).getOrElse("unexplained")}"
