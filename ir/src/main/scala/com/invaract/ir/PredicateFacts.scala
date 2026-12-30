@@ -40,17 +40,16 @@ object PredicateFacts {
     case Function("ISNOTNULL", List(e)) => nullness(e, isNull = is == Is.False || is == Is.NotTrue)
     case Function("ISNULL", List(e))    => nullness(e, isNull = is == Is.True || is == Is.NotFalse)
 
-    case Function("IN", e :: candidates) if candidates.nonEmpty => merge(notNull(List(e), is), column(e).fold(NoFacts)(membership(_, candidates, is)))
+    case Function("IN", e :: candidates) if candidates.nonEmpty => merge(notNull(List(e), is), about(e, membership(candidates, is)))
 
     case Comparison("<=>", left, right) =>
       if (is == Is.True || is == Is.NotFalse) constantSide(left, right).fold(NoFacts) { case (e, v, _) =>
-        merge(column(e).fold(NoFacts)(c => Map(c -> equalTo(v))), strictColumns(e).map(_ -> Proven).toMap)
+        merge(about(e, Some(equalTo(v))), strictColumns(e).map(_ -> Proven).toMap)
       }
-      else constantSide(left, right).flatMap { case (e, v, _) => column(e).map(c => Map(c -> ColumnPropertyState(excluded = Set(v)))) }.getOrElse(NoFacts)
+      else constantSide(left, right).fold(NoFacts) { case (e, v, _) => about(e, Some(ColumnPropertyState(excluded = Set(v)))) }
 
     case Comparison(op, left, right) =>
-      val bound = constantSide(left, right).flatMap { case (e, v, flipped) => column(e).flatMap(c => compared(if (flipped) flip(op) else op, v, is).map(c -> _)) }
-      merge(notNull(List(left, right), is), bound.toMap)
+      merge(notNull(List(left, right), is), constantSide(left, right).fold(NoFacts) { case (e, v, flipped) => about(e, compared(if (flipped) flip(op) else op, v, is)) })
 
     case ColumnReference(c) => is match {
       case Is.True  => Map(c -> equalTo(true).tightenWith(Proven))
@@ -112,6 +111,28 @@ object PredicateFacts {
     case _                                                                    => None
   }
 
+  /** What `state`, which holds of the value of `expr`, says of the column it is the value of, or the length of. */
+  private def about(expr: Expr, state: Option[ColumnPropertyState]): Map[ColumnRef, ColumnPropertyState] = column(expr) match {
+    case Some(c) => state.map(c -> _).toMap
+    case None    => (for (c <- measured(expr); s <- state; r <- s.range; lengths <- lengthsIn(r)) yield c -> ColumnPropertyState(length = Some(lengths))).toMap
+  }
+
+  /** The column whose length `expr` is. */
+  private def measured(expr: Expr): Option[ColumnRef] = expr match {
+    case Function("LENGTH" | "CHAR_LENGTH" | "CHARACTER_LENGTH", List(e))      => column(e)
+    case Alias(_, inner)                                                       => measured(inner)
+    case Cast(inner, target, source) if ValueCasts.keepsValues(source, target) => measured(inner)
+    case _                                                                     => None
+  }
+
+  /** The lengths within `range`; `None` when that says nothing (`length(x) >= 0`), or no text has one. */
+  private def lengthsIn(range: Property.Range): Option[Property.Length] = {
+    val whole = range.ofIntegers
+    val (shortest, longest) = (whole.gte.filter(_ > 0), whole.lte)
+    val possible = !whole.isEmpty && longest.forall(_ >= 0) && (shortest ++ longest).forall(_.isValidInt)
+    if (possible && (shortest ++ longest).nonEmpty) Some(Property.Length(min = shortest.map(_.toInt), max = longest.map(_.toInt)).normalized) else None
+  }
+
   /** The side of a comparison that is not a constant, the constant, and whether the constant is on the left. */
   private def constantSide(left: Expr, right: Expr): Option[(Expr, Any, Boolean)] =
     ConstantValues.of(right).map((left, _, false)).orElse(ConstantValues.of(left).map((right, _, true)))
@@ -120,13 +141,13 @@ object PredicateFacts {
     ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant(v, typeOf(v)))).withBoundsOfValues
 
   /** A null in the list makes no row's `IN` true, and no value in it. */
-  private def membership(c: ColumnRef, candidates: List[Expr], is: Is): Map[ColumnRef, ColumnPropertyState] = {
+  private def membership(candidates: List[Expr], is: Is): Option[ColumnPropertyState] = {
     val values = candidates.filter { case Literal(null, _) => false; case Cast(Literal(null, _), _, _) => false; case _ => true }.map(ConstantValues.of)
     if (is == Is.True || is == Is.NotFalse) {
       // under NotFalse a null in the list can be what kept it from being false
-      if (values.isEmpty || values.exists(_.isEmpty) || (is == Is.NotFalse && values.size < candidates.size)) NoFacts
-      else Map(c -> ColumnPropertyState(oneOf = Some(Property.OneOf(values.flatten.toSet, typeOf(values.head.get)))).withBoundsOfValues)
-    } else Map(c -> ColumnPropertyState(excluded = values.flatten.toSet))
+      if (values.isEmpty || values.exists(_.isEmpty) || (is == Is.NotFalse && values.size < candidates.size)) None
+      else Some(ColumnPropertyState(oneOf = Some(Property.OneOf(values.flatten.toSet, typeOf(values.head.get)))).withBoundsOfValues)
+    } else Some(ColumnPropertyState(excluded = values.flatten.toSet))
   }
 
   private def typeOf(v: Any): String = v match {

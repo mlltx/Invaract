@@ -162,6 +162,7 @@ class PredicateFactsSpec extends AnyFunSuite {
     assert(facts(withNull)(a).values.contains(Set("X")))
     assert(facts(not(withNull), negated = true) == Map.empty, "the null can be why it is not false")
     assert(facts(withNull, negated = true)(a).excluded == Set("X"))
+    assert(facts(not(Function("IN", List(col("a"), lit("X"), lit("Y")))), negated = true)(a).values.contains(Set("X", "Y")), "null, or one of the list")
     assert(facts(Function("IN", List(col("a"), lit("X"), col("b")))) == Map(a -> proven))
     assert(facts(Function("IN", List(col("a"), Literal(null, "string"))))(a) == proven)
   }
@@ -175,5 +176,37 @@ class PredicateFactsSpec extends AnyFunSuite {
     val cast = Cast(col("a"), "int", Some("string"))
     assert(facts(Function("ISNOTNULL", List(cast))) == Map(a -> proven) && facts(Function("ISNULL", List(cast))).isEmpty, "the cast may have failed")
     assert(facts(not(Function("ISNULL", List(col("a"))))) == Map(a -> proven) && facts(not(Function("ISNOTNULL", List(col("a")))))(a).notNull == NullabilityFact.Refuted)
+  }
+
+  test("a condition on a text's length is one on the text") {
+    val length = Function("LENGTH", List(col("a")))
+    def lengthOf(cond: Expr, negated: Boolean = false) = facts(cond, negated).get(a).flatMap(_.length)
+    def lengths(min: Option[Int], max: Option[Int]) = Some(Property.Length(min = min, max = max))
+    assert(facts(Comparison("=", length, lit(2))) == Map(a -> proven.copy(length = Some(Property.Length(exact = Some(2))))))
+    assert(lengthOf(Comparison("=", lit(2), length)).contains(Property.Length(exact = Some(2))))
+    assert(lengthOf(Comparison(">", length, lit(2))) == lengths(Some(3), None) && lengthOf(Comparison("<", length, lit(2))) == lengths(None, Some(1)))
+    assert(lengthOf(Comparison(">", length, lit(2)), negated = true) == lengths(None, Some(2)))
+    assert(lengthOf(Function("IN", List(length, lit(3), lit(5)))) == lengths(Some(3), Some(5)))
+    assert(lengthOf(BooleanExpr("AND", List(Comparison(">=", length, lit(4)), Comparison("<=", length, lit(12))))) == lengths(Some(4), Some(12)))
+    assert(lengthOf(BooleanExpr("OR", List(Comparison("=", length, lit(4)), Comparison("=", length, lit(2))))) == lengths(Some(2), Some(4)))
+    assert(lengthOf(Comparison("<=>", length, lit(2))).contains(Property.Length(exact = Some(2))))
+    Seq("CHAR_LENGTH", "CHARACTER_LENGTH").foreach(f => assert(lengthOf(Comparison("=", Function(f, List(col("a"))), lit(2))).isDefined))
+    assert(lengthOf(Comparison("=", Cast(Alias("n", length), "bigint", Some("int")), lit(2))).isDefined)
+  }
+
+  test("a condition on a length that every text or none has, or on the length of something else, says nothing of the text's") {
+    val length = Function("LENGTH", List(col("a")))
+    def only(cond: Expr) = assert(facts(cond) == Map(a -> proven), cond)
+    only(Comparison(">=", length, lit(0)))
+    only(Comparison(">", length, lit(-1)))
+    only(Comparison("<", length, lit(0)))
+    only(Comparison("=", length, Literal(BigDecimal("2.5"), "decimal(2,1)")))
+    only(Comparison("<", length, Literal(3000000000L, "bigint")))
+    only(Function("IN", List(length, lit(2), Literal(3000000000L, "bigint"))))
+    only(Comparison("!=", length, lit(2)))
+    only(Comparison("=", Function("LENGTH", List(Function("TRIM", List(col("a"))))), lit(2)))
+    only(Comparison("=", Cast(length, "tinyint", Some("int")), lit(2)))
+    assert(facts(Comparison("<=", length, lit(0)))(a).length.contains(Property.Length(exact = None, max = Some(0))))
+    assert(facts(Comparison(">=", length, lit(1)))(a).length.contains(Property.Length(min = Some(1))))
   }
 }

@@ -90,7 +90,8 @@ This is the way to start with an existing job: see what the code already guarant
 
 ## What proves a rule
 
-Write the job as you normally would. These are understood, in SQL and in the DataFrame API alike:
+Write the job as you normally would. These are understood, in SQL and in the DataFrame API alike.
+[Data Quality Rule Examples](/guides/data-quality-rule-examples/) has about a hundred queries, each with the rule it guarantees or breaks:
 
 | The job has | So it is known that |
 |---|---|
@@ -102,7 +103,7 @@ Write the job as you normally would. These are understood, in SQL and in the Dat
 | `count(*)`, `row_number()`, `rank()` | never null; at least 1 in a group or window |
 | `sum`, `avg`, `min`, `max`, `first` of a column | what follows from the column's own range: a sum of amounts that are not negative is not negative |
 | `+`, `-`, `*`, `/` by a constant, `abs`, `round`, `floor`, `ceil`, numeric casts | the range moves with the values |
-| `lpad(id, 10, '0')`, `substring(x, 1, 3)`, `md5(x)`, `sha2(x, 256)`, `concat` | the length |
+| `WHERE length(code) = 2`, `lpad(id, 10, '0')`, `substring(x, 1, 3)`, `md5(x)`, `sha2(x, 256)`, `concat` | the length |
 | `WHERE end_day >= start_day` | a `fieldRange` between the two |
 | `GROUP BY`, `DISTINCT`, `UNION`, `explode`, subqueries, renames | what was known of each column still is |
 

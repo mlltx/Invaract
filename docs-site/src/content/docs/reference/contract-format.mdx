@@ -258,7 +258,8 @@ outputs:
 
 A null breaks none of these: `nullable: false` (above) is the rule about nulls. By default a write
 is refused unless each constraint is proven from the job's logic, or checked on the data: see
-[Verify Static Data Quality](/guides/verifying-static-data-quality/).
+[Verify Static Data Quality](/guides/verifying-static-data-quality/), and
+[Data Quality Rule Examples](/guides/data-quality-rule-examples/) for each rule with queries that guarantee it.
 
 A `type` that is not in the table is not checked. It is reported when the job starts, and one that is
 a misspelling of a real type (`oneof`) makes the contract invalid.

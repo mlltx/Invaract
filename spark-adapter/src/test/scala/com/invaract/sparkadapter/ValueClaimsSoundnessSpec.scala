@@ -113,7 +113,8 @@ class ValueClaimsSoundnessSpec extends AnyFunSuite with BeforeAndAfterAll {
         case 2         => s"$side <=> ${oneOf(literal(kind), side)}"
         case 3 | 4 | 5 => s"$side ${oneOf("=", "<>", "<", "<=", ">", ">=")} ${oneOf(literal(kind), literal(kind), side)}"
         case 6         => s"${literal(kind)} ${oneOf("=", "<", ">=")} $side"
-        case 7         => oneOf(column("b", from), s"${column("n", from)} BETWEEN 0 AND 5", s"${column("t", from)} LIKE 'A%'")
+        case 7         => oneOf(column("b", from), s"${column("n", from)} BETWEEN 0 AND 5", s"${column("t", from)} LIKE 'A%'",
+          s"length(${column("t", from)}) ${oneOf("=", "<>", "<", "<=", ">", ">=")} ${oneOf("0", "1", "2", "2.5", "6")}")
         case 8 | 9     => s"(${condition(depth - 1, from)} ${oneOf("AND", "OR")} ${condition(depth - 1, from)})"
         case _         => s"NOT (${condition(depth - 1, from)})"
       }
