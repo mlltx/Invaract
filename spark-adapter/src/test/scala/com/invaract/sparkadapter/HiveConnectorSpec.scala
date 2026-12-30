@@ -78,6 +78,8 @@ class HiveConnectorSpec extends ConnectorSpecBase {
     * table. Filtering on the expected location, not just "any write
     * captured yet", makes the wait robust to that race the same way a
     * real caller polling for a specific outcome would.
+    *
+    * It waits up to a minute: on a machine busy with other work, 5 seconds passed before Spark's thread had delivered the event.
     */
   private def awaitWriteTo(
     listener: SparkAdapterListener,
@@ -85,7 +87,7 @@ class HiveConnectorSpec extends ConnectorSpecBase {
     extra: com.invaract.ir.Write => Boolean = _ => true
   ): TranslationResult =
     org.scalatest.concurrent.Eventually.eventually(
-      org.scalatest.concurrent.Eventually.timeout(org.scalatest.time.Span(5, org.scalatest.time.Seconds))
+      org.scalatest.concurrent.Eventually.timeout(org.scalatest.time.Span(60, org.scalatest.time.Seconds))
     ) {
       listener.lastWrite match {
         case Some(r @ TranslationResult(w @ com.invaract.ir.Write(com.invaract.ir.DatasetRef(loc), _, _, _, _), _))
@@ -1718,7 +1720,7 @@ class HiveConnectorSpec extends ConnectorSpecBase {
       }
     }
     val lines = org.scalatest.concurrent.Eventually.eventually(
-      org.scalatest.concurrent.Eventually.timeout(org.scalatest.time.Span(5, org.scalatest.time.Seconds))
+      org.scalatest.concurrent.Eventually.timeout(org.scalatest.time.Span(60, org.scalatest.time.Seconds))
     ) {
       val ls = if (Files.exists(eventsFile)) Files.readAllLines(eventsFile).toArray.toIndexedSeq.map(_.toString) else IndexedSeq.empty
       val writeCount = ls.count(_.contains("\"eventType\": \"WRITE\""))
