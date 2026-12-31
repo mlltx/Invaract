@@ -200,7 +200,7 @@ dependencyOverrides ++= Seq(
 libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-contract" % "0.13.0",
   "com.invaract" %% "invaract-ir" % "0.6.0",
-  "com.invaract" %% (if (spark4.isDefined) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.13.0"
+  "com.invaract" %% (if (spark4.isDefined) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.14.0"
 )
 
 // registry-client is deliberately NOT a dependency here, matching

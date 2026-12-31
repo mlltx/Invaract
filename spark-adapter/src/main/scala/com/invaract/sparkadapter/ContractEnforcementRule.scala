@@ -249,6 +249,9 @@ object ContractEnforcementRule {
     */
   val StaticDataQualityConfKey = "spark.invaract.staticDataQuality"
 
+  /** Attaches `VerificationOptions.guaranteedRules`: lists the rules a job's code guarantees and its contract does not declare. */
+  val GuaranteedRulesConfKey = "spark.invaract.guaranteedRules"
+
   /** `false` writes outputs whose value constraints nothing proves, and logs them; on when unset. */
   val RequireProvenConstraintsConfKey = "spark.invaract.requireProvenConstraints"
 
@@ -424,7 +427,9 @@ object ContractEnforcementRule {
       SparkSettingNames.check(session, enforcing = false)
       VersionCompatibilityGuard.check(session)
       val checkpointRegistry = CheckpointRegistry.forSession(session)
-      (plan: LogicalPlan) => inferOrIgnore(plan, onInferred, Some(checkpointRegistry))
+      // a value that is neither true nor false must not stop a dry run
+      val withRules = scala.util.Try(com.invaract.verification.ConfigSource.flag(SparkConfigSource(session), com.invaract.verification.InvaractConf.GuaranteedRules)).getOrElse(false)
+      (plan: LogicalPlan) => inferOrIgnore(plan, onInferred, Some(checkpointRegistry), withRules)
     }
 
   /** Every recognized *read* shape's location/schema extraction, in one
@@ -972,10 +977,11 @@ object ContractEnforcementRule {
   private[sparkadapter] def inferOrIgnore(
       analyzedPlan: LogicalPlan,
       onInferred: Contract => Unit,
-      checkpointRegistry: Option[CheckpointRegistry] = None
+      checkpointRegistry: Option[CheckpointRegistry] = None,
+      guaranteedRules: Boolean = false
   ): Unit =
     // Dry-run never stops a job: a plan too deep to infer from is skipped with a warning (`DeepPlans`).
-    DeepPlans.attempt(inferOutcome(analyzedPlan, checkpointRegistry)).fold(
+    DeepPlans.attempt(inferOutcome(analyzedPlan, checkpointRegistry, guaranteedRules)).fold(
       _ => logger.warn("Invaract dry-run mode: a query's plan is too deeply nested to infer a contract from; skipped."),
       _.foreach {
         case outcome: InferenceOutcome.Inferred => onInferred(outcome.contract)
@@ -1027,7 +1033,8 @@ object ContractEnforcementRule {
     */
   private[sparkadapter] def inferOutcome(
       analyzedPlan: LogicalPlan,
-      checkpointRegistry: Option[CheckpointRegistry] = None
+      checkpointRegistry: Option[CheckpointRegistry] = None,
+      guaranteedRules: Boolean = false
   ): Option[InferenceOutcome] = {
     // The same checkpoint resolution real enforcement does (see verifyOrThrow),
     // so a write downstream of a `.checkpoint()` infers the inputs it really
@@ -1044,9 +1051,12 @@ object ContractEnforcementRule {
       case Some(writeInfo) =>
         SparkAdapterListener.stash(analyzedPlan, translated)
         val inputSchemas = collectInputSchemas(plan, Some(writeInfo.query), datasets)
+        // a row-level change's plan is not the rows it leaves
+        def withRules(draft: Contract) =
+          if (guaranteedRules && RowMutationSupport.classify(plan).isEmpty) com.invaract.verification.GuaranteedRules.declaredIn(draft, translated.plan) else draft
         Some(
           InferenceOutcome.Inferred(
-            ContractInference.infer(
+            withRules(ContractInference.infer(
               InferredWrite(
                 writeInfo.location,
                 writeInfo.format,
@@ -1058,7 +1068,7 @@ object ContractEnforcementRule {
               ),
               inputSchemas,
               translated.plan
-            ),
+            )),
             plan,
             translated,
             writeInfo,

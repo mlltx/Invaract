@@ -354,7 +354,18 @@ object DataQualityVerdict {
   * machine-parseable encoding; a caller that needs the underlying shape
   * already has it via `Contract.output(...).schema.field(field)`.
   */
-case class DataQualityCheckResult(field: String, constraint: String, verdict: DataQualityVerdict) {
+case class DataQualityCheckResult(
+  field: String,
+  constraint: String,
+  verdict: DataQualityVerdict,
+  /** Why, in words: what the job's code lets the field hold. `None` for a constraint nothing interprets. */
+  reason: Option[String] = None,
+  /** Of a `Guaranteed` result, whose guarantee it is: `job` (its code ensures it, whatever the inputs hold) or `input` (it holds only
+    * because the contract declares a rule of an input, which Invaract trusts and does not check). */
+  guaranteedBy: Option[String] = None,
+  /** For `input`, the input columns whose declared rules it rests on, as the contract names them (`orders.amount`). */
+  inputs: List[String] = Nil
+) {
 
   /** `verdict` rendered as its bare case-object name (`"Guaranteed"`,
     * `"NotGuaranteed"`, `"Violated"`, `"NotStaticallyVerifiable"`) — the
@@ -362,7 +373,13 @@ case class DataQualityCheckResult(field: String, constraint: String, verdict: Da
     * already uses for `violationType`, so a sink or `report.json` consumer
     * never needs to reflect on the Scala type itself.
     */
-  def toMap: Map[String, Any] = Map("field" -> field, "constraint" -> constraint, "verdict" -> verdict.toString)
+  def toMap: Map[String, Any] = Map("field" -> field, "constraint" -> constraint, "verdict" -> verdict.toString) ++
+    reason.map("reason" -> _) ++ guaranteedBy.map("guaranteedBy" -> _) ++ (if (inputs.isEmpty) Nil else List("inputs" -> inputs))
+}
+
+object DataQualityCheckResult {
+  val ByJob = "job"
+  val ByInput = "input"
 }
 
 /** One declared input `StructuralVerifier.verify` could not confirm was
@@ -460,6 +477,10 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * `fingerprintKey` keys every hash of the fingerprint (`FingerprintKey`: HMAC-SHA256), so a
   * hash cannot be matched against the hash of a guessed value without the key. `None` (the
   * default) hashes with plain SHA-256. It does not turn fingerprinting on.
+  *
+  * `guaranteedRules` reports the value rules the job's code guarantees that the contract does not declare
+  * (`VerificationResult.undeclaredRules`), and has a dry run declare them in the contract it drafts. Off by default: a rule shows the
+  * constants the job compares and writes, which can be personal data and a refusal hides. It refuses nothing.
   */
 case class VerificationOptions(
   rejectUndeclaredInputs: Boolean = false,
@@ -477,7 +498,8 @@ case class VerificationOptions(
   // The write half of rejectUndeclaredFields: a column written that the contract does not declare is refused, while a
   // column of an input that is read is not. An engine that is strict about what jobs write by default sets it (Spark:
   // ContractEnforcementRule.DefaultOptions).
-  rejectUndeclaredOutputFields: Boolean = false
+  rejectUndeclaredOutputFields: Boolean = false,
+  guaranteedRules: Boolean = false
 ) {
   /** Whether an undeclared column of a written dataset is refused. */
   def refusesUndeclaredOutputColumns: Boolean = rejectUndeclaredFields || rejectUndeclaredOutputFields
@@ -524,6 +546,9 @@ case class VerificationOptions(
   * couldn't confirm reading sometimes can't be confidently reported as
   * missing either). Report-only: an entry here never becomes a `Violation`
   * and never affects `passed`.
+  *
+  * `undeclaredRules` is `Nil` unless the check ran with `VerificationOptions.guaranteedRules`: the rules the job's code guarantees of
+  * the output's fields that the contract does not declare. Report-only.
   */
 case class VerificationResult(
   status: String,
@@ -532,7 +557,8 @@ case class VerificationResult(
   fingerprints: Option[TransformationFingerprint] = None,
   dataQuality: List[DataQualityCheckResult] = Nil,
   roleConformance: List[RoleConformanceCheckResult] = Nil,
-  unverifiableInputs: List[UnverifiableInput] = Nil
+  unverifiableInputs: List[UnverifiableInput] = Nil,
+  undeclaredRules: List[GuaranteedRule] = Nil
 ) {
   def passed: Boolean = status == "PASSED"
 }
@@ -544,7 +570,8 @@ object VerificationResult {
       fingerprints: Option[TransformationFingerprint] = None,
       dataQuality: List[DataQualityCheckResult] = Nil,
       roleConformance: List[RoleConformanceCheckResult] = Nil,
-      unverifiableInputs: List[UnverifiableInput] = Nil
+      unverifiableInputs: List[UnverifiableInput] = Nil,
+      undeclaredRules: List[GuaranteedRule] = Nil
   ): VerificationResult =
     VerificationResult(
       if (violations.isEmpty) "PASSED" else "FAILED",
@@ -553,6 +580,7 @@ object VerificationResult {
       fingerprints,
       dataQuality,
       roleConformance,
-      unverifiableInputs
+      unverifiableInputs,
+      undeclaredRules
     )
 }

@@ -141,7 +141,7 @@ Codes, keys, hashes, and columns a target system cuts off.
 
 ## Never null
 
-Use `nullable: false` for this. Each of these is guaranteed, and the write goes ahead:
+Use `nullable: false` for this:
 
 | The rule | The job |
 |---|---|
@@ -153,16 +153,14 @@ Use `nullable: false` for this. Each of these is guaranteed, and the write goes 
 | `position` `nullable: false` | `SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders` |
 | `has_coupon` `nullable: false` | `SELECT coupon IS NOT NULL AS has_coupon FROM orders` |
 
-These are `Guaranteed` too, but the write is **refused** with `OUTPUT_FIELD_NULLABILITY_MISMATCH`, because `nullable: false` is
-also held to Spark's own schema, which still says the column may be null:
+A filter or an inner join counts too, although Spark's own schema goes on saying the column may be null:
 
 | The rule | The job |
 |---|---|
 | `customer_id` `nullable: false` | `SELECT customer_id FROM orders WHERE customer_id IS NOT NULL` |
 | `amount` `nullable: false` | `SELECT amount FROM orders WHERE amount > 0` |
+| `status` `nullable: false` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
 | `customer_id` `nullable: false` | `SELECT o.customer_id FROM orders o JOIN customers c ON o.customer_id = c.customer_id` |
-
-Wrap the column in a `coalesce` as well, `coalesce(customer_id, 0)`, or declare it `nullable: true`.
 
 ## Rules carried over from an input
 
@@ -265,19 +263,19 @@ outputs:
         - { name: source, type: string, nullable: false, constraints: [ { type: equals, value: SHOP } ] }
 ```
 
-The write goes ahead, and the job's `CONTRACT_VALIDATION` event lists what was shown:
+The write goes ahead, and the job's `CONTRACT_VALIDATION` event lists what was shown, why, and by whom (here always the job's own code, and not a rule declared on an input):
 
 ```json
 "dataQuality": [
-  {"field": "country", "constraint": "LENGTH = 2", "verdict": "Guaranteed"},
-  {"field": "status", "constraint": "IN (OPEN, CLOSED)", "verdict": "Guaranteed"},
-  {"field": "size", "constraint": "NOT NULL", "verdict": "Guaranteed"},
-  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed"},
-  {"field": "orders", "constraint": "NOT NULL", "verdict": "Guaranteed"},
-  {"field": "orders", "constraint": ">= 1", "verdict": "Guaranteed"},
-  {"field": "revenue", "constraint": ">= 0", "verdict": "Guaranteed"},
-  {"field": "source", "constraint": "NOT NULL", "verdict": "Guaranteed"},
-  {"field": "source", "constraint": "= SHOP", "verdict": "Guaranteed"}
+  {"field": "country", "constraint": "LENGTH = 2", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only texts of LENGTH = 2"},
+  {"field": "status", "constraint": "IN (OPEN, CLOSED)", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only one of: CLOSED, OPEN"},
+  {"field": "size", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only one of: LARGE, SMALL"},
+  {"field": "orders", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "orders", "constraint": ">= 1", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only values >= 1"},
+  {"field": "revenue", "constraint": ">= 0", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only values >= 0"},
+  {"field": "source", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "source", "constraint": "= SHOP", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only SHOP"}
 ]
 ```
 

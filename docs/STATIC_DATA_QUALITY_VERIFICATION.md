@@ -37,6 +37,20 @@ the values that are not null (SQL's `CHECK`).
 `CAST(text AS INT)` is null for text that is no number, so `ir.Cast` carries `sourceType`. It describes the operand, so the fingerprint and
 the printed plan leave it out.
 
+**Why, and whose guarantee.** `verifyWithEvidence` adds to each result a `reason` (`Evidence`) and, when it is `Guaranteed`, `guaranteedBy`:
+`job` when the analysis reaches the same verdict with no axioms, else `input`, with the input columns it rests on. Those are found by taking
+one column's axiom away at a time, among the columns that feed the field (`Lineage`); if any one can be spared, all are named. A reason
+shows a text constant only when the contract's own rule names it, and nothing of a classified column, as a refusal does (`shownLiteral`).
+
+**Rules nobody declared.** `GuaranteedRules` turns what the analysis knows with no axioms into the constraints a contract would declare:
+the values (up to 20), else the range, else the length, and `nullable: false`. `guaranteedRules` lists those a contract lacks in its events
+(`undeclaredRules`), and declares them in a dry run's draft. It is off by default because the rules show the job's constants. Every rule it
+gives is one the verifier then finds `Guaranteed`, by the job: `DataQualityExamplesPageSpec` holds that for every example of the user guide.
+
+**`nullable: false` and the engine's schema.** The structural check compares it with the schema the engine reports, and Spark's says a column
+may be null after `WHERE id IS NOT NULL`. `VerificationPipeline` drops that violation when the analysis proves the column never null. Not for a
+row-level change or a compaction, whose plan is not the rows written.
+
 **What is assumed.** Arithmetic does not overflow, and doubles are exact. The user guide says so.
 
 **How it is held to that.** `ValueClaimsSoundnessSpec` (`spark-adapter`) makes random queries, runs each on Spark over data chosen to break

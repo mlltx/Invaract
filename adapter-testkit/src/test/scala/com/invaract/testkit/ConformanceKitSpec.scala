@@ -434,6 +434,7 @@ class ConformanceKitSpec extends AnyFunSuite {
     assert(report.failures == Nil)
     val refused = Set(
       "static-data-quality-proves-a-constant",
+      "a-filter-that-rules-nulls-out-meets-a-required-column",
       "static-data-quality-cannot-prove-a-passthrough",
       "static-data-quality-violation-blocks",
       "role-source-contributing-conforms",

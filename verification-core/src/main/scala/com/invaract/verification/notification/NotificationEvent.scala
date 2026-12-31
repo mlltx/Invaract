@@ -5,7 +5,7 @@ package com.invaract.verification.notification
 
 import com.invaract.contract.DatasetType
 import com.invaract.fingerprint.TransformationFingerprint
-import com.invaract.verification.{DataQualityCheckResult, RoleConformanceCheckResult, UnverifiableInput, Violation}
+import com.invaract.verification.{DataQualityCheckResult, GuaranteedRule, RoleConformanceCheckResult, UnverifiableInput, Violation}
 
 /** One thing worth telling an external system about, published through a
   * `NotificationSink` when one is configured and enabled (see
@@ -114,6 +114,9 @@ sealed trait NotificationEvent {
   * `lineage` is what the checked write read and wrote (`WriteLineage`), for a sink that publishes lineage
   * (OpenLineage, docs/OPENLINEAGE.md). References to what the check already built, so it costs nothing to carry; not part
   * of this event's JSON. `None` for an event that is not a write's check.
+  *
+  * `undeclaredRules` is `VerificationResult.undeclaredRules`: what the job's code guarantees and the contract does not declare,
+  * listed only when `guaranteedRules` is on.
   */
 case class ContractValidationEvent(
   contract: String,
@@ -128,7 +131,8 @@ case class ContractValidationEvent(
   unverifiableInputs: List[UnverifiableInput] = Nil,
   job: Option[JobInfo] = None,
   writeKey: Option[String] = None,
-  lineage: Option[WriteLineage] = None
+  lineage: Option[WriteLineage] = None,
+  undeclaredRules: List[GuaranteedRule] = Nil
 ) extends NotificationEvent {
   val eventType: String = "CONTRACT_VALIDATION"
 }

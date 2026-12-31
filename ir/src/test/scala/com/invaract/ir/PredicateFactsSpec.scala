@@ -200,7 +200,7 @@ class PredicateFactsSpec extends AnyFunSuite {
     only(Comparison(">=", length, lit(0)))
     only(Comparison(">", length, lit(-1)))
     only(Comparison("<", length, lit(0)))
-    only(Comparison("=", length, Literal(BigDecimal("2.5"), "decimal(2,1)")))
+    only(Comparison("=", length, Literal(BigDecimal("2.5"), "decimal")))
     only(Comparison("<", length, Literal(3000000000L, "long")))
     only(Function("IN", List(length, lit(2), Literal(3000000000L, "long"))))
     only(Comparison("!=", length, lit(2)))

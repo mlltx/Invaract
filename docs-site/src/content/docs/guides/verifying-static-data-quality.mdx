@@ -82,7 +82,7 @@ spark-submit \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.requireProvenConstraints=false \
   --conf spark.invaract.staticDataQuality=true \
-  --jars invaract-spark-adapter-0.13.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   my-real-job.jar
 ```
 
@@ -130,17 +130,61 @@ guarantee is as good as the declaration.
 ## Read the results
 
 Every verdict is in the `dataQuality` list of the `CONTRACT_VALIDATION` event, if you have a
-[notification sink](/guides/notification-sinks/), whether the check passed or failed. This is from a job that sums
-amounts filtered by `amount >= 0`, and counts them:
+[notification sink](/guides/notification-sinks/), whether the check passed or failed. Each says why, and a guarantee says
+whose it is:
 
 ```json
 "dataQuality": [
-  {"field": "amount", "constraint": ">= 0", "verdict": "Guaranteed"},
-  {"field": "n", "constraint": ">= 1", "verdict": "Guaranteed"}
+  {"field": "amount", "constraint": ">= 0", "verdict": "Guaranteed", "reason": "the job lets it hold only values >= 0", "guaranteedBy": "input", "inputs": ["orders.amount"]},
+  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed", "reason": "the job lets it hold only one of: LARGE, SMALL", "guaranteedBy": "job"},
+  {"field": "discount", "constraint": ">= 0 and <= 1", "verdict": "NotGuaranteed", "reason": "the job lets it hold only values >= 0"}
 ]
 ```
 
+| `guaranteedBy` | Whose guarantee |
+|---|---|
+| `job` | The job's own code ensures it, whatever its inputs hold. |
+| `input` | It holds only because the contract declares a rule on an input, which Invaract trusts and does not check. `inputs` names the columns: if the team that owns one breaks its promise, this job writes bad data without a word. |
+
+A refusal gives the same reason, in the exception and in the event's `violations`:
+
+```
+the job's own code breaks the constraint the contract declares for output field 'amount' (>= 0): it writes a value the
+constraint does not allow, or can write none that meets it: the job writes -1
+```
+
+A reason shows numbers from the job's code. It shows a text only when your rule names it (otherwise `a hidden text of 7
+characters`), and nothing of a column the contract tags with `sensitivityTags`.
+
 The list is empty when the contract declares no rules of this kind. In code, it is `VerificationResult.dataQuality`.
+
+## Find the rules you haven't declared
+
+A job's code often guarantees more than its contract says. To see what, set `spark.invaract.guaranteedRules=true`:
+
+- **With a contract**, each `CONTRACT_VALIDATION` event lists them in `undeclaredRules`, written as a contract declares them:
+
+  ```json
+  "undeclaredRules": [
+    {"field": "orders", "rule": "nullable: false"},
+    {"field": "orders", "rule": "{ type: range, gte: 1 }"},
+    {"field": "currency", "rule": "{ type: equals, value: GBP }"}
+  ]
+  ```
+
+  Copy one into the field's `constraints` (or set its `nullable: false`), and from then on a change to the job that drops
+  the guarantee is refused.
+
+- **In a [dry run](/guides/dry-run-mode/)**, the contract it drafts already declares them.
+
+Only what the code ensures by itself is listed, not what rests on an input's declaration. A field with a rule of the same kind,
+or with a list of allowed values, gets no second one. The setting refuses nothing.
+
+<Aside type="caution" title="It shows values from the job's code">
+A job that filters on `email = 'ada@example.com'` guarantees `{ type: equals, value: "ada@example.com" }`, and that is what
+the event and the draft would say. That is why it is off by default. Columns the contract tags with `sensitivityTags` are left
+out, but a dry run has no contract to say which those are.
+</Aside>
 
 ## When a rule is not proven
 
@@ -149,11 +193,11 @@ The list is empty when the contract declares no rules of this kind. In code, it 
 - **Check it on the data** with a tool made for that, if it is a fact about the data and not about the code: a null
   rate, a uniqueness, a freshness, a row count.
 
-<Aside type="caution" title="nullable: false is also checked against Spark's schema">
-Spark marks every column read from a file as nullable, and keeps it so after a `WHERE customer_id IS NOT NULL`. A
-`nullable: false` output column is then refused with `OUTPUT_FIELD_NULLABILITY_MISMATCH`, even though the filter rules
-nulls out. Give the column a value the schema can rely on, such as `coalesce(customer_id, 0)`, or declare it
-`nullable: true`.
+<Aside type="note" title="nullable: false">
+Spark marks every column read from a file as one that may be null, and still does after `WHERE customer_id IS NOT NULL`.
+Invaract accepts the column when either Spark's schema or the job's logic rules nulls out, and otherwise refuses the write with
+`OUTPUT_FIELD_NULLABILITY_MISMATCH`, whatever `requireProvenConstraints` says. The rows a `MERGE`, `UPDATE` or `DELETE`
+changes are held to the table's schema alone.
 </Aside>
 
 ## What it does not do

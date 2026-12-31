@@ -120,7 +120,8 @@ Inputs](/guides/mapping-outputs-to-inputs/).
 `required` is about the column, `nullable` about its values. `required: true` on its own also means
 `nullable: false`, and Spark treats every column read from a file as nullable, so such a field is
 often refused with `OUTPUT_FIELD_NULLABILITY_MISMATCH`. Write `required: true, nullable: true`
-unless the job itself rules nulls out.
+unless the job itself rules nulls out, with a filter, an inner join or a `coalesce`
+([examples](/guides/data-quality-rule-examples/#never-null)).
 </Aside>
 
 ## Add rules (optional)

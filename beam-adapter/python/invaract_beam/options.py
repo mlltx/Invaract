@@ -29,6 +29,7 @@ SETTINGS = {
     "fingerprint_key_env": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; no fingerprint is computed for Python pipelines).",
     "require_proven_constraints": "false: run a pipeline whose output constraints nothing proves or checks (refused by default).",
     "static_data_quality": "true: prove the contract's value constraints (declared unsupported for Python pipelines, so a run with it is refused).",
+    "guaranteed_rules": "true: list the value rules the job's code guarantees and the contract does not declare (Beam's graph does not show them, so none are listed and a warning says so).",
     "role_consistency": "true: check each input's declared role (declared unsupported for Python pipelines, so a run with it is refused).",
     "runtime_data_quality": "true: check written values against declared constraints (declared unsupported for Python pipelines, so a run with it and constrained outputs is refused).",
     "trusted_steps": "Comma-separated names of steps the platform trusts not to move governed data (* for any run of characters).",

@@ -119,6 +119,16 @@ class ContractDraftMergerTest extends AnyFunSuite {
     assert(merge(a, b) == Left(List(OutputSchemaConflict("/out/x.parquet", List(ordersSchema, customersSchema)))))
   }
 
+  test("two writes to one location keep the rules both have: a shared constraint, and no nulls only where neither allows them") {
+    def range(gte: Int) = FieldConstraint(FieldConstraintType.Range, Map("gte" -> gte))
+    def written(fields: Field*) = draft(Nil, output("/out/x.parquet", Schema(fields.toList), Some(Nil)))
+    val a = written(Field("n", "long", nullable = false, constraints = List(range(0), range(5))), Field("s", "string", nullable = false))
+    val b = written(Field("n", "long", nullable = false, constraints = List(range(5))), Field("s", "string"))
+    val expected = List(Field("n", "long", nullable = false, constraints = List(range(5))), Field("s", "string"))
+    assert(merged(a, b).outputs.map(_.schema.fields) == List(expected) && merged(b, a).outputs.map(_.schema.fields) == List(expected))
+    assert(merge(a, written(Field("n", "integer"))).isLeft, "a type that differs is still a conflict")
+  }
+
   test("one of the writes to a location saying 'all inputs' (derivedFrom None) makes the merged output 'all inputs'") {
     val a = draft(List(input("input", "/data/orders.parquet", ordersSchema)), output("/out/x.parquet", ordersSchema, Some(List("input"))))
     val b = draft(Nil, output("/out/x.parquet", ordersSchema, None))

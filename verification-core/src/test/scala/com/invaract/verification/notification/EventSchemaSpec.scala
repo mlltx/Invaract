@@ -47,9 +47,9 @@ class EventSchemaSpec extends AnyFunSuite {
   private val fullEvents: List[NotificationEvent] = List(
     ContractValidationEvent(
       "demo@1.0.0", "FAILED", List(violation), 1L, Map("owner" -> "team-a", "n" -> 3), Some("app-1"), Some(transformation),
-      List(DataQualityCheckResult("id", "NOT NULL", DataQualityVerdict.Guaranteed)),
+      List(DataQualityCheckResult("id", "NOT NULL", DataQualityVerdict.Guaranteed, Some("why"), Some("input"), List("orders.id"))),
       List(RoleConformanceCheckResult("orders", DatasetType.Source, RoleConformanceVerdict.Conforms, "read and used")),
-      List(UnverifiableInput("orders", "/in", List("LogicalRDD"))), Some(job)
+      List(UnverifiableInput("orders", "/in", List("LogicalRDD"))), Some(job), undeclaredRules = List(GuaranteedRule("id", "{ type: range, gte: 1 }"))
     ),
     WriteEvent(
       Some("demo@1.0.0"), "file:/out", Some("parquet"), Some("overwrite"), List(WriteFieldInfo("id", "long", nullable = true)), 2L,
@@ -136,7 +136,7 @@ class EventSchemaSpec extends AnyFunSuite {
     val defs = EventSchema.schema.get("$defs").fieldNames().asScala.toList
     assert(defs.toSet == Set(
       "Envelope", "Violation", "Fingerprint", "ConfigurationFingerprint", "CodeFingerprint", "FingerprintManifest", "OutputFingerprint", "TransformationFingerprint", "DataQualityCheckResult",
-      "RoleConformanceCheckResult", "UnverifiableInput", "CatalogInfo", "JobInfo", "ContractValidationEvent", "WriteEvent",
+      "GuaranteedRule", "RoleConformanceCheckResult", "UnverifiableInput", "CatalogInfo", "JobInfo", "ContractValidationEvent", "WriteEvent",
       "JobSummaryEvent", "ContractInferenceEvent", "DryRunSummaryEvent", "CodeFinding", "CodeScanEvent"
     ))
   }
@@ -197,7 +197,7 @@ class EventSchemaSpec extends AnyFunSuite {
     json.remove("eventId")
     json.remove("schemaVersion")
     val content = json.fieldNames().asScala.toList.sorted
-    assert(content == List("contract", "dataQuality", "eventType", "fingerprints", "job", "metadata", "roleConformance", "runId", "status", "timestamp", "unverifiableInputs", "violations", "writeKey"))
+    assert(content == List("contract", "dataQuality", "eventType", "fingerprints", "job", "metadata", "roleConformance", "runId", "status", "timestamp", "undeclaredRules", "unverifiableInputs", "violations", "writeKey"))
   }
 
   test("contractDigest is the SHA-256 of contractYaml (null without one), and identical drafts have identical digests") {

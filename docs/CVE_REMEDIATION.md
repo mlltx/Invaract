@@ -2575,6 +2575,17 @@ published, in `spark-adapter` (both builds), `runner`, `plugin` and `lineage-cro
 
 The pin is raised in all four modules. It is no longer one of `spark35Pins`: Spark 4.1 brings 2.5.3, which the pin now raises too.
 
+## 7aq. PyArrow's Brotli decoder
+
+GHSA-9v8h-qqgm-4m35 (CVE-2026-111497), critical: a crafted Brotli stream overflows the decoder PyArrow bundles, fixed in 26.0.1. Reported in the
+PySpark cross-check's two package lists, which only its tests install. No jar has any Python in it.
+
+- **Spark 4.1's list: raised**, 23.0.1 → 26.0.1, with the PySpark cross-check run on it.
+- **Spark 3.5's list: accepted.** PySpark 3.5 fails with PyArrow 15 or later. The tests read only files they have written.
+
+The `invaract` package asks for `pyarrow>=15`, so a new install gets a fixed one, and an existing one keeps what it has. A job that reads Brotli files
+from outside the team should be on 26.0.1 or later.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`

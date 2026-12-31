@@ -25,6 +25,7 @@ class SparkConfigSourceSpec extends AnyFunSuite {
       ContractEnforcementRule.RejectUndeclaredFieldsConfKey -> InvaractConf.RejectUndeclaredFields,
       ContractEnforcementRule.ComputeFingerprintConfKey -> InvaractConf.ComputeFingerprint,
       ContractEnforcementRule.StaticDataQualityConfKey -> InvaractConf.StaticDataQuality,
+      ContractEnforcementRule.GuaranteedRulesConfKey -> InvaractConf.GuaranteedRules,
       ContractEnforcementRule.RoleConsistencyConfKey -> InvaractConf.RoleConsistency,
       ContractEnforcementRule.RuntimeDataQualityConfKey -> InvaractConf.RuntimeDataQuality,
       ContractEnforcementRule.OrgPolicyConfKey -> InvaractConf.OrgPolicy,

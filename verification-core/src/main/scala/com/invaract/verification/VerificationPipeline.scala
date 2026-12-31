@@ -174,6 +174,8 @@ object VerificationPipeline {
       options: VerificationOptions,
       capabilities: Option[AdapterCapabilities]
   ): VerificationResult = {
+    // Not a contract requirement either (as a fingerprint is not), so an adapter that cannot say does not refuse the write.
+    guaranteedRulesSkipped(options, capabilities).foreach(logger.warn)
     val capabilityViolations = capabilities.toList.flatMap(CapabilityCheck.violations(contract, options, _))
 
     // The plan's shape (reads, unknown nodes, aggregates, joins, filters) is
@@ -233,13 +235,15 @@ object VerificationPipeline {
     def unprovenIn(results: List[DataQualityCheckResult]) =
       writeLocation.toList.flatMap(StaticDataQualityVerifier.unproven(contract, _, results))
     val mustProve = options.mustProveConstraints && canProve && unprovenIn(Nil).nonEmpty
-    val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verify(contract, planFacts) else Nil
+    val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verifyWithEvidence(contract, planFacts) else Nil
     // A DELETE and a compaction add no values, so they have nothing to prove.
     val addsValues = !checked.rewritesInPlace && !checked.rowMutation.exists(_.kind == MutationKind.Delete)
     val unproven = if (addsValues && !options.runtimeDataQuality) unprovenIn(dataQualityResults) else Nil
     val unprovenViolations =
       if (options.requireProvenConstraints && canProve)
-        unproven.map { case (field, constraint) => Violations.dataQualityUnproven(field, constraint, writeLocation) }
+        unproven.map { case (field, constraint) =>
+          Violations.dataQualityUnproven(field, constraint, writeLocation, dataQualityResults.find(r => r.field == field && r.constraint == constraint).flatMap(_.reason))
+        }
       else Nil
     uncheckedWarning(options, unproven, writeLocation).foreach(warning => logger.warn(LogText.oneLine(warning)))
     val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation) ++ unprovenViolations
@@ -254,16 +258,36 @@ object VerificationPipeline {
     val csvViolations = CsvOptionsChecker.check(contract, checked.plan, planFacts.reads, checked.formatOptions)
     val inputFormatViolations = InputChecker.formatFindings(contract, planFacts.reads, checked.inputFormats)
 
+    // The plan is the rows the write adds: not a row-level change's, nor a compaction's.
+    val writesItsRows = checked.rowMutation.isEmpty && !checked.rewritesInPlace && canProve
+    val structuralViolations = if (writesItsRows) withoutProvenNullability(structuralResult.violations, contract, planFacts) else structuralResult.violations
+    val undeclaredRules = if (options.guaranteedRules && writesItsRows) GuaranteedRules.undeclared(contract, planFacts) else Nil
+
     VerificationResult.of(
       structuralResult.contract,
-      capabilityViolations ++ structuralResult.violations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
+      capabilityViolations ++ structuralViolations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
         runtimeDataQualityViolations ++ partitioningViolations ++ csvViolations ++ inputFormatViolations,
       fingerprints,
       dataQualityResults,
       roleConformanceResults,
-      structuralResult.unverifiableInputs
+      structuralResult.unverifiableInputs,
+      undeclaredRules
     )
   }
+
+  /** `violations` without an output column's `OUTPUT_FIELD_NULLABILITY_MISMATCH` where the job's logic rules nulls out
+    * (`WHERE id IS NOT NULL`, an inner join on `id`): an engine's schema goes on saying a column may be null after either. The
+    * analysis runs only when there is such a violation. */
+  private def withoutProvenNullability(violations: List[Violation], contract: Contract, facts: PlanFacts): List[Violation] = {
+    lazy val proven = StaticDataQualityVerifier.neverNull(contract, facts)
+    violations.filterNot(v => v.violationType == ViolationType.OutputFieldNullabilityMismatch && v.column.exists(proven))
+  }
+
+  /** Why no guaranteed rules are listed although `guaranteedRules` is on: the adapter's plans do not show how a column is computed. */
+  private[invaract] def guaranteedRulesSkipped(options: VerificationOptions, capabilities: Option[AdapterCapabilities]): Option[String] =
+    capabilities.filter(c => options.guaranteedRules && c.supportOf(Capability.AnalysisStaticDataQuality) == Support.Unsupported).map { c =>
+      s"guaranteedRules is on, but the ${c.adapter} adapter cannot tell which rules a job's code guarantees, so none are listed"
+    }
 
   /** What `contract.rules` find in a write: the row-level change's own rules, and the rules about the whole plan's shape.
     *
@@ -623,6 +647,7 @@ object VerificationPipeline {
       dataQuality = result.dataQuality,
       roleConformance = result.roleConformance,
       unverifiableInputs = result.unverifiableInputs,
+      undeclaredRules = result.undeclaredRules,
       job = job,
       writeKey = writeKey,
       lineage = lineage

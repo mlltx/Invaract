@@ -326,6 +326,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       "the shared proof requirement"),
     "fingerprint-flags-nothing-for-a-deterministic-job" -> ControlFor("fingerprint-flags-a-generated-id", "the deterministic job a generated id is told apart from"),
     "filtered-delete-allowed" -> ControlFor("unconditional-delete-forbidden", "the delete the rule must not block"),
+    "a-filter-that-rules-nulls-out-meets-a-required-column" -> ControlFor("output-nullability-mismatch", "the column that allows nulls until the job filters them out"),
     "runtime-data-quality-passes" -> ControlFor("runtime-data-quality-violation-blocks", "the rows that meet the constraint, a value at its bound and an empty one among them"),
     "derived-from-excuses-an-input-the-output-is-not-built-from" -> ControlFor("derived-from-rejects-a-read-of-another-outputs-source", "the write the mapping must let through"),
     "derived-from-requires-every-source-of-the-output" -> HeldByCore(inputOutputChecker,

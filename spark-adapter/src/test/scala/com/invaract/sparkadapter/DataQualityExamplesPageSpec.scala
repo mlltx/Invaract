@@ -4,7 +4,7 @@
 package com.invaract.sparkadapter
 
 import com.invaract.ir.{DatasetRef, Write}
-import com.invaract.verification.{ContractViolationException, StaticDataQualityVerifier, VerificationOptions, ViolationType}
+import com.invaract.verification.{ContractViolationException, GuaranteedRules, StaticDataQualityVerifier, VerificationOptions, ViolationType}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
 
@@ -74,6 +74,19 @@ class DataQualityExamplesPageSpec extends ConnectorSpecBase {
     }
   }
 
+  test("the rules listed as guaranteed by a job's code are ones the same job is guaranteed to meet, and by its code") {
+    val listed = examples.filter(e => e.inputRule.isEmpty && e.verdict == "Guaranteed").flatMap { example =>
+      val plan = Write(DatasetRef(at("out")), SparkPlanAdapter.translate(spark.sql(example.sql).queryExecution.analyzed).plan, Some("parquet"), None)
+      val asWritten = parseContract(contractOf(example.copy(rule = "nullable: true"), example.sql))
+      val declared = GuaranteedRules.declaredIn(asWritten, plan)
+      val verdicts = StaticDataQualityVerifier.verifyWithEvidence(declared, com.invaract.verification.PlanFacts.of(plan))
+      assert(verdicts.forall(v => v.verdict.toString == "Guaranteed" && v.guaranteedBy.contains("job")), s"${example.sql}: $verdicts")
+      GuaranteedRules.undeclared(asWritten, com.invaract.verification.PlanFacts.of(plan)).filter(_.field == example.field).map(r => example.rule -> r.rule)
+    }
+    assert(listed.size > 60, listed.size)
+    assert(listed.contains("{ type: range, gte: 0 }" -> "{ type: range, gte: 0 }") && listed.contains("{ type: oneOf, values: [OPEN, CLOSED] }" -> "{ type: oneOf, values: [CLOSED, OPEN] }"))
+  }
+
   test("the whole job, its contract as the page has it, and every verdict the page lists") {
     val yaml = block("yaml", "id: order_summary").replace("silver/orders", at("orders")).replace("gold/summary", at("summary"))
     val job = spark.read.parquet(at("orders")).withColumn("status", upper(col("status"))).withColumn("country", trim(col("country")))
@@ -82,8 +95,25 @@ class DataQualityExamplesPageSpec extends ConnectorSpecBase {
       .groupBy("country", "status", "size").agg(count("*").as("orders"), sum("total").as("revenue")).withColumn("source", lit("SHOP"))
     withContract(yaml, VerificationOptions())(job.write.mode("overwrite").parquet(at("summary")))
     val plan = Write(DatasetRef(at("summary")), SparkPlanAdapter.translate(job.queryExecution.analyzed).plan, Some("parquet"), None)
-    val listed = StaticDataQualityVerifier.verify(parseContract(yaml), plan).map(r => s"""  {"field": "${r.field}", "constraint": "${r.constraint}", "verdict": "${r.verdict}"}""")
+    val listed = StaticDataQualityVerifier.verifyWithEvidence(parseContract(yaml), com.invaract.verification.PlanFacts.of(plan)).map(r =>
+      s"""  {"field": "${r.field}", "constraint": "${r.constraint}", "verdict": "${r.verdict}", "guaranteedBy": "${r.guaranteedBy.get}", "reason": "${r.reason.get}"}""")
     assert(block("json", "\"dataQuality\"").split("\n").toList.drop(1).dropRight(1).map(_.stripSuffix(",")) == listed)
+  }
+
+  test("nullable: false on a table filled by position is proven of the column that lands in it, not of one with its name") {
+    spark.sql(s"CREATE TABLE positional (id BIGINT, other BIGINT) USING parquet LOCATION '${at("positional")}'")
+    val contract =
+      s"""id: positional
+         |version: "1.0.0"
+         |outputs:
+         |  - { name: t, location: ${at("positional")}, schema: { fields: [ { name: id, type: long, nullable: false }, { name: other, type: long, nullable: true } ] } }
+         |""".stripMargin
+    def insert(columns: String): Boolean =
+      try { withContract(contract)(spark.sql(s"INSERT INTO positional SELECT $columns FROM orders WHERE customer_id IS NOT NULL")); true }
+      catch { case e: ContractViolationException => assert(e.result.violations.map(_.violationType) == List(ViolationType.OutputFieldNullabilityMismatch), e.getMessage); false }
+    assert(insert("customer_id, order_id") && !insert("order_id, customer_id") && !insert("order_id AS other, customer_id AS id"))
+    assert(insert("customer_id AS other, order_id AS id"))
+    spark.sql("DROP TABLE positional")
   }
 
   test("every section of the page has its examples read") {
@@ -132,7 +162,6 @@ object DataQualityExamplesPageSpec {
           case "Rules a job breaks"         => ("Violated", List(ViolationType.DataQualityViolation))
           case "Rules a job does not prove" =>
             ("NotGuaranteed", List(if (rule.startsWith("{")) ViolationType.DataQualityUnproven else ViolationType.OutputFieldNullabilityMismatch))
-          case "Never null" if before.startsWith("also held to") => ("Guaranteed", List(ViolationType.OutputFieldNullabilityMismatch))
           case _                            => ("Guaranteed", Nil)
         }
         val inputRule = row.get("The input declares").map(code).map { case List(column, r) => (column.takeWhile(_ != '.'), column.dropWhile(_ != '.').drop(1), r) }

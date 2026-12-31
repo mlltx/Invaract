@@ -52,7 +52,7 @@ In ODCS, a `required` property may not be null. In Invaract, `required: true` sa
 **column** must be there, and `nullable: false` says its **values** may not be null. Start with
 `required: true, nullable: true`: Spark treats every column read from a file as nullable, so
 `nullable: false` is refused unless the job itself rules nulls out, for example with
-`coalesce(customer, 'unknown')`.
+`WHERE customer IS NOT NULL` or `coalesce(customer, 'unknown')`.
 :::
 
 So this ODCS document:

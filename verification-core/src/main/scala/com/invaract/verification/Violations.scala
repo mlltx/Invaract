@@ -261,13 +261,12 @@ private[invaract] object Violations {
     Violation(
       side.nullabilityMismatch,
       s"field '$path' is declared non-nullable but the actual ${side.label} schema permits nulls",
-      // On Spark, filtering nulls out does not help: Spark marks a column non-null from how its values are computed (a
-      // coalesce does it, a filter on isNotNull does not, since the check sees the plan before it is optimized). An engine
-      // that judges the rows themselves (plain Python) is satisfied by either, so the caveat is named as Spark's.
+      // A filter is seen where the job's expressions are (`StaticDataQualityVerifier.neverNull`), which is Spark's plan and not
+      // Beam's graph, so it is named as Spark's.
       remediation =
         if (side == Side.Output)
           s"Give '$path' a value that cannot be null, for example coalesce($path, <default>), or set nullable: true in the " +
-            "contract if nulls are expected. On Spark, filtering nulls out is not enough: the column still allows nulls when it is checked."
+            s"contract if nulls are expected. On Spark, filtering nulls out (WHERE $path IS NOT NULL) or an inner join on it does it too."
         else s"The input's schema allows nulls in '$path': set nullable: true in the contract if nulls are expected.",
       column = Some(path),
       location = Some(location),
@@ -398,10 +397,11 @@ private[invaract] object Violations {
   // ---- static analysis ------------------------------------------------------------------------------
 
   /** `location`: the output the field belongs to; `constraint` (the declared property) is also reported as `expected`. */
-  def dataQualityUnproven(field: String, constraint: String, location: Option[String]): Violation =
+  /** `reason`: what the job lets the field hold, from the check (`DataQualityCheckResult.reason`). */
+  def dataQualityUnproven(field: String, constraint: String, location: Option[String], reason: Option[String] = None): Violation =
     Violation(
       ViolationType.DataQualityUnproven,
-      s"the contract requires output field '$field' to meet its declared constraint ($constraint), but nothing shows that it does",
+      s"the contract requires output field '$field' to meet its declared constraint ($constraint), but nothing shows that it does" + reason.fold("")(r => s": $r"),
       remediation =
         s"Make the job's logic establish it (a filter, clamp or literal on '$field'), or declare the same constraint on the input it " +
           "comes from, if the data there is known to meet it. To write without checking it, set requireProvenConstraints to false.",
@@ -410,11 +410,11 @@ private[invaract] object Violations {
       expected = Some(constraint)
     )
 
-  def dataQuality(field: String, constraint: String, location: Option[String]): Violation =
+  def dataQuality(field: String, constraint: String, location: Option[String], reason: Option[String] = None): Violation =
     Violation(
       ViolationType.DataQualityViolation,
       s"the job's own code breaks the constraint the contract declares for output field '$field' ($constraint): it writes a value the constraint " +
-        "does not allow, or can write none that meets it",
+        "does not allow, or can write none that meets it" + reason.fold("")(r => s": $r"),
       remediation =
         s"Look at how the job computes '$field': a constant in a CASE or a fallback, a sign, a filter. If the constraint is no longer right, " +
           "change it in the contract.",

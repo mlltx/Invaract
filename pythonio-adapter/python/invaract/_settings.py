@@ -35,6 +35,7 @@ SETTINGS = {
     "fingerprintKeyEnv": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; not computed for Python jobs).",
     "requireProvenConstraints": "false: write output constraints that nothing checks (refused by default; runtimeDataQuality checks them).",
     "staticDataQuality": "true: prove the contract's value constraints (unsupported for Python jobs, so a run with it is refused).",
+    "guaranteedRules": "true: list the value rules the job's code guarantees and the contract does not declare (a Python job's code is not analysed, so none are listed and a warning says so).",
     "roleConsistency": "true: check each input's declared role (unsupported for Python jobs, so a run with it is refused).",
     "requireEventDelivery": "true: refuse a write whose validation event the notification sink cannot deliver, or a run with no sink, rather than let it go unrecorded.",
     "runtimeDataQuality": "true: check every row a job writes against its outputs' declared constraints before publishing.",
