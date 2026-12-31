@@ -8,4 +8,5 @@
 # `./dev/foss-scan packages --update-baseline` rewrites this file from a scan, keeping every disposition.
 
 GHSA-rr9w-vmjp-9cg9 pillow@13.0.0 from:beam-adapter/python | accepted: no fixed release exists; apache-beam brings it in, and invaract-beam opens no image and never calls the affected ImageMath division. Ends when Pillow releases a fix, which a new install then picks up by itself
+GHSA-9v8h-qqgm-4m35 pyarrow@14.0.2 from:lineage-crosscheck/python | accepted: an overflow when PyArrow decompresses a crafted Brotli stream; only the cross-check tests install it, and they read no file but those they write themselves, on a CI runner or a developer's machine. PySpark 3.5 does not work with PyArrow 15 or later; ends with the move to a Spark that does
 PYSEC-2024-161 pyarrow@14.0.2 from:lineage-crosscheck/python | accepted: the advisory is about the Arrow R package, not PyArrow used from Python, and only the cross-check tests install it, on files they write themselves. PySpark 3.5 does not work with PyArrow 15 or later; ends with the move to a Spark that does
