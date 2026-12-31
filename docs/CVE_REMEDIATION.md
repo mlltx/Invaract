@@ -2567,6 +2567,14 @@ Hive's client, and the test Kafka broker. Two differ from 3.5:
   in. It stays accepted as test scope, on 127.0.0.1; ending it takes a test broker in KRaft mode.
 - **`jjwt-impl` 0.12.6** is new with Spark 4, for an optional filter on its web UI. No release fixes GHSA-j78m-9g88-c867.
 
+## 7ap. Ivy 2.5.2 → 2.6.0
+
+GHSA-j482-hm6j-v5jj, medium: a path traversal in Ivy's `PackagerResolver`, fixed in 2.6.0. The FOSS scan reported it the day it was
+published, in `spark-adapter` (both builds), `runner`, `plugin` and `lineage-crosscheck`. Spark brings Ivy, to resolve
+`--packages`; no jar of ours contains it, and nothing here uses that resolver.
+
+The pin is raised in all four modules. It is no longer one of `spark35Pins`: Spark 4.1 brings 2.5.3, which the pin now raises too.
+
 ## 8. Next steps checklist
 
 - [x] Add `.github/dependabot.yml` for `web`, `docs-site`, `github-actions`

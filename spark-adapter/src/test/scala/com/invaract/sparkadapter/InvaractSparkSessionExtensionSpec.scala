@@ -626,7 +626,8 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     assert(violations()(extra = false) == List(ViolationType.DataQualityUnproven))
     assert(violations()(extra = false, "doubled <= 5L") == Nil, "a filter proves it")
     assert(violations()(extra = false, "doubled BETWEEN 0L AND 5L") == Nil, "and so does BETWEEN, however Spark plans it")
-    assert(violations()(extra = false, "doubled BETWEEN 0L AND 6L") == List(ViolationType.DataQualityViolation))
+    assert(violations()(extra = false, "doubled BETWEEN 0L AND 6L") == List(ViolationType.DataQualityUnproven), "6 may or may not occur")
+    assert(violations()(extra = false, "doubled > 5L") == List(ViolationType.DataQualityViolation), "nothing left can meet it")
     val unproven = ContractEnforcementRule.RequireProvenConstraintsConfKey -> "false"
     assert(violations(unproven)(extra = false) == Nil)
     assert(violations(unproven)(extra = true) == List(ViolationType.UndeclaredOutputColumn))

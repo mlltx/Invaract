@@ -9,6 +9,42 @@ original proposal (the ten questions the brief posed, the domain model, the MVP 
 the test cases), kept as the design's record, the same role
 `SEMANTIC_LINEAGE_FINGERPRINTING.md` plays for that capability.
 
+## What holds today
+
+Read this first: where it differs from the proposal below, this is what the code does.
+
+**What a verdict claims.** A fact is only claimed when it holds for every row the plan can produce, and every fact but "not null" is about
+the values that are not null (SQL's `CHECK`).
+
+- `Guaranteed`: every value the column can have meets the rule.
+- `Violated`: the column can have none that does, or the code writes a constant that does not. `ColumnPropertyState` keeps the two apart:
+  `values`, `range` and `length` are what a value must be *within*, and may be wider than what occurs; `written` holds the constants the
+  code itself puts there, until a filter, an inner join or a limit may have dropped their rows. The proposal's §3.6 called any escape from
+  the required range a violation, so `WHERE amount >= 0` against a rule of 0 to 100 was "broken" while no filter at all was "not proven".
+- A column that can only meet a rule at its very edge (`-amount`, at most 0, for `>= 0`) is `Violated` (Example 7).
+
+**How the pieces divide.**
+
+| File (`ir`) | What it knows |
+|---|---|
+| `PropertyAnalysis` | the walk over plans and expressions; which column a name is; `CASE` branches, and those no row can reach |
+| `PredicateFacts` | what a condition says of its columns when it is true, false, or merely not true (a `CASE` branch not taken: false *or null*) |
+| `FunctionStates` | functions, window functions and aggregates. One that is not listed gives nothing, "not null" included |
+| `ConstantValues`, `ValueCasts` | one spelling for a constant whichever parser it came from; what a cast does to a value and to a range |
+| `ColumnIdentity`, `ColumnOrder` | telling columns of one name apart; which of two columns a condition makes the larger |
+
+**A cast needs its source type.** Spark puts a cast in nearly every comparison (`amount >= 0` on a double is `amount >= CAST(0 AS DOUBLE)`), and
+`CAST(text AS INT)` is null for text that is no number, so `ir.Cast` carries `sourceType`. It describes the operand, so the fingerprint and
+the printed plan leave it out.
+
+**What is assumed.** Arithmetic does not overflow, and doubles are exact. The user guide says so.
+
+**How it is held to that.** `ValueClaimsSoundnessSpec` (`spark-adapter`) makes random queries, runs each on Spark over data chosen to break
+a claim (nulls, an empty table, zeros, text that grows in upper case), and holds every claim to every row. Run it longer after a change to
+these files: `INVARACT_VALUE_CLAIMS_QUERIES=2500 INVARACT_VALUE_CLAIMS_SEED=1 sbt "testOnly *ValueClaimsSoundnessSpec"` takes about five
+minutes. `StaticDataQualitySparkSpec` has the verdict on each everyday way to write a query. **A new function rule goes in `FunctionStates`
+with a case in that random generator**, or nothing checks it against Spark.
+
 ## 0. One-paragraph summary
 
 A data-quality requirement (`NOT NULL`, `= 'GBP'`, `IN ('ACTIVE','INACTIVE')`,

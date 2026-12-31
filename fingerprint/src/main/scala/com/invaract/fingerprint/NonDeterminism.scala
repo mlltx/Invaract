@@ -52,7 +52,7 @@ object NonDeterminism {
       case ColumnReference(_) => Some(false)
       case Literal(_, _)      => Some(false)
       case Alias(_, inner)    => classify(inner)
-      case Cast(inner, _)     => classify(inner)
+      case Cast(inner, _, _)     => classify(inner)
       case Arithmetic(_, operands) => combine(operands.map(classify))
       case Comparison(_, left, right) => combine(List(classify(left), classify(right)))
       case BooleanExpr(_, operands) => combine(operands.map(classify))

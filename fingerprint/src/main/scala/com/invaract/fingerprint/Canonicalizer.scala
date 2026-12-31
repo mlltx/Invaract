@@ -283,7 +283,7 @@ object Canonicalizer {
       case Literal(value, literalType) => done(LiteralEncoding.encode(value, literalType))
       case Alias(name, inner) =>
         tailcall(exprT(inner)).map(n => CTag("Alias", List(stringLeaf(name), n)))
-      case Cast(inner, targetType) =>
+      case Cast(inner, targetType, _) =>
         tailcall(exprT(inner)).map(n => CTag("Cast", List(n, stringLeaf(targetType))))
       // Operand order always preserved - never sorted, even for an
       // abstractly-commutative operator. See §2.4/§6: floating-point
@@ -628,7 +628,7 @@ object Canonicalizer {
       case ColumnReference(ref) => tailcall(resolveRefDeepT(ref, input)).map(_.getOrElse(expr))
       case literal: Literal     => done(literal)
       case Alias(name, inner)   => tailcall(resolveExprDeepT(inner, input)).map(Alias(name, _))
-      case Cast(inner, targetType) => tailcall(resolveExprDeepT(inner, input)).map(Cast(_, targetType))
+      case Cast(inner, targetType, source) => tailcall(resolveExprDeepT(inner, input)).map(Cast(_, targetType, source))
       case Arithmetic(operator, operands) => traverseT(operands)(resolveExprDeepT(_, input)).map(Arithmetic(operator, _))
       case Comparison(operator, left, right) =>
         for {

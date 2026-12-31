@@ -407,9 +407,17 @@ object ContractValidator {
         s"Constraint type '${constraint.constraintType}' has malformed or missing properties for its shape" + fieldConstraintHint(constraint.constraintType)
       )
     }
-    // Deliberately no "unrecognized constraintType" warning here, mirroring
-    // rules' own precedent above: a constraints entry outside this closed
-    // set is simply never interpreted, not necessarily a mistake.
+    // A type nothing here interprets is allowed (a team's own notes, another tool's checks), but never silently: whoever reads the
+    // contract would take it for enforced. One a letter or two from a real type is that type, misspelt.
+    if (constraint.constraintType.trim.nonEmpty && !FieldConstraintType.All.contains(constraint.constraintType)) {
+      val meant = Suggestions.closest(constraint.constraintType, FieldConstraintType.All)
+      issues += ValidationIssue(
+        if (meant.isDefined) ValidationSeverity.Error else ValidationSeverity.Warning,
+        path,
+        s"Unrecognized constraint type '${constraint.constraintType}'.${Suggestions.didYouMean(constraint.constraintType, FieldConstraintType.All)} " +
+          s"Invaract does not check it: it checks ${FieldConstraintType.All.toList.sorted.mkString(", ")}"
+      )
+    }
 
     (constraint.constraintType, constraint.interpret) match {
       case (FieldConstraintType.Equals, Some(InterpretedFieldConstraint.Equals(_, literalType))) if !typesCompatible(field.fieldType, literalType) =>
@@ -440,9 +448,10 @@ object ContractValidator {
 
   /** `fieldRange`'s own checks beyond "well-formed shape" (already covered
     * above by the generic malformed-properties check): the constrained
-    * field's own declared type must be numeric (the only kind
-    * `StaticDataQualityVerifier` can ever prove a cross-field bound for —
-    * see docs/STATIC_DATA_QUALITY_VERIFICATION.md), each referenced field
+    * field's own declared type should be numeric (a bound between two dates
+    * is proven only by a condition of the job's that compares them, and is
+    * not checked on the rows — see
+    * docs/STATIC_DATA_QUALITY_VERIFICATION.md), each referenced field
     * must actually exist as a *sibling* (same dataset, same nesting level)
     * and must itself be numeric, and a field referencing itself is
     * degenerate (never a meaningful comparison). `siblingFields = None`
@@ -462,11 +471,11 @@ object ContractValidator {
   ): List[ValidationIssue] = {
     val issues = List.newBuilder[ValidationIssue]
 
-    if (!NumericFieldTypes.contains(field.fieldType.toLowerCase(Locale.ROOT))) {
+    if (!isNumeric(field.fieldType)) {
       issues += ValidationIssue(
         ValidationSeverity.Warning,
         path,
-        s"a fieldRange constraint is declared but the field's own declared type is '${field.fieldType}', not a numeric type"
+        s"a fieldRange constraint is declared but the field's own declared type is '${field.fieldType}', not a numeric type$OnlyByCondition"
       )
     }
 
@@ -487,11 +496,11 @@ object ContractValidator {
             bySiblingName.get(name) match {
               case None =>
                 issues += ValidationIssue(ValidationSeverity.Warning, path, s"fieldRange constraint references field '$name', which does not exist in this dataset's schema")
-              case Some(other) if !NumericFieldTypes.contains(other.fieldType.toLowerCase(Locale.ROOT)) =>
+              case Some(other) if !isNumeric(other.fieldType) =>
                 issues += ValidationIssue(
                   ValidationSeverity.Warning,
                   path,
-                  s"fieldRange constraint references field '$name' of type '${other.fieldType}', not a numeric type"
+                  s"fieldRange constraint references field '$name' of type '${other.fieldType}', not a numeric type$OnlyByCondition"
                 )
               case _ => ()
             }
@@ -501,7 +510,18 @@ object ContractValidator {
     issues.result()
   }
 
+  private val OnlyByCondition =
+    ": it is proven only where the job's own filter or join compares the two fields, and is not checked on the data at run time"
+
   private val NumericFieldTypes = Set("integer", "long", "short", "byte", "double", "float", "decimal")
+
+  /** Whichever way the type is written: `decimal(10,2)` and `bigint` are numbers too. */
+  private def isNumeric(fieldType: String): Boolean =
+    NumericFieldTypes.contains(fieldType.toLowerCase(Locale.ROOT)) || LogicalType.parse(fieldType).exists {
+      case LogicalType.ByteType | LogicalType.ShortType | LogicalType.IntegerType | LogicalType.LongType => true
+      case LogicalType.FloatType | LogicalType.DoubleType | LogicalType.DecimalType(_, _)                => true
+      case _                                                                                            => false
+    }
 
   /** Loose on purpose: only flags a clear mismatch (a numeric constraint
     * value against a declared string field, or vice versa) rather than
@@ -509,7 +529,7 @@ object ContractValidator {
     * `long` field is not itself a mistake worth warning about).
     */
   private def typesCompatible(declaredFieldType: String, constraintLiteralType: String): Boolean = {
-    val declaredNumeric = NumericFieldTypes.contains(declaredFieldType.toLowerCase(Locale.ROOT))
+    val declaredNumeric = isNumeric(declaredFieldType)
     val literalNumeric = NumericFieldTypes.contains(constraintLiteralType.toLowerCase(Locale.ROOT))
     declaredNumeric == literalNumeric
   }

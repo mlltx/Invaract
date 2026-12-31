@@ -741,7 +741,8 @@ dependencyOverrides ++= Seq(
   // own config/Ivy files/Maven POMs allowed external DTD expansion),
   // fixed in 2.5.2. Confirmed via `sbt Test/dependencyTree` that 2.5.1 is
   // this module's actual resolved winner (2.4.0 already evicted by it).
-  "org.apache.ivy" % "ivy" % "2.5.2",
+  // 2.6.0: GHSA-j482-hm6j-v5jj, a path traversal in Ivy's PackagerResolver, which nothing here uses.
+  "org.apache.ivy" % "ivy" % "2.6.0",
   // libthrift 0.13.0 -> 0.24.0. Pulled in transitively by spark-hive's Hive
   // 2.3.9 dependency tree (the only module libthrift appears in, test scope;
   // confirmed via each module's Test/fullClasspath). 0.24.0 is the first
@@ -1790,7 +1791,7 @@ mimaBinaryIssueFilters ++= Seq(
 // A pin above that raises what Spark 4.1 brings applies there too. These would lower it (Spark 4.1 brings Netty 4.2, Jackson 2.21,
 // Arrow 18, Avro 1.12, ...), so they are for Spark 3.5 only:
 val spark35PinsByGroup = Set("com.fasterxml.jackson.core", "com.fasterxml.jackson.module", "io.netty", "org.apache.arrow")
-val spark35Pins = Set("avro", "commons-lang3", "ivy", "jakarta.annotation-api", "jakarta.servlet-api", "protobuf-java", "zstd-jni")
+val spark35Pins = Set("avro", "commons-lang3", "jakarta.annotation-api", "jakarta.servlet-api", "protobuf-java", "zstd-jni")
 // Netty and Jackson are each one family and have to move together: every Netty module that spark-core 4.1's netty-all brings, and
 // the Jackson modules at Spark's own version (jackson-annotations has no patch releases since 2.20).
 val spark4Pins = Seq(

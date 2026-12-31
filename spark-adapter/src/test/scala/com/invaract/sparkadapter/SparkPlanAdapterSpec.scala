@@ -127,7 +127,7 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
         }
         val castExpr = columns.find(_.name == "value_d").get.expr
         castExpr match {
-          case Cast(ColumnReference(ColumnRef("value", _, _)), "double") => // expected
+          case Cast(ColumnReference(ColumnRef("value", _, _)), "double", _) => // expected
           case other => fail(s"unexpected cast translation: $other")
         }
       case other => fail(s"unexpected shape: ${PlanPrinter.render(other)}")
@@ -235,7 +235,7 @@ class SparkPlanAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       case Project(_, columns) =>
         columns.find(_.name == "risk").get.expr match {
           // a cast carries Spark's own type name (DataType.catalogString): `int`, `decimal(18,2)`
-          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "int"), ColumnReference(ColumnRef("balance", _, _))), _, _) =>
+          case UDF(Some("calculateRisk"), List(Cast(ColumnReference(ColumnRef("age", _, _)), "int", _), ColumnReference(ColumnRef("balance", _, _))), _, _) =>
           // expected: name and both dependencies preserved (one wrapped in
           // Spark's own real implicit Cast), even though the UDF's actual
           // risk-scoring logic is opaque to this IR

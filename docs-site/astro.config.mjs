@@ -91,6 +91,7 @@ export default defineConfig({
 								{ label: 'Enforce Transformation Shape Rules', slug: 'guides/enforcing-transformation-rules' },
 								{ label: 'Enforce Row-Level DML Rules', slug: 'guides/enforcing-dml-rules' },
 								{ label: 'Verify Static Data Quality', slug: 'guides/verifying-static-data-quality' },
+								{ label: 'Data Quality Rule Examples', slug: 'guides/data-quality-rule-examples' },
 								{ label: 'Require Catalog Registration', slug: 'guides/requiring-catalog-registration' },
 								{ label: 'Check Contract Compatibility', slug: 'guides/checking-contract-compatibility' },
 							],

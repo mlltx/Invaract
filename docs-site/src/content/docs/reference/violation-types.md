@@ -133,7 +133,7 @@ logs what went unchecked. A constraint the logic *proves* broken is refused
 | Type | Meaning |
 |---|---|
 | `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp or literal in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
-| `DATA_QUALITY_VIOLATION` | The transformation's own logic provably guarantees an output field can produce a value that violates its declared `nullable: false`/`equals`/`oneOf`/`range` constraint — e.g. a filter's negation, or an arithmetic operation, that demonstrably crosses a declared bound. |
+| `DATA_QUALITY_VIOLATION` | The job's own code breaks a constraint the field declares: it writes a constant the constraint does not allow (`ELSE 'UNKNOWN'`), or the column can hold no value that meets it (`WHERE amount < 0`, for `>= 0`). Values that merely *may* fall outside are `DATA_QUALITY_UNPROVEN`. |
 
 ## Runtime data-quality violations
 

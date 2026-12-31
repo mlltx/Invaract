@@ -1164,9 +1164,9 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // The full target type (`decimal(18,2)`, `array<int>`), and a TRY cast (try_cast: null where a cast would fail)
       // as the other function it is. A cast's ANSI or legacy mode is the session's configuration, not the job's code.
       case c: Cast if c.evalMode == org.apache.spark.sql.catalyst.expressions.EvalMode.TRY =>
-        ir.Function("TRY_CAST", List(ir.Cast(translateExpr(c.child), c.dataType.catalogString)))
+        ir.Function("TRY_CAST", List(translateCast(c)))
       case c: Cast =>
-        ir.Cast(translateExpr(c.child), c.dataType.catalogString)
+        translateCast(c)
 
       // Struct field access (`col("address").getField("zip")`, or plain
       // dot syntax `col("address.zip")`) - matched before the generic
@@ -1290,6 +1290,9 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       case e: Expression =>
         ir.Function(SparkFunctionAliases.canonicalName(e.prettyName), e.children.map(translateExpr).toList)
     }
+
+    private def translateCast(c: Cast): ir.Cast =
+      ir.Cast(translateExpr(c.child), c.dataType.catalogString, if (c.child.resolved) Some(c.child.dataType.catalogString) else None)
 
     private def isOpaqueUdf(e: Expression): Boolean = {
       val n = e.getClass.getSimpleName

@@ -216,10 +216,10 @@ no entry here at all — `nullable: false` already states it, and
 `spark-adapter`'s static data-quality verifier attempts to prove that
 existing declaration directly, the same as any other constraint. Each
 constraint is `{type, ...type-specific properties}`, decoded by
-`FieldConstraint.interpret` into one of three closed shapes
+`FieldConstraint.interpret` into one of five closed shapes
 (`FieldConstraintType`/`InterpretedFieldConstraint`). An output field's
-constraints can be held to account two ways, each opt-in: proved from the
-transformation (`staticDataQuality`, below), or checked on the rows each write
+constraints are held to account two ways: proved from the transformation
+(required by default, `requireProvenConstraints`), or checked on the rows each write
 actually puts there (`runtimeDataQuality`, `verification-core`'s
 `RuntimeDataQuality`, on an adapter that sees the data before it is published -
 docs/STATIC_DATA_QUALITY_VERIFICATION.md §12):
@@ -229,6 +229,8 @@ docs/STATIC_DATA_QUALITY_VERIFICATION.md §12):
 | `equals` | `value` | The field must always equal this exact value. |
 | `oneOf` | `values` (non-empty list) | The field's value must always be one of these. |
 | `range` | any of `gte`/`gt`/`lte`/`lt` (numeric; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always fall within these bounds. |
+| `length` | `exact`, or either or both of `min`/`max` | The text's length. |
+| `fieldRange` | any of `gte`/`gt`/`lte`/`lt`, each naming another field of the schema | The value's order relative to that field's, on the same row. |
 
 ```yaml
 outputs:
@@ -256,15 +258,16 @@ outputs:
 A constraint whose `type` is recognized but whose properties don't match
 the shape above (`interpret` returns `None`) is a `ContractValidator`
 Error, the same "known type, malformed shape" treatment `RuleType`
-already gives a malformed `rule`. An unrecognized `type` is recorded but
-never interpreted — same "not necessarily a typo" treatment as an
-unrecognized `rule` `type`.
+already gives a malformed `rule`. An unrecognized `type` is allowed (a
+team's own notes, another tool's checks) but never silent, since a reader
+would take it for enforced: it is a Warning, which every adapter logs when a
+job starts, and an entry in the results that says it is not checked. One a
+letter or two from a real type (`oneof`) is an Error.
 
 This is purely a contract-model concern: `contract` knows nothing about
 *how* a constraint gets proven or violated — that's `ir.PropertyAnalysis`
-and `spark-adapter`'s `StaticDataQualityVerifier`, opt-in via
-`VerificationOptions.staticDataQuality` (see docs/SPARK_ADAPTER.md's
-"Static data-quality verification" section). The full design — the
+and `verification-core`'s `StaticDataQualityVerifier` (see
+docs/SPARK_ADAPTER.md's "Static data-quality verification" section). The full design — the
 four-state verdict, why static analysis is deliberately conservative, and
 worked examples — is docs/STATIC_DATA_QUALITY_VERIFICATION.md.
 

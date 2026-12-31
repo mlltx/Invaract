@@ -109,7 +109,8 @@ dependencyOverrides ++= Seq(
   // CVE-2022-46751 (GHSA-hedq-r4mx-jhh8, XXE in Ivy's XML parsing), fixed
   // in 2.5.2. Confirmed via `sbt Test/dependencyTree` that 2.5.1 is this
   // module's actual resolved winner.
-  "org.apache.ivy" % "ivy" % "2.5.2",
+  // 2.6.0: GHSA-j482-hm6j-v5jj, a path traversal in Ivy's PackagerResolver, which nothing here uses.
+  "org.apache.ivy" % "ivy" % "2.6.0",
   // 0.25 -> 2.0.3: CVE-2024-36114 (Unsafe-based OOB access) plus
   // CVE-2025-67721 (reused-output-buffer leak in Snappy/LZ4, still
   // present at 0.27) - see spark-adapter/build.sbt's comment for the

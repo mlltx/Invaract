@@ -761,4 +761,35 @@ class ContractValidatorTest extends AnyFunSuite {
     assert(result.errors.exists(_.message.contains("declared inputs: none")))
   }
 
+  // -- Constraint types and the types they are declared on -------------------
+
+  private def issuesOf(fields: Field*): List[ValidationIssue] =
+    ContractValidator.validate(Contract("c", ContractVersion(1, 0, 0), "active", Nil, List(Dataset("out", "gold.out", Some("parquet"), Schema(fields.toList))), Nil, Map.empty)).issues
+  private def of(kind: String, properties: (String, Any)*) = FieldConstraint(kind, properties.toMap)
+
+  test("validate refuses a constraint type that is a misspelling of a real one, which nothing would check") {
+    List("oneof" -> "oneOf", "one_of" -> "oneOf", "Range" -> "range", "lenght" -> "length", "equal" -> "equals", "fieldrange" -> "fieldRange").foreach { case (written, meant) =>
+      val issues = issuesOf(Field("status", "string", constraints = List(of(written, "values" -> java.util.Arrays.asList("A")))))
+      assert(issues.map(_.severity) == List(ValidationSeverity.Error), written)
+      assert(issues.head.message.contains(s"Did you mean '$meant'?") && issues.head.path.endsWith("constraints[0]"), issues)
+    }
+  }
+
+  test("validate warns of a constraint type nothing checks, and says which are") {
+    val issues = issuesOf(Field("status", "string", constraints = List(of("pattern", "regex" -> "A.*"))))
+    assert(issues.map(_.severity) == List(ValidationSeverity.Warning))
+    assert(issues.head.message == "Unrecognized constraint type 'pattern'. Invaract does not check it: it checks equals, fieldRange, length, oneOf, range")
+  }
+
+  test("validate knows a number whichever way its type is written") {
+    List("decimal(10,2)", "int", "bigint", "smallint", "tinyint", "long", "float", "double", "decimal").foreach { fieldType =>
+      val bound = Field("low", fieldType)
+      assert(issuesOf(bound, Field("high", fieldType, constraints = List(of("fieldRange", "gte" -> "low"), of("equals", "value" -> 5)))).isEmpty, fieldType)
+    }
+    List("string", "date", "boolean").foreach { fieldType =>
+      val issues = issuesOf(Field("low", fieldType), Field("high", fieldType, constraints = List(of("fieldRange", "gte" -> "low"))))
+      assert(issues.map(_.severity) == List(ValidationSeverity.Warning, ValidationSeverity.Warning), fieldType)
+      assert(issues.forall(_.message.contains("only where the job's own filter or join compares the two fields")), issues)
+    }
+  }
 }

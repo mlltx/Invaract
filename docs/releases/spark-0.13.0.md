@@ -1,5 +1,13 @@
-A job and a contract that work with 0.12.1 work with this version, unless the job deletes every row with a predicate such as
-`WHERE 1 = 1` under a contract that forbids it (below). There was no 0.12.2 release. Download the jar for your Spark, check it against its
+A job and a contract that work with 0.12.1 work with this version, with three exceptions:
+
+- a job that deletes every row with a predicate such as `WHERE 1 = 1`, under a contract that forbids it;
+- a contract whose data-quality rules only looked proven, such as a column called never null because it is a cast;
+- a contract with a misspelt rule type (`oneof`), which is now invalid.
+
+Each is described below. If your contracts have `constraints`, do a run with `spark.invaract.requireProvenConstraints=false` first:
+the driver's log then names each rule that is not proven, and goes on.
+
+There was no 0.12.2 release. Download the jar for your Spark, check it against its
 `.sha256`, and use it in place of the old one. New to Invaract? Follow
 [Run Invaract on Your Spark Platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/), or, for many
 jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/).
@@ -23,6 +31,11 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
   `selfCheck` says whether the policy would refuse it, before anything is enforced. A dry run still never stops a job. If you
   already set a policy on dry runs, where it was ignored, some drafts that were `PASSED` are now `FAILED` with an
   `ORG_POLICY_VIOLATION`.
+- **Data-quality rules are proven for everyday code.** `WHERE amount >= 0` on a double column, `OR`, `greatest`/`least` clamps,
+  `coalesce`, `count`, `sum`, `row_number`, `lpad`, `length(code) = 2`, a `fieldRange` a filter or a join compares, and more:
+  jobs whose rules came out as not proven, and were refused, now pass as they are.
+  [Data Quality Rule Examples](https://mlltx.github.io/Invaract/guides/data-quality-rule-examples/) has about a hundred queries, each
+  with the rule it guarantees or breaks.
 - **Spark 3.5.10 is verified**, so Invaract no longer warns about it, and `spark.invaract.requireVerifiedVersions=true`
   accepts it.
 - **One call to install Invaract from code:** `.withExtensions(ContractEnforcementRule.install(_, rule))`. It replaces
@@ -33,6 +46,15 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
 
 ## Fixed
 
+- **Some data-quality rules were `Guaranteed` when nothing guaranteed them.** `CAST(text AS INT)`, `try_cast`, `nullif`, a division,
+  `to_date` and `get_json_object` were called never null, though each gives null for some input; a `UNION` whose branches have
+  their columns in another order carried a rule to the wrong column; and `upper()` was taken to keep a text's length. These are now
+  not proven, so by default a write that relied on one is refused with `DATA_QUALITY_UNPROVEN`. Add a `coalesce` or a filter, as
+  the examples show.
+- **Some correct jobs were refused with `DATA_QUALITY_VIOLATION`**: a filter wider than the rule (`WHERE amount >= 0` for a rule of 0
+  to 100, now not proven), `WHERE quantity > 0` for `gte: 1`, a date constant, and `5.00` for a rule of `5`.
+- **A constraint type Invaract does not know was ignored without a word.** A misspelt one (`oneof`) now makes the contract invalid,
+  and the message has the right name. Any other (`pattern`) draws a warning when the job starts.
 - **On Spark 3.5, a refused `df.write.mode("overwrite").saveAsTable(...)` left no table at all**, unless it was a Delta or Iceberg
   table: Spark drops the old table before it plans the new write. Invaract now checks the write before the drop, so the old table
   keeps its rows. This needs a job started with `spark-submit`, on Java 9 or later; elsewhere a warning in the log says so.

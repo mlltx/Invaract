@@ -59,7 +59,7 @@ private[invaract] object AlwaysTrue {
     * to holds that value exactly. */
   private def number(expr: Expr): Option[BigDecimal] = expr match {
     case Literal(value, literalType) if NumericLiterals.isNumeric(literalType) => NumericLiterals.toBigDecimal(value)
-    case Cast(inner, target)                                                   => number(inner).filter(representedExactly(target, _))
+    case Cast(inner, target, _)                                                   => number(inner).filter(representedExactly(target, _))
     case _                                                                     => None
   }
 

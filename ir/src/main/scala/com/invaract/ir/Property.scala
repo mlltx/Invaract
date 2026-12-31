@@ -43,6 +43,20 @@ object Property {
 
     private def bounds: (Option[Int], Option[Int]) = if (exact.isDefined) (exact, exact) else (min, max)
 
+    /** The shortest and the longest length allowed. */
+    def shortest: Option[Int] = bounds._1
+    def longest: Option[Int] = bounds._2
+
+    /** Whether a text of `length` characters is allowed. */
+    def contains(length: Int): Boolean = shortest.forall(length >= _) && longest.forall(length <= _)
+
+    /** The same lengths, `exact` when only one is allowed. */
+    private[ir] def normalized: Length = Length.fromBounds(shortest, longest)
+
+    /** The length of two texts one after the other. */
+    private[ir] def plus(other: Length): Length =
+      Length.fromBounds(for (a <- shortest; b <- other.shortest) yield a + b, for (a <- longest; b <- other.longest) yield a + b)
+
     /** The tightest length envelope consistent with both `this` and
       * `other` holding simultaneously — the same "AND of two
       * simultaneously-true facts" role `Range.tighten` plays.
@@ -108,6 +122,56 @@ object Property {
       Range(gte.map(_ * k), gt.map(_ * k), lte.map(_ * k), lt.map(_ * k))
     }
 
+    private def lower: Option[(BigDecimal, Boolean)] = gte.map((_, false)).orElse(gt.map((_, true)))
+    private def upper: Option[(BigDecimal, Boolean)] = lte.map((_, false)).orElse(lt.map((_, true)))
+
+    /** The smallest and the largest value the bounds name, whether or not they are allowed themselves. */
+    def least: Option[BigDecimal] = lower.map(_._1)
+    def greatest: Option[BigDecimal] = upper.map(_._1)
+
+    /** Whether `value` is within the range. */
+    def contains(value: BigDecimal): Boolean =
+      gte.forall(value >= _) && gt.forall(value > _) && lte.forall(value <= _) && lt.forall(value < _)
+
+    /** Whether no value is within the range (`> 5` and `< 3`; `>= 5` and `< 5`). */
+    def isEmpty: Boolean = (lower, upper) match {
+      case (Some((lo, loOpen)), Some((hi, hiOpen))) => lo > hi || (lo == hi && (loOpen || hiOpen))
+      case _                                        => false
+    }
+
+    /** The one value within the range, if there is only one. */
+    def only: Option[BigDecimal] = gte.filter(lte.contains)
+
+    /** The range with each bound allowed: what is left of it once values have been rounded. */
+    def inclusive: Range = Range(gte = least, lte = greatest)
+
+    /** The range as whole numbers have it: `> 0` is `>= 1`, and `<= 4.5` is `<= 4`. */
+    def ofIntegers: Range = {
+      def up(v: BigDecimal) = v.setScale(0, BigDecimal.RoundingMode.CEILING)
+      def down(v: BigDecimal) = v.setScale(0, BigDecimal.RoundingMode.FLOOR)
+      Range(gte = gte.map(up).orElse(gt.map(down(_) + 1)), lte = lte.map(down).orElse(lt.map(up(_) - 1)))
+    }
+
+    /** The range `x + y` satisfies, given `x` satisfies this range and `y` the other. */
+    def plus(other: Range): Range = {
+      def sum(a: Option[(BigDecimal, Boolean)], b: Option[(BigDecimal, Boolean)]) =
+        for ((x, xOpen) <- a; (y, yOpen) <- b) yield (x + y, xOpen || yOpen)
+      rangeWithin(sum(lower, other.lower), sum(upper, other.upper))
+    }
+
+    /** The range `x * y` satisfies, given `x` satisfies this range and `y` the other: from the corners when all four bounds are
+      * known, and otherwise only from the signs (two ranges on the same side of zero, or on opposite sides). */
+    def times(other: Range): Range = (least, greatest, other.least, other.greatest) match {
+      case (Some(a), Some(b), Some(c), Some(d)) =>
+        val corners = List(a * c, a * d, b * c, b * d)
+        Range(gte = Some(corners.min), lte = Some(corners.max))
+      case (Some(a), _, Some(c), _) if a >= 0 && c >= 0 => Range(gte = Some(a * c))
+      case (_, Some(b), _, Some(d)) if b <= 0 && d <= 0 => Range(gte = Some(b * d))
+      case (Some(a), _, _, Some(d)) if a >= 0 && d <= 0 => Range(lte = Some(a * d))
+      case (_, Some(b), Some(c), _) if b <= 0 && c >= 0 => Range(lte = Some(b * c))
+      case _                                            => Range()
+    }
+
     /** The tightest range consistent with both `this` and `other` holding
       * simultaneously — used when a `Filter`/`CASE` branch condition adds
       * a new bound on top of whatever was already known. Each side
@@ -134,14 +198,7 @@ object Property {
             else if (y._1 < x._1) Some(y)
             else Some((x._1, x._2 || y._2))
         }
-      val lower = tighterLower(gte.map((_, false)).orElse(gt.map((_, true))), other.gte.map((_, false)).orElse(other.gt.map((_, true))))
-      val upper = tighterUpper(lte.map((_, false)).orElse(lt.map((_, true))), other.lte.map((_, false)).orElse(other.lt.map((_, true))))
-      Range(
-        gte = lower.filterNot(_._2).map(_._1),
-        gt = lower.filter(_._2).map(_._1),
-        lte = upper.filterNot(_._2).map(_._1),
-        lt = upper.filter(_._2).map(_._1)
-      )
+      rangeWithin(tighterLower(lower, other.lower), tighterUpper(upper, other.upper))
     }
 
     /** The loosest range that still covers both `this` and `other` — used
@@ -163,16 +220,18 @@ object Property {
           case (Some(x), Some(y))    =>
             if (x._1 > y._1) Some(x) else if (y._1 > x._1) Some(y) else Some((x._1, x._2 && y._2))
         }
-      val lower = looserLower(gte.map((_, false)).orElse(gt.map((_, true))), other.gte.map((_, false)).orElse(other.gt.map((_, true))))
-      val upper = looserUpper(lte.map((_, false)).orElse(lt.map((_, true))), other.lte.map((_, false)).orElse(other.lt.map((_, true))))
-      Range(
-        gte = lower.filterNot(_._2).map(_._1),
-        gt = lower.filter(_._2).map(_._1),
-        lte = upper.filterNot(_._2).map(_._1),
-        lt = upper.filter(_._2).map(_._1)
-      )
+      rangeWithin(looserLower(lower, other.lower), looserUpper(upper, other.upper))
     }
   }
+
+  /** The range with these bounds, each with whether it leaves its own value out. */
+  private def rangeWithin(lower: Option[(BigDecimal, Boolean)], upper: Option[(BigDecimal, Boolean)]): Range =
+    Range(
+      gte = lower.filterNot(_._2).map(_._1),
+      gt = lower.filter(_._2).map(_._1),
+      lte = upper.filterNot(_._2).map(_._1),
+      lt = upper.filter(_._2).map(_._1)
+    )
 }
 
 /** Whether a column has been proven non-null, proven to always be null, or
@@ -189,27 +248,20 @@ object NullabilityFact {
   case object Unknown extends NullabilityFact
 }
 
-/** One column's fully-resolved, analyzed value-domain state — the
-  * `PropertyAnalysis` counterpart to `Lineage`'s `Provenance`/
-  * `ColumnLineage`. `equalsConstant`/`oneOf`/`range` are each `None` when
-  * nothing is known (not "refuted" — absence of proof is not proof of
-  * absence). Unlike `notNull`, there is no separate "refuted" state carried
-  * *here* for `equalsConstant`/`oneOf`/`range`: whether an analyzed
-  * envelope escapes a required bound (`Violated`, per
-  * docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.6) is derived once, by the
-  * caller, from comparing this state's plain `range`/`oneOf`/`equalsConstant`
-  * against the contract's declared obligation — computing and carrying a
-  * pre-derived "is this violated" flag through every intermediate plan
-  * node it wasn't yet being checked against would be premature.
+/** What is known of one column's values — the `PropertyAnalysis` counterpart to `Lineage`'s `Provenance`.
   *
-  * `unsupported` records whether resolution touched a construct with no
-  * trusted semantic definition (`UDF`, an unrecognized `Function`'s
-  * *argument* — never the unrecognized `Function` itself, whose own lack of
-  * a rule is not by itself evidence of anything unusual — an
-  * `UnknownExpression`, or a column sourced from an `Aggregate`/`Window`
-  * this MVP doesn't reason about) anywhere on the path to this column —
-  * see §3.7: it's what distinguishes `NotStaticallyVerifiable` from a
-  * plain `NotGuaranteed`.
+  * Every fact but `notNull` is about the values that are not null, as a SQL `CHECK` is: a null breaks none of them. So a column
+  * proven always null (`notNull` is `Refuted`) meets all of them, and a join that fills in nulls takes away `notNull` and nothing
+  * else. `None` (or an empty set) means nothing is known, never that the fact is false.
+  *
+  * `equalsConstant`, `oneOf` and `range` are what a value must be within; what the column really holds may be less. `written` is the
+  * opposite: constants the job's own code writes into the column, for some row. One of those breaking a contract's constraint is what
+  * proves the constraint broken, where a wide `range` proves nothing either way.
+  *
+  * `unsupported` records whether resolution touched something with no trusted meaning (a `UDF`, an `UnknownExpression`, an aggregate
+  * or window function not reasoned about) on the path to this column: what tells `NotStaticallyVerifiable` from `NotGuaranteed`.
+  *
+  * @param excluded values the column is known not to hold (`status <> 'DELETED'`).
   */
 case class ColumnPropertyState(
   notNull: NullabilityFact = NullabilityFact.Unknown,
@@ -217,13 +269,45 @@ case class ColumnPropertyState(
   oneOf: Option[Property.OneOf] = None,
   range: Option[Property.Range] = None,
   unsupported: Boolean = false,
-  // Added after `unsupported` (not alongside `range`/`oneOf` above) so the
-  // new parameter lands at the end of the constructor - binary-compatible
-  // for existing positional-arg call sites, per CLAUDE.md's API
-  // Compatibility Requirement ("a default parameter added at the end of a
-  // case class, not the middle").
-  length: Option[Property.Length] = None
+  // the parameters below were added later, each at the end (CLAUDE.md, "API Compatibility Requirement")
+  length: Option[Property.Length] = None,
+  written: Set[Any] = Set.empty,
+  excluded: Set[Any] = Set.empty
 ) {
+
+  /** The only values the column can hold, as `ConstantValues.canonical` spells them, when they are known. */
+  def values: Option[Set[Any]] = {
+    val declared = List(equalsConstant.map(e => Set(e.value)), oneOf.map(_.values)).flatten.map(_.map(ConstantValues.canonical))
+    val known = if (declared.isEmpty) range.flatMap(_.only).map(v => Set[Any](v)) else Some(declared.reduce(_ intersect _))
+    known.map(_.filterNot(excluded).filter(allowed))
+  }
+
+  private def allowed(value: Any): Boolean = value match {
+    case n: BigDecimal => range.forall(_.contains(n))
+    case s: String     => length.forall(_.contains(ConstantValues.lengthOf(s)))
+    case _             => true
+  }
+
+  /** The same state with the range and the length its known values have. */
+  private[ir] def withBoundsOfValues: ColumnPropertyState = values.filter(_.nonEmpty) match {
+    case Some(vs) =>
+      val numbers = vs.collect { case n: BigDecimal => n }
+      val texts = vs.collect { case s: String => ConstantValues.lengthOf(s) }
+      if (numbers.size == vs.size) copy(range = Some(Property.Range(gte = Some(numbers.min), lte = Some(numbers.max))))
+      else if (vs.forall(_.isInstanceOf[String])) copy(length = Some(Property.Length(min = Some(texts.min), max = Some(texts.max)).normalized))
+      else this
+    case None => this
+  }
+
+  /** Whether no row can have this state: a value is needed and none is allowed. */
+  private[ir] def isImpossible: Boolean =
+    notNull == NullabilityFact.Proven && (values.exists(_.isEmpty) || range.exists(_.isEmpty))
+
+  /** The state once nulls may have been put in, by a join with no matching row. */
+  private[ir] def orNull: ColumnPropertyState = if (notNull == NullabilityFact.Proven) copy(notNull = NullabilityFact.Unknown) else this
+
+  /** The state once rows may have been dropped: a constant the code writes may be in none of those left. */
+  private[invaract] def ofSomeRows: ColumnPropertyState = if (written.isEmpty) this else copy(written = Set.empty)
 
   /** Combines `this` with a *newly established* fact, where both are
     * known to hold simultaneously (an `AND` of predicate conjuncts, or a
@@ -244,8 +328,10 @@ case class ColumnPropertyState(
     },
     equalsConstant = equalsConstant.orElse(other.equalsConstant),
     oneOf = (oneOf, other.oneOf) match {
-      case (Some(a), Some(b)) => Some(Property.OneOf(a.values.intersect(b.values), a.literalType))
-      case (a, b)              => a.orElse(b)
+      case (Some(a), Some(b)) =>
+        val inB = b.values.map(ConstantValues.canonical)
+        Some(Property.OneOf(a.values.filter(v => inB(ConstantValues.canonical(v))), a.literalType))
+      case (a, b) => a.orElse(b)
     },
     range = (range, other.range) match {
       case (Some(a), Some(b)) => Some(a.tighten(b))
@@ -255,45 +341,44 @@ case class ColumnPropertyState(
     length = (length, other.length) match {
       case (Some(a), Some(b)) => Some(a.tighten(b))
       case (a, b)              => a.orElse(b)
-    }
-  )
+    },
+    written = written ++ other.written,
+    excluded = excluded ++ other.excluded
+  ).withBoundsOfValues
 
   /** Combines `this` with an *alternative* state — a different `Union`/
     * `CASE` branch that could equally be where the real value came from.
     * Unlike `tightenWith`, a fact only survives here if *both* sides
     * agree on it — the widening direction (see `Property.Range.widen`'s
-    * own doc for the numeric case).
+    * own doc for the numeric case). A side that is always null has no
+    * value to disagree with, so the other's facts stand.
     */
-  def unionWith(other: ColumnPropertyState): ColumnPropertyState = ColumnPropertyState(
-    notNull = (notNull, other.notNull) match {
-      case (NullabilityFact.Proven, NullabilityFact.Proven)   => NullabilityFact.Proven
-      case (NullabilityFact.Refuted, NullabilityFact.Refuted) => NullabilityFact.Refuted
-      case _                                                   => NullabilityFact.Unknown
-    },
-    equalsConstant = (equalsConstant, other.equalsConstant) match {
-      case (Some(a), Some(b)) if a == b => Some(a)
-      case _                             => None
-    },
-    oneOf =
-      (oneOf.orElse(equalsConstant.map(e => Property.OneOf(Set(e.value), e.literalType))),
-       other.oneOf.orElse(other.equalsConstant.map(e => Property.OneOf(Set(e.value), e.literalType)))) match {
-        case (Some(a), Some(b)) => Some(Property.OneOf(a.values ++ b.values, a.literalType))
-        case _                   => None
-      },
-    range = (range, other.range) match {
-      case (Some(a), Some(b)) => Some(a.widen(b))
-      case _                   => None
-    },
-    unsupported = unsupported || other.unsupported,
-    length = (length, other.length) match {
-      case (Some(a), Some(b)) => Some(a.widen(b))
-      case _                   => None
-    }
-  )
+  def unionWith(other: ColumnPropertyState): ColumnPropertyState = (notNull, other.notNull) match {
+    case (NullabilityFact.Refuted, NullabilityFact.Refuted) => copy(unsupported = unsupported || other.unsupported)
+    case (NullabilityFact.Refuted, _)                       => other.orNull.copy(unsupported = unsupported || other.unsupported)
+    case (_, NullabilityFact.Refuted)                       => orNull.copy(unsupported = unsupported || other.unsupported)
+    case _                                                  =>
+      def typeOf(s: ColumnPropertyState) = s.equalsConstant.map(_.literalType).orElse(s.oneOf.map(_.literalType)).getOrElse("decimal")
+      ColumnPropertyState(
+        notNull = if (notNull == NullabilityFact.Proven && other.notNull == NullabilityFact.Proven) NullabilityFact.Proven else NullabilityFact.Unknown,
+        equalsConstant = equalsConstant.filter(a => other.equalsConstant.exists(b => ConstantValues.canonical(a.value) == ConstantValues.canonical(b.value))),
+        oneOf = for (a <- values; b <- other.values) yield Property.OneOf(a ++ b, typeOf(this)),
+        range = for (a <- range; b <- other.range) yield a.widen(b),
+        unsupported = unsupported || other.unsupported,
+        length = for (a <- length; b <- other.length) yield a.widen(b),
+        written = written ++ other.written,
+        excluded = excluded.filter(other.rulesOut) ++ other.excluded.filter(rulesOut)
+      )
+  }
+
+  private def rulesOut(value: Any): Boolean = excluded(value) || values.exists(!_(value))
 }
 
 object ColumnPropertyState {
   val Unknown: ColumnPropertyState = ColumnPropertyState()
+
+  /** Nothing known, because of something this analysis has no rule for. */
+  private[ir] val Unsupported: ColumnPropertyState = ColumnPropertyState(unsupported = true)
 
   def merge(states: Iterable[ColumnPropertyState]): ColumnPropertyState =
     states.foldLeft(ColumnPropertyState.Unknown)(_.tightenWith(_))
