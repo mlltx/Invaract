@@ -141,7 +141,7 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     }._2.mkString finally dry.stop()
     assert(drafts.contains("type: range") && drafts.contains("gte: 1") && drafts.contains("value: GBP"), drafts)
 
-    val out = scratchDir.resolve("ruled").toString
+    val out = scratchDir.resolve("ruled").toString.replace('\\', '/') // a backslash is an escape in the YAML below
     val contract = Files.write(scratchDir.resolve("ruled.yaml"),
       s"""id: ruled
          |version: "1.0.0"
