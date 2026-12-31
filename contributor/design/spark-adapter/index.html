@@ -594,20 +594,12 @@ conservative, join/CASE/predicate semantics, and worked examples — is
 docs/STATIC_DATA_QUALITY_VERIFICATION.md; this section covers only how it
 plugs into <code dir="auto">spark-adapter</code>.</p>
 <div class="expressive-code"><figure class="frame not-content"><figcaption class="header"></figcaption><pre data-language="scala"><code><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">def</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">verify</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">contract</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">Contract</span><span style="--1:#403F53"><span style="--0:#D6DEEB">, </span><span style="--0:#D7DBE0">plan</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">Plan</span><span style="--0:#D6DEEB;--1:#403F53">)</span><span style="--0:#7FDBCA;--1:#096E72">:</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">DataQualityCheckResult</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div><div class="ec-line"><div class="code"><span style="--0:#C792EA;--1:#8844AE">def</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#82AAFF;--1:#3B61B0">violations</span><span style="--1:#403F53"><span style="--0:#D6DEEB">(</span><span style="--0:#D7DBE0">results</span><span style="--0:#D6DEEB">: </span></span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">DataQualityCheckResult</span><span style="--0:#D6DEEB;--1:#403F53">])</span><span style="--0:#7FDBCA;--1:#096E72">:</span><span style="--0:#D6DEEB;--1:#403F53"> </span><span style="--0:#FFCB8B;--1:#111111">List</span><span style="--0:#D6DEEB;--1:#403F53">[</span><span style="--0:#FFCB8B;--1:#111111">Violation</span><span style="--0:#D6DEEB;--1:#403F53">]</span></div></div></code></pre><div class="copy"><div aria-live="polite"></div><button title="Copy to clipboard" data-copied="Copied!" data-code="def verify(contract: Contract, plan: Plan): List[DataQualityCheckResult]def violations(results: List[DataQualityCheckResult]): List[Violation]"><div></div></button></div></figure></div>
-<p>Same division of labor <code dir="auto">SensitivityLineage</code> above already establishes:
-<code dir="auto">ir.PropertyAnalysis</code> knows nothing about <code dir="auto">Contract</code>, so the piece that
-needs both — matching a plan’s real <code dir="auto">Read</code> scopes against
-<code dir="auto">contract.inputs</code> to seed axioms, and matching the <code dir="auto">Write</code> against
-<code dir="auto">contract.outputs</code> (the same location-based <code dir="auto">matchOutput</code> rule
-<code dir="auto">StructuralVerifier.verify</code> itself uses) — lives here.</p>
-<p>Each output field with a declared <code dir="auto">nullable: false</code> and/or <code dir="auto">constraints</code>
-produces one <code dir="auto">DataQualityCheckResult(field, constraint, verdict)</code>, <code dir="auto">verdict</code>
-being one of <code dir="auto">DataQualityVerdict.{Guaranteed, NotGuaranteed, Violated, NotStaticallyVerifiable}</code>. Only <code dir="auto">Violated</code> becomes a real <code dir="auto">Violation</code>
-(<code dir="auto">ViolationType.DataQualityViolation</code>) — <code dir="auto">Guaranteed</code>/<code dir="auto">NotGuaranteed</code>/
-<code dir="auto">NotStaticallyVerifiable</code> are reporting-only, exactly like
-<code dir="auto">SensitivityLineage</code>’s tags, and never affect <code dir="auto">VerificationResult.passed</code>
-on their own; the load-bearing principle is that an <em>absence</em> of proof
-must never look like a failure to a caller only checking <code dir="auto">passed</code>.</p>
+<p><code dir="auto">ir.PropertyAnalysis</code> knows nothing about <code dir="auto">Contract</code>, so what needs both lives here: matching the plan’s reads to <code dir="auto">contract.inputs</code>, whose
+fields’ declarations it trusts, and the <code dir="auto">Write</code> to <code dir="auto">contract.outputs</code>. Each output field with <code dir="auto">nullable: false</code> or <code dir="auto">constraints</code> gives one
+<code dir="auto">DataQualityCheckResult(field, constraint, verdict)</code> for each.</p>
+<p><code dir="auto">Violated</code> is a <code dir="auto">DATA_QUALITY_VIOLATION</code>. A value constraint that is <code dir="auto">NotGuaranteed</code> or <code dir="auto">NotStaticallyVerifiable</code> is a
+<code dir="auto">DATA_QUALITY_UNPROVEN</code> under <code dir="auto">requireProvenConstraints</code>, the default, and only reported without it. <code dir="auto">nullable: false</code> is not in that
+list: the schema check holds every write to it. “What holds today” in docs/STATIC_DATA_QUALITY_VERIFICATION.md says what each verdict claims.</p>
 <p><strong>Partitioning.</strong> <code dir="auto">check.partitioning</code> (an output’s declared partition keys and
 <code dir="auto">partitionOverwriteMode</code>, <code dir="auto">OUTPUT_PARTITIONING_MISMATCH</code>) is declared <code dir="auto">partial</code>. Each
 write shape in <code dir="auto">WriteCommandSupport</code> sets <code dir="auto">WriteCommandInfo.partitioning</code>, handed to the
@@ -681,20 +673,9 @@ is refused (<code dir="auto">UNSUPPORTED_CONTRACT_FEATURE</code>) rather than pa
 A check inside the write itself (an assertion projected into the plan, the
 way Delta’s CHECK constraints are enforced) would be the route to supporting
 it; it is not built.</p>
-<p><strong>Opt-in, off by default</strong>: <code dir="auto">VerificationOptions.staticDataQuality</code>
-(fourth flag alongside <code dir="auto">rejectUndeclaredInputs</code>/<code dir="auto">rejectUndeclaredFields</code>/
-<code dir="auto">computeFingerprint</code>), attachable purely via <code dir="auto">spark-submit --conf spark.invaract.staticDataQuality=true</code> against a job whose source you
-don’t own — <code dir="auto">ContractEnforcementRule.resolveVerificationOptions</code>’s same
-established <code dir="auto">||</code>-overlay mechanism every other flag uses (see CLAUDE.md’s
-“External Attachability Requirement”). When <code dir="auto">true</code>,
-<code dir="auto">ContractEnforcementRule.verifyOrThrow</code> runs <code dir="auto">StaticDataQualityVerifier.verify</code>
-against the plan already translated for structural checking, folds any
-<code dir="auto">Violated</code> results into the check’s <code dir="auto">violations</code> (aborting the write, the
-same as any other structural violation), and always populates
-<code dir="auto">VerificationResult.dataQuality</code> with every result regardless of verdict.
-When <code dir="auto">false</code> (the default), none of this runs at all — no <code dir="auto">dataQuality</code>
-entries, no possibility of a <code dir="auto">DataQualityViolation</code>, matching every
-existing caller’s current behavior exactly.</p>
+<p><strong>When it runs</strong>: whenever the output declares <code dir="auto">constraints</code> and <code dir="auto">requireProvenConstraints</code> is on (the default), or with
+<code dir="auto">staticDataQuality</code> (<code dir="auto">spark.invaract.staticDataQuality=true</code>), which reports every verdict, <code dir="auto">nullable: false</code> included, and refuses a
+<code dir="auto">Violated</code> one even with <code dir="auto">requireProvenConstraints</code> off. With neither, none of it runs.</p>
 <p><code dir="auto">StructuralVerifier</code>’s existing <code dir="auto">nullable</code>/<code dir="auto">required</code> schema check is
 <strong>unchanged</strong> and runs regardless of this flag — the two are
 complementary, not alternatives: the schema check confirms the <em>declared</em>
