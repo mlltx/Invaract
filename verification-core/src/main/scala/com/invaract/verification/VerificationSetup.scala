@@ -172,6 +172,7 @@ object VerificationSetup {
       fingerprintManifest = manifest,
       fingerprintKey = configuredKey.orElse(options.fingerprintKey),
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
+      guaranteedRules = options.guaranteedRules || flag(InvaractConf.GuaranteedRules),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality),
       requireEventDelivery = options.requireEventDelivery || flag(InvaractConf.RequireEventDelivery)

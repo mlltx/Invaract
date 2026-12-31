@@ -104,6 +104,19 @@ import com.typesafe.tools.mima.core._
 // "all of it moved". Inert once the base branch carries the rename.
 mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[Problem]("com.invaract.sparkadapter.*"),
+  // Deliberate break, why a data-quality verdict holds and which rules nobody declared (docs/STATIC_DATA_QUALITY_VERIFICATION.md,
+  // "What holds today"): DataQualityCheckResult gained trailing `reason`, `guaranteedBy` and `inputs`, and VerificationResult a
+  // trailing `undeclaredRules`, each with a default, so code compiled from source is unaffected. The lines are MiMa's own.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.tupled"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.curried"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.DataQualityCheckResult$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.of"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.this"),
   // Deliberate break, per-column indirect lineage for consumers that read only each column's (DataHub): OpenLineageSettings
   // gained a trailing `columnLineageDatasetLineage` (`columnLineage.datasetLineageEnabled`, docs/OPENLINEAGE.md section 3).
   // A new case class field changes `apply`/`copy`/the constructor; an overload of `copy` would stop Scala generating the

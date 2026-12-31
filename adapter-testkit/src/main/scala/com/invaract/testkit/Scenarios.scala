@@ -669,6 +669,15 @@ object Scenarios {
       analysis = Analysis(dataQuality = Some(Set("total" -> "Guaranteed")))
     ),
     Scenario(
+      "a-filter-that-rules-nulls-out-meets-a-required-column",
+      "a required column copied from an input that allows nulls is let through when the job's own filter leaves none, and the proof is reported",
+      "The contract says total must always have a value, and it is copied from a column that can be empty. The job keeps only the rows where it is above 0, so none is empty, and Invaract lets the job through.",
+      Set(Capability.AnalysisStaticDataQuality, Capability.CheckSchema),
+      contract(outputFields = dqOutputFields("", "", totalRequired = true)),
+      job(columns = List(OutColumn("id", FromInput(0, "id")), OutColumn("total", FromInput(0, "amount"))), filterColumn = Some("amount")), staticDq, Expectation.Pass,
+      analysis = Analysis(dataQuality = Some(Set("total" -> "Guaranteed")))
+    ),
+    Scenario(
       "static-data-quality-cannot-prove-a-passthrough",
       "with requireProvenConstraints off, a range declared on a column copied from an unconstrained input is reported not guaranteed, and does not block",
       "A team writes values Invaract cannot vouch for and turns the proof requirement off. The range on a copied column is reported as not guaranteed, and does not block.",

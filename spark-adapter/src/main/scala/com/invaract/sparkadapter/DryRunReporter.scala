@@ -78,12 +78,14 @@ private[sparkadapter] final class DryRunReporter(
     options: VerificationOptions,
     clock: () => Long = () => System.currentTimeMillis(),
     // A seam, not a feature: lets a test make inference throw, which no real plan reliably does.
-    infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
-      (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
+    infer: Option[(LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome]] = None,
     contractMetadata: Map[String, String] = Map.empty,
     policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   import DryRunReporter._
+
+  private val inferOf = infer.getOrElse((plan: LogicalPlan, registry: CheckpointRegistry) =>
+    ContractEnforcementRule.inferOutcome(plan, Some(registry), options.guaranteedRules))
 
   private val lock = new Object
   // a hash of each: the whole text of every draft would be kept for as long as the application runs
@@ -103,7 +105,7 @@ private[sparkadapter] final class DryRunReporter(
   /** The same, for a plan of the session whose rule `checkpoints` belongs to. */
   def check(plan: LogicalPlan, checkpoints: CheckpointRegistry): Unit =
     try {
-      infer(plan, checkpoints).foreach {
+      inferOf(plan, checkpoints).foreach {
         case inferred: InferenceOutcome.Inferred => reportInferred(inferred)
         case InferenceOutcome.Skipped(status, reason) =>
           record(s"$status:$reason", status, None)(eventOf(status, Some(reason), None, None, None, Nil, Nil, None))

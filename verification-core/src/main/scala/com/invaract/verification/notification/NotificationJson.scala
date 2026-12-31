@@ -72,7 +72,8 @@ object NotificationJson {
         "roleConformance" -> e.roleConformance.map(_.toMap),
         "unverifiableInputs" -> e.unverifiableInputs.map(_.toMap),
         "job" -> e.job.map(_.toMap),
-        "writeKey" -> e.writeKey
+        "writeKey" -> e.writeKey,
+        "undeclaredRules" -> e.undeclaredRules.map(_.toMap)
       )
     case e: WriteEvent =>
       Map(

@@ -131,6 +131,33 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     }
   }
 
+  test("spark.invaract.guaranteedRules lists the rules a job's code guarantees from configuration alone: in a dry run's logged draft, and in enforcement's events") {
+    def write(spark: SparkSession, out: String): Unit =
+      spark.range(5).filter("id > 0").select(col("id"), lit("GBP").as("currency")).write.mode("overwrite").parquet(out)
+
+    val dry = buildSession(InvaractSparkSessionExtension.DryRunConfKey -> "true", ContractEnforcementRule.GuaranteedRulesConfKey -> "true")
+    val drafts = try LogCapture.messages(classOf[InvaractSparkSessionExtension].getName, org.apache.logging.log4j.Level.WARN) {
+      write(dry, scratchDir.resolve("ruled_dry").toString)
+    }._2.mkString finally dry.stop()
+    assert(drafts.contains("type: range") && drafts.contains("gte: 1") && drafts.contains("value: GBP"), drafts)
+
+    val out = scratchDir.resolve("ruled").toString
+    val contract = Files.write(scratchDir.resolve("ruled.yaml"),
+      s"""id: ruled
+         |version: "1.0.0"
+         |outputs:
+         |  - { name: out, location: "$out", schema: { fields: [ { name: id, type: long, nullable: false }, { name: currency, type: string, nullable: false } ] } }
+         |""".stripMargin.getBytes("UTF-8"))
+    val events = scratchDir.resolve("ruled-events.jsonl")
+    val notify = Files.write(scratchDir.resolve("ruled.properties"),
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=$events\n".replace('\\', '/').getBytes("UTF-8"))
+    val enforced = buildSession(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.notifyConfig" -> notify.toString,
+      ContractEnforcementRule.GuaranteedRulesConfKey -> "true", "spark.invaract.rejectUndeclaredInputs" -> "false")
+    try write(enforced, out) finally enforced.stop()
+    val published = new String(Files.readAllBytes(events), "UTF-8")
+    assert(published.contains("{ type: range, gte: 1 }") && published.contains("{ type: equals, value: GBP }"), published)
+  }
+
   test("a dry run holds each draft to the organizational policy from configuration alone, in the log and in a sink's events, and blocks nothing") {
     val policy = Files.write(Files.createTempFile(scratchDir, "policy", ".yaml"),
       "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n".getBytes("UTF-8"))

@@ -82,11 +82,10 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
       sink: NotificationSink,
       jobInfo: JobInfo = job,
       options: VerificationOptions = ConnectorSpecBase.lenient,
-      infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] =
-        (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
+      infer: (LogicalPlan, CheckpointRegistry) => Option[InferenceOutcome] = null,
       contractMetadata: Map[String, String] = Map.empty,
       policy: DryRunPolicy = DryRunPolicy.Unset
-  ): DryRunReporter = new DryRunReporter(sink, jobInfo, options, fixedClock, infer, contractMetadata, policy)
+  ): DryRunReporter = new DryRunReporter(sink, jobInfo, options, fixedClock, Option(infer), contractMetadata, policy)
 
   private def withReporter[T](reporter: DryRunReporter)(body: => T): T = {
     current = Some(reporter)
@@ -160,6 +159,20 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(draft.outputs.map(_.schema.fields.map(_.name)) == List(List("id", "doubled")))
     assert(event.writeLocation.contains(draft.outputs.head.location))
     assert(draft.outputs.head.location.endsWith("plain.parquet"), s"$path vs ${draft.outputs.head.location}")
+  }
+
+  test("with guaranteedRules, a draft declares the rules the job's code guarantees, and its own write passes it") {
+    def draftOf(options: VerificationOptions, name: String) = {
+      val sink = new TestNotificationSink
+      withReporter(reporterFor(sink, options = options))(
+        writeTo(name, spark.range(5).select(col("id").as("n"), when(col("id") > 2, "OPEN").otherwise("CLOSED").as("status")).filter("n > 0")))
+      val List(event) = inferenceEvents(sink)
+      assert(event.selfCheck.contains("PASSED"), event)
+      ContractParser.parse(event.contractYaml.get).outputs.head.schema.fields.map(f => (f.name, f.nullable, f.constraints.map(com.invaract.verification.GuaranteedRules.asYaml)))
+    }
+    assert(draftOf(ContractEnforcementRule.DefaultOptions.copy(guaranteedRules = true), "ruled.parquet") ==
+      List(("n", false, List("{ type: range, gte: 1 }")), ("status", false, List("{ type: oneOf, values: [CLOSED, OPEN] }"))))
+    assert(draftOf(ContractEnforcementRule.DefaultOptions, "unruled.parquet") == List(("n", false, Nil), ("status", false, Nil)))
   }
 
   test("re-observing a draft already published publishes nothing more, and is counted once") {

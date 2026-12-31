@@ -80,7 +80,9 @@ name := "invaract-spark-adapter"
 // 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
 // 0.12.1 -> 0.13.0 (0.12.2 was never released): a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, dry run
 // checks the organizational policy, WHERE 1 = 1 counts as no predicate (docs/releases/spark-0.13.0.md); no public API removed.
-ThisBuild / version := "0.13.0"
+// 0.13.0 -> 0.14.0: a data-quality verdict says why and whose guarantee it is, `guaranteedRules`, and a filter meets `nullable: false`
+// (docs/releases/spark-0.14.0.md).
+ThisBuild / version := "0.14.0"
 scalaVersion := "2.12.18"
 // Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
 // `sbt "++2.13.x" <task>` builds 2.13, on the same Spark 3.5.
@@ -1132,7 +1134,7 @@ libraryDependencies ++= Seq(
 
 assembly / assemblyJarName := {
   if (onSpark4) s"${moduleName.value}_${scalaBinaryVersion.value}-${version.value}.jar"
-  else "invaract-spark-adapter-0.13.0.jar"
+  else "invaract-spark-adapter-0.14.0.jar"
 }
 // On Spark 4 that is also the name sbt's `package` gives the library jar, without what it is built from: a directory of its own,
 // so that neither replaces the other.

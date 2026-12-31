@@ -76,9 +76,10 @@ The violation names the location the job actually used, so compare the two from 
 [OUTPUT_FIELD_NULLABILITY_MISMATCH] field 'customer' is declared non-nullable but the actual OUTPUT schema permits nulls
 ```
 
-Spark marks every column it reads from a file as nullable, and a filter such as
-`customer IS NOT NULL` doesn't change that. Either give the column a value that can't be null in
-the job (`coalesce(customer, 'unknown')`), or declare it `nullable: true`. A field with
+Spark marks every column it reads from a file as nullable, whatever the file holds. Either rule nulls
+out in the job, with a filter (`WHERE customer IS NOT NULL`), an inner join on the column or a
+`coalesce(customer, 'unknown')`, or declare it `nullable: true`. The job must do it in the query that
+writes the column: a null check in an earlier job, or in a UDF, is not seen. A field with
 `required: true` and no `nullable` counts as `nullable: false`.
 
 ## An organizational policy has no effect

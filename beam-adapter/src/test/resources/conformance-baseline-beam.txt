@@ -41,6 +41,7 @@ role-source-contributing-conforms
 static-data-quality-cannot-prove-a-passthrough
 an-unproven-constraint-is-blocked-by-default
 static-data-quality-proves-a-constant
+a-filter-that-rules-nulls-out-meets-a-required-column
 static-data-quality-violation-blocks
 runtime-data-quality-passes
 runtime-data-quality-violation-blocks

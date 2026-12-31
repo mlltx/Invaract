@@ -50,7 +50,7 @@ Add `spark.invaract.notifyConfig` to a job that already
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.13.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.notifyConfig=/path/to/notify.properties \
@@ -294,6 +294,9 @@ through one. Keep these events: an earlier run can't be fingerprinted after the 
 `constraints` and `nullable: false`), on both a PASSED and a FAILED check: see [Verify Static
 Data Quality](/guides/verifying-static-data-quality/#read-the-results). It is `[]` when the output
 declares no `constraints` and `staticDataQuality` is off.
+
+`undeclaredRules` is `[]` unless `spark.invaract.guaranteedRules` is on: then it has the rules the job's code guarantees that the
+contract doesn't declare, [ready to copy into it](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared).
 
 `roleConformance` is `[]` unless you've opted into [role-consistency
 checking](/guides/declaring-input-and-output-types/) (`spark.invaract.roleConsistency=true`)
