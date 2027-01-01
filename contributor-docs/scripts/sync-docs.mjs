@@ -89,6 +89,13 @@ const PAGES = [
     order: 3,
   },
   {
+    src: 'docs/DATA_LOCATION_POLICY_PLAN.md',
+    slug: 'design/data-location-policy-plan',
+    section: 'Design Docs',
+    label: 'Data Location Policy Plan',
+    order: 3,
+  },
+  {
     src: 'docs/ADDING_A_SPARK_CONNECTOR.md',
     slug: 'design/adding-a-spark-connector',
     section: 'Design Docs',
