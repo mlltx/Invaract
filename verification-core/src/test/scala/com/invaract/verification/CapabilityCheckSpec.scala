@@ -143,6 +143,12 @@ class CapabilityCheckSpec extends AnyFunSuite {
     assert(!ids(CapabilityCheck.required(withField(constrained, side = "inputs"), on)).contains("check.runtimeDataQuality"))
   }
 
+  test("required: a data location policy is relied on only by a contract that names one, and an adapter without it refuses the job") {
+    assert(!ids(CapabilityCheck.required(minimal, VerificationOptions())).contains("policy.dataLocation"))
+    val restricted = minimal.copy(dataLocationPolicy = Some(com.invaract.contract.DataLocationPolicyRef("uk", 1)))
+    assert(whyById(CapabilityCheck.required(restricted, VerificationOptions()))("policy.dataLocation") == "it names data location policy 'uk@1'")
+  }
+
   test("required: a nested type is a struct with properties, or any type written with '<'; a bare 'array' keyword is not") {
     def contractWith(field: String): Contract = ContractParser.parse(
       s"""id: n

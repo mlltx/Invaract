@@ -149,6 +149,12 @@ capabilities:
 
   policy.organizational:
     status: supported
+  policy.dataLocation:
+    status: supported
+    note: >-
+      The environment is the one spark.invaract.executionEnvironment describes, believed only from the file INVARACT_PINNED_CONF
+      names. Attached by InvaractSparkPlugin, the application is refused before it asks for an executor; attached any other way,
+      before its first query is planned. Invaract takes the platform's description as given; it does not ask the cloud.
 
   config.zeroCodeInstall:
     status: supported

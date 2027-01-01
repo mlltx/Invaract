@@ -1,0 +1,148 @@
+---
+title: Restrict Where a Job Runs
+description: Name a data location policy in a contract, and a Spark job started in the wrong country, region or kind of hosting is refused before it reads anything.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Some data may only be processed in certain places: in the UK, say, and only in the cloud. A
+contract can name a **data location policy** that says so. Invaract then refuses to start a
+Spark job governed by that contract anywhere else.
+
+Three things are checked, and all three must be permitted:
+
+| Attribute | Example | Values |
+|---|---|---|
+| Hosting environment | `CLOUD` | `CLOUD` or `ON_PREMISES` |
+| Jurisdiction | `UK` | Your organization's own names |
+| Processing region | `europe-west2` | Your organization's own names |
+
+Spark jobs only, for now. On Beam and in Python, a write under a contract that names a policy is
+refused, so nothing is published unchecked.
+
+## Set it up
+
+<Steps>
+
+1. ### Define the policy
+
+   In your [organizational policy](/reference/org-policy-format/) document:
+
+   ```yaml
+   version: "1.0"
+   dataLocationPolicies:
+     - id: uk-cloud-restricted
+       version: 1
+       description: UK customer data, processed in the UK, in the cloud.
+       hostingEnvironments: [CLOUD]
+       jurisdictions: [UK]
+       processingRegions: [europe-west2]
+   ```
+
+   Each list holds the values that are permitted. Values are compared ignoring case, and
+   otherwise exactly: there are no wildcards, and `EU` does not include `FR`.
+
+   To change what a policy permits, add a new `version` and leave the old one alone.
+   Contracts name an exact version, so they move to the new one when their owners choose to.
+
+2. ### Name it in the contract
+
+   ```yaml
+   id: customer_orders_report
+   version: "1.0.0"
+   dataLocationPolicy: uk-cloud-restricted@1
+   ```
+
+   The version is required. There is no `latest`.
+
+3. ### Describe each environment
+
+   Whoever runs the cluster puts a small file on it, saying where it is:
+
+   ```properties
+   # /etc/invaract/environment.properties
+   hostingEnvironment=CLOUD
+   jurisdiction=UK
+   processingRegion=europe-west2
+   ```
+
+   It must be a local file on the machine the driver runs on. Keep it with the machines, not
+   with the job: then a job sent to the wrong cluster meets that cluster's file.
+
+4. ### Pin the settings
+
+   In the file `INVARACT_PINNED_CONF` names
+   ([Lock Settings for a Platform](/guides/locking-settings-for-a-platform/)):
+
+   ```properties
+   spark.invaract.contract=/contracts/customer_orders_report.yaml
+   spark.invaract.orgPolicy=/policies/org.yaml
+   spark.invaract.executionEnvironment=/etc/invaract/environment.properties
+   ```
+
+   `executionEnvironment` is believed only from this file. Set with `--conf` or in the job's
+   code it is ignored, because a job could otherwise say it runs wherever it likes. Attach
+   Invaract with `spark.plugins.defaultList`, as that guide shows, so the check happens as the
+   driver starts.
+
+</Steps>
+
+## What a refusal looks like
+
+The same demo job, started with an environment file that says Virginia. Spark never finishes
+starting, no executor is requested, and nothing is read:
+
+```
+com.invaract.verification.ContractViolationException: Contract 'invaract_demo_uk_cloud@1.0.0' may not be run here: its data location policy refuses this job.
+...
+Why it violates the contract (2 violations):
+  1. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits jurisdiction UK, but this job runs in 'US'
+  2. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
+```
+
+The refusal also reaches your [notification sink](/guides/notification-sinks/) as a `FAILED`
+validation event.
+
+Anything that can't be established is refused too, as `DATA_LOCATION_UNVERIFIABLE`: no
+environment file, one with a value missing, or a policy nobody has defined.
+[Dry-run mode](/guides/dry-run-mode/) never stops a job, so it doesn't check.
+
+## Ask before you submit
+
+To find out without starting Spark, in a scheduler or a CI step, run the same check as a
+command. It needs only Java and the Invaract jar:
+
+```bash
+java -cp invaract-spark-adapter-0.11.0.jar com.invaract.verification.DataLocationCommand \
+  --contract demo/contracts/invaract_output_uk_cloud.yaml \
+  --org-policy demo/data-location/org-policy.yaml \
+  --environment demo/data-location/london.properties
+```
+
+```
+ALLOW: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
+```
+
+It exits `0` when the job may run there, `1` when it may not, and `2` when it judged nothing
+(a wrong argument, or a contract or policy file it can't read). `--json` prints the decision for
+another program to read. The contract must be a file; a `registry://` reference isn't
+fetched. The job is still checked again where it actually runs.
+
+## What this does not do
+
+<Aside type="caution" title="It trusts the platform's files">
+Invaract compares what the files say. It doesn't ask the cloud provider whether a machine
+really is in the region its file names. Keep the environment file and the pinned settings
+somewhere the job's user can't write.
+</Aside>
+
+- **Where data is stored isn't checked.** A job running in the right place can still write to a
+  bucket somewhere else, if its contract declares that location.
+- **Only the driver's environment is checked**, not each executor's. For a cluster that spans
+  regions, describe it by a region you would permit only if all of it qualifies.
+- **A job's own code runs until it creates its Spark session.** That is the first moment Spark
+  gives a plugin. Use the command above to stop a job earlier.
+- **A job that catches the error can carry on without Spark**, and exit `0`. Watch for the
+  `FAILED` event rather than relying on the exit status alone.
+- **Attached without the plugin**, through `spark.sql.extensions` or in the job's code, the check
+  happens at the session's first query, when executors may already have started.

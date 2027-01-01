@@ -1129,7 +1129,7 @@ jobs:
             files: "src/main/scala/com/invaract/sparkadapter/CodeIdentity.scala"
             concurrency: 3
           - name: shard-11
-            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/RelationLocations.scala,src/main/scala/com/invaract/sparkadapter/PythonPickles.scala,src/main/scala/com/invaract/sparkadapter/SparkDataLocation.scala"
           - name: shard-5
             files: "src/main/scala/com/invaract/sparkadapter/CatalogIdentitySupport.scala,src/main/scala/com/invaract/sparkadapter/SparkAdapterListener.scala,src/main/scala/com/invaract/sparkadapter/SparkSchemas.scala,src/main/scala/com/invaract/sparkadapter/SparkConfigSource.scala,src/main/scala/com/invaract/sparkadapter/SparkCapabilities.scala,src/main/scala/com/invaract/sparkadapter/RemoteFiles.scala,src/main/scala/com/invaract/sparkadapter/WriteKeys.scala"
           - name: shard-6

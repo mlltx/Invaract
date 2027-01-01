@@ -172,6 +172,8 @@ object OrgPolicyValidator {
       )
     }
 
+    issues ++= duplicateDataLocationPolicies(policy.dataLocationPolicies, "dataLocationPolicies")
+
     // controlTables is a catalogue independent of enforcement (see its own
     // doc) - a non-empty one with no require_control_registration rule
     // anywhere in this document (built-in type, so a customPolicyTypes
@@ -254,8 +256,19 @@ object OrgPolicyValidator {
           "but violation messages won't distinguish which layer produced them; consider a per-layer id prefix"
       )
     }
-    ValidationResult(perLayer ++ crossLayerWarnings)
+    // Within one layer already reported by `validate`, so each layer counts a version once here.
+    val acrossLayers = duplicateDataLocationPolicies(
+      layers.flatMap { case (_, layer) => layer.dataLocationPolicies.groupBy(_.ref).values.map(_.head) }, "layers"
+    )
+    ValidationResult(perLayer ++ crossLayerWarnings ++ acrossLayers)
   }
+
+  /** One version of a data location policy defined twice is an error, in one document or across layers, even when the two
+    * agree: a layer could otherwise widen what another one permits. */
+  private def duplicateDataLocationPolicies(policies: List[DataLocationPolicy], path: String): List[ValidationIssue] =
+    duplicateNames(policies.map(_.ref.toString)).toList.sorted.map { ref =>
+      ValidationIssue(ValidationSeverity.Error, path, s"Data location policy '$ref' is defined more than once - which one a contract means is ambiguous")
+    }
 
   private def ruleHint(ruleType: String): String = ruleType match {
     case PolicyType.RequireField           => " (expected a non-empty 'name' property)"

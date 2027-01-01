@@ -61,7 +61,9 @@ Invaract's checks are **structural**, not semantic:
 
 It does **not** yet verify the transformation's broader business logic (that a `SUM` is
 the *correct* sum, for instance — as opposed to the narrow, provable value-domain
-properties above), or governance rules such as masking and residency. See
+properties above), or governance rules such as masking and where data
+may be stored. (Where a Spark job may *run* it does check:
+[Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/).) See
 [Data Contracts](/concepts/data-contracts/) for the full picture and
 [Reference → Violation Types](/reference/violation-types/) for exactly what's
 checked.

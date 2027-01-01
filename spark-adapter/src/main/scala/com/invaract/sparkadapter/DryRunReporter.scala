@@ -5,7 +5,7 @@ package com.invaract.sparkadapter
 
 
 import com.invaract.verification.LogText
-import com.invaract.verification.{ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation}
+import com.invaract.verification.{ConfigSource, ContractInference, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation}
 import java.util.concurrent.atomic.AtomicBoolean
 
 import scala.collection.mutable
@@ -26,6 +26,7 @@ import com.invaract.verification.notification.{
   WriteLineage
 }
 
+import org.apache.spark.SparkContext
 import org.apache.spark.scheduler.{SparkListener, SparkListenerApplicationEnd}
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
@@ -304,30 +305,31 @@ private[sparkadapter] object DryRunReporter {
   val ContractMetadataConfPrefix = "spark.invaract.contract.metadata."
 
   /** Every conf entry under `prefix` with something after it, prefix stripped. */
-  private def withPrefix(session: SparkSession, prefix: String): Map[String, String] =
-    session.conf.getAll.collect {
+  private def withPrefix(conf: Map[String, String], prefix: String): Map[String, String] =
+    conf.collect {
       case (key, value) if key.startsWith(prefix) && key.length > prefix.length => key.stripPrefix(prefix) -> value
     }
 
   def contractMetadataOf(session: SparkSession): Map[String, String] =
-    VerificationSetup.contractMetadata(SparkConfigSource(session)) ++ withPrefix(session, ContractMetadataConfPrefix)
+    VerificationSetup.contractMetadata(SparkConfigSource(session)) ++ withPrefix(session.conf.getAll, ContractMetadataConfPrefix)
 
-  def jobInfoOf(session: SparkSession): JobInfo = {
-    val sc = session.sparkContext
+  def jobInfoOf(session: SparkSession): JobInfo = jobInfoOf(session.sparkContext, session.conf.getAll, SparkConfigSource(session))
+
+  /** The same before a session exists. An application has no id until its cluster has given it one. */
+  def jobInfoOf(sc: SparkContext, conf: Map[String, String], config: ConfigSource): JobInfo =
     VerificationSetup.identify(
       JobInfo(
-        runId = Some(sc.applicationId),
+        runId = Option(sc.applicationId),
         name = Some(sc.appName),
         engine = Some("spark"),
         engineVersion = Some(sc.version),
         engineDetails = Map("master" -> sc.master, "deployMode" -> sc.deployMode),
         user = Some(sc.sparkUser),
         startTimeMs = Some(sc.startTime),
-        attributes = withPrefix(session, JobMetadataConfPrefix)
+        attributes = withPrefix(conf, JobMetadataConfPrefix)
       ),
-      SparkConfigSource(session)
+      config
     )
-  }
 
   /** Builds the reporter for `session` and arranges for its summary to be published
     * when the application ends. Spark delivers `SparkListenerApplicationEnd` from

@@ -59,6 +59,8 @@ that sets them, so a consumer can group or route findings without special-casing
 | `RULE_*` | write | — | the rule's own columns / what the plan has | rule type |
 | `RULE_UNVERIFIABLE_DML` | write | — | — / operation kind | — |
 | `ORG_POLICY_VIOLATION` | dataset, when named | — | — | policy id |
+| `DATA_LOCATION_MISMATCH` | — | — | permitted values / where the job runs | policy, `id@version` |
+| `DATA_LOCATION_UNVERIFIABLE` | — | — | — | policy, `id@version` |
 | `UNVERIFIABLE_WRITE` | — | — | — / command class | — |
 | `UNGOVERNED_DATA_ACCESS` | The job's own code reads or writes data, opens a connection, starts another program, or does something the scan cannot follow, without going through Invaract, so none of the checks would see it. Raised for Python jobs in two ways. With `INVARACT_LINT=enforce`: one per call the code scan found that no `# invaract: allow` marker explains, when the run starts (before it reads anything), or when it finishes for code the job imported while it ran (before anything is published). With `INVARACT_STRICT=enforce`: one for a read, write, connection, program or piece of native code seen as the job runs, raised where it is about to happen, so it does not. The message says what the call does in its own words (it reads data, writes data, opens a connection, runs SQL that reaches files, starts another program, or is code the scan cannot follow); `actual` says where the call is and what it says (`jobs/load.py:4:14 pd.read_parquet('data/in/orders')`), and `rule` the scanner's code for it (`IVR001` to `IVR006`). The run's `CODE_SCAN` event lists every finding in full. See [Scan a Python job's code when it starts](/guides/using-invaract-with-python/#scan-the-jobs-code-when-it-starts) and [Watch what the job does as it runs](/guides/using-invaract-with-python/#watch-what-the-job-does-as-it-runs). |
 | `UNSUPPORTED_CONTRACT_FEATURE` | — | — | capability / `unsupported by <adapter>` | — |
@@ -170,6 +172,8 @@ policy rule depends only on the contract's own declared shape:
 | Type | Meaning |
 |---|---|
 | `ORG_POLICY_VIOLATION` | The contract doesn't satisfy an `enforce`-mode organizational policy rule (e.g. every output must be catalog-registered). `message`/`remediation` name the specific policy rule (by `id`) and dataset involved — there's no further sub-vocabulary the way structural violations have one per check, since the policy document's own `id`/`description` already carry that specificity. |
+| `DATA_LOCATION_MISMATCH` | The job runs somewhere the data location policy its contract names does not permit. One violation for each of the hosting environment, jurisdiction and processing region that is not permitted. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/). |
+| `DATA_LOCATION_UNVERIFIABLE` | The contract names a data location policy, and whether it is met can't be established: no organizational policy the job is given defines it, or the platform has not said where the job runs. Refused as a mismatch is. |
 
 ## Fail-closed violations
 

@@ -38,6 +38,12 @@
       "$ref": "#/$defs/typeGuarantees",
       "description": "Configures com.invaract.contract.TypeGuaranteeValidator's cross-contract 'stronger semantic and guarantee validation' checks (docs/CONTRACT_MODEL.md's \"Type guarantee checks\" section) - the DATA_ASSET/SOURCE/CONTROL type system's Phase 6. Unlike every other key in this document, this is not consumed by OrgPolicyEvaluator/ContractEnforcementRule against one contract at a time: com.invaract.contract.cli.CrossContractLintCli's own '--org-policy' flag reads only this block from the named document and runs it across every contract the lint run discovers together. Omitted entirely, no type guarantee check runs at all - the same 'absent means off' default every other opt-in capability in this schema follows."
     },
+    "dataLocationPolicies": {
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/dataLocationPolicy" },
+      "description": "The organization's policies on where a job may run (com.invaract.contract.DataLocationPolicy). Each applies to the contracts that name it as 'dataLocationPolicy: <id>@<version>'. Defining one version twice, in this document or across layers, is an error."
+    },
     "controlTables": {
       "type": "array",
       "default": [],
@@ -169,6 +175,33 @@
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
           "description": "Optional ISO-8601 date (YYYY-MM-DD) after which this exemption stops applying. Omitted means the exemption never expires."
+        }
+      }
+    },
+    "dataLocationPolicy": {
+      "type": "object",
+      "required": ["id", "version", "hostingEnvironments", "jurisdictions", "processingRegions"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" },
+        "version": { "type": "integer", "minimum": 1, "description": "A whole number. Give a changed policy a new version: contracts name an exact one." },
+        "description": { "type": "string" },
+        "hostingEnvironments": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["CLOUD", "ON_PREMISES"] }
+        },
+        "jurisdictions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The jurisdictions permitted, in the organization's own names (quote NO: YAML reads it as false)."
+        },
+        "processingRegions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The processing regions permitted, as the platform's environment files name them."
         }
       }
     },

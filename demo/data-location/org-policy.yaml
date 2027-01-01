@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../contract/schema/invaract-org-policy.schema.json
+# Where demo/contracts/invaract_output_uk_cloud.yaml's job may run (dev/regression's Cases 11/12).
+version: "1.0"
+dataLocationPolicies:
+  - id: uk-cloud-restricted
+    version: 1
+    description: UK customer data, processed in the UK, in the cloud.
+    hostingEnvironments: [CLOUD]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2]

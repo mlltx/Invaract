@@ -138,7 +138,7 @@ class PortableCheckSpec extends AnyFunSuite {
   test("a Python pipeline can be given every setting a Java one can, and none that only an adapter checking after the job reads") {
     assert(PythonConfigSource.Flags == BeamSettings.Names.map(PythonConfigSource.flag).toSet)
     assert(!BeamSettings.Names.contains(InvaractConf.FailOnMissingOutput))
-    assert(BeamSettings.Names.toSet == InvaractConf.All.toSet - InvaractConf.FailOnMissingOutput)
+    assert(BeamSettings.Names.toSet == InvaractConf.All.toSet - InvaractConf.FailOnMissingOutput - InvaractConf.ExecutionEnvironment)
   }
 
   test("every setting a Beam pipeline can be given is a Beam option (a new neutral setting needs one in InvaractBeamOptions)") {

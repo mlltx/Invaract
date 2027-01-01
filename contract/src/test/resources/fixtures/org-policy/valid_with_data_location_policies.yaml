@@ -1,0 +1,13 @@
+version: "1.0"
+dataLocationPolicies:
+  - id: uk-cloud-restricted
+    version: 1
+    description: UK data, processed in the UK, in the cloud.
+    hostingEnvironments: [CLOUD]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2, uk-south]
+  - id: uk-cloud-restricted
+    version: 2
+    hostingEnvironments: [CLOUD, ON_PREMISES]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2]

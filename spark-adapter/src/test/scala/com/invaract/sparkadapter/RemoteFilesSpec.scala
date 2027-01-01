@@ -36,15 +36,15 @@ class RemoteFilesSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("localize: a file: URI is copied to a readable local file with the same bytes; a plain path is unchanged") {
     val original = file("contract.yaml", "id: x\n")
-    val copy = localize("spark.invaract.contract", original.toUri.toString, spark)
+    val copy = localize("spark.invaract.contract", original.toUri.toString, spark.sparkContext)
     assert(copy != original.toUri.toString && copy.endsWith("-contract.yaml"))
     assert(new String(Files.readAllBytes(java.nio.file.Paths.get(copy)), "UTF-8") == "id: x\n")
-    assert(localize("spark.invaract.contract", original.toString, spark) == original.toString)
+    assert(localize("spark.invaract.contract", original.toString, spark.sparkContext) == original.toString)
   }
 
   test("localize: a remote file that cannot be read is refused, naming the setting and the value") {
     val missing = dir.resolve("absent.yaml").toUri.toString
-    val e = intercept[IllegalArgumentException](localize("spark.invaract.orgPolicy", missing, spark))
+    val e = intercept[IllegalArgumentException](localize("spark.invaract.orgPolicy", missing, spark.sparkContext))
     assert(e.getMessage.startsWith(s"'spark.invaract.orgPolicy' names '$missing', which could not be read: "))
   }
 

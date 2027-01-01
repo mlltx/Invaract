@@ -216,6 +216,12 @@ object CapabilityGuide {
         "A policy is not applied.",
         "/guides/enforcing-organizational-policy/"
       ),
+      PolicyDataLocation -> e(
+        "Jobs run only where they may",
+        "A contract can name a data location policy, such as \"in the UK, in the cloud\". A job started anywhere else is refused before it reads anything.",
+        "A contract that names a data location policy is refused, so the job never runs unchecked.",
+        "/guides/restricting-where-a-job-runs/"
+      ),
       ConfigZeroCodeInstall -> e(
         "Turn it on without changing the job",
         "A platform team can attach Invaract to a job it does not own, through the engine's own launch settings, with no change to the job's code.",

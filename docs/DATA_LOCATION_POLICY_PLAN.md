@@ -1,7 +1,33 @@
 # Data location policy: implementation plan
 
-> **Status: plan. No code exists.** Two decisions are open (section 2); everything else is settled below and can be
-> built as written. Written: 2027-01-01, against `contract` 0.13.0, `verification-core` 0.4.0, `spark-adapter` 0.11.0.
+> **Status: a first, smaller version is built (2027-01-01).** The rest of this document is the fuller plan it was cut from.
+> User guide: docs-site's "Restrict Where a Job Runs".
+
+## 0. What the first version does, and leaves out
+
+Both decisions of section 2 are settled: a file written by the platform is enough (D1), and storage location and cloud
+provider are out (D2).
+
+**Built.** `dataLocationPolicies` in the organizational policy and `dataLocationPolicy: <id>@<version>` in the contract
+(`contract`); `DataLocationCheck`, `ExecutionEnvironment` and `DataLocationCommand` (`verification-core`); the check at driver
+start and at session start (`SparkDataLocation`, `spark-adapter`); `policy.dataLocation` declared `supported` by Spark and
+`unsupported` by Beam and Python, which therefore refuse such a contract; `dev/regression` cases 11 and 12.
+
+**Different from the plan below.**
+
+| Plan | Built | Why |
+|---|---|---|
+| The driver-start check always runs when a contract is set | Only when `executionEnvironment` is pinned | A platform that uses none of this has nothing new read at start-up. A contract that needs it is still refused, at session start. |
+| A `DATA_LOCATION` event for every decision | A refusal is the usual `FAILED` validation event; a permitted start is one INFO line | No new event type for consumers to learn. |
+
+**Left out, in the order worth adding.**
+
+1. Ending the driver with status 1 when a job catches the refusal and carries on without Spark (section 5). Until then such
+   a job can exit 0, having done no Spark work.
+2. The policy type `require_data_location_policy`, so an organization can insist every contract names one.
+3. An auditable record of permitted starts, with a digest of the policy's content, and a lint that refuses a published
+   version edited in place. Until then nothing but review stops such an edit.
+4. A conformance-kit scenario: the capability is attested by a Spark test, not run as a neutral job.
 
 ## 1. What this delivers
 
@@ -28,7 +54,7 @@ only if the platform runs it.
 | Spark only, other engines not mentioned | Beam and Python refuse a contract that has a policy | Otherwise they would pass it unchecked. The capability declaration does this for free. |
 | `policies.data_location`, snake_case | `dataLocationPolicy`, camelCase | The contract format's existing style (`saveMode`, `customRuleTypes`). |
 
-## 2. Decisions needed
+## 2. Decisions (settled: yes to both recommendations)
 
 **D1. Is a file written by the platform enough to establish the location in V1?**
 *Recommended: yes.* The file is put on the machines by whoever builds them, so it stays with the environment, not the job.

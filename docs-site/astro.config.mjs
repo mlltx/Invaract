@@ -84,6 +84,7 @@ export default defineConfig({
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
 								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
+								{ label: 'Restrict Where a Job Runs', slug: 'guides/restricting-where-a-job-runs' },
 								{ label: 'Configure a Notification Sink', slug: 'guides/notification-sinks' },
 								{ label: 'Publish Lineage to OpenLineage', slug: 'guides/openlineage' },
 								{ label: 'Move from openlineage-spark or Spline', slug: 'guides/move-from-openlineage-spark-or-spline' },

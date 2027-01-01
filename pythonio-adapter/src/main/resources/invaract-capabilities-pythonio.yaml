@@ -154,6 +154,10 @@ capabilities:
   policy.organizational:
     status: supported
     note: Set with INVARACT_ORG_POLICY, applied when the run opens.
+  policy.dataLocation:
+    status: unsupported
+    summary: "A contract that names a data location policy is refused, because where a job runs is checked only on Spark so far."
+    note: Where a job runs is judged only on Spark so far; a contract that names a data location policy is refused here rather than run unchecked.
   config.zeroCodeInstall:
     status: partial
     summary: "Installing the invaract package and setting `INVARACT_AUTO_RUN=true` with a contract turns Invaract on for a job without changing it. Reads and writes made through the package are checked against the contract; a job's own reads and writes can only be refused or reported (`INVARACT_STRICT`), not checked."

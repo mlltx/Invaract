@@ -44,6 +44,11 @@
 # its own output is derived from passes, one that reads an input outside its
 # output's `derivedFrom` is aborted with UNDECLARED_INPUT.
 #
+# Cases 11/12 prove a contract's `dataLocationPolicy` (docs-site's "Restrict Where
+# a Job Runs" guide), attached as a platform attaches it: InvaractSparkPlugin, and
+# a settings file named by INVARACT_PINNED_CONF that says where the job runs. In
+# London it runs; in Virginia Spark never starts the application.
+#
 # Usage:
 #   ./dev/regression            # builds jars first, then runs both cases
 #   SKIP_BUILD=1 ./dev/regression   # reuse jars already on disk (faster
@@ -98,7 +103,7 @@ mkdir -p demo/output
 
 # --- Case 1: contract satisfied -> execute -------------------------------
 echo ""
-echo -e "${YELLOW}Case 1/10: contract satisfied -> transformation executes${NC}"
+echo -e "${YELLOW}Case 1/12: contract satisfied -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output.yaml"
 
 # Output location must match what the contract declares — StructuralVerifier
@@ -147,7 +152,7 @@ check "a JobSummaryEvent (checksPassed=1, checksFailed=0) was published to $PASS
 
 # --- Case 2: contract violated -> abort before write ----------------------
 echo ""
-echo -e "${YELLOW}Case 2/10: contract violated -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 2/12: contract violated -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_broken_example.yaml"
 
 FAIL_OUTPUT="demo/output/result_broken_example.parquet"
@@ -204,7 +209,7 @@ check "a JobSummaryEvent (checksPassed=0, checksFailed=1) was published to $FAIL
 
 # --- Case 3: data-quality satisfied -> execute, Guaranteed reported -------
 echo ""
-echo -e "${YELLOW}Case 3/10: data-quality constraint satisfied -> transformation executes${NC}"
+echo -e "${YELLOW}Case 3/12: data-quality constraint satisfied -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output_data_quality_pass.yaml"
 
 DQ_PASS_OUTPUT="demo/output/result_dq_pass.parquet"
@@ -243,7 +248,7 @@ check "a ContractValidationEvent with value_tier's dataQuality verdict Guarantee
 
 # --- Case 4: data-quality violated -> abort before write ------------------
 echo ""
-echo -e "${YELLOW}Case 4/10: data-quality constraint violated -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 4/12: data-quality constraint violated -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_data_quality_fail.yaml"
 
 DQ_FAIL_OUTPUT="demo/output/result_dq_fail.parquet"
@@ -301,7 +306,7 @@ check "no WriteEvent was published to $DQ_FAIL_EVENTS (the write never executed)
 
 # --- Case 5: role consistency satisfied -> execute, Conforms reported ----
 echo ""
-echo -e "${YELLOW}Case 5/10: declared dataset type consistent with observed usage -> transformation executes${NC}"
+echo -e "${YELLOW}Case 5/12: declared dataset type consistent with observed usage -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output_role_consistency_pass.yaml"
 
 ROLE_PASS_OUTPUT="demo/output/result_role_pass.parquet"
@@ -341,7 +346,7 @@ check "a ContractValidationEvent with orders' roleConformance verdict Conforms w
 
 # --- Case 6: role consistency violated -> abort before write -------------
 echo ""
-echo -e "${YELLOW}Case 6/10: declared dataset type contradicted by observed usage -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 6/12: declared dataset type contradicted by observed usage -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_role_consistency_fail.yaml"
 
 ROLE_FAIL_OUTPUT="demo/output/result_role_fail.parquet"
@@ -401,7 +406,7 @@ check "no WriteEvent was published to $ROLE_FAIL_EVENTS (the write never execute
 
 # --- Case 7: checkpointed job, contract satisfied -> execute --------------
 echo ""
-echo -e "${YELLOW}Case 7/10: read -> .checkpoint() -> write, contract satisfied -> transformation executes${NC}"
+echo -e "${YELLOW}Case 7/12: read -> .checkpoint() -> write, contract satisfied -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output.yaml (harness flag: --checkpoint)"
 
 CK_PASS_OUTPUT="demo/output/result.parquet"
@@ -445,7 +450,7 @@ check "a PASSED ContractValidationEvent with no unverifiable inputs was publishe
 
 # --- Case 8: checkpointed job, declared input never read -> abort ---------
 echo ""
-echo -e "${YELLOW}Case 8/10: read -> .checkpoint() -> write, declared input never read -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 8/12: read -> .checkpoint() -> write, declared input never read -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_checkpoint_missing_input.yaml (harness flag: --checkpoint)"
 
 CK_FAIL_OUTPUT="demo/output/result_checkpoint_missing_input.parquet"
@@ -501,7 +506,7 @@ check "no WriteEvent was published to $CK_FAIL_EVENTS (the write never executed)
 
 # --- Case 9: derivedFrom, write reads only its own inputs -> execute ------
 echo ""
-echo -e "${YELLOW}Case 9/10: derivedFrom - a write that reads only its output's own inputs -> transformation executes${NC}"
+echo -e "${YELLOW}Case 9/12: derivedFrom - a write that reads only its output's own inputs -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output_derived_from.yaml (2 outputs, 3 inputs)"
 
 DF_PASS_OUTPUT="demo/output/result_derived_orders.parquet"
@@ -539,7 +544,7 @@ check "a PASSED ContractValidationEvent was published to $DF_PASS_EVENTS" "$df_p
 
 # --- Case 10: derivedFrom, write reads an input outside its own -> abort --
 echo ""
-echo -e "${YELLOW}Case 10/10: derivedFrom - a write that reads an input outside its output's derivedFrom -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 10/12: derivedFrom - a write that reads an input outside its output's derivedFrom -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_derived_from.yaml (2 outputs, 3 inputs)"
 
 DF_FAIL_OUTPUT="demo/output/result_derived_catalog.parquet"
@@ -595,11 +600,73 @@ else
 fi
 check "no WriteEvent was published to $DF_FAIL_EVENTS (the write never executed)" "$df_fail_write_event_ok"
 
+# --- Cases 11/12: where a job may run -------------------------------------
+LOC_OUTPUT="demo/output/result_uk_cloud.parquet"
+LOC_CONTRACT="demo/contracts/invaract_output_uk_cloud.yaml"
+LOC_PLUGIN="spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin"
+
+echo ""
+echo -e "${YELLOW}Case 11/12: data location policy - a job in London, where its contract permits -> transformation executes${NC}"
+echo "  contract: $LOC_CONTRACT (dataLocationPolicy: uk-cloud-restricted@1)"
+
+LOC_PASS_REPORT="demo/output/regression_location_pass_report.json"
+LOC_PASS_EVENTS="demo/output/regression_location_pass_events.jsonl"
+rm -rf "$LOC_OUTPUT" "$LOC_PASS_REPORT" "$LOC_PASS_EVENTS"
+
+INVARACT_PINNED_CONF="demo/data-location/pins-london.properties" SPARK_SUBMIT_EXTRA_CONF="$LOC_PLUGIN" \
+  run_demo_job_harness "demo/input/sample.csv" "$LOC_OUTPUT" "$LOC_PASS_REPORT" "$LOC_CONTRACT"
+LOC_PASS_EXIT=$?
+LOC_PASS_STATUS="$(report_field "$LOC_PASS_REPORT" status)"
+
+[ "$LOC_PASS_EXIT" = "0" ] && ec_ok=true || ec_ok=false
+check "spark-submit exits 0" "$ec_ok"
+
+[ "$LOC_PASS_STATUS" = "PASS" ] && st_ok=true || st_ok=false
+check "report status is PASS (got '$LOC_PASS_STATUS')" "$st_ok"
+
+[ -e "$LOC_OUTPUT" ] && out_ok=true || out_ok=false
+check "output was written to $LOC_OUTPUT" "$out_ok"
+
+echo ""
+echo -e "${YELLOW}Case 12/12: data location policy - the same job in Virginia -> Spark never starts, no output${NC}"
+echo "  contract: $LOC_CONTRACT (dataLocationPolicy: uk-cloud-restricted@1)"
+
+LOC_FAIL_REPORT="demo/output/regression_location_fail_report.json"
+LOC_FAIL_EVENTS="demo/output/regression_location_fail_events.jsonl"
+LOC_FAIL_LOG="demo/output/regression_location_fail.log"
+rm -rf "$LOC_OUTPUT" "$LOC_FAIL_REPORT" "$LOC_FAIL_EVENTS" "$LOC_FAIL_LOG"
+
+INVARACT_PINNED_CONF="demo/data-location/pins-virginia.properties" SPARK_SUBMIT_EXTRA_CONF="$LOC_PLUGIN" \
+  run_demo_job_harness "demo/input/sample.csv" "$LOC_OUTPUT" "$LOC_FAIL_REPORT" "$LOC_CONTRACT" > "$LOC_FAIL_LOG" 2>&1
+LOC_FAIL_EXIT=$?
+cat "$LOC_FAIL_LOG"
+
+[ "$LOC_FAIL_EXIT" != "0" ] && ec_ok=true || ec_ok=false
+check "spark-submit exits non-zero (got $LOC_FAIL_EXIT)" "$ec_ok"
+
+if grep -q "permits jurisdiction UK, but this job runs in 'US'" "$LOC_FAIL_LOG" \
+  && grep -q "permits processing region europe-west2, but this job runs in 'us-east4'" "$LOC_FAIL_LOG"; then
+  loc_violation_ok=true
+else
+  loc_violation_ok=false
+fi
+check "the job's log names both what is permitted and where the job runs" "$loc_violation_ok"
+
+if [ ! -e "$LOC_OUTPUT" ]; then loc_no_output_ok=true; else loc_no_output_ok=false; fi
+check "no output was written at $LOC_OUTPUT" "$loc_no_output_ok"
+
+if grep -q '"status": "FAILED"' "$LOC_FAIL_EVENTS" 2>/dev/null && grep -q 'DATA_LOCATION_MISMATCH' "$LOC_FAIL_EVENTS" 2>/dev/null; then
+  loc_event_ok=true
+else
+  loc_event_ok=false
+fi
+check "a FAILED ContractValidationEvent carrying DATA_LOCATION_MISMATCH was published to $LOC_FAIL_EVENTS" "$loc_event_ok"
+
 # --- Summary ---------------------------------------------------------------
 echo ""
 echo "======================================"
 if [ "$FAILURES" -eq 0 ]; then
-  echo -e "${GREEN}✓ Contract regression pack passed (10/10 cases behaved as contracted)${NC}"
+  echo -e "${GREEN}✓ Contract regression pack passed (12/12 cases behaved as contracted)${NC}"
   exit 0
 else
   echo -e "${RED}✗ Contract regression pack failed ($FAILURES assertion(s) did not hold)${NC}"

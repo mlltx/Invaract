@@ -83,6 +83,7 @@ For the same facts in more detail, with the notes each engine's adapter keeps, s
 | Check | Apache Beam (Java SDK) | Apache Beam (Python SDK) | Apache Spark 3.5 | Python (invaract package) |
 |---|---|---|---|---|
 | [Organization-wide policy](#organization-wide-policy) | ✅ Yes | ✅ Yes | ✅ Yes | ✅ Yes |
+| [Jobs run only where they may](#jobs-run-only-where-they-may) | ✖ No | ✖ No | ✅ Yes | ✖ No |
 
 ### Setting it up
 
@@ -136,6 +137,7 @@ Everything not listed here is checked in full.
 - [Recognizes built-in functions](#recognizes-built-in-functions): Beam pipelines call Java methods, not the engine's own named functions. Only fingerprints use it.
 - [Tracks sensitive columns](#tracks-sensitive-columns): Needs to trace each column through the pipeline, which Beam's description of it does not allow. No sensitivity report is produced; tags on the contract's fields are kept but not followed through the job.
 - [Traces each output column to its inputs](#traces-each-output-column-to-its-inputs): Beam steps are Java code Invaract cannot look inside, so it cannot tell which input columns each output column comes from. Checks that rely on it, such as proving value constraints, are not available.
+- [Jobs run only where they may](#jobs-run-only-where-they-may): A contract that names a data location policy is refused, because where a job runs is checked only on Spark so far. Refused if your contract relies on it.
 
 **Does not apply**
 
@@ -173,6 +175,7 @@ Everything not listed here is checked in full.
 - [Recognizes built-in functions](#recognizes-built-in-functions): Python pipelines call Python functions, not the engine's own named functions. Only fingerprints use it.
 - [Tracks sensitive columns](#tracks-sensitive-columns): Needs to trace each column through the pipeline, which Beam's description of it does not allow. No sensitivity report is produced; tags on the contract's fields are kept but not followed through the job.
 - [Traces each output column to its inputs](#traces-each-output-column-to-its-inputs): Steps in a Python pipeline are Python code Invaract cannot look inside, so it cannot tell which input columns each output column comes from. Checks that rely on it, such as proving value constraints, are not available.
+- [Jobs run only where they may](#jobs-run-only-where-they-may): A contract that names a data location policy is refused, because where a job runs is checked only on Spark so far. Refused if your contract relies on it.
 
 **Does not apply**
 
@@ -225,6 +228,7 @@ Everything not listed here is checked in full.
 - [Recognizes built-in functions](#recognizes-built-in-functions): Which functions a Python job calls is its own code, which is not checked. Only fingerprints use it.
 - [Tracks sensitive columns](#tracks-sensitive-columns): Sensitivity is followed through column lineage, which a Python job's own code does not give. No sensitivity report is produced; tags on the contract's fields are kept but not followed through the job.
 - [Traces each output column to its inputs](#traces-each-output-column-to-its-inputs): Which input columns feed which output columns is the job's own code, which is not checked. Checks that rely on it, such as proving value constraints, are not available.
+- [Jobs run only where they may](#jobs-run-only-where-they-may): A contract that names a data location policy is refused, because where a job runs is checked only on Spark so far. Refused if your contract relies on it.
 
 **Does not apply**
 
@@ -408,6 +412,12 @@ Where an engine does not do it: A checkpoint or cache hides what is behind it: a
 Checks every contract a job uses against a policy your platform team sets, such as "every output must be catalog-registered".
 
 Where an engine does not do it: A policy is not applied. [Read more](/guides/enforcing-organizational-policy/)
+
+### Jobs run only where they may
+
+A contract can name a data location policy, such as "in the UK, in the cloud". A job started anywhere else is refused before it reads anything.
+
+Where an engine does not do it: If your contract relies on it, the job is refused before it writes anything (`UNSUPPORTED_CONTRACT_FEATURE`), rather than run with that part unchecked. [Read more](/guides/restricting-where-a-job-runs/)
 
 ### Turn it on without changing the job
 

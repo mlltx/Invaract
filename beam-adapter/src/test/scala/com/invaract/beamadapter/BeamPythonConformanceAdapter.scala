@@ -97,6 +97,7 @@ class BeamPythonConformanceAdapter extends ConformanceAdapter {
   override def inapplicableSettings: Map[String, String] =
     Map(
       InvaractConf.FailOnMissingOutput -> "Beam sees a pipeline's whole graph before it runs, so a declared output it never writes is refused then",
+      InvaractConf.ExecutionEnvironment -> "where a job runs is not judged here: a contract that names a data location policy is refused (policy.dataLocation)",
       InvaractConf.RequireVerifiedVersions -> "the checker is not told the release of the Beam SDK a Python pipeline is built with, so it has nothing to refuse"
     )
 

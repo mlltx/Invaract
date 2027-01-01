@@ -196,6 +196,15 @@ object VerificationSetup {
     }
   }
 
+  /** `resolveOrgPolicyLayers`, refusing layers that are not valid (`OrgPolicyValidator`). */
+  private[invaract] def validOrgPolicyLayers(config: ConfigSource): List[(String, OrgPolicy)] = {
+    val layers = resolveOrgPolicyLayers(config)
+    val validation = OrgPolicyValidator.validateLayers(layers)
+    if (!validation.isValid)
+      throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${validation.errors.mkString("; ")}")
+    layers
+  }
+
   /** Applies the configured organizational policy layers to `contract` and
     * `options`: injects the rules/options they require and, if any `Enforce`
     * policy is violated, rejects the contract itself *before any plan is
@@ -215,13 +224,9 @@ object VerificationSetup {
       runId: Option[String],
       job: Option[JobInfo] = None
   ): (Contract, VerificationOptions) =
-    resolveOrgPolicyLayers(config) match {
+    validOrgPolicyLayers(config) match {
       case Nil => (contract, options)
       case layers =>
-        val layersValidation = OrgPolicyValidator.validateLayers(layers)
-        if (!layersValidation.isValid) {
-          throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${layersValidation.errors.mkString("; ")}")
-        }
         layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
 
         val policies = layers.map(_._2)

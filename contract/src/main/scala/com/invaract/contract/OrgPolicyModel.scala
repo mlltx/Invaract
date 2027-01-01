@@ -707,6 +707,9 @@ case class TypeGuaranteeConfig(
   *   binary-compatible with existing compiled callers — see the API
   *   Compatibility Requirement's own worked example for why a new case-class
   *   field belongs at the end, not the middle.
+  * @param dataLocationPolicies the organization's policies on where a job may
+  *   run, each applying only to the contracts that name it
+  *   (`Contract.dataLocationPolicy`).
   */
 case class OrgPolicy(
   version: String,
@@ -715,5 +718,6 @@ case class OrgPolicy(
   exemptions: List[PolicyExemption] = Nil,
   customPolicyTypes: Map[String, String] = Map.empty,
   typeGuarantees: TypeGuaranteeConfig = TypeGuaranteeConfig(),
-  controlTables: List[ControlTableRegistration] = Nil
+  controlTables: List[ControlTableRegistration] = Nil,
+  dataLocationPolicies: List[DataLocationPolicy] = Nil
 )

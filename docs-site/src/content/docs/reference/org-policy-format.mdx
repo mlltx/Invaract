@@ -81,6 +81,7 @@ controlTables:
 | `customPolicyTypes` | no | Maps a `type:` name outside the built-in set to a `CustomPolicyEvaluator` class — see [Custom policy types](#custom-policy-types). |
 | `typeGuarantees` | no | Configures cross-contract type guarantee checks (`data_asset_schema_consistency`/`data_asset_downstream_consumption`, and any registered custom check) — see [Type guarantees](#type-guarantees). Unlike every other field here, only `CrossContractLintCli --org-policy` consults this one; `OrgPolicyEvaluator`/`ContractEnforcementRule` never do, since it governs a check across many contracts, not one contract at a time. |
 | `controlTables` | no | The org-owned catalogue of known `CONTROL`-declared datasets, checked by `require_control_registration` and `require_registered_control_type` — see [Keep a CONTROL table honest](#keep-a-control-table-honest). |
+| `dataLocationPolicies` | no | Policies on where a job may run. Each applies to the contracts that name it, not to all of them. See [Data location policies](#data-location-policies-datalocationpolicies). |
 
 ## Policy rule fields (`policies[]`)
 
@@ -316,6 +317,32 @@ Because `controlTables` is a plain top-level list, it doubles as a browsable inv
 every control table your organization has approved — owner, purpose, and expected shape
 all in one place — independent of whether you've turned on enforcement yet.
 </Aside>
+
+## Data location policies (`dataLocationPolicies[]`)
+
+```yaml
+dataLocationPolicies:
+  - id: uk-cloud-restricted
+    version: 1
+    description: UK customer data, processed in the UK, in the cloud.
+    hostingEnvironments: [CLOUD]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Letters, digits, `.`, `_` and `-`. |
+| `version` | yes | A whole number from 1. A contract names an exact one (`uk-cloud-restricted@1`). |
+| `description` | no | For people. |
+| `hostingEnvironments` | yes | One or both of `CLOUD` and `ON_PREMISES`. |
+| `jurisdictions` | yes | The jurisdictions permitted. Quote `"NO"`: YAML reads it as false. |
+| `processingRegions` | yes | The regions permitted, as your platform's environment files name them. |
+
+Any other key is an error, so an entry can't appear to restrict something Invaract doesn't
+check. So is the same `id` and `version` defined twice, in one document or across layers.
+There is no `warn` mode and no exemption: a contract that names a policy is held to it. See
+[Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/).
 
 ## Custom policy types
 

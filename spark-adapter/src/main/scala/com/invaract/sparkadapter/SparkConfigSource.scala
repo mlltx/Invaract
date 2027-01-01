@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.LogText
 import com.invaract.verification.ConfigSource
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 
 /** Spark's spelling of the neutral `InvaractConf` names: every Invaract setting
@@ -19,16 +20,21 @@ private[sparkadapter] object SparkConfigSource {
 
   /** The session's setting or, while a pin file is in force (`PinnedSettings.inForce`), the file's and nothing else. A
     * setting that names a file may name it by any Hadoop file system URI: it reads as a local copy (`RemoteFiles`). */
-  def apply(session: SparkSession): ConfigSource = new ConfigSource {
+  def apply(session: SparkSession): ConfigSource = source(key => session.conf.getOption(key), session, session.sparkContext)
+
+  /** The same before any session exists: the application's own configuration, or the pin file. */
+  def apply(sc: SparkContext): ConfigSource = source(sc.getConf.getOption, sc, sc)
+
+  private def source(conf: String => Option[String], owner: AnyRef, sc: => SparkContext): ConfigSource = new ConfigSource {
     def get(name: String): Option[String] = {
       val key = Prefix + name
-      val value = if (PinnedSettings.inForce) PinnedSettings.get(key) else session.conf.getOption(key)
-      value.map(RemoteFiles.localizeSetting(name, key, _, session))
+      val value = if (PinnedSettings.inForce) PinnedSettings.get(key) else conf(key)
+      value.map(RemoteFiles.localizeSetting(name, key, _, owner, sc))
     }
     override def describe(name: String): String = Prefix + name
     override def environment(name: String): Option[String] =
       SparkConfigSource.OrchestratorRuns.get(name).flatMap { case (namespace, job, run) =>
-        List(namespace, job, run).map(k => session.conf.getOption(k).map(_.trim).filter(_.nonEmpty)) match {
+        List(namespace, job, run).map(k => conf(k).map(_.trim).filter(_.nonEmpty)) match {
           case List(Some(n), Some(j), Some(r)) => Some(s"$n/$j/$r")
           case _                               => None
         }

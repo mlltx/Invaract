@@ -23,7 +23,8 @@ import org.slf4j.LoggerFactory
   * `spark-submit` gave. Spark refuses to start an application whose `spark.plugins` (or `spark.plugins.defaultList`)
   * names a class it cannot load, and this plugin's driver half runs before any `SparkSession` exists: it adds
   * `InvaractSparkSessionExtension` to whatever `spark.sql.extensions` the application ends up with, and reads the
-  * pinned settings (`PinnedSettings`), so a pin file that cannot be read stops the application at once.
+  * pinned settings (`PinnedSettings`), so a pin file that cannot be read stops the application at once. So does a contract whose data location policy does
+  * not permit where the job runs (`SparkDataLocation`), before the application asks its cluster for an executor.
   */
 class InvaractSparkPlugin extends SparkPlugin {
   override def driverPlugin(): DriverPlugin = new InvaractSparkPlugin.Driver
@@ -59,6 +60,8 @@ object InvaractSparkPlugin {
       // a pin file that cannot be read stops the application here, before any session exists
       PinnedSettings.current
       attach(key => conf.getOption(key), (key, value) => conf.set(key, value))
+      // an application whose contract may not be run here stops before it asks its cluster for anything
+      SparkDataLocation.atDriverStart(sc)
       Collections.emptyMap[String, String]()
     }
   }

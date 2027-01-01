@@ -1,0 +1,10 @@
+id: customer_orders_report
+version: "1.0.0"
+dataLocationPolicy: uk-cloud-restricted@1
+outputs:
+  - name: report
+    location: out/report
+    schema:
+      fields:
+        - name: id
+          type: long

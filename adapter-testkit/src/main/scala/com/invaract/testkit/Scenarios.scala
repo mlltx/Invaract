@@ -903,6 +903,7 @@ object Scenarios {
     * attested by the adapter's own tests, never by this kit, and the report says so. */
   val attested: Map[Capability, String] = Map(
     Capability.PolicyOrganizational -> "applied to the contract at session start, not part of a job",
+    Capability.PolicyDataLocation -> "where a job runs is decided before the job does anything, from a description of the platform that no job gives",
     Capability.ConfigZeroCodeInstall -> "how an adapter attaches to a job is engine-specific, not a job",
     Capability.ReportingDryRun -> "dry-run mode is a mode of installing, not a job",
     Capability.WriteStateChange -> "a state change is not a read-transform-write job; each engine has its own",

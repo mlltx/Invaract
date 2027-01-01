@@ -81,7 +81,8 @@ object PythonIoConformanceAdapter {
   val Inapplicable: Map[String, String] = Map(
     InvaractConf.FailOnMissingOutput -> "a Python job's declared output that is never written always fails its run",
     InvaractConf.TrustedSteps -> "a Python job has no steps to trust: the package sees only its reads and writes",
-    InvaractConf.RequireVerifiedVersions -> "a plain Python job runs on no engine whose release could be unverified"
+    InvaractConf.RequireVerifiedVersions -> "a plain Python job runs on no engine whose release could be unverified",
+    InvaractConf.ExecutionEnvironment -> "where a job runs is not judged here: a contract that names a data location policy is refused (policy.dataLocation)"
   )
 
   /** The `open` the package sends for a job run with `settings`. */

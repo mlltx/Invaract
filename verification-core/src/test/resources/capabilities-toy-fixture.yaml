@@ -71,6 +71,8 @@ capabilities:
     status: supported
   policy.organizational:
     status: supported
+  policy.dataLocation:
+    status: supported
   config.zeroCodeInstall:
     status: supported
   config.locationRefs:
