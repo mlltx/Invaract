@@ -10,7 +10,7 @@ import org.scalatest.funsuite.AnyFunSuite
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
 
-class ScenarioCatalogueTest extends AnyFunSuite {
+class ScenarioCatalogueTest extends AnyFunSuite with QuickLineageRetries {
 
   /** The reference declaration with some capabilities re-declared: `id -> (status, note)`. */
   private def declaring(adapter: String, overrides: Map[String, (String, Option[String])]): AdapterCapabilities = {
