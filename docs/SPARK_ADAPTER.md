@@ -438,22 +438,13 @@ def verify(contract: Contract, plan: Plan): List[DataQualityCheckResult]
 def violations(results: List[DataQualityCheckResult]): List[Violation]
 ```
 
-Same division of labor `SensitivityLineage` above already establishes:
-`ir.PropertyAnalysis` knows nothing about `Contract`, so the piece that
-needs both — matching a plan's real `Read` scopes against
-`contract.inputs` to seed axioms, and matching the `Write` against
-`contract.outputs` (the same location-based `matchOutput` rule
-`StructuralVerifier.verify` itself uses) — lives here.
+`ir.PropertyAnalysis` knows nothing about `Contract`, so what needs both lives here: matching the plan's reads to `contract.inputs`, whose
+fields' declarations it trusts, and the `Write` to `contract.outputs`. Each output field with `nullable: false` or `constraints` gives one
+`DataQualityCheckResult(field, constraint, verdict)` for each.
 
-Each output field with a declared `nullable: false` and/or `constraints`
-produces one `DataQualityCheckResult(field, constraint, verdict)`, `verdict`
-being one of `DataQualityVerdict.{Guaranteed, NotGuaranteed, Violated,
-NotStaticallyVerifiable}`. Only `Violated` becomes a real `Violation`
-(`ViolationType.DataQualityViolation`) — `Guaranteed`/`NotGuaranteed`/
-`NotStaticallyVerifiable` are reporting-only, exactly like
-`SensitivityLineage`'s tags, and never affect `VerificationResult.passed`
-on their own; the load-bearing principle is that an *absence* of proof
-must never look like a failure to a caller only checking `passed`.
+`Violated` is a `DATA_QUALITY_VIOLATION`. A value constraint that is `NotGuaranteed` or `NotStaticallyVerifiable` is a
+`DATA_QUALITY_UNPROVEN` under `requireProvenConstraints`, the default, and only reported without it. `nullable: false` is not in that
+list: the schema check holds every write to it. "What holds today" in docs/STATIC_DATA_QUALITY_VERIFICATION.md says what each verdict claims.
 
 **Partitioning.** `check.partitioning` (an output's declared partition keys and
 `partitionOverwriteMode`, `OUTPUT_PARTITIONING_MISMATCH`) is declared `partial`. Each
@@ -532,21 +523,9 @@ A check inside the write itself (an assertion projected into the plan, the
 way Delta's CHECK constraints are enforced) would be the route to supporting
 it; it is not built.
 
-**Opt-in, off by default**: `VerificationOptions.staticDataQuality`
-(fourth flag alongside `rejectUndeclaredInputs`/`rejectUndeclaredFields`/
-`computeFingerprint`), attachable purely via `spark-submit --conf
-spark.invaract.staticDataQuality=true` against a job whose source you
-don't own — `ContractEnforcementRule.resolveVerificationOptions`'s same
-established `||`-overlay mechanism every other flag uses (see CLAUDE.md's
-"External Attachability Requirement"). When `true`,
-`ContractEnforcementRule.verifyOrThrow` runs `StaticDataQualityVerifier.verify`
-against the plan already translated for structural checking, folds any
-`Violated` results into the check's `violations` (aborting the write, the
-same as any other structural violation), and always populates
-`VerificationResult.dataQuality` with every result regardless of verdict.
-When `false` (the default), none of this runs at all — no `dataQuality`
-entries, no possibility of a `DataQualityViolation`, matching every
-existing caller's current behavior exactly.
+**When it runs**: whenever the output declares `constraints` and `requireProvenConstraints` is on (the default), or with
+`staticDataQuality` (`spark.invaract.staticDataQuality=true`), which reports every verdict, `nullable: false` included, and refuses a
+`Violated` one even with `requireProvenConstraints` off. With neither, none of it runs.
 
 `StructuralVerifier`'s existing `nullable`/`required` schema check is
 **unchanged** and runs regardless of this flag — the two are
@@ -1179,6 +1158,39 @@ procedure that changes a table's state is (`StateChangingCallSupport`):
 A statement `SchemaDdlSupport` does not recognize (properties, constraints, a view) keeps its
 place on the safe list. `SchemaDdlSupportSpec` holds these on parquet and Delta tables.
 
+## A table replaced by `saveAsTable`
+
+For a table that is not Delta's or Iceberg's, Spark 3.5's `DataFrameWriter.saveAsTable` with mode `overwrite` calls
+`catalog.dropTable` and only then plans the write that creates the new one, the first a check rule is given of it. A refusal then
+leaves no table, and a managed table's rows are gone. Spark 4.1 replaces the table within the write, and keeps it.
+
+`TableReplacements` checks the write before the drop. Spark reads the old table first (to see that the job does not replace a table it
+reads), which the check rule is given on the same thread, with the writer on the stack:
+
+1. The plan is a table's, and the nearest `DataFrameWriter` method on the stack is `saveAsTable`. Any other read costs one stack trace.
+2. The writer is taken off the stack, and its private `createTable` is called, as Spark is about to. Spark plans the write and gives it
+   to the check rule, on the same thread, which knows it for a rehearsal.
+3. The write is checked, telling no sink and recording no output. Whatever the verdict, an exception ends the rehearsal there: nothing
+   runs. A refused write is checked again as any other is, which publishes its one `FAILED` event, and the violation is thrown out of
+   `saveAsTable` before the drop. One that passes is checked, and reported, when Spark makes it.
+
+An error of Spark's own in the rehearsal is left for Spark to raise when it makes the write.
+
+**It rests on three things that are not public:**
+
+- Spark reads the old table, from `saveAsTable`, before it drops it.
+- `createTable(TableIdentifier)` is private to Spark.
+- The writer comes from `java.lang.LiveStackFrame`, a JDK class with no public door, reached by reflection: Java 9 or later, with
+  `java.base/java.lang` open, as Spark's launcher always sets. It was tried on Java 17 and 21, from PySpark, and with the writer's methods
+  compiled by C2.
+
+The version matrix runs `RefusedOverwriteSpec` on each verified 3.5 release, which fails if one of them changes. Where the writer or its
+method cannot be had, the job goes on as before, and a warning names the table and the ways to write that are always checked first
+(`insertInto`, `INSERT OVERWRITE`). A vendor's Spark that did not make that first read would be neither rehearsed nor warned about.
+
+**What is left:** a write refused because its event cannot be delivered (`requireEventDelivery`) is refused after the drop. The event says
+the write was let through, so it cannot be sent for a rehearsal.
+
 ## `foreachBatch` streams
 
 `df.writeStream.foreachBatch(f).start()` analyzes to a `WriteToStream` whose sink is Spark's
@@ -1258,10 +1270,37 @@ With `spark.invaract.failOnMissingOutput=true` (`InvaractConf.FailOnMissingOutpu
 (`DeclaredOutputs.ExitStatus`), so a scheduler or CI step running the job sees it fail and stops what depends on it. The
 exit is made by a Hadoop `ShutdownHookManager` hook at priority 0, after Spark's own shutdown (40) and the file systems'
 close (10); it calls `Runtime.halt`, which ends any other JVM shutdown hook still running (the last log lines can be
-lost). In YARN cluster mode a failed attempt may be retried (`spark.yarn.maxAppAttempts`), which runs the job again. A
-write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
+lost). In YARN cluster mode the driver runs inside YARN's application master, and what becomes of the job is what Spark's own
+shutdown tells YARN: that a `main` that returned succeeded, whatever the process exits with afterwards. There the hook runs before
+Spark's shutdown (`yarnExitHook`, priority 50), stops the context itself, and has the application master tell YARN that the application
+failed, and why (`YarnMaster`, by reflection). YARN shows the reason to whoever submitted the job and does not run it again, as it would
+one whose driver throws or dies: this job's other writes are done. A job that is failing anyway is left to Spark, which tells YARN why.
+Where the master cannot be reached the driver halts. A write Invaract cannot see (an RDD `saveAsTextFile`) is not recorded, so its output counts as never written.
 `DeclaredOutputsSpec` runs a real job in a JVM of its own and reads its exit status. The conformance kit's Spark runner
 ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declared-output-never-written` conforms on Spark.
+
+## Spark Connect
+
+A Spark Connect server is one application that runs for as long as the server does, and each client that connects is a job of its own.
+Invaract is attached to the server. The checks are the same: each client's session is made from the server's, extensions included, and a
+refusal reaches the client as an error with the whole message.
+
+What differs is what "the job" and "its end" mean, which `SparkJobs` decides: the application normally, and for a Connect client that
+client, over when its session closes.
+
+| | Without Connect | A client of a server |
+|---|---|---|
+| Identity in events | The application's id, name and user | `<applicationId>/<session id>`, and the client's own user and application name |
+| Dry-run summary, end of an OpenLineage run | When the application ends | When the client disconnects (or the server stops) |
+| A declared output never written | When the application ends | When the client disconnects, if the contract is its own. When the server stops, if the server was started with it: its clients may write the outputs between them |
+| `failOnMissingOutput` | Sets the exit status | Nothing: a client has no exit status here |
+
+A server started with a contract (`LaunchSettings`) or pinned settings holds every client to it: no setting of a client's can replace or
+switch off one. A server started without lets each client name its own.
+
+`ConnectClients` finds a session's client by reflection, since a job need not have Spark Connect on its classpath; the unit tests have a
+stand-in for the server's class. `.github/scripts/check_spark_connect.py` holds all of the above to two real servers with real Python
+clients, in CI's `spark-4-jobs`. On Spark 3.5 Connect is not looked for: a client's events carry the server's identity there.
 
 ## Known limitations
 
@@ -1290,6 +1329,8 @@ ends each scenario's job with `DeclaredOutputs.finishAll`, which is how `declare
   Connect, the Iceberg forms (covered by construction where a catalyst class such as
   `AlterTableCommand`, `DropTable` or `TruncateTable` is matched), and cluster managers other
   than `local`.
+- **On Spark 3.5, a `saveAsTable` that replaces a table can still be refused after Spark dropped it**: where the write cannot be
+  rehearsed, and when `requireEventDelivery` refuses it. See "A table replaced by `saveAsTable`".
 - **No `SparkSessionExtensions`-based capture.** Only a `DataFrame`'s own
   `.queryExecution` or a registered `QueryExecutionListener` are used to
   obtain a plan. This is deliberate (see *Integration point* above), not
@@ -1644,7 +1685,8 @@ the job's own `spark.invaract.*` conf over what enforcement defaults to, so `PAS
 configured". `ContractValidator` runs first (`INVALID`); an exception in the
 check is `ERROR`, with the cause in `diagnostics`. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under `rejectUndeclaredInputs`) is `FAILED` with that
-refusal: `ContractEnforcementRule.hiddenSource` is the one place that decides it, and both ask it (the self-check through
+refusal, and so is one that uses a SQL variable whose value nothing followed: `ContractEnforcementRule.refusalOfWrite` is the one
+place that decides it, and both ask it (the self-check through
 `DryRunSelfCheck.of`'s `refusal`), so a new
 refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in
 the same check (`DryRunPolicy` in `verification-core`, so every adapter's dry run does it; `OrgPolicyLayers` applies the
@@ -1848,8 +1890,11 @@ Spark's own `QueryExecutionListener.onSuccess` callback already provides,
 converted to milliseconds — always populated, no connector dependency.
 
 The other three come from `qe.executedPlan.metrics` — Spark's own
-`SQLMetric` map on the executed physical plan, read for the well-known
-keys `numOutputRows`/`numOutputBytes`/`numFiles`. This was **confirmed
+`SQLMetric` map on the executed physical plan (the plan inside it, when
+Spark plans the write adaptively, as it does when the query shuffles), read for the well-known
+keys `numOutputRows`/`numOutputBytes`/`numFiles`. An execution whose plan is a
+`CommandResultExec` publishes nothing: it is `spark.sql("INSERT ...").collect()` reading back
+what a statement returned that ran, and was reported, when it was made. This was **confirmed
 empirically, not assumed**, to behave differently across connectors:
 
 - **Populated** for ordinary V1 writes (`InsertIntoHadoopFsRelationCommand`
@@ -2369,6 +2414,10 @@ overload that takes one:
 The plan (H-16) suggested a per-thread "same location within 60 seconds" rule; it would have
 merged two genuine writes of the same place and missed the marked twin, which the probe that
 drove this design found. `WriteKeysSpec` holds the cases.
+
+A write that Spark runs as a statement and an insert inside it is still one `WriteEvent`: the insert hands the rows it counted to
+the statement (`WriteKeys`, `CheckedWrite.counted`), whose event has them. Without the enforcement rule there is no key to tell the two
+are one, and a `SparkAdapterListener` registered alone reports both.
 
 ## Location resolution
 
@@ -4113,11 +4162,131 @@ install" note in `spark-version-matrix`'s own comment in
 never needs `spark-submit`, unlike the `test`/`mutation-testing-spark-
 adapter`/`docker-regression` jobs).
 
-**In progress: Spark 4.x.** Spark 4 is built for Scala 2.13 only, and its
-plans differ from 3.5's, so it is not an additional matrix leg.
-[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and the gap to
-close first (Iceberg `CALL` procedures run before the check rule on Spark 4).
-So far this module and the ones it is built from also build and pass their
-tests on Scala 2.13, on Spark 3.5 (`docs/COMPATIBILITY.md`). Test code that
-differs per Scala version is in `src/test/scala-2.12` and `src/test/scala-2.13`.
+**Spark 4.1 (beta).** Spark 4 is built for Scala 2.13 only, and its
+plans differ from 3.5's, so it is not an additional matrix leg but a jar of its
+own, `invaract-spark-adapter-4.1_2.13`, released with the 3.5 one.
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md) has the trial, the plan and what is left.
+`INVARACT_TEST_SPARK_VERSION=4.1.4` makes this module, `plugin`, `runner`,
+`lineage-crosscheck` and the `dev/` scripts build for it. CI holds it to what
+3.5 is held to:
+
+| | CI job |
+|---|---|
+| The adapter's tests, coverage, Windows, Java 17 | `spark-4` |
+| Blocking real jobs (`dev/regression`), the wrong jar, Spark Connect, a standalone cluster | `spark-4-jobs` |
+| The same jobs on YARN, with their data in HDFS | `spark-4-yarn` |
+| Every TPC-DS and TPC-H query; memory over thousands of writes | the Spark 4 legs of `lineage-crosscheck` |
+| JDBC against real databases | the Spark 4 leg of `jdbc-databases` |
+| Lineage of every job, compared with the other tools and with Spark 3.5; driver memory | the Spark 4 legs of `lineage-crosscheck` and `lineage-crosscheck-pyspark` |
+| Mutation testing of what only Spark 4 compiles | `mutation.yml`'s `spark-4` shard |
+
+**On a cluster.** Every other real job in CI runs with `local[*]`, driver and tasks in one process.
+`.github/scripts/check_spark_cluster.py` starts a standalone master and two workers and submits jobs that know nothing of Invaract, in
+client and in cluster mode: the jar, settings and contract have to reach a driver wherever it starts, the plugin loads in every
+executor, and an executor dies half way through a write. With `--yarn HADOOP_HOME` the cluster is Hadoop's instead: a resource
+manager, two node managers, and HDFS for the data, with a contract sent by `--files` and one read from HDFS besides. The processes
+share one machine, so a network, Kubernetes and the managed platforms are not covered. It runs on any Spark the jar is for
+(`--spark-home`, `--jar`).
+
+**Benchmark queries.** `BenchmarkQueriesSpec` (`lineage-crosscheck`) takes each TPC-DS and TPC-H query, 125 statements nobody here
+wrote, through adoption: a dry run drafts a contract, whose inputs have to be the tables the query's text names; enforcing the draft
+lets the query through; with an input, then a column, taken out of it, the query is refused and what was there before is left alone.
+Every result is held to the same query's without Invaract, and every logic fingerprint to one file on both Sparks.
+
+**Applications that go on.** A server or a stream writes for months, so nothing may be kept of each write or each session.
+`LongRunSpec` (`lineage-crosscheck`) makes thousands of writes in one driver, many in sessions of their own, and holds how fast the
+live heap grows to that of the same application without Invaract. `ParallelSessionsSpec` has 32 sessions with a contract each write at
+once, some refused: no contract decides another session's write, and no event names another's. What this needs of the code:
+
+- one notification sink per distinct configuration in a process (`AttachSetup`), and one dry-run reporter per application, client and
+  settings (`DryRunReporter.installFor`), not one per session;
+- a session is asked for its streams (`SparkSession.streams`) only once it reads one (`StreamingProgressReporter.onFirstStream`): Spark
+  adds the session to the application's listeners when it is first asked, and never takes it off;
+- `DeclaredOutputs` keeps which outputs are still unwritten, not every write, and an OpenLineage run the first 1,000 datasets
+  (`OpenLineageMapper.maxRunDatasets`).
+
+The Spark version chooses the Scala version in
+`build.sbt`, and which security pins apply (`docs/CVE_REMEDIATION.md`, section
+7ao). The source is shared but for a few small files per Spark major version
+(`src/main/scala-spark-3` and `src/main/scala-spark-4`): `SparkClasses`, the
+classes Spark 4 renamed or moved, and one for each thing below that Spark 3
+does not have. Test code that
+differs per Scala version is in `src/test/scala-2.12` and
+`src/test/scala-2.13`.
+
+**A jar on the wrong Spark.** Spark takes an extension it cannot load for a
+missing one: it logs a warning and runs the job. So a jar for another Spark,
+attached with `spark.sql.extensions`, let every write through unchecked, in both
+directions. `SparkRelease.check` now runs first in every way Invaract is
+installed. It is Java, and so is `BuiltFor`, which `build.sbt` writes, because Scala's own classes may
+not link on the other Scala version. It throws an `IllegalStateException`, which
+Spark does not take for a missing extension. The 3.5 jar on another Spark 3.x
+only warns, as before. `check_wrong_spark.py` runs real jobs with the right and
+the wrong jar, attached both ways.
+
+**The session a plan is of.** Spark 4 has no active session while the application
+is stopping, which is when a job's last write is often reported: its table was
+then named without its warehouse. `SparkAdapterListener.activeSession` is the
+session the write came from, and what is read while translating uses that, not
+`SparkSession.active`.
+
+**Projections Spark 4 adds.** Spark 4 puts a projection that copies every column
+on top of an insert into a table, and an operation column into an Iceberg `DELETE`
+or `UPDATE`. `AddedProjections` takes them off, so that moving to Spark 4 does not
+move a job's `logic` fingerprint. An Iceberg copy-on-write `MERGE` still moves:
+Spark 4 rewrites it differently (`Corpus.fingerprintsOnSpark4`).
+
+**`CALL` on Spark 4.** Spark 4 runs a procedure while it analyses the
+statement, before any check rule, which is given only what the procedure
+returned. So `ContractEnforcementRule.install` also adds a hint rule, the first
+an extension can add. It analyses each such statement once beforehand in the
+form `EXPLAIN` uses, resolved and not run. That analysis ends with the check
+rules, so the contract is asked before the procedure runs, and a refusal stops
+it. A procedure Invaract does not know is refused, as on Spark 3.5. A rule given
+to `injectCheckRule` directly cannot do this: `forContract` then logs that
+`CALL` is not checked in that session. `install` also has the rule built once
+for a session, because Spark 4 asks for it twice.
+
+**New commands in Spark 4.** Each command that Spark 4.1, Delta 4.5 and Iceberg
+1.12 have is either on `FailClosedCommands`' safe list or named in
+`Spark4StatementsSpec` as one that is not. That test reads the classes from the
+jars, so a new version's commands fail it until each is judged.
+
+| Statement | Under a contract | Why |
+|---|---|---|
+| Table constraints, `CLUSTER BY`, default collations, a view's schema binding, `UNSET DBPROPERTIES` | Passes | Metadata: no row changes |
+| `SHOW PROCEDURES`, `DESCRIBE PROCEDURE`, `DESCRIBE ... AS JSON`, `SHOW TABLE EXTENDED`, Delta's `SHOW PARTITIONS` | Passes | Only reads metadata |
+| `CREATE FUNCTION ... RETURN` | Passes | Calling it is checked: `SqlFunctionBody` translates a call as what the function does, so a table it reads is an input of the write |
+| `DECLARE VARIABLE`, `SET VARIABLE`, `DROP TEMPORARY VARIABLE`, and a script's variables and `FOR` loops | Passes | Where each value came from is followed ([below](#sql-variables-on-spark-4)) |
+| `VALUES (x)`, `EXECUTE IMMEDIATE` given `x`, when `x` has a value from a table | Refused | Spark puts the value in place of the variable before any check sees it |
+| A SQL script | Its statements are checked one at a time | |
+| `CREATE MATERIALIZED VIEW`, `CREATE STREAMING TABLE`, `CREATE FLOW` | Refused | They produce tables; Spark runs them only in a declarative pipeline |
+
+Two expressions differ as well. Spark 4 keeps `x BETWEEN a AND b` as a node of its own, and `BETWEEN` and `NULLIF` name the value they
+use twice (`With`, `CommonExpressionRef`) where Spark 3.5 writes it out. `SqlFunctionBody` translates both as what they stand for, so a
+range proves what it proved, and a query keeps its fingerprint. The benchmark queries found this: 48 of the 125 use one of them.
+
+#### SQL variables on Spark 4
+
+A plan that uses a variable names it and holds its value; nothing in it says
+which table the value came from. `SqlVariableSources` follows that, in the check
+rule, and puts the query a variable was set from in the plan where the variable
+is used, as `CheckpointRegistry` does for a checkpoint. Everything after that
+(reads, schemas, lineage, fingerprints) works on the plan the job would have had
+with the query written there.
+
+| What | How |
+|---|---|
+| Did a `SET` run? | It is seen before it runs, and may fail or only be explained. Spark gives a variable a new `VariableDefinition` each time it is set, so the next use tells. Until then the statement is only *announced*; if several were, all of them count |
+| A value computed from other variables | It has their sources, so a loop that adds to a variable a thousand times has one source for each query in it, not a thousand |
+| A DataFrame written later | Each use is marked, in the first plan it is seen in, with the sources its variable had then |
+| A `FOR` loop's row | Spark sets the loop's variables, named as its query's columns, to constants. They come from every query the script has run with a column of that name. A script's queries are kept as long as Spark keeps its variables |
+| `VALUES (x)`, `EXECUTE IMMEDIATE` | Spark evaluates `x` while it analyses these. The hint rule that sees `CALL` first asks the check rules about a `LostVariables` that names the variables in them |
+| A plan kept in a command's own field (Delta's `MERGE`), a subquery in a command's own expressions (a Delta `UPDATE`'s new value) | Both are looked in. The second is read by the translator for any command, on Spark 3.5 too |
+
+Anything not known is refused, not passed: a variable set by nothing the rule
+saw, one that takes its value from it, and every variable of the session once
+following a statement that sets one has failed. (A stream's `foreachBatch`
+session starts without the job's variables, so Spark finds none there.) In a session with only `injectCheckRule`, which has no hint rule, nothing
+is followed, and a `SET` from a table or a script's `DECLARE` is refused.
 

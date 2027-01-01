@@ -204,8 +204,15 @@ private[sparkadapter] object StateChangingCallSupport {
       try extractCurrentStateChange(plan).orElse(extractSnapshotTable(plan))
       catch { case _: Throwable => None }
 
+  /** The procedure a `Call` names. Iceberg's own `Call`, on Spark 3, has it; Spark 4's has a plan node around it. */
+  private[sparkadapter] def procedureOf(call: LogicalPlan): Any =
+    call.getClass.getMethod("procedure").invoke(call) match {
+      case resolved: LogicalPlan => resolved.getClass.getMethod("procedure").invoke(resolved)
+      case procedure             => procedure
+    }
+
   private def extractCurrentStateChange(plan: LogicalPlan): Option[StateChangeInfo] = {
-    val procedure = plan.getClass.getMethod("procedure").invoke(plan)
+    val procedure = procedureOf(plan)
     val callName = currentStateChangingProcedureClasses.getOrElse(procedure.getClass.getName, return None)
 
     val args = plan.getClass.getMethod("args").invoke(plan).asInstanceOf[Seq[Expression]]
@@ -231,7 +238,7 @@ private[sparkadapter] object StateChangingCallSupport {
   }
 
   private def extractSnapshotTable(plan: LogicalPlan): Option[StateChangeInfo] = {
-    val procedure = plan.getClass.getMethod("procedure").invoke(plan)
+    val procedure = procedureOf(plan)
     // Mutation testing: this guard also survives as "mutated to
     // always-true," accepted after checking every real non-snapshot
     // procedure this could actually run against (every safe-listed
@@ -254,7 +261,7 @@ private[sparkadapter] object StateChangingCallSupport {
     val sourceArg = stringArg(0).getOrElse(return None)
     val destArg = stringArg(1).getOrElse(return None)
 
-    val spark = SparkSession.active
+    val spark = SparkAdapterListener.activeSession
     val (sourceCatalog, sourceIdentifier) = resolveIdentifier(sourceArg, spark)
     val (destCatalog, destIdentifier) = resolveIdentifier(destArg, spark)
 

@@ -1,15 +1,15 @@
 # Spark 4: feasibility study
 
 **Date:** 2026-12-25. **Code studied:** `main` at `df22d4a` (Spark adapter 0.12.2). The trial edits were made in a throwaway
-copy, and nothing for Spark 4 is released.
+copy. What has been done since is in ["What it would take"](#what-it-would-take); the first release with a Spark 4 jar, a beta, is 0.13.0.
 
 ## The answer
 
 **It is feasible, and smaller than expected.** The Spark adapter, moved to Scala 2.13 with about 30 changed lines, passes 97% of its
 own tests on Spark 4.1.4, and it already checks and blocks real PySpark jobs on Spark 4.1.4 and 4.3.0.
 
-**It must not ship as it stands.** On Spark 4, an Iceberg `CALL` such as `rollback_to_snapshot` runs before Invaract is asked about
-it, so a call the contract forbids goes through. A fix was tried and works in a prototype (below).
+**What stood in the way.** On Spark 4, an Iceberg `CALL` such as `rollback_to_snapshot` runs before a check rule is asked about it, so
+in the trial a call the contract forbids went through. That is now closed (below, and step 4).
 
 **Recommendation:** go ahead, for Spark 4.1 and later, with a jar per Spark minor release beside the Spark 3.5 one.
 
@@ -26,8 +26,10 @@ it, so a call the contract forbids goes through. A fix was tried and works in a 
 | New ways to run SQL: `EXECUTE IMMEDIATE`, SQL scripts, a loop in a script | A forbidden write is blocked in each, on both releases |
 | Today's jar (0.12.2, Scala 2.12) on Spark 4.1.4 | The job stops with `NoClassDefFoundError: scala/Serializable`. Nothing is written, but the message does not say why |
 
-The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured: the lineage
-cross-check, mutation testing, coverage, Windows, Spark Connect, a cluster, or any managed platform.
+The tests ran with every dependency version pin removed (see "What it would take", step 3). Not measured in the trial, and since then
+held in CI: the lineage cross-check, mutation testing, coverage, Windows and Spark Connect. So are a
+standalone cluster and YARN with HDFS, their processes on one machine, Java 17, JDBC against real databases, every TPC-DS and TPC-H
+query, and an application that makes thousands of writes. Still not measured: several machines, Kubernetes, or any managed platform.
 
 ## The gap that matters: Iceberg `CALL`
 
@@ -38,18 +40,20 @@ analysis and sees only the procedure's result. In the trial, a rollback the cont
   changes, add files, migrate, snapshot. On Spark 3.5 these are all checked today.
 - **An earlier hook fixes it.** `injectResolutionRule` is too late: it never sees the call. `injectHintResolutionRule` runs first. A
   prototype there refused the rollback and all the rows were still in the table.
-- **What is left to build:** at that point the procedure is only a name and unresolved arguments, so Invaract has to find the
-  procedure and its table itself. Until that exists, refusing every such `CALL` under a contract is the safe choice.
+- **Done (step 4).** The rule there analyses the call once in the form `EXPLAIN` uses, which resolves it without running it, and
+  the check rules then see it as on Spark 3.5 (`EagerStatements`, docs/SPARK_ADAPTER.md). A job that installs Invaract in its own code has
+  to use `ContractEnforcementRule.install`; with `injectCheckRule` alone it gets a warning.
 - **Nothing else runs this way** in 4.1.4 or 4.3.0: `Call` is the only command Spark marks `ExecutableDuringAnalysis`.
 
 A second gap was found and closed in the trial. An Iceberg copy-on-write `UPDATE` of a column the contract does not allow went
 through, because Spark 4.1 wraps the plan in one more layer (`__row_operation`) and `updatedColumnsOfReplaceData` then found no
-changed columns. That function should answer "cannot tell", which is refused, whenever it does not recognise the plan. Spark 3.5
-is not affected, but the stricter answer is worth having there too.
+changed columns. It now answers "cannot tell", which is refused, whenever it does not recognise the plan, on Spark 3.5 too.
 
-## The 34 tests still failing
+## The 34 tests that failed
 
-**16 need work in the adapter:**
+All were dealt with in step 4, and the adapter's tests pass on 4.1.4.
+
+**16 needed work in the adapter:**
 
 | Cause | Tests |
 |---|---|
@@ -61,19 +65,21 @@ is not affected, but the stricter answer is worth having there too.
 | Function parameters that are new in Spark 4 need classifying for fingerprints | 1 |
 | Iceberg now accepts an append with missing columns that Spark 3.5 rejected; check that the contract still catches it | 1 |
 
-**18 need only the tests changed:**
+**18 were put down to the tests alone.** One group was not: the ANSI mode ones, below.
 
 | Cause | Tests |
 |---|---|
-| Spark 4 turns ANSI mode on by default, and the tests expect it off | 6 |
+| Spark 4 turns ANSI mode on by default, and the tests expect it off. Spark 4.1 also moved the setting into another object for arithmetic, so the configuration fingerprint missed it there: fixed in the adapter | 6 |
 | Spark's or ClickHouse's own refusal has other wording or another type, or a CSV charset name is no longer accepted | 6 |
 | Compiled code and map comparison differ on Scala 2.13 (fixed in step 2) | 2 |
 | A test-only step that Spark 4 analyses more strictly | 2 |
 | Iceberg's test catalog needs a new setting | 1 |
-| Spark 4.1 itself keeps a stopped application in memory (it does so without Invaract) | 1 |
+| Spark 4.1 itself keeps a stopped application in memory (it does so without Invaract). The test is canceled where that is so | 1 |
 
-Spark 4.1 also has 27 commands that 3.5 did not. Three were handled in the trial. The rest are refused under a contract until
-each is looked at, which is safe but blocks harmless ones such as `DECLARE VARIABLE`.
+Spark 4.1 also has 27 commands that 3.5 did not. Three were handled in the trial, and the rest were refused under a contract. Each has
+now been looked at ([docs/SPARK_ADAPTER.md](SPARK_ADAPTER.md), "New commands in Spark 4"). Two could not simply be allowed: a
+variable set from a table, and the variables of a SQL script, bring a table's rows to a write with nothing to say where they came from. So where a
+variable's value came from is followed ("SQL variables on Spark 4" there).
 
 ## Connectors
 
@@ -96,15 +102,19 @@ minor release.
 2. **Build the adapter for Scala 2.13, still on Spark 3.5. Done:** two lines of main code changed, the source is the same for both
    Scala versions, and the same CI job runs its tests. What differs in the tests is in `src/test/scala-2.12` and
    `src/test/scala-2.13`.
-3. **Build it for Spark 4.1, then 4.2.** The Spark version chooses the Scala version, so a wrong pair cannot be built. The few files
-   that differ go in a folder per Spark version. The larger part is dependencies: the build pins dozens of versions to fix known
-   vulnerabilities in Spark 3.5's own libraries, and that list has to be worked out again for Spark 4 (`docs/CVE_REMEDIATION.md`).
-4. **Close the gaps.** The `CALL` hook first, then the rest of the 16, and a decision on each new command. No jar for Spark 4 may be
-   released before this.
-5. **Release it as a beta.** A jar per Spark minor release with the Spark and Scala versions in its name, CI on each, a clear message when
-   the wrong one is used, the user documentation, and a written rule for when a version is dropped.
-
-The fourth is the only one with real uncertainty.
+3. **Build it for Spark 4.1, then 4.2. Done for 4.1:** the adapter and its tests compile for 4.1, in CI too. The Spark version chooses the
+   Scala version, so a wrong pair cannot be built. Five classes that Spark 4 renamed or moved are named in one file per Spark major
+   version, `SparkClasses`; the rest of the source is shared but for a few small files. The versions pinned to fix known
+   vulnerabilities were worked out again for 4.1, and its libraries are scanned on their own (`docs/CVE_REMEDIATION.md`, section 7ao).
+   4.2 waits for Iceberg to release for it.
+4. **Close the gaps. Done:** the `CALL` hook, the rest of the 34, and a decision on each new command. CI runs the adapter's tests on
+   4.1.4.
+5. **Release it as a beta. Done:** the rule for how long a version is supported and when one is dropped is in the user documentation
+   ("Engine Version Support"), `invaract-spark-adapter-4.1_2.13` is in each
+   `spark-v` release from 0.13.0, a job with the wrong jar stops with a message naming both versions, and the user documentation has
+   "Use with Spark 4". In the trial the wrong jar did not always stop a job: attached with `spark.sql.extensions` it wrote unchecked.
+6. **Take it out of beta.** CI holds 4.1 to the checks 3.5 is held to (docs/SPARK_ADAPTER.md, "Spark version compatibility"). On a
+   cluster too (`check_spark_cluster.py`). Left: the managed platforms users run, each tested on its own, and some weeks of real jobs.
 
 ## How other projects do it
 
@@ -144,20 +154,9 @@ not recognise; Invaract has to stop a write. A jar that names its Spark version 
    on 4.0, include it.
 2. **Fingerprints.** ANSI mode being on by default changes a job's configuration fingerprint when it moves to Spark 4. That is
    accurate, since the job can behave differently, but users should be told. A Scala function's code fingerprint can move too, when the job
-   is compiled for 2.13. Whether the logic fingerprint stays the same between 3.5 and 4 was not measured, and should be before release.
+   is compiled for 2.13. The rest stays the same: 40 PySpark writes run on 3.5.9 and on 4.1.4 (joins, windows, aggregates,
+   subqueries, casts, dates, JSON, nested and higher-order functions) had equal logic, code, equivalent and overall fingerprints, and with
+   ANSI mode the same on both, equal configuration fingerprints too (measured 2026-12-27). The cross-check's corpus then found writes whose
+   logic fingerprint did move: SQL inserts into tables and Iceberg deletes and updates, fixed, and an Iceberg copy-on-write `MERGE`, which
+   Spark 4 runs another way and which users are told about.
 3. **How long to keep Spark 3.5.** Spark itself fixes its security problems until November 2027. Nothing here forces an answer now.
-
-## The trial edits
-
-For whoever does step 3. Everything else compiled unchanged.
-
-| Spark 3.5 | Spark 4.1 |
-|---|---|
-| `execution.streaming.StreamingRelation`, `StreamingQueryWrapper` | the same names in `execution.streaming.runtime` |
-| `StreamingDataSourceV2Relation` has the `stream` | `StreamingDataSourceV2ScanRelation` has it |
-| `LogicalRelation` with 4 fields | 5 fields |
-| `PythonMapInArrow` | `MapInArrow` |
-| `AlterColumn` | `AlterColumns` |
-| `saveAsTable` arrives as the create or insert command | it arrives as `SaveAsV1TableCommand` first, which runs those commands, and they are checked |
-| `ShowNamespaces` | `ShowNamespacesCommand`; without this, `SHOW DATABASES` is refused under a contract |
-| copy-on-write `UPDATE`: a `Project` of the columns | the same, under a `Project` that adds `__row_operation` |

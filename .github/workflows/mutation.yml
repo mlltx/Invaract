@@ -615,9 +615,9 @@ jobs:
           # mutant count, the first main run took 279 minutes for shard-9's half (66 mutants, about 3.9 minutes a mutant: the
           # checkpoint and streaming tests are slow) and 228 for shard-13's 79 (2.6 a mutant). So CheckpointRegistry, the heavy
           # one (36 mutants), is shard-14 on its own with three runners, and shard-9 keeps the other three files (30 mutants):
-          # about 165 and 140 minutes.
+          # about 165 and 140 minutes. TableReplacements (one of the smaller files) joined shard-9 later.
           - name: shard-9
-            files: "src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
+            files: "src/main/scala/com/invaract/sparkadapter/TableReplacements.scala,src/main/scala/com/invaract/sparkadapter/DeclaredOutputs.scala,src/main/scala/com/invaract/sparkadapter/SparkJobs.scala,src/main/scala/com/invaract/sparkadapter/TableCreations.scala,src/main/scala/com/invaract/sparkadapter/PinnedSettings.scala"
           - name: shard-13
             files: "src/main/scala/com/invaract/sparkadapter/PartitioningSupport.scala,src/main/scala/com/invaract/sparkadapter/ReadLocations.scala,src/main/scala/com/invaract/sparkadapter/DestructiveDdlSupport.scala"
           - name: shard-14
@@ -625,6 +625,11 @@ jobs:
             concurrency: 3
           - name: shard-10
             files: "src/main/scala/com/invaract/sparkadapter/ContractSchemas.scala,src/main/scala/com/invaract/sparkadapter/DryRunReporter.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkSessionExtension.scala,src/main/scala/com/invaract/sparkadapter/StateChangingCallSupport.scala,src/main/scala/com/invaract/sparkadapter/VersionCompatibilityGuard.scala,src/main/scala/com/invaract/sparkadapter/registry/ContractSource.scala,src/main/scala/com/invaract/sparkadapter/InvaractSparkPlugin.scala"
+          # What is compiled for Spark 4 only, with the tests run on it. The shared files are not mutated a second time there: what
+          # decides a mutant is the tests, which are the same on both.
+          - name: spark-4
+            spark4: true
+            files: "src/main/scala-spark-4/com/invaract/sparkadapter/AddedProjections.scala,src/main/scala-spark-4/com/invaract/sparkadapter/ConnectClients.scala,src/main/scala-spark-4/com/invaract/sparkadapter/EagerStatements.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlFunctionBody.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariables.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SqlVariableSources.scala,src/main/scala-spark-4/com/invaract/sparkadapter/SparkClasses.scala"
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -645,7 +650,7 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             MUTATE="$SHARD_FILES"
           else
-            CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- spark-adapter/src/main/scala/ | sed 's|^spark-adapter/||')
+            CHANGED=$(git diff --name-only "$BASE_SHA" HEAD -- spark-adapter/src/main/ | sed 's|^spark-adapter/||')
             MUTATE=$(echo "$SHARD_FILES" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -Fxf <(echo "$CHANGED") | paste -sd, - || true)
           fi
           echo "mutate=$MUTATE" >> "$GITHUB_OUTPUT"
@@ -660,7 +665,7 @@ jobs:
         uses: $/.github/actions/setup-jdk-sbt
 
       - name: Cache Spark distribution
-        if: steps.scope.outputs.mutate != ''
+        if: steps.scope.outputs.mutate != '' && !matrix.spark4
         id: cache-spark
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -668,7 +673,7 @@ jobs:
           key: spark-${{ runner.os }}-3.5.9-hadoop3-checked
 
       - name: Download Spark 3.5.9
-        if: steps.scope.outputs.mutate != '' && steps.cache-spark.outputs.cache-hit != 'true'
+        if: steps.scope.outputs.mutate != '' && !matrix.spark4 && steps.cache-spark.outputs.cache-hit != 'true'
         shell: bash
         run: |
           SPARK_VERSION="3.5.9"
@@ -681,11 +686,15 @@ jobs:
           rm -f "${RUNNER_TEMP}/spark.tgz"
 
       - name: Configure Spark environment
-        if: steps.scope.outputs.mutate != ''
+        if: steps.scope.outputs.mutate != '' && !matrix.spark4
         shell: bash
         run: |
           echo "SPARK_HOME=${RUNNER_TEMP}/spark" >> "$GITHUB_ENV"
           echo "${RUNNER_TEMP}/spark/bin" >> "$GITHUB_PATH"
+
+      - name: Use Spark 4
+        if: steps.scope.outputs.mutate != '' && matrix.spark4
+        uses: $/.github/actions/use-spark-4
 
       # spark-adapter's build.sbt resolves ir and contract as real
       # libraryDependencies against their own published coordinate (no
@@ -700,6 +709,8 @@ jobs:
       - name: Publish contract, ir, and fingerprint locally (spark-adapter's libraryDependencies)
         if: steps.scope.outputs.mutate != ''
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ matrix.spark4 && '2.13' || '2.12' }}
 
       # No --thresholds override: build.sbt's own strykerThresholdsHigh/Low/Break
       # (90/80/70) apply to whatever --mutate scopes this run to, which is the same
@@ -711,9 +722,11 @@ jobs:
         shell: bash
         env:
           MUTATE: ${{ steps.scope.outputs.mutate }}
+          # On Scala 2.13 Stryker's own library brings a newer scala-library than Spark 4.1's, which sbt refuses to build with
+          FIRST: ${{ matrix.spark4 && 'set allowUnsafeScalaLibUpgrade := true' || 'name' }}
         run: |
           cd spark-adapter
-          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
+          "$GITHUB_WORKSPACE/.github/scripts/memwatch.sh" -- sbt "$FIRST" "stryker --mutate \"{$MUTATE}\" --concurrency ${{ matrix.concurrency || 2 }}"
 
       - name: Upload mutation report
         if: always() && steps.scope.outputs.mutate != ''

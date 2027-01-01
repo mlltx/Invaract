@@ -1,0 +1,40 @@
+name: Set up winutils.exe
+description: Lets Spark write to the local disk on a Windows runner.
+
+# Hadoop's RawLocalFileSystem needs winutils.exe on Windows for any
+# local-disk write at all (it shells out to it for chmod-equivalent
+# permission calls) — Apache doesn't ship one. Pinned to a specific
+# commit of a long-maintained community mirror (cdarlint/winutils),
+# and checked against .github/downloads.txt like every download.
+#
+# Uses the 3.3.6 build, not 3.3.4-matching 3.3.5: 3.3.5's
+# winutils.exe links MSVCR100.dll (the VC++ 2010 runtime), which
+# GitHub's windows-latest images no longer ship, so it failed to
+# even start (Shell$ExitCodeException with no output — the process
+# never launched). 3.3.6 links the modern VCRUNTIME140.dll /
+# Universal CRT, which the runner images do carry.
+
+runs:
+  using: composite
+  steps:
+    - name: Install winutils.exe and hadoop.dll
+      shell: bash
+      run: |
+        set -e
+        WINUTILS_REF="4c12f4040b8bb5ccc4b83938ce520602aea6c884"
+        WINUTILS_BASE="https://raw.githubusercontent.com/cdarlint/winutils/$WINUTILS_REF/hadoop-3.3.6/bin"
+
+        RUNNER_TEMP_POSIX="$(cygpath -u "$RUNNER_TEMP")"
+        HADOOP_BIN="${RUNNER_TEMP_POSIX}/hadoop/bin"
+        mkdir -p "$HADOOP_BIN"
+
+        .github/scripts/fetch "$WINUTILS_BASE/winutils.exe" "$HADOOP_BIN/winutils.exe"
+        .github/scripts/fetch "$WINUTILS_BASE/hadoop.dll" "$HADOOP_BIN/hadoop.dll"
+
+        # HADOOP_HOME is read by Hadoop's own Java code (Shell.java)
+        # directly, not just shell tooling, so — unlike PATH entries — it
+        # needs to be a real Windows path: the JVM's File APIs don't
+        # understand git-bash's POSIX form (/d/...) the way bash/tar/
+        # cygpath-aware tools do.
+        echo "HADOOP_HOME=$(cygpath -w "${RUNNER_TEMP_POSIX}/hadoop")" >> "$GITHUB_ENV"
+        echo "$HADOOP_BIN" >> "$GITHUB_PATH"

@@ -104,6 +104,19 @@ import com.typesafe.tools.mima.core._
 // "all of it moved". Inert once the base branch carries the rename.
 mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[Problem]("com.invaract.sparkadapter.*"),
+  // Deliberate break, why a data-quality verdict holds and which rules nobody declared (docs/STATIC_DATA_QUALITY_VERIFICATION.md,
+  // "What holds today"): DataQualityCheckResult gained trailing `reason`, `guaranteedBy` and `inputs`, and VerificationResult a
+  // trailing `undeclaredRules`, each with a default, so code compiled from source is unaffected. The lines are MiMa's own.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.tupled"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.curried"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataQualityCheckResult.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.DataQualityCheckResult$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.of"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.this"),
   // Deliberate break, per-column indirect lineage for consumers that read only each column's (DataHub): OpenLineageSettings
   // gained a trailing `columnLineageDatasetLineage` (`columnLineage.datasetLineageEnabled`, docs/OPENLINEAGE.md section 3).
   // A new case class field changes `apply`/`copy`/the constructor; an overload of `copy` would stop Scala generating the
@@ -235,6 +248,9 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.InferredWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$"),
+  // Deliberate break: what an OpenLineage run holds for its end keeps one facet of a name, so its `endFacets` is a map. The
+  // mapper and its run state are private[openlineage]: nothing outside that package can name them.
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.openlineage.OpenLineageMapper#RunState.endFacets"),
   // Deliberate break: CatalogInfo gained `warehouse`, carried from ir.CatalogIdentity's new field, the last parameter,
   // defaulted; the generated apply/copy/constructor take one more argument. OpenLineage names a catalog table by its
   // catalog's warehouse, as openlineage-spark does, and the catalog facet's warehouseUri is now the warehouse.
@@ -328,7 +344,7 @@ strykerExcludedMutations := Seq("StringLiteral")
 // (reproduced locally: about two runs in three; none in four with the spec left out). Wall-clock time under
 // instrumentation measures the instrumentation, so the spec is left out of mutation runs only: it runs, and gates, in
 // every `sbt test`.
-strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec")
+strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec", "!com.invaract.verification.StaticDataQualityPerformanceSpec")
 strykerThresholdsHigh := 90
 strykerThresholdsLow := 80
 strykerThresholdsBreak := 70

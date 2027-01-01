@@ -8,7 +8,7 @@ import com.invaract.contract.{Contract, ContractParser, LogicalSchema}
 import com.invaract.contract.LogicalType.{IntegerType, LongType, StringType, StructType}
 import com.invaract.contract.LogicalField
 import com.invaract.ir._
-import com.invaract.verification.{CheckedWrite, ContractViolationException, VerificationOptions, VerificationPipeline}
+import com.invaract.verification.{CheckedWrite, ContractViolationException, DataQualityCheckResult, DataQualityVerdict, GuaranteedRule, VerificationOptions, VerificationPipeline}
 import com.invaract.verification.notification._
 import com.invaract.verification.notification.JsonText.Obj
 
@@ -310,6 +310,40 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(end.path("run").path("facets").get("invaract_run").get("checksFailed").asLong == 1)
   }
 
+  test("an assertion succeeds only for what is shown: a guaranteed rule, never an unproven one, and a broken one is an error") {
+    import com.invaract.verification.DataQualityVerdict._
+    def assertion(result: DataQualityCheckResult) = {
+      val output = published(mapper(), check().copy(dataQuality = List(result)))(1).get("outputs").get(0)
+      val List(_, one) = output.path("outputFacets").path("dataQualityAssertions").get("assertions").elements().asScala.toList
+      assert(one.get("assertion").asText() == ">= 0" && one.get("column").asText() == "total" && !one.has("name"))
+      (one.get("success").asBoolean, one.get("severity").asText(), one.get("description").asText())
+    }
+    val rule = DataQualityCheckResult("total", ">= 0", Guaranteed)
+    assert(assertion(rule.copy(reason = Some("why"), guaranteedBy = Some("job"))) == ((true, "error", "statically Guaranteed by the job's code: why")))
+    assert(assertion(rule.copy(reason = Some("why"), guaranteedBy = Some("input"), inputs = List("orders.a", "orders.b"))) ==
+      ((true, "error", "statically Guaranteed by what the contract declares of orders.a, orders.b, which is trusted: why")))
+    assert(assertion(rule.copy(verdict = NotGuaranteed, reason = Some("why"))) ==
+      ((false, "warn", "statically NotGuaranteed, so not shown to hold or to be broken: why")))
+    assert(assertion(rule.copy(verdict = NotStaticallyVerifiable)) == ((false, "warn", "statically NotStaticallyVerifiable, so not shown to hold or to be broken")))
+    assert(assertion(rule.copy(verdict = Violated, reason = Some("why"))) == ((false, "error", "statically Violated: why")))
+  }
+
+  test("a rule the job's code guarantees and the contract does not declare is an assertion of its own, named as one") {
+    val event = check().copy(
+      dataQuality = List(DataQualityCheckResult("id", "NOT NULL", DataQualityVerdict.Guaranteed)),
+      undeclaredRules = List(GuaranteedRule("total", "{ type: range, gte: 1 }"), GuaranteedRule("total", "nullable: false"))
+    )
+    val m = mapper()
+    def undeclared(e: JsonNode) = e.get("outputs").get(0).path("outputFacets").path("dataQualityAssertions").get("assertions").elements().asScala.toList
+      .filter(a => a.has("name") && a.get("name").asText() == "invaract_undeclared_rule")
+    val running = published(m, event)(1)
+    assert(undeclared(running).map(a => (a.get("assertion").asText(), a.get("column").asText(), a.get("success").asBoolean, a.get("severity").asText())) ==
+      List(("{ type: range, gte: 1 }", "total", true, "warn"), ("nullable: false", "total", true, "warn")))
+    assert(undeclared(running).head.get("description").asText() == "the job's code guarantees it; contract pipe@1.0.0 does not declare it")
+    assert(undeclared(closed(m).head).size == 2, "the run's last event keeps them")
+    assert(undeclared(published(mapper(), check())(1)).isEmpty)
+  }
+
   test("a JobSummaryEvent ends the run it summarizes, FAIL when it counts a failed check; a summary of an unknown run is nothing") {
     val m = mapper()
     published(m, check())
@@ -512,6 +546,53 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     assert(end.get("inputs").size == 1 && end.get("outputs").size == 1, "the same dataset is one node")
     assert(end.path("run").path("facets").has("errorMessage"))
     assert(OpenLineageSchema.errors(json.writeValueAsString(end)).isEmpty)
+  }
+
+  test("endOfRun: several refused writes are one error message, the last one's") {
+    val m = mapper(settings.copy(emission = Emission.EndOfRun))
+    def refusal(message: String) = ContractValidationEvent("pipe@1.0.0", "FAILED",
+      List(com.invaract.verification.Violation("UNDECLARED_INPUT", message, "r")), 1L, Map.empty, job = Some(job))
+    published(m, refusal("the first"), refusal("the last"))
+    val text = JsonText.render(m.closeAll().last)
+    assert("\"errorMessage\"".r.findAllIn(text).size == 1, text)
+    assert(text.contains("the last") && !text.contains("the first"), text)
+  }
+
+  private def bounded(s: OpenLineageSettings) = new OpenLineageMapper(s, () => Instant.EPOCH, "/w", maxRunDatasets = 3)
+  private def rows(location: String, n: Long) = WriteEvent(None, location, None, None, Nil, 1L, Map.empty, rowCount = Some(n), job = Some(job))
+  private def outputs(event: JsonNode) =
+    event.get("outputs").elements().asScala.map(o => o.get("name").asText() -> o.path("outputFacets").path("outputStatistics").get("rowCount").asLong).toList
+
+  test("a run that writes somewhere new for ever keeps the first maxRunDatasets of it for its end, and reports the rest as it goes") {
+    val m = bounded(settings)
+    val running = published(m, (1 to 5).map(i => rows(s"/out/$i", i)) :+ rows("/out/2", 20): _*).tail
+    assert(running.flatMap(outputs) == List("/out/1" -> 1L, "/out/2" -> 2L, "/out/3" -> 3L, "/out/4" -> 4L, "/out/5" -> 5L, "/out/2" -> 20L))
+    val end = terminal(m)
+    assert(outputs(end) == List("/out/1" -> 1L, "/out/2" -> 20L, "/out/3" -> 3L), "one it already keeps is still brought up to date")
+    assert(end.path("run").path("facets").get("invaract_run").get("writes").asLong == 6L)
+  }
+
+  test("inputs and outputs both count towards maxRunDatasets, and a full run's lineage no longer grows") {
+    val m = bounded(settings)
+    published(m, checkOf(amount), rows("/out/2", 2)) // in/orders, out/report, /out/2: full
+    published(m, checkOf(amount, extra = List("note" -> ColumnReference(ColumnRef("id", Some(orders))))))
+    val lineage = terminal(m).get("outputs").get(0).path("facets").path("columnLineage").get("fields")
+    assert(names(lineage) == List("id", "total"))
+  }
+
+  test("endOfRun: a full run's later writes are published as they happen, its START first and once") {
+    val m = bounded(settings.copy(emission = Emission.EndOfRun))
+    assert(published(m, (1 to 3).map(i => rows(s"/out/$i", i)): _*).isEmpty)
+    assert(types(published(m, rows("/out/4", 4), rows("/out/5", 5))) == List("START", "RUNNING", "RUNNING"))
+    val List(end) = closed(m)
+    assert(end.get("eventType").asText() == "COMPLETE" && outputs(end).map(_._1) == List("/out/1", "/out/2", "/out/3"))
+  }
+
+  test("failuresOnly: a full run that has not failed still publishes nothing") {
+    for (emission <- List(Emission.EndOfRun, settings.emission)) {
+      val m = bounded(settings.copy(emission = emission, failuresOnly = true))
+      assert(published(m, (1 to 5).map(i => rows(s"/out/$i", i)): _*).isEmpty && m.closeAll().isEmpty)
+    }
   }
 
   // --- the run's terminal event carries the run's datasets ---------------------------------------------------------

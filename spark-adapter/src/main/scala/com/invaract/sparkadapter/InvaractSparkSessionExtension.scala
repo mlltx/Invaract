@@ -54,8 +54,10 @@ import scala.util.control.NonFatal
 class InvaractSparkSessionExtension extends (SparkSessionExtensions => Unit) {
   // Listed twice (by a platform and by the job, or by `InvaractSparkPlugin` and a user), Spark calls this twice with the
   // same extensions: the check rule is injected once, so every check runs once.
-  override def apply(extensions: SparkSessionExtensions): Unit =
-    if (InvaractSparkSessionExtension.firstTime(extensions)) extensions.injectCheckRule(InvaractSparkSessionExtension.checkRuleFor)
+  override def apply(extensions: SparkSessionExtensions): Unit = {
+    SparkRelease.check() // before any other class of Invaract's: on another Scala version they do not load
+    if (InvaractSparkSessionExtension.firstTime(extensions)) ContractEnforcementRule.install(extensions, InvaractSparkSessionExtension.checkRuleFor)
+  }
 }
 
 object InvaractSparkSessionExtension {
@@ -123,9 +125,7 @@ object InvaractSparkSessionExtension {
         case AttachPlan.DryRun(Some(sink)) =>
           // A configured sink turns dry-run into reporting mode (DryRunReporter): every write-shaped plan,
           // inferred or not, is published, plus one summary at application end.
-          val reporter = DryRunReporter.installFor(session, sink)
-          StreamingProgressReporter.installFor(session, sink, None)
-          (plan: LogicalPlan) => reporter.check(plan)
+          StreamingProgressReporter.onFirstStream(session, sink, None)(DryRunReporter.installFor(session, sink))
         case AttachPlan.DryRun(None) =>
           // With no sink each draft is logged, tagged as a sink's drafts are, with what the organizational policy finds in it.
           val metadata = DryRunReporter.contractMetadataOf(session)
@@ -134,8 +134,8 @@ object InvaractSparkSessionExtension {
         case AttachPlan.Enforce(contract, Some(sink)) =>
           session.listenerManager.register(new SparkAdapterListener(Some(sink), Some(contract)))
           // a stream's writes as it runs, each micro-batch's rows counted (StreamingProgressReporter)
-          StreamingProgressReporter.installFor(session, sink, Some(s"${contract.id}@${contract.version}"))
-          ContractEnforcementRule.forContract(contract, ContractEnforcementRule.DefaultOptions, sink)(session)
+          StreamingProgressReporter.onFirstStream(session, sink, Some(s"${contract.id}@${contract.version}"))(
+            ContractEnforcementRule.forContract(contract, ContractEnforcementRule.DefaultOptions, sink)(session))
         case AttachPlan.Enforce(contract, None) =>
           ContractEnforcementRule.forContract(contract)(session)
       }

@@ -92,7 +92,7 @@ that sets them, so a consumer can group or route findings without special-casing
 | `MISSING_OUTPUT_FIELD` | A required output field is absent from the actual output schema. |
 | `UNDECLARED_OUTPUT_COLUMN` | The actual output schema has a column the contract doesn't declare. Checked by default on Spark; elsewhere when `rejectUndeclaredFields` is enabled. |
 | `OUTPUT_FIELD_TYPE_MISMATCH` | An output field's actual type doesn't match the contract's declared type — including the contents of an `array<...>`/`map<...>`/`struct<...>` type or a struct's `properties` (the violation's `column` is then a dotted path such as `address.zip`). |
-| `OUTPUT_FIELD_NULLABILITY_MISMATCH` | The contract requires an output field to be non-null, but the actual schema permits nulls. Filtering nulls out (`filter(col.isNotNull)`) does not change that: Spark marks a column non-null from how its values are computed, and the check runs before Spark optimizes the plan. Give the column a value that cannot be null (`coalesce(col, <default>)`), or set `nullable: true` if nulls are expected. |
+| `OUTPUT_FIELD_NULLABILITY_MISMATCH` | The contract requires an output field to be non-null, but the actual schema permits nulls and nothing in the job rules them out. Give the column a value that cannot be null (`coalesce(col, <default>)`), on Spark filter the nulls out (`filter(col.isNotNull)`), or set `nullable: true` if nulls are expected. |
 | `MISSING_OUTPUT_CATALOG_REGISTRATION` | The contract's output declares `catalog: { required: true }`, but the actual write has no catalog registration at all. |
 | `OUTPUT_CATALOG_MISMATCH` | The output is catalog-registered, but a declared `catalog` sub-field (`technology`/`catalogName`/`location`/`namespace`/`table`) disagrees with the actual registration — e.g. the write went through a different Hive metastore than the contract declares. |
 
@@ -133,7 +133,7 @@ logs what went unchecked. A constraint the logic *proves* broken is refused
 | Type | Meaning |
 |---|---|
 | `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp or literal in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
-| `DATA_QUALITY_VIOLATION` | The transformation's own logic provably guarantees an output field can produce a value that violates its declared `nullable: false`/`equals`/`oneOf`/`range` constraint — e.g. a filter's negation, or an arithmetic operation, that demonstrably crosses a declared bound. |
+| `DATA_QUALITY_VIOLATION` | The job's own code breaks a constraint the field declares: it writes a constant the constraint does not allow (`ELSE 'UNKNOWN'`), or the column can hold no value that meets it (`WHERE amount < 0`, for `>= 0`). Values that merely *may* fall outside are `DATA_QUALITY_UNPROVEN`. |
 
 ## Runtime data-quality violations
 

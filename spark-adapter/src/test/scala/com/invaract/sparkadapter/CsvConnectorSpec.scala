@@ -196,11 +196,11 @@ class CsvConnectorSpec extends ConnectorSpecBase {
           "WHEN MATCHED THEN UPDATE SET t.value = s.value WHEN NOT MATCHED THEN INSERT *"
       ).collect()
     }
-    assert(mergeEx.getMessage.contains("MERGE INTO TABLE is not supported"))
+    assert(unsupportedBySpark(mergeEx, "MERGE INTO TABLE"))
     val updateEx = intercept[Exception] {
       spark.sql("UPDATE csv_dml_target_tbl SET value = 0 WHERE id = 1").collect()
     }
-    assert(updateEx.getMessage.contains("UPDATE TABLE is not supported"))
+    assert(unsupportedBySpark(updateEx, "UPDATE TABLE"))
     assertThrows[org.apache.spark.sql.AnalysisException] {
       spark.sql("DELETE FROM csv_dml_target_tbl WHERE id = 1").collect()
     }
@@ -216,7 +216,7 @@ class CsvConnectorSpec extends ConnectorSpecBase {
 
   test("translates a directly-constructed FileStreamSink write with the real path and format=csv") {
     val outPath = scratchDir.resolve("direct_stream_sink").toString
-    val sink = new org.apache.spark.sql.execution.streaming.FileStreamSink(
+    val sink = new SparkTestClasses.FileStreamSink(
       spark,
       outPath,
       new org.apache.spark.sql.execution.datasources.csv.CSVFileFormat(),

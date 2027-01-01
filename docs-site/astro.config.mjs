@@ -61,6 +61,7 @@ export default defineConfig({
 							label: 'Install',
 							items: [
 								{ label: 'Install on Spark', slug: 'guides/installing-the-enforcement-rule' },
+								{ label: 'Use with Spark 4 (Beta)', slug: 'guides/using-invaract-with-spark-4' },
 								{ label: 'Install and Configure in Code', slug: 'guides/calling-invaract-explicitly' },
 								{ label: 'Use the Jar from Maven or Gradle', slug: 'guides/using-prebuilt-jars-without-sbt' },
 								{ label: 'Use with Apache Beam (Java)', slug: 'guides/using-invaract-with-apache-beam' },
@@ -90,6 +91,7 @@ export default defineConfig({
 								{ label: 'Enforce Transformation Shape Rules', slug: 'guides/enforcing-transformation-rules' },
 								{ label: 'Enforce Row-Level DML Rules', slug: 'guides/enforcing-dml-rules' },
 								{ label: 'Verify Static Data Quality', slug: 'guides/verifying-static-data-quality' },
+								{ label: 'Data Quality Rule Examples', slug: 'guides/data-quality-rule-examples' },
 								{ label: 'Require Catalog Registration', slug: 'guides/requiring-catalog-registration' },
 								{ label: 'Check Contract Compatibility', slug: 'guides/checking-contract-compatibility' },
 							],

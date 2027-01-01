@@ -19,7 +19,9 @@ class ConfigurationFingerprintSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   override def beforeAll(): Unit = {
     spark = SparkSession.builder().master("local[1]").appName("ConfigurationFingerprintSpec")
-      .config("spark.ui.enabled", "false").config("spark.sql.session.timeZone", "UTC").getOrCreate()
+      .config("spark.ui.enabled", "false").config("spark.sql.session.timeZone", "UTC")
+      .config("spark.sql.ansi.enabled", "false") // Spark 3's default, not Spark 4's
+      .getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")
   }
 

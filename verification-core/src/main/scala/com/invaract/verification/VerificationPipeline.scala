@@ -73,7 +73,10 @@ final case class CheckedWrite(
     configuration: Option[Set[String]] = None,
     // the write lays the target's own rows out again and adds none (Iceberg's rewrite_data_files): like a row-level
     // change, its read of the target is not an input, and there is no value in it to prove
-    rewritesInPlace: Boolean = false
+    rewritesInPlace: Boolean = false,
+    // the write adds only the rows its target does not have yet, and reads the target to tell (an insert-only MERGE, which Spark
+    // runs as an append): that read is not an input either. Unlike `rewritesInPlace`, its rows are new, and their values checked
+    comparesWithTarget: Boolean = false
 )
 
 /** How a write lays out its data: the columns it partitions by, in order (empty when it does not partition), and what an
@@ -156,6 +159,9 @@ object VerificationPipeline {
     requireValidContract(contract, sink, runId, job)
     val checked = write
     val result = evaluateWrite(contract, checked, options, capabilities)
+    // a sink has them in the event (`undeclaredRules`); without one, the log is the only place they can be read, as a dry run's draft is
+    if (sink.isEmpty)
+      undeclaredRulesText(result, PlanRuleVerifier.writeLocation(PlanFacts.of(checked.plan))).filter(undeclaredRulesSaid.firstTime).foreach(logger.warn)
     recordValidation(contract, result, sink, runId, job, options, checked.plan, writeKey, lineageFor(contract, checked, sink, capabilities))
     if (!result.passed) {
       throw new ContractViolationException(result, explain(contract, checked.plan, result))
@@ -171,6 +177,8 @@ object VerificationPipeline {
       options: VerificationOptions,
       capabilities: Option[AdapterCapabilities]
   ): VerificationResult = {
+    // Not a contract requirement either (as a fingerprint is not), so an adapter that cannot say does not refuse the write.
+    guaranteedRulesSkipped(options, capabilities).foreach(logger.warn)
     val capabilityViolations = capabilities.toList.flatMap(CapabilityCheck.violations(contract, options, _))
 
     // The plan's shape (reads, unknown nodes, aggregates, joins, filters) is
@@ -182,7 +190,7 @@ object VerificationPipeline {
 
     // A row-level change (DELETE / UPDATE / MERGE) or a compaction happens in place: the table it reads is the one it
     // changes.
-    val inPlaceTarget = if (checked.rowMutation.isDefined || checked.rewritesInPlace) writeLocation else None
+    val inPlaceTarget = if (checked.rowMutation.isDefined || checked.rewritesInPlace || checked.comparesWithTarget) writeLocation else None
     val structuralResult =
       StructuralVerifier.verify(
         contract, planFacts, checked.inputSchemas, checked.outputSchema, options, checked.caseSensitive, checked.lineageBoundaryTypes, inPlaceTarget
@@ -230,13 +238,15 @@ object VerificationPipeline {
     def unprovenIn(results: List[DataQualityCheckResult]) =
       writeLocation.toList.flatMap(StaticDataQualityVerifier.unproven(contract, _, results))
     val mustProve = options.mustProveConstraints && canProve && unprovenIn(Nil).nonEmpty
-    val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verify(contract, planFacts) else Nil
+    val dataQualityResults = if (options.staticDataQuality || mustProve) StaticDataQualityVerifier.verifyWithEvidence(contract, planFacts) else Nil
     // A DELETE and a compaction add no values, so they have nothing to prove.
     val addsValues = !checked.rewritesInPlace && !checked.rowMutation.exists(_.kind == MutationKind.Delete)
     val unproven = if (addsValues && !options.runtimeDataQuality) unprovenIn(dataQualityResults) else Nil
     val unprovenViolations =
       if (options.requireProvenConstraints && canProve)
-        unproven.map { case (field, constraint) => Violations.dataQualityUnproven(field, constraint, writeLocation) }
+        unproven.map { case (field, constraint) =>
+          Violations.dataQualityUnproven(field, constraint, writeLocation, dataQualityResults.find(r => r.field == field && r.constraint == constraint).flatMap(_.reason))
+        }
       else Nil
     uncheckedWarning(options, unproven, writeLocation).foreach(warning => logger.warn(LogText.oneLine(warning)))
     val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation) ++ unprovenViolations
@@ -251,16 +261,36 @@ object VerificationPipeline {
     val csvViolations = CsvOptionsChecker.check(contract, checked.plan, planFacts.reads, checked.formatOptions)
     val inputFormatViolations = InputChecker.formatFindings(contract, planFacts.reads, checked.inputFormats)
 
+    // The plan is the rows the write adds: not a row-level change's, nor a compaction's.
+    val writesItsRows = checked.rowMutation.isEmpty && !checked.rewritesInPlace && canProve
+    val structuralViolations = if (writesItsRows) withoutProvenNullability(structuralResult.violations, contract, planFacts) else structuralResult.violations
+    val undeclaredRules = if (options.guaranteedRules && writesItsRows) GuaranteedRules.undeclared(contract, planFacts) else Nil
+
     VerificationResult.of(
       structuralResult.contract,
-      capabilityViolations ++ structuralResult.violations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
+      capabilityViolations ++ structuralViolations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
         runtimeDataQualityViolations ++ partitioningViolations ++ csvViolations ++ inputFormatViolations,
       fingerprints,
       dataQualityResults,
       roleConformanceResults,
-      structuralResult.unverifiableInputs
+      structuralResult.unverifiableInputs,
+      undeclaredRules
     )
   }
+
+  /** `violations` without an output column's `OUTPUT_FIELD_NULLABILITY_MISMATCH` where the job's logic rules nulls out
+    * (`WHERE id IS NOT NULL`, an inner join on `id`): an engine's schema goes on saying a column may be null after either. The
+    * analysis runs only when there is such a violation. */
+  private def withoutProvenNullability(violations: List[Violation], contract: Contract, facts: PlanFacts): List[Violation] = {
+    lazy val proven = StaticDataQualityVerifier.neverNull(contract, facts)
+    violations.filterNot(v => v.violationType == ViolationType.OutputFieldNullabilityMismatch && v.column.exists(proven))
+  }
+
+  /** Why no guaranteed rules are listed although `guaranteedRules` is on: the adapter's plans do not show how a column is computed. */
+  private[invaract] def guaranteedRulesSkipped(options: VerificationOptions, capabilities: Option[AdapterCapabilities]): Option[String] =
+    capabilities.filter(c => options.guaranteedRules && c.supportOf(Capability.AnalysisStaticDataQuality) == Support.Unsupported).map { c =>
+      s"guaranteedRules is on, but the ${c.adapter} adapter cannot tell which rules a job's code guarantees, so none are listed"
+    }
 
   /** What `contract.rules` find in a write: the row-level change's own rules, and the rules about the whole plan's shape.
     *
@@ -286,6 +316,25 @@ object VerificationPipeline {
     * `requireProvenConstraints` is off (on, they are violations instead) and there are any. */
   private[invaract] def uncheckedWarning(options: VerificationOptions, unproven: List[(String, String)], location: Option[String]): Option[String] =
     if (!options.requireProvenConstraints && unproven.nonEmpty) Some(uncheckedConstraints(unproven, location)) else None
+
+  /** One log line with the rules `guaranteedRules` found, each as the contract would declare it. */
+  private[verification] def undeclaredRulesText(result: VerificationResult, location: => Option[String]): Option[String] =
+    if (result.undeclaredRules.isEmpty) None
+    else Some(LogText.oneLine(s"Invaract: the job's code guarantees rules that contract ${result.contract} does not declare for " +
+      s"${location.getOrElse("an output")}: ${result.undeclaredRules.map(r => s"${r.field}: ${r.rule}").mkString("; ")}"))
+
+  /** What this process has logged of them: one write is checked several times (`writeKey`), and a stream's every micro-batch. */
+  private val undeclaredRulesSaid = new SaidOnce(1000)
+
+  /** Lines already logged, the newest `most` of them. */
+  private[verification] final class SaidOnce(most: Int) {
+    private val said = scala.collection.mutable.LinkedHashSet.empty[Int]
+    def firstTime(line: String): Boolean = said.synchronized {
+      val isNew = said.add(line.hashCode)
+      if (said.size > most) said.remove(said.head)
+      isNew
+    }
+  }
 
   /** What is logged when a write goes ahead with constraints nothing checked (`requireProvenConstraints` off). */
   private[invaract] def uncheckedConstraints(unproven: List[(String, String)], location: Option[String]): String =
@@ -620,6 +669,7 @@ object VerificationPipeline {
       dataQuality = result.dataQuality,
       roleConformance = result.roleConformance,
       unverifiableInputs = result.unverifiableInputs,
+      undeclaredRules = result.undeclaredRules,
       job = job,
       writeKey = writeKey,
       lineage = lineage

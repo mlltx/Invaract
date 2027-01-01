@@ -1,0 +1,290 @@
+---
+title: Data Quality Rule Examples
+description: Examples of data-quality rules a contract can declare, each with the SQL that guarantees it, breaks it, or leaves it unproven.
+sidebar:
+  order: 4.65
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Find the rule you want in the first column, and a query that satisfies it in the second. Invaract reaches every verdict
+here from the query alone, without reading a row. For how the check works and how to turn it on, see
+[Verify Static Data Quality](/guides/verifying-static-data-quality/).
+
+The examples read these tables. Every column can be null, as in any Parquet file:
+
+| Table | Columns |
+|---|---|
+| `orders` | `order_id` and `customer_id` (long), `status`, `currency`, `country`, `email`, `coupon`, `amount_text` and `payload` (string), `quantity` (integer), `unit_price` (decimal), `amount` and `discount` (double), `ordered_on` and `shipped_on` (date) |
+| `customers` | `customer_id` (long), `name`, `country` and `tier` (string), `credit_limit` (double) |
+| `refunds` | `order_id` (long), `amount` (double), `status` (string) |
+
+Write a rule under the output field's `constraints`, as it is in the first column:
+
+```yaml
+- name: amount
+  type: double
+  constraints:
+    - { type: range, gte: 0 }
+```
+
+They are written in SQL because it is short. The same job written with DataFrames gets the same verdict:
+[one is at the end](#a-whole-job).
+
+## One fixed value
+
+Rules like "this table only holds GBP", or "this table only holds open orders".
+
+| The rule | The job |
+|---|---|
+| `currency` `{ type: equals, value: GBP }` | `SELECT 'GBP' AS currency FROM orders` |
+| `currency` `{ type: equals, value: GBP }` | `SELECT currency FROM orders WHERE currency = 'GBP'` |
+| `status` `{ type: equals, value: OPEN }` | `SELECT status FROM orders WHERE status = 'OPEN' AND amount > 100` |
+| `status` `{ type: equals, value: OPEN }` | `SELECT status FROM orders WHERE status IN ('OPEN')` |
+| `version` `{ type: equals, value: 2 }` | `SELECT 2 AS version FROM orders` |
+| `rate` `{ type: equals, value: 5 }` | `SELECT CAST(5 AS DECIMAL(10,2)) AS rate FROM orders` |
+| `is_test` `{ type: equals, value: false }` | `SELECT false AS is_test FROM orders` |
+| `load_date` `{ type: equals, value: '2024-01-01' }` | `SELECT DATE'2024-01-01' AS load_date FROM orders` |
+| `country` `{ type: equals, value: GB }` | `SELECT c.country FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE c.country = 'GB'` |
+
+## One of a list
+
+Statuses, codes, tiers, flags.
+
+| The rule | The job |
+|---|---|
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status FROM orders WHERE status = 'OPEN' OR status = 'CLOSED'` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED, HELD] }` | `SELECT status FROM orders WHERE status = 'OPEN'` |
+| `size` `{ type: oneOf, values: [SMALL, LARGE] }` | `SELECT CASE WHEN amount > 100 THEN 'LARGE' ELSE 'SMALL' END AS size FROM orders` |
+| `size` `{ type: oneOf, values: [SMALL, MEDIUM, LARGE] }` | `SELECT CASE WHEN amount > 1000 THEN 'LARGE' WHEN amount > 100 THEN 'MEDIUM' ELSE 'SMALL' END AS size FROM orders` |
+| `flag` `{ type: oneOf, values: [Y, N] }` | `SELECT IF(discount > 0, 'Y', 'N') AS flag FROM orders` |
+| `flag` `{ type: oneOf, values: [0, 1] }` | `SELECT CASE WHEN coupon IS NULL THEN 0 ELSE 1 END AS flag FROM orders` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED, UNKNOWN] }` | `SELECT CASE WHEN status IN ('OPEN', 'CLOSED') THEN status ELSE 'UNKNOWN' END AS status FROM orders` |
+| `source` `{ type: oneOf, values: [ORDER, REFUND] }` | `SELECT 'ORDER' AS source FROM orders UNION ALL SELECT 'REFUND' AS source FROM refunds` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status, count(*) AS n FROM orders WHERE status IN ('OPEN', 'CLOSED') GROUP BY status` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT DISTINCT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+
+## Never negative, at least, at most
+
+Amounts, quantities, percentages.
+
+| The rule | The job |
+|---|---|
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount >= 0` |
+| `amount` `{ type: range, gt: 0 }` | `SELECT amount FROM orders WHERE amount > 0` |
+| `unit_price` `{ type: range, gte: 0 }` | `SELECT unit_price FROM orders WHERE unit_price >= 0` |
+| `quantity` `{ type: range, gte: 1 }` | `SELECT quantity FROM orders WHERE quantity > 0` |
+| `quantity` `{ type: range, gte: 1, lte: 100 }` | `SELECT quantity FROM orders WHERE quantity BETWEEN 1 AND 100` |
+| `quantity` `{ type: range, gte: 1, lte: 5 }` | `SELECT quantity FROM orders WHERE quantity IN (1, 2, 5)` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE NOT (amount < 0)` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT greatest(amount, 0) AS amount FROM orders` |
+| `discount` `{ type: range, gte: 0, lte: 1 }` | `SELECT least(greatest(discount, 0), 1) AS discount FROM orders` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT CASE WHEN amount < 0 THEN 0 ELSE amount END AS amount FROM orders` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT abs(amount) AS amount FROM orders` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT coalesce(amount, 0) AS amount FROM orders WHERE amount >= 0 OR amount IS NULL` |
+| `score` `{ type: range, gte: 0, lte: 10 }` | `SELECT CASE WHEN amount > 1000 THEN 10 WHEN amount > 100 THEN 5 ELSE 0 END AS score FROM orders` |
+
+## Calculated from other columns
+
+What is known of a column follows it through arithmetic, rounding and casts.
+
+| The rule | The job |
+|---|---|
+| `total` `{ type: range, gte: 0 }` | `SELECT quantity * unit_price AS total FROM orders WHERE quantity >= 0 AND unit_price >= 0` |
+| `net` `{ type: range, gte: 0 }` | `SELECT amount * (1 - discount) AS net FROM orders WHERE amount >= 0 AND discount BETWEEN 0 AND 1` |
+| `with_tax` `{ type: range, gte: 0 }` | `SELECT amount * 1.2D AS with_tax FROM orders WHERE amount >= 0` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT round(amount, 2) AS amount FROM orders WHERE amount >= 0` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT CAST(amount AS DECIMAL(18,2)) AS amount FROM orders WHERE amount >= 0` |
+| `percent` `{ type: range, gte: 0, lte: 100 }` | `SELECT discount * 100 AS percent FROM orders WHERE discount BETWEEN 0 AND 1` |
+| `half` `{ type: range, gte: 0 }` | `SELECT amount / 2 AS half FROM orders WHERE amount >= 0` |
+
+## Counts, sums and windows
+
+| The rule | The job |
+|---|---|
+| `orders` `{ type: range, gte: 1 }` | `SELECT customer_id, count(*) AS orders FROM orders GROUP BY customer_id` |
+| `orders` `{ type: range, gte: 0 }` | `SELECT count(coupon) AS orders FROM orders` |
+| `customers` `{ type: range, gte: 0 }` | `SELECT country, count(DISTINCT customer_id) AS customers FROM orders GROUP BY country` |
+| `revenue` `{ type: range, gte: 0 }` | `SELECT country, sum(amount) AS revenue FROM orders WHERE amount >= 0 GROUP BY country` |
+| `average` `{ type: range, gte: 0 }` | `SELECT country, avg(amount) AS average FROM orders WHERE amount >= 0 GROUP BY country` |
+| `largest` `{ type: range, gte: 0, lte: 500 }` | `SELECT country, max(amount) AS largest FROM orders WHERE amount BETWEEN 0 AND 500 GROUP BY country` |
+| `orders` `{ type: range, gte: 5 }` | `SELECT customer_id, count(*) AS orders FROM orders GROUP BY customer_id HAVING count(*) >= 5` |
+| `position` `{ type: range, gte: 1 }` | `SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders` |
+| `position` `{ type: equals, value: 1 }` | `SELECT position FROM (SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders) WHERE position = 1` |
+| `position` `{ type: range, gte: 1, lte: 10 }` | `SELECT position FROM (SELECT rank() OVER (ORDER BY amount DESC) AS position FROM orders) WHERE position <= 10` |
+
+## The length of a text
+
+Codes, keys, hashes, and columns a target system cuts off.
+
+| The rule | The job |
+|---|---|
+| `order_key` `{ type: length, exact: 10 }` | `SELECT lpad(CAST(order_id AS STRING), 10, '0') AS order_key FROM orders` |
+| `row_hash` `{ type: length, exact: 64 }` | `SELECT sha2(email, 256) AS row_hash FROM orders` |
+| `row_hash` `{ type: length, exact: 32 }` | `SELECT md5(email) AS row_hash FROM orders` |
+| `initials` `{ type: length, max: 3 }` | `SELECT substring(name, 1, 3) AS initials FROM customers` |
+| `country` `{ type: length, exact: 2 }` | `SELECT country FROM orders WHERE length(country) = 2` |
+| `coupon` `{ type: length, min: 4, max: 12 }` | `SELECT coupon FROM orders WHERE length(coupon) BETWEEN 4 AND 12` |
+| `currency` `{ type: length, exact: 3 }` | `SELECT currency FROM orders WHERE currency IN ('GBP', 'EUR', 'USD')` |
+| `label` `{ type: length, exact: 10 }` | `SELECT concat('C-', lpad(CAST(customer_id AS STRING), 8, '0')) AS label FROM orders` |
+
+## One column against another
+
+| The rule | The job |
+|---|---|
+| `shipped_on` `{ type: fieldRange, gte: ordered_on }` | `SELECT ordered_on, shipped_on FROM orders WHERE shipped_on >= ordered_on` |
+| `shipped_on` `{ type: fieldRange, gt: ordered_on }` | `SELECT ordered_on, shipped_on FROM orders WHERE ordered_on < shipped_on` |
+| `amount` `{ type: fieldRange, gte: discount }` | `SELECT amount, discount FROM orders WHERE amount >= discount` |
+| `amount` `{ type: fieldRange, lte: credit_limit }` | `SELECT o.amount, c.credit_limit FROM orders o JOIN customers c ON o.customer_id = c.customer_id AND o.amount <= c.credit_limit` |
+| `amount` `{ type: fieldRange, gte: discount }` | `SELECT amount, discount FROM orders WHERE amount >= 1 AND discount <= 1` |
+
+## Never null
+
+Use `nullable: false` for this:
+
+| The rule | The job |
+|---|---|
+| `amount` `nullable: false` | `SELECT coalesce(amount, 0) AS amount FROM orders` |
+| `country` `nullable: false` | `SELECT nvl(country, 'UNKNOWN') AS country FROM orders` |
+| `currency` `nullable: false` | `SELECT 'GBP' AS currency FROM orders` |
+| `size` `nullable: false` | `SELECT CASE WHEN amount > 100 THEN 'LARGE' ELSE 'SMALL' END AS size FROM orders` |
+| `orders` `nullable: false` | `SELECT customer_id, count(*) AS orders FROM orders GROUP BY customer_id` |
+| `position` `nullable: false` | `SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders` |
+| `has_coupon` `nullable: false` | `SELECT coupon IS NOT NULL AS has_coupon FROM orders` |
+
+A filter or an inner join counts too, although Spark's own schema goes on saying the column may be null:
+
+| The rule | The job |
+|---|---|
+| `customer_id` `nullable: false` | `SELECT customer_id FROM orders WHERE customer_id IS NOT NULL` |
+| `amount` `nullable: false` | `SELECT amount FROM orders WHERE amount > 0` |
+| `status` `nullable: false` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+| `customer_id` `nullable: false` | `SELECT o.customer_id FROM orders o JOIN customers c ON o.customer_id = c.customer_id` |
+
+## Rules carried over from an input
+
+When the team that owns an input already promises a rule, declare it on the **input** field. It then holds for whatever
+your job makes of that column:
+
+| The input declares | The job | The rule |
+|---|---|---|
+| `orders.amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders` | `amount` `{ type: range, gte: 0 }` |
+| `orders.amount` `{ type: range, gte: 0 }` | `SELECT amount AS gross FROM orders` | `gross` `{ type: range, gte: 0 }` |
+| `orders.amount` `{ type: range, gte: 0 }` | `SELECT country, sum(amount) AS revenue FROM orders GROUP BY country` | `revenue` `{ type: range, gte: 0 }` |
+| `orders.amount` `{ type: range, gte: 0 }` | `SELECT coalesce(amount, 0) AS amount FROM orders` | `amount` `{ type: range, gte: 0 }` |
+| `orders.status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status FROM orders WHERE status <> 'CLOSED'` | `status` `{ type: equals, value: OPEN }` |
+| `customers.tier` `{ type: oneOf, values: [GOLD, SILVER] }` | `SELECT c.tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | `tier` `{ type: oneOf, values: [GOLD, SILVER] }` |
+| `customers.tier` `{ type: oneOf, values: [GOLD, SILVER] }` | `SELECT coalesce(c.tier, 'NONE') AS tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | `tier` `{ type: oneOf, values: [GOLD, SILVER, NONE] }` |
+| `orders.country` `{ type: length, exact: 2 }` | `SELECT DISTINCT country FROM orders` | `country` `{ type: length, exact: 2 }` |
+
+## Rules a job breaks
+
+The code itself writes something the rule forbids. The write is refused with `DATA_QUALITY_VIOLATION`, whatever
+today's data holds:
+
+| The rule | The job | What is wrong |
+|---|---|---|
+| `currency` `{ type: equals, value: GBP }` | `SELECT 'EUR' AS currency FROM orders` | The wrong constant. |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT coalesce(status, 'UNKNOWN') AS status FROM orders WHERE status IN ('OPEN', 'CLOSED') OR status IS NULL` | The fallback is not in the list. |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT CASE WHEN amount > 0 THEN 'OPEN' ELSE 'closed' END AS status FROM orders` | Wrong case: `closed` is not `CLOSED`. |
+| `source` `{ type: oneOf, values: [ORDER] }` | `SELECT 'ORDER' AS source FROM orders UNION ALL SELECT 'REFUND' AS source FROM refunds` | One side of the union adds another value. |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount < 0` | The filter is the wrong way round. |
+| `amount` `{ type: range, gte: 0 }` | `SELECT coalesce(amount, -1) AS amount FROM orders` | `-1` stands for "missing". |
+| `order_key` `{ type: length, exact: 10 }` | `SELECT lpad(CAST(order_id AS STRING), 8, '0') AS order_key FROM orders` | Padded to 8, not 10. |
+
+## Rules a job does not prove
+
+Nothing is known to be wrong, but the code does not rule it out. By default the write is refused with
+`DATA_QUALITY_UNPROVEN`; the last column is what makes it `Guaranteed`:
+
+| The rule | The job | Why | This proves it |
+|---|---|---|---|
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders` | Nothing says what `amount` holds. | `SELECT amount FROM orders WHERE amount >= 0` |
+| `discount` `{ type: range, gte: 0, lte: 1 }` | `SELECT discount FROM orders WHERE discount >= 0` | Only one end is bounded. | `SELECT discount FROM orders WHERE discount BETWEEN 0 AND 1` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED', 'HELD')` | `HELD` gets through. | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT upper(status) AS status FROM orders` | Any text can be in upper case. | `SELECT status FROM (SELECT upper(status) AS status FROM orders) WHERE status IN ('OPEN', 'CLOSED')` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount >= 0 UNION ALL SELECT amount FROM refunds` | One side of the union has no filter. | `SELECT amount FROM orders WHERE amount >= 0 UNION ALL SELECT amount FROM refunds WHERE amount >= 0` |
+| `net` `{ type: range, gte: 0 }` | `SELECT amount - discount AS net FROM orders WHERE amount >= 0 AND discount >= 0` | The difference of two positive numbers can be negative. | `SELECT greatest(amount - discount, 0) AS net FROM orders` |
+| `country` `{ type: length, exact: 2 }` | `SELECT trim(country) AS country FROM orders` | Trimming does not fix the length. | `SELECT country FROM (SELECT trim(country) AS country FROM orders) WHERE length(country) = 2` |
+| `quantity` `nullable: false` | `SELECT CAST(amount_text AS INT) AS quantity FROM orders` | A text that is no number becomes null. | `SELECT coalesce(CAST(amount_text AS INT), 0) AS quantity FROM orders` |
+| `ratio` `nullable: false` | `SELECT coalesce(amount, 0) / coalesce(quantity, 0) AS ratio FROM orders` | A division by zero gives null. | `SELECT coalesce(amount / quantity, 0) AS ratio FROM orders` |
+| `tier` `nullable: false` | `SELECT c.tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | An order with no customer has no tier. | `SELECT coalesce(c.tier, 'NONE') AS tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` |
+| `size` `nullable: false` | `SELECT CASE WHEN amount > 100 THEN 'LARGE' END AS size FROM orders` | No `ELSE`: the other rows get null. | `SELECT CASE WHEN amount > 100 THEN 'LARGE' ELSE 'SMALL' END AS size FROM orders` |
+
+<Aside type="tip" title="Clean first, then filter">
+Filter on the cleaned column, not on the expression that cleans it: `WHERE upper(status) IN (...)` says nothing about the
+`status` column selected beside it. In SQL that takes a subquery, as above. With DataFrames it is one more step:
+`.withColumn("status", upper("status")).filter(col("status").isin("OPEN", "CLOSED"))`.
+</Aside>
+
+## A whole job
+
+One PySpark job, and nine rules its code guarantees:
+
+```python
+from pyspark.sql import SparkSession, functions as F
+
+spark = SparkSession.builder.getOrCreate()
+orders = spark.read.parquet("silver/orders")
+
+summary = (
+    orders
+    .withColumn("status", F.upper("status"))
+    .withColumn("country", F.trim("country"))
+    .filter(F.col("status").isin("OPEN", "CLOSED"))
+    .filter(F.length("country") == 2)
+    .filter((F.col("quantity") > 0) & (F.col("unit_price") >= 0))
+    .withColumn("total", F.col("quantity") * F.col("unit_price"))
+    .withColumn("size", F.when(F.col("total") > 100, "LARGE").otherwise("SMALL"))
+    .groupBy("country", "status", "size")
+    .agg(F.count("*").alias("orders"), F.sum("total").alias("revenue"))
+    .withColumn("source", F.lit("SHOP"))
+)
+summary.write.mode("overwrite").parquet("gold/summary")
+```
+
+```yaml
+id: order_summary
+version: "1.0.0"
+inputs:
+  - name: orders
+    location: silver/orders
+outputs:
+  - name: summary
+    location: gold/summary
+    schema:
+      fields:
+        - { name: country, type: string, nullable: true, constraints: [ { type: length, exact: 2 } ] }
+        - { name: status, type: string, nullable: true, constraints: [ { type: oneOf, values: [OPEN, CLOSED] } ] }
+        - { name: size, type: string, nullable: false, constraints: [ { type: oneOf, values: [SMALL, LARGE] } ] }
+        - { name: orders, type: long, nullable: false, constraints: [ { type: range, gte: 1 } ] }
+        - { name: revenue, type: "decimal(31,2)", nullable: true, constraints: [ { type: range, gte: 0 } ] }
+        - { name: source, type: string, nullable: false, constraints: [ { type: equals, value: SHOP } ] }
+```
+
+The write goes ahead, and the job's `CONTRACT_VALIDATION` event lists what was shown, why, and by whom (here always the job's own code, and not a rule declared on an input):
+
+```json
+"dataQuality": [
+  {"field": "country", "constraint": "LENGTH = 2", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only texts of LENGTH = 2"},
+  {"field": "status", "constraint": "IN (OPEN, CLOSED)", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only one of: CLOSED, OPEN"},
+  {"field": "size", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only one of: LARGE, SMALL"},
+  {"field": "orders", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "orders", "constraint": ">= 1", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only values >= 1"},
+  {"field": "revenue", "constraint": ">= 0", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only values >= 0"},
+  {"field": "source", "constraint": "NOT NULL", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "no row the job writes leaves it null"},
+  {"field": "source", "constraint": "= SHOP", "verdict": "Guaranteed", "guaranteedBy": "job", "reason": "the job lets it hold only SHOP"}
+]
+```
+
+Remove any one of the filters and the rule it was there for is no longer proven, so the next run's write is refused before
+it starts.
+
+## What no query proves
+
+A fact about the data as a whole, rather than about each value, is not a rule Invaract has: that a key is unique, that a
+table is not empty, that fewer than 1% of emails are missing, that yesterday's orders arrived. Check those on the data, with
+a tool made for that. [What it does not do](/guides/verifying-static-data-quality/#what-it-does-not-do) has the limits
+within a row: patterns, bounds on dates, and formulas between columns.

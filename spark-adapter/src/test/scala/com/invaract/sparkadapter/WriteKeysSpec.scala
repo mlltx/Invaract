@@ -3,7 +3,8 @@
 
 package com.invaract.sparkadapter
 
-import com.invaract.verification.notification.{ContractValidationEvent, TestNotificationSink}
+import com.invaract.verification.notification.{ContractValidationEvent, TestNotificationSink, WriteEvent}
+import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.SparkSession
 
 import java.nio.file.{Files, Path}
@@ -46,6 +47,55 @@ class WriteKeysSpec extends ConnectorSpecBase {
   }
 
   private def keysOf(found: List[ContractValidationEvent]): List[String] = found.flatMap(_.writeKey).distinct
+
+  /** The WRITE events `body` publishes, with the rule and the listener installed together, as the plugin installs them. */
+  private def writes(output: String)(body: => Unit): List[WriteEvent] = {
+    val sink = new TestNotificationSink
+    val listener = new SparkAdapterListener(Some(sink), Some("write_keys@1.0.0"), Map.empty)
+    TestListenerBus.drain(spark.sparkContext)
+    spark.listenerManager.register(listener)
+    try {
+      withContract(contract(output).replace("name: id, type: long", "name: k, type: long}, {name: n, type: long"))(body)
+      TestListenerBus.drain(spark.sparkContext)
+    } finally spark.listenerManager.unregister(listener)
+    sink.events.collect { case w: WriteEvent => w }
+  }
+
+  test("a statement that writes in more than one step is one WRITE event, with the counts, the table and the save mode the job asked for") {
+    val query = "SELECT id % 3 AS k, count(*) AS n FROM range(30) GROUP BY id % 3"
+    Seq("e_new", "e_ctas", "e_delta", "e_delta_ctas").foreach(t => spark.sql(s"DROP TABLE IF EXISTS $t"))
+    def one(output: String)(body: => Unit): WriteEvent = {
+      val found = writes(output)(body)
+      assert(found.size == 1, found)
+      found.head
+    }
+    def parquet(e: WriteEvent, saveMode: String, inCatalog: Boolean): Unit =
+      assert((e.rowCount, e.fileCount.exists(_ > 0), e.bytesWritten.exists(_ > 0), e.saveMode, e.catalog.isDefined) == ((Some(3L), true, true, Some(saveMode), inCatalog)), e)
+    val path = dir.resolve("e_directory").toString.replace('\\', '/')
+    parquet(one(path)(spark.sql(s"INSERT OVERWRITE DIRECTORY '$path' USING parquet $query")), "overwrite", inCatalog = false)
+    parquet(one(table("e_new"))(spark.sql(query).write.saveAsTable("e_new")), "error", inCatalog = true)
+    parquet(one(table("e_new"))(spark.sql(query).write.mode("append").saveAsTable("e_new")), "append", inCatalog = true)
+    parquet(one(table("e_new"))(spark.sql(query).write.mode("overwrite").saveAsTable("e_new")), "overwrite", inCatalog = true)
+    parquet(one(table("e_ctas"))(spark.sql(s"CREATE TABLE e_ctas USING parquet AS $query")), "error", inCatalog = true)
+    parquet(one(table("e_ctas"))(spark.sql(s"INSERT INTO e_ctas $query")), "append", inCatalog = true)
+    // Delta counts nothing where Spark does, and says which version of the table a write made
+    val versions = Seq[() => Unit](
+      () => spark.sql(s"CREATE TABLE e_delta_ctas USING delta AS $query"),
+      () => spark.sql(s"CREATE OR REPLACE TABLE e_delta_ctas USING delta AS $query"),
+      () => spark.sql(s"INSERT INTO e_delta_ctas $query")
+    ).map(write => one(table("e_delta_ctas"))(write()).deltaVersion)
+    assert(versions == Seq(Some(0L), Some(1L), Some(2L)))
+    assert(one(table("e_delta"))(spark.sql(query).write.format("delta").saveAsTable("e_delta")).deltaVersion.contains(0L))
+  }
+
+  test("two writes to one place are two WRITE events, and one is never given the other's counts") {
+    val out = dir.resolve("e_twice").toString
+    val found = writes(out) {
+      spark.range(3).selectExpr("id AS k", "id AS n").write.mode("append").parquet(out)
+      spark.range(5).selectExpr("id AS k", "id AS n").write.mode("append").parquet(out)
+    }
+    assert(found.map(_.rowCount) == List(Some(3L), Some(5L)))
+  }
 
   test("a path write: one event, one key, named after the location") {
     val out = dir.resolve("plain").toString

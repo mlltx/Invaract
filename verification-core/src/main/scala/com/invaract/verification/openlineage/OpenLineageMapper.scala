@@ -5,7 +5,7 @@ package com.invaract.verification.openlineage
 
 import java.util.Locale
 import com.invaract.contract.{LogicalField, LogicalType}
-import com.invaract.verification.Violation
+import com.invaract.verification.{DataQualityCheckResult, DataQualityVerdict, Violation}
 import com.invaract.verification.notification._
 import com.invaract.verification.notification.JsonText.{obj, Obj}
 
@@ -27,7 +27,8 @@ private[openlineage] final class OpenLineageMapper(
     settings: OpenLineageSettings,
     now: () => Instant = () => Instant.now(),
     workingDirectory: String = System.getProperty("user.dir"),
-    maxOpenRuns: Int = 256
+    maxOpenRuns: Int = 256,
+    maxRunDatasets: Int = 1000
 ) {
   import OpenLineageMapper._
 
@@ -129,29 +130,40 @@ private[openlineage] final class OpenLineageMapper(
   /** The run's `RUNNING` event with these datasets, preceded by its `START` if this is its first event; accumulated
     * instead when only the run's end is published (`endOfRun`, `failuresOnly`). Either way the datasets are kept for the
     * run's terminal event (`merged`), and the output's column lineage (`lineage`, of the one output a check reports)
-    * with every other the run reported for that dataset. */
+    * with every other the run reported for that dataset. An application that never ends and writes somewhere new each time
+    * would keep more and more, so past `maxRunDatasets` nothing new is kept: what such a run does from then on is in its
+    * `RUNNING` events, published as they happen even where only the end was asked for. */
   private def progress(run: RunState, inputs: List[Obj], outputs: List[Obj], runFacets: List[(String, Any)],
                        lineage: Option[Traced] = None): List[Obj] = {
     val start = if (run.started) Nil else { run.started = true; List(event("START", run, Nil, Nil, Nil, terminal = false)) }
     val running = List(event("RUNNING", run, inputs, outputs, runFacets, terminal = false))
-    inputs.foreach(d => keep(run.inputs, d))
-    outputs.foreach(d => keep(run.outputs, d))
-    for (t <- lineage; output <- outputs.headOption) {
+    val full = run.inputs.size + run.outputs.size >= maxRunDatasets
+    inputs.foreach(d => keep(run.inputs, d, full))
+    outputs.foreach(d => keep(run.outputs, d, full))
+    for (t <- lineage if !full; output <- outputs.headOption) {
       val id = idOf(output)
       run.lineage(id) = run.lineage.get(id).fold(t)(_ ++ t)
     }
-    if (settings.emission == Emission.EndOfRun || settings.failuresOnly) {
+    val endOnly = settings.emission == Emission.EndOfRun
+    if (settings.failuresOnly || (endOnly && !full)) {
       run.held ++= start
-      if (settings.emission == Emission.EndOfRun) run.endFacets ++= runFacets
+      // one of a name, as in any event: the last refusal's message, for a run with several
+      if (endOnly) run.endFacets ++= runFacets
       else if (run.held.size < MaxHeldEvents) run.held ++= running
       Nil
-    } else start ++ running
+    } else {
+      val held = run.held.toList // the START of an `endOfRun` run, until it was full
+      run.held.clear()
+      held ++ start ++ running
+    }
   }
 
-  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`). */
-  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj): Unit = {
+  /** `d` kept among a run's datasets, merged with what the run already reported of it (`merged`); not kept if it is new
+    * and the run is `full`. */
+  private def keep(kept: mutable.LinkedHashMap[(String, String), Obj], d: Obj, full: Boolean): Unit = {
     val id = idOf(d)
-    kept(id) = kept.get(id).fold(d)(merged(_, d))
+    val before = kept.get(id)
+    if (!full || before.isDefined) kept(id) = before.fold(d)(merged(_, d))
   }
 
   private def end(run: RunState): List[Obj] = {
@@ -330,14 +342,34 @@ private[openlineage] final class OpenLineageMapper(
     obj("type" -> v.violationType, "message" -> v.message, "remediation" -> v.remediation,
       "column" -> v.column, "location" -> v.location, "expected" -> v.expected, "actual" -> v.actual, "rule" -> v.rule)
 
+  /** The output's data quality, as assertions: the contract as a whole, each violation, each declared rule the job's code was held to, and
+    * (`guaranteedRules`) each rule it guarantees that the contract does not declare, named `UndeclaredRule` to tell it from those.
+    *
+    * `success` is only what is shown to hold. A rule the code neither guarantees nor breaks is not one: it is unproven, which a backend
+    * that shows only `success` would otherwise show as passing. Its `severity` is `warn`, a broken rule's `error`. */
   private def assertions(e: ContractValidationEvent, d: LineageDataset): Option[(String, Any)] = {
     val contract = obj("assertion" -> "invaract_contract", "success" -> (e.status == "PASSED"), "severity" -> "error",
       "name" -> e.contract, "description" -> s"the write ${if (e.status == "PASSED") "keeps to" else "breaks"} contract ${e.contract}")
     val violated = e.violations.map(v => obj("assertion" -> v.violationType.toLowerCase(Locale.ROOT), "success" -> false, "severity" -> "error",
       "column" -> v.column, "description" -> v.message, "expected" -> v.expected, "actual" -> v.actual))
-    val static = e.dataQuality.map(q => obj("assertion" -> q.constraint, "success" -> (q.verdict.toString != "Violated"),
-      "column" -> q.field, "severity" -> "error", "description" -> s"statically ${q.verdict}"))
-    facet("dataQualityAssertions", standard("DataQualityAssertionsDatasetFacet", "1-1-0"), "assertions" -> (contract :: violated ++ static))
+    val static = e.dataQuality.map(q => obj("assertion" -> q.constraint, "success" -> (q.verdict == DataQualityVerdict.Guaranteed),
+      "column" -> q.field, "severity" -> (if (unproven(q)) "warn" else "error"), "description" -> described(q)))
+    val undeclared = e.undeclaredRules.map(r => obj("assertion" -> r.rule, "success" -> true, "severity" -> "warn", "name" -> UndeclaredRule,
+      "column" -> r.field, "description" -> s"the job's code guarantees it; contract ${e.contract} does not declare it"))
+    facet("dataQualityAssertions", standard("DataQualityAssertionsDatasetFacet", "1-1-0"), "assertions" -> (contract :: violated ++ static ++ undeclared))
+  }
+
+  private def unproven(q: DataQualityCheckResult): Boolean =
+    q.verdict == DataQualityVerdict.NotGuaranteed || q.verdict == DataQualityVerdict.NotStaticallyVerifiable
+
+  /** The verdict, whose guarantee it is, and why. */
+  private def described(q: DataQualityCheckResult): String = {
+    val by = q.guaranteedBy match {
+      case Some(DataQualityCheckResult.ByInput) => s" by what the contract declares of ${q.inputs.mkString(", ")}, which is trusted"
+      case Some(_)                              => " by the job's code"
+      case None                                 => if (unproven(q)) ", so not shown to hold or to be broken" else ""
+    }
+    s"statically ${q.verdict}$by${q.reason.fold("")(r => s": $r")}"
   }
 
   private def errorMessage(e: ContractValidationEvent): Option[(String, Any)] =
@@ -366,6 +398,9 @@ private[openlineage] object OpenLineageMapper {
   val Producer = s"https://github.com/mlltx/Invaract/tree/verification-core-$InvaractVersion/verification-core"
   val EventSchemaUrl = "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
   val InvaractFacetsBase = "https://mlltx.github.io/Invaract/schemas/openlineage/1-0-0/"
+
+  /** The `name` of an assertion that is a rule the job's code guarantees and its contract does not declare. */
+  val UndeclaredRule = "invaract_undeclared_rule"
 
   /** The most events a `failuresOnly` run holds back before its end decides whether they are published. */
   val MaxHeldEvents = 1000
@@ -432,7 +467,7 @@ private[openlineage] object OpenLineageMapper {
     val inputs = mutable.LinkedHashMap.empty[(String, String), Obj]
     val outputs = mutable.LinkedHashMap.empty[(String, String), Obj]
     val lineage = mutable.LinkedHashMap.empty[(String, String), Traced]
-    val endFacets = mutable.ListBuffer.empty[(String, Any)]
+    val endFacets = mutable.LinkedHashMap.empty[String, Any]
     val held = mutable.ListBuffer.empty[Obj]
   }
 }

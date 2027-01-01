@@ -26,6 +26,7 @@ DOCS = ("docs/", "docs-site/", "contributor-docs/")
 NOT_DOCS = (
     "docs/releases/",
     "docs-site/public/schemas/",
+    "docs-site/src/content/docs/guides/data-quality-rule-examples.mdx",
     "docs-site/src/content/docs/reference/driver-memory.md",
     "docs-site/src/content/docs/reference/engine-capabilities.md",
     "docs-site/src/content/docs/reference/pyspark-column-lineage.md",

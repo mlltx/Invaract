@@ -47,8 +47,11 @@ policy in a Git repository, and copy them there when a change is merged.
    then copy it into the `jars/` folder of the Spark installation your jobs use:
 
    ```bash
-   cp invaract-spark-adapter-0.12.2.jar "$SPARK_HOME/jars/"
+   cp invaract-spark-adapter-0.14.0.jar "$SPARK_HOME/jars/"
    ```
+
+   If you have more than one Spark version, each gets
+   [its own jar](/reference/spark-version-support/). A job with the wrong one stops when it starts.
 
    <Aside type="caution" title="Don't use spark.jars in shared defaults">
    A job that passes its own `--jars` replaces a `spark.jars` set in `spark-defaults.conf`.
@@ -170,7 +173,7 @@ Check it against the drafts from Phase 2 to see how much work it asks of your te
 command is in the jar you already have, and takes under a second:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.2.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml drafts/
 ```
 

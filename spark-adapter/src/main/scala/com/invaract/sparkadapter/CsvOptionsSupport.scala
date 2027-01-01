@@ -4,10 +4,10 @@
 package com.invaract.sparkadapter
 
 import java.util.Locale
+import com.invaract.sparkadapter.SparkClasses.StreamingRelation
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.apache.spark.sql.execution.command.CreateDataSourceTableAsSelectCommand
-import org.apache.spark.sql.execution.datasources.{HadoopFsRelation, InsertIntoHadoopFsRelationCommand, LogicalRelation}
-import org.apache.spark.sql.execution.streaming.StreamingRelation
+import org.apache.spark.sql.execution.datasources.InsertIntoHadoopFsRelationCommand
 
 /** `check.csvOptions` on Spark: the CSV options each CSV read and write of a plan uses, by location, for
   * `CheckedWrite.formatOptions` (docs/SPARK_ADAPTER.md, "CSV options").
@@ -75,7 +75,7 @@ private[sparkadapter] object CsvOptionsSupport {
   def ofReads(plans: Seq[LogicalPlan], declaredInputs: Seq[String] = Nil): Map[String, Map[String, String]] =
     plans.flatMap(_.collectWithSubqueries {
       // keyed by the same attributed locations the read's translation carries (`SparkPlanAdapter.locationsOf`)
-      case lr @ LogicalRelation(h: HadoopFsRelation, _, _, _) if isCsv(h.fileFormat) =>
+      case lr @ FilesOf(h) if isCsv(h.fileFormat) =>
         SparkPlanAdapter.locationsOf(lr, declaredInputs).map(_ -> h.options)
       case sr: StreamingRelation if sr.dataSource.className.equalsIgnoreCase("csv") =>
         List(SparkPlanAdapter.streamingRelationLocationOf(sr) -> sr.dataSource.options)

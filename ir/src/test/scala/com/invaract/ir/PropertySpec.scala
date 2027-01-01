@@ -243,4 +243,99 @@ class PropertySpec extends AnyFunSuite {
     val c = ColumnPropertyState()
     assert(a.unionWith(c).length.isEmpty, "a length known on only one Union branch must not survive as a false guarantee")
   }
+
+  private def r(gte: Any = null, gt: Any = null, lte: Any = null, lt: Any = null) = {
+    def b(v: Any) = Option(v).map(x => BigDecimal(x.toString))
+    Property.Range(b(gte), b(gt), b(lte), b(lt))
+  }
+
+  test("Range: what it contains, each bound with its own value or without") {
+    assert(r(gte = 1, lte = 3).contains(1) && r(gte = 1, lte = 3).contains(3) && !r(gte = 1, lte = 3).contains(0) && !r(gte = 1, lte = 3).contains(4))
+    assert(!r(gt = 1, lt = 3).contains(1) && r(gt = 1, lt = 3).contains(2) && !r(gt = 1, lt = 3).contains(3) && r().contains(0))
+  }
+
+  test("Range: empty, a single value, and neither") {
+    assert(r(gte = 5, lte = 3).isEmpty && r(gte = 5, lt = 5).isEmpty && r(gt = 5, lte = 5).isEmpty && !r(gte = 5, lte = 5).isEmpty && !r(gt = 5).isEmpty && !r().isEmpty)
+    assert(r(gte = 5, lte = 5).only.contains(BigDecimal(5)) && r(gte = 5, lte = 6).only.isEmpty && r(gte = 5, lt = 5).only.isEmpty && r(gte = 5).only.isEmpty)
+  }
+
+  test("Range: as whole numbers hold it") {
+    assert(r(gt = 0, lt = 5).ofIntegers == r(gte = 1, lte = 4) && r(gte = "0.5", lte = "4.5").ofIntegers == r(gte = 1, lte = 4))
+    assert(r(gt = "0.5", lt = "4.5").ofIntegers == r(gte = 1, lte = 4) && r(gte = 0, lte = 5).ofIntegers == r(gte = 0, lte = 5) && r().ofIntegers == r())
+    assert(r(gt = 0, lt = 5).inclusive == r(gte = 0, lte = 5))
+  }
+
+  test("Range: of a sum, and of a product by corners or by signs") {
+    assert(r(gte = 1, lt = 2).plus(r(gt = 10, lte = 20)) == r(gt = 11, lt = 22) && r(gte = 1).plus(r(lte = 5)) == r() && r(gte = 1).plus(r(gte = 5)) == r(gte = 6))
+    assert(r(gte = -2, lte = 3).times(r(gte = -5, lte = 4)) == r(gte = -15, lte = 12))
+    assert(r(gte = 2).times(r(gte = 3)) == r(gte = 6) && r(lte = -2).times(r(lte = -3)) == r(gte = 6))
+    assert(r(gte = 2).times(r(lte = -3)) == r(lte = -6) && r(lte = -2).times(r(gte = 3)) == r(lte = -6))
+    assert(r(gte = 0).times(r(gte = 0)) == r(gte = 0) && r(gte = 0).times(r(lte = 0)) == r(lte = 0) && r(lte = 0).times(r(lte = 0)) == r(gte = 0) && r(lte = 0).times(r(gte = 0)) == r(lte = 0))
+    assert(r(gte = -1).times(r(gte = 3)) == r() && r(gte = 1).times(r(gte = -3)) == r() && r().times(r(gte = 3)) == r())
+  }
+
+  test("Length: what it contains, and two texts together") {
+    assert(Property.Length(min = Some(2), max = Some(3)).contains(2) && Property.Length(min = Some(2), max = Some(3)).contains(3))
+    assert(!Property.Length(min = Some(2)).contains(1) && !Property.Length(max = Some(3)).contains(4) && !Property.Length(exact = Some(3)).contains(2))
+    assert(Property.Length(min = Some(3), max = Some(3)).normalized == Property.Length(exact = Some(3)))
+    assert(Property.Length(exact = Some(3)).plus(Property.Length(min = Some(1))) == Property.Length(min = Some(4)))
+  }
+
+  private def oneOf(vs: Any*) = ColumnPropertyState(oneOf = Some(Property.OneOf(vs.toSet, "x")))
+  private val always = ColumnPropertyState(notNull = NullabilityFact.Refuted)
+
+  test("State: the values left by a set, a constant, a range, a length and what is ruled out") {
+    val constant = ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant("A", "string")))
+    assert(oneOf("A", "B").tightenWith(constant).values.contains(Set("A")) && constant.tightenWith(oneOf("A", "B")).values.contains(Set("A")))
+    assert(oneOf("A", "B").tightenWith(ColumnPropertyState(excluded = Set("B"))).values.contains(Set("A")))
+    assert(oneOf(1, 2, 3).tightenWith(ColumnPropertyState(range = Some(r(gt = 1)))).values.contains(Set(BigDecimal(2), BigDecimal(3))))
+    assert(oneOf("a", "bb").tightenWith(ColumnPropertyState(length = Some(Property.Length(min = Some(2))))).values.contains(Set("bb")))
+    assert(oneOf(1, 2L).tightenWith(oneOf(2.0, 3)).values.contains(Set(BigDecimal(2))), "one number, however written")
+    assert(ColumnPropertyState(range = Some(r(gte = 5, lte = 5))).values.contains(Set(BigDecimal(5))) && ColumnPropertyState.Unknown.values.isEmpty)
+  }
+
+  test("State: known values give a range or a length, and a mix gives neither") {
+    assert(ColumnPropertyState.merge(List(oneOf(3, 1, 2))).range.contains(r(gte = 1, lte = 3)) && ColumnPropertyState.merge(List(oneOf(3, 1))).length.isEmpty)
+    assert(ColumnPropertyState.merge(List(oneOf("a", "bbb"))).length.contains(Property.Length(min = Some(1), max = Some(3))))
+    val mixed = ColumnPropertyState.merge(List(oneOf(1, "a")))
+    assert(mixed.range.isEmpty && mixed.length.isEmpty)
+  }
+
+  test("State: impossible only when a value is needed and there is none") {
+    val proven = ColumnPropertyState(notNull = NullabilityFact.Proven)
+    assert(proven.copy(range = Some(r(gt = 1, lt = 1))).isImpossible && proven.tightenWith(oneOf("A")).tightenWith(oneOf("B")).isImpossible)
+    assert(!oneOf("A").tightenWith(oneOf("B")).isImpossible && !proven.isImpossible && !proven.copy(range = Some(r(gte = 1))).isImpossible)
+  }
+
+  test("State: a side that is always null has nothing to disagree with") {
+    val known = oneOf("A").copy(notNull = NullabilityFact.Proven, written = Set("A"))
+    assert(always.unionWith(known) == known.orNull && known.unionWith(always) == known.orNull && known.orNull.notNull == NullabilityFact.Unknown)
+    assert(always.unionWith(always) == always && always.unionWith(always.copy(unsupported = true)).unsupported && always.orNull == always)
+    assert(always.unionWith(ColumnPropertyState.Unsupported).unsupported && ColumnPropertyState.Unsupported.unionWith(always).unsupported)
+  }
+
+  test("State: a union rules out what both sides do, by saying so or by their values") {
+    val not = ColumnPropertyState(excluded = Set("X"))
+    assert(not.unionWith(oneOf("A")).excluded == Set("X") && oneOf("A").unionWith(not).excluded == Set("X") && not.unionWith(oneOf("X")).excluded.isEmpty)
+    assert(not.unionWith(ColumnPropertyState.Unknown).excluded.isEmpty && not.unionWith(not).excluded == Set("X"))
+    assert(oneOf("A").copy(written = Set("A")).unionWith(oneOf("B").copy(written = Set("B"))).written == Set("A", "B"))
+    assert(ColumnPropertyState(written = Set("A")).ofSomeRows == ColumnPropertyState.Unknown)
+  }
+
+  test("Range: a product whose signs are not both known has no bound") {
+    val (positive, negative, any) = (r(gte = 1), r(lte = -1), r(gte = -5))
+    assert(positive.times(any) == r() && any.times(positive) == r() && negative.times(r(lte = 5)) == r() && r(lte = 5).times(negative) == r())
+    assert(positive.times(r(lte = 5)) == r() && r(gte = -5).times(negative) == r() && negative.times(any) == r() && r(lte = 5).times(positive) == r())
+  }
+
+  test("Length: a text within one bound and outside the other is not contained") {
+    val between = Property.Length(min = Some(2), max = Some(3))
+    assert(!between.contains(1) && !between.contains(4) && Property.Length(max = Some(3)).contains(0) && Property.Length(min = Some(2)).contains(9))
+  }
+
+  test("State: one constant with an unknown other is no constant") {
+    val five = ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant(5, "integer")))
+    assert(five.unionWith(ColumnPropertyState.Unknown).equalsConstant.isEmpty && ColumnPropertyState.Unknown.unionWith(five).equalsConstant.isEmpty)
+    assert(five.unionWith(ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant(5L, "long")))).equalsConstant.isDefined)
+  }
 }

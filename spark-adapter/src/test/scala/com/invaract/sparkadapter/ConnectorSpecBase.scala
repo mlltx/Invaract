@@ -50,12 +50,12 @@ trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {
     scala.collection.mutable.ListBuffer.empty[LogicalPlan]
 
   protected def injectContractCheck(ext: SparkSessionExtensions): Unit =
-    ext.injectCheckRule { session => (plan: LogicalPlan) =>
+    ContractEnforcementRule.install(ext, session => (plan: LogicalPlan) => {
       capturedPlans += plan
       activeContract.foreach(c =>
         ContractEnforcementRule.verifyOrThrow(c, plan, activeOptions, activeSink, Some(session.sparkContext.applicationId))
       )
-    }
+    })
 
   override def afterAll(): Unit = {
     spark.stop()
@@ -81,6 +81,10 @@ trait ConnectorSpecBase extends AnyFunSuite with BeforeAndAfterAll {
     try body
     finally activeSink = None
   }
+
+  /** Whether `refusal` is Spark's own, for a statement the table's source does not have (Spark 3 and Spark 4 word it differently). */
+  protected def unsupportedBySpark(refusal: Exception, statement: String): Boolean =
+    refusal.getMessage.contains(s"$statement is not supported") || refusal.getMessage.contains(s"does not support $statement")
 
   protected def df() = spark.createDataFrame(Seq((1L, 10L), (2L, 20L))).toDF("id", "value")
 }

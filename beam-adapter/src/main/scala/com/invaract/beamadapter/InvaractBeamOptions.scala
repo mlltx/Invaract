@@ -88,6 +88,10 @@ trait InvaractBeamOptions extends PipelineOptions {
   def getInvaractStaticDataQuality: String
   def setInvaractStaticDataQuality(value: String): Unit
 
+  @Description("true: list the value rules the job's code guarantees and the contract does not declare (Beam's graph does not show them, so none are listed and a warning says so).")
+  def getInvaractGuaranteedRules: String
+  def setInvaractGuaranteedRules(value: String): Unit
+
   @Description("true: check each input's declared role against how the job uses it (declared unsupported on Beam, so a run with it is refused).")
   def getInvaractRoleConsistency: String
   def setInvaractRoleConsistency(value: String): Unit
@@ -186,6 +190,7 @@ private[beamadapter] final class BeamConfigSource(options: InvaractBeamOptions) 
       case InvaractConf.FingerprintSigningKeyEnv => options.getInvaractFingerprintSigningKeyEnv
       case InvaractConf.StaticDataQuality      => options.getInvaractStaticDataQuality
       case InvaractConf.RequireProvenConstraints => options.getInvaractRequireProvenConstraints
+      case InvaractConf.GuaranteedRules        => options.getInvaractGuaranteedRules
       case InvaractConf.RoleConsistency        => options.getInvaractRoleConsistency
       case InvaractConf.RuntimeDataQuality     => options.getInvaractRuntimeDataQuality
       case InvaractConf.TrustedSteps           => options.getInvaractTrustedSteps

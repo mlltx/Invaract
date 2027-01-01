@@ -52,7 +52,7 @@ class NewcomerMessagesSpec extends AnyFunSuite {
     } finally spark.stop()
   }
 
-  test("(b) the nullability advice holds: filtering nulls out is still refused, coalesce passes") {
+  test("(b) the nullability advice holds: a column that allows nulls is refused, and filtering them out, or a coalesce, passes") {
     val dir = Files.createTempDirectory("invaract-messages-b")
     val out = dir.resolve("out").toString
     val contract = ContractParser.parse(
@@ -72,9 +72,10 @@ class NewcomerMessagesSpec extends AnyFunSuite {
       val src = dir.resolve("src").toString
       spark.sql("SELECT CAST(NULL AS BIGINT) AS id UNION ALL SELECT 1L AS id").write.parquet(src)
       armed = true
-      val e = intercept[ContractViolationException](spark.read.parquet(src).filter(col("id").isNotNull).write.mode("overwrite").parquet(out))
+      val e = intercept[ContractViolationException](spark.read.parquet(src).write.mode("overwrite").parquet(out))
       assert(e.result.violations.map(_.violationType) == List(ViolationType.OutputFieldNullabilityMismatch))
       assert(e.result.violations.head.remediation.contains("coalesce(id, <default>)"))
+      spark.read.parquet(src).filter(col("id").isNotNull).write.mode("overwrite").parquet(out) // must not throw
       spark.read.parquet(src).select(coalesce(col("id"), lit(0L)).as("id")).write.mode("overwrite").parquet(out) // must not throw
     } finally spark.stop()
   }

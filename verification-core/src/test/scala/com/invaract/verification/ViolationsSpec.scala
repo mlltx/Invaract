@@ -257,11 +257,11 @@ class ViolationsSpec extends AnyFunSuite {
     assert(undocumented.isEmpty, s"ViolationTypes missing from violation-types.md: $undocumented")
   }
 
-  test("a nullability mismatch says how to make an output column non-null, which on Spark filtering does not; an input's says to relax the contract") {
+  test("a nullability mismatch says how to make an output column non-null, which on Spark filtering does too; an input's says to relax the contract") {
     assert(
       Violations.fieldNullabilityMismatch(Side.Output, "gold/out", "id").remediation ==
         "Give 'id' a value that cannot be null, for example coalesce(id, <default>), or set nullable: true in the contract if " +
-        "nulls are expected. On Spark, filtering nulls out is not enough: the column still allows nulls when it is checked."
+        "nulls are expected. On Spark, filtering nulls out (WHERE id IS NOT NULL) or an inner join on it does it too."
     )
     assert(
       Violations.fieldNullabilityMismatch(Side.Input, "bronze/in", "id").remediation ==

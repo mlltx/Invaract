@@ -48,6 +48,14 @@ class GeneratedAliasNamesSpec extends AnyFunSuite {
     assert(names(Alias(Upper(status), s"upper(status#${status.exprId.id}) x#${status.exprId.id + 1000000}")()).isEmpty)
   }
 
+  test("the analyzer's name of an expression whose columns it has since given new ids is its own still; another expression's is not") {
+    val before = AttributeReference("status", StringType)()
+    val stale = Alias(Upper(status), Upper(before).toString)()
+    assert(before.exprId != status.exprId && stale.name == s"upper(status#${before.exprId.id})")
+    assert(names(stale) == Map(stale.exprId.id -> "upper(status)"))
+    assert(names(Alias(Upper(status), s"lower(status#${before.exprId.id})")()).isEmpty)
+  }
+
   test("an alias with two ids, both columns it reads, is the analyzer's") {
     val a = analyzers(Add(amount, Add(amount, Literal(1L))))
     assert(names(a) == Map(a.exprId.id -> "(amount + (amount + 1))"))

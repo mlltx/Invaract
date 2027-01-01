@@ -32,7 +32,7 @@ class SparkFunctionAliasesSpec extends AnyFunSuite with BeforeAndAfterAll {
   private def functionNames(e: ir.Expr): List[String] = e match {
     case ir.Function(name, args) => name :: args.flatMap(functionNames)
     case ir.Alias(_, inner)      => functionNames(inner)
-    case ir.Cast(inner, _)       => functionNames(inner)
+    case ir.Cast(inner, _, _)     => functionNames(inner)
     case ir.Arithmetic(_, ops)   => ops.flatMap(functionNames)
     case _                       => Nil
   }

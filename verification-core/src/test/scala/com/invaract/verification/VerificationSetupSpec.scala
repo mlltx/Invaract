@@ -189,6 +189,7 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     InvaractConf.ComputeFingerprint -> ((o: VerificationOptions) => o.computeFingerprint),
     InvaractConf.StaticDataQuality -> ((o: VerificationOptions) => o.staticDataQuality),
     InvaractConf.RoleConsistency -> ((o: VerificationOptions) => o.roleConsistency),
+    InvaractConf.GuaranteedRules -> ((o: VerificationOptions) => o.guaranteedRules),
     InvaractConf.RuntimeDataQuality -> ((o: VerificationOptions) => o.runtimeDataQuality),
     InvaractConf.RequireEventDelivery -> ((o: VerificationOptions) => o.requireEventDelivery)
   )
@@ -278,7 +279,7 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
       assert(flag(VerificationOptions()) == (name == InvaractConf.RequireProvenConstraints), s"$name: the shared default")
       assert(!flag(VerificationSetup.resolveVerificationOptions(allOff, config(name -> "false"))), name)
     }
-    val allOn = VerificationOptions(true, true, true, true, true, true).copy(requireEventDelivery = true)
+    val allOn = VerificationOptions(true, true, true, true, true, true).copy(requireEventDelivery = true, guaranteedRules = true)
     val resolved = VerificationSetup.resolveVerificationOptions(allOn, config(allFlags.map(_._1 -> "false"): _*))
     allFlags.foreach { case (name, flag) => assert(flag(resolved) != strict.contains(name), name) }
   }
@@ -447,23 +448,14 @@ class VerificationSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
   }
 
   test("enforceOrgPolicy: a policy's own warnings are logged, naming its file, and block nothing; a clean policy logs none") {
-    /** What `body` writes to standard error, where the tests' slf4j-simple logs. */
-    def logged(body: => Unit): String = {
-      val captured = new java.io.ByteArrayOutputStream()
-      val original = System.err
-      System.setErr(new java.io.PrintStream(captured, true, "UTF-8"))
-      try body
-      finally System.setErr(original)
-      captured.toString("UTF-8")
-    }
     def enforce(policy: String): Unit =
       VerificationSetup.enforceOrgPolicy(plainContract, VerificationOptions(), config(InvaractConf.OrgPolicy -> policy), None, None)
     val rule = "version: \"1.0\"\npolicies:\n  - id: no-restricted\n    type: forbid_control_sensitivity_tags\n"
     val nested = file("nested.yaml", rule + "    properties:\n      tags: [restricted]\n")
-    val lines = logged(enforce(nested)).split("\n").filter(_.contains("Invaract: organizational policy"))
+    val lines = Stderr.of(enforce(nested)).split("\n").filter(_.contains("Invaract: organizational policy"))
     assert(lines.length == 1, lines.mkString("\n"))
     assert(lines.head.contains(nested) && lines.head.contains("'properties' is not a property forbid_control_sensitivity_tags reads"))
-    assert(!logged(enforce(file("flat.yaml", rule + "    tags: [restricted]\n"))).contains("organizational policy"))
+    assert(!Stderr.of(enforce(file("flat.yaml", rule + "    tags: [restricted]\n"))).contains("organizational policy"))
   }
 
   test("enforceOrgPolicy: a typo'd minVerificationOptions key is rejected, naming the file and the known keys") {

@@ -438,7 +438,7 @@ object Lineage {
         // A rename is not a computation - inherits the inner expression's
         // resolved provenance verbatim, Direct included.
         tailcall(resolveExprT(inner, input))
-      case Cast(inner, _) =>
+      case Cast(inner, _, _) =>
         tailcall(resolveExprT(inner, input)).map(p => combineOperation(List(p)))
       case Arithmetic(_, operands) =>
         traverseT(operands)(resolveExprT(_, input)).map(combineOperation)

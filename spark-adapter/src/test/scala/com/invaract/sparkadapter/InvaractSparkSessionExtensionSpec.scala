@@ -131,6 +131,45 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     }
   }
 
+  test("spark.invaract.guaranteedRules lists the rules a job's code guarantees from configuration alone: in a dry run's logged draft, and in enforcement's events") {
+    def write(spark: SparkSession, out: String): Unit =
+      spark.range(5).filter("id > 0").select(col("id"), lit("GBP").as("currency")).write.mode("overwrite").parquet(out)
+
+    val dry = buildSession(InvaractSparkSessionExtension.DryRunConfKey -> "true", ContractEnforcementRule.GuaranteedRulesConfKey -> "true")
+    val drafts = try LogCapture.messages(classOf[InvaractSparkSessionExtension].getName, org.apache.logging.log4j.Level.WARN) {
+      write(dry, scratchDir.resolve("ruled_dry").toString)
+    }._2.mkString finally dry.stop()
+    assert(drafts.contains("type: range") && drafts.contains("gte: 1") && drafts.contains("value: GBP"), drafts)
+
+    val out = scratchDir.resolve("ruled").toString.replace('\\', '/') // a backslash is an escape in the YAML below
+    val contract = Files.write(scratchDir.resolve("ruled.yaml"),
+      s"""id: ruled
+         |version: "1.0.0"
+         |outputs:
+         |  - { name: out, location: "$out", schema: { fields: [ { name: id, type: long, nullable: false }, { name: currency, type: string, nullable: false } ] } }
+         |""".stripMargin.getBytes("UTF-8"))
+    val events = scratchDir.resolve("ruled-events.jsonl")
+    val notify = Files.write(scratchDir.resolve("ruled.properties"),
+      s"sink.enabled=true\nsink.class=com.invaract.verification.notification.FileNotificationSink\nsink.property.path=$events\n".replace('\\', '/').getBytes("UTF-8"))
+    val enforced = buildSession(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.notifyConfig" -> notify.toString,
+      ContractEnforcementRule.GuaranteedRulesConfKey -> "true", "spark.invaract.rejectUndeclaredInputs" -> "false")
+    try write(enforced, out) finally enforced.stop()
+    val published = new String(Files.readAllBytes(events), "UTF-8")
+    assert(published.contains("{ type: range, gte: 1 }") && published.contains("{ type: equals, value: GBP }"), published)
+
+    // with no sink, in the driver's log: once, however often the write is checked or repeated
+    def logged(confs: (String, String)*): List[String] = {
+      val spark = buildSession(Seq(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.rejectUndeclaredInputs" -> "false") ++ confs: _*)
+      try LogCapture.messages("com.invaract.verification.VerificationPipeline$", org.apache.logging.log4j.Level.WARN) { write(spark, out); write(spark, out) }._2
+        .filter(_.contains("does not declare")) finally spark.stop()
+    }
+    val on = ContractEnforcementRule.GuaranteedRulesConfKey -> "true"
+    assert(logged(on, "spark.invaract.notifyConfig" -> notify.toString).isEmpty, "the sink has them")
+    assert(logged().isEmpty, "not asked for")
+    val List(line) = logged(on)
+    assert(line.contains("contract ruled@1.0.0") && line.contains("id: { type: range, gte: 1 }; currency: { type: equals, value: GBP }"), line)
+  }
+
   test("a dry run holds each draft to the organizational policy from configuration alone, in the log and in a sink's events, and blocks nothing") {
     val policy = Files.write(Files.createTempFile(scratchDir, "policy", ".yaml"),
       "version: \"1.0\"\npolicies:\n  - id: owner-required\n    type: require_extension\n    key: owner\n".getBytes("UTF-8"))
@@ -558,6 +597,49 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     } finally spark.stop()
   }
 
+  test("a dry run's sessions report as one job: one reporter and one summary, a draft of each write once; other settings, another job") {
+    val events = scratchDir.resolve("sessions.jsonl")
+    val out = scratchDir.resolve("sessions.parquet").toString
+    val spark = buildSession(InvaractSparkSessionExtension.DryRunConfKey -> "true", InvaractSparkSessionExtension.NotifyConfigConfKey -> fileSinkProps(events).toString)
+    try {
+      val other = spark.newSession()
+      other.conf.set(InvaractSparkSessionExtension.JobIdConfKey, "another")
+      for (session <- List(spark, spark.newSession(), spark.newSession(), other)) session.range(3).write.mode("overwrite").parquet(out)
+      assert(DryRunReporter.reportersOf(spark.sparkContext) == 2)
+    } finally spark.stop()
+    assert(DryRunReporter.reportersOf(spark.sparkContext) == 0, "nothing of an application that has ended is kept")
+    val published = eventLines(events)
+    for (kind <- List("CONTRACT_INFERENCE", "DRY_RUN_SUMMARY")) {
+      val (others, shared) = published.filter(_.contains("\"eventType\": \"" + kind)).partition(_.contains("another"))
+      assert(others.size == 1 && shared.size == 1, s"$kind: $published")
+    }
+  }
+
+  test("a session's streams are asked for only when it reads one: Spark keeps a session it was asked them of until the application ends") {
+    val events = scratchDir.resolve("streams.jsonl")
+    val out = scratchDir.resolve("streams_out").toString
+    val contract = Files.createTempFile(scratchDir, "streams", ".yaml")
+    Files.write(contract, s"""id: streams
+         |version: "1.0.0"
+         |outputs:
+         |  - { name: batch, location: "${out.replace('\\', '/')}/batch" }
+         |  - { name: stream, location: "${out.replace('\\', '/')}/stream" }
+         |""".stripMargin.getBytes("UTF-8"))
+    val spark = buildSession(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.rejectUndeclaredInputs" -> "false",
+      InvaractSparkSessionExtension.NotifyConfigConfKey -> fileSinkProps(events).toString)
+    try {
+      def kept = org.apache.spark.TestListenerBus.listening(spark.sparkContext).count(_ == "StreamingQueryListenerBus")
+      for (_ <- 1 to 3) spark.newSession().range(3).write.mode("overwrite").parquet(s"$out/batch")
+      assert(kept == 0)
+      spark.newSession().readStream.schema("id long").parquet(s"$out/batch").writeStream.format("parquet").option("checkpointLocation", s"$out/checkpoint")
+        .trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow()).start(s"$out/stream").awaitTermination()
+      org.apache.spark.TestListenerBus.drain(spark.sparkContext)
+      assert(kept >= 1)
+      val streamed = eventLines(events).filter(l => l.contains("\"eventType\": \"WRITE\"") && l.contains("\"streaming\": true"))
+      assert(streamed.size == 1 && streamed.head.contains("\"rowCount\": 3"), eventLines(events))
+    } finally spark.stop()
+  }
+
   test("attached with a contract alone, an undeclared column and an unproven constraint each refuse a write; a setting relaxes each") {
     val output = scratchDir.resolve("strict_out.parquet").toString
     val contractFile = Files.createTempFile(scratchDir, "strict", ".yaml")
@@ -569,11 +651,11 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
           "- name: doubled\n          type: long\n          required: true\n          constraints:\n            - {type: range, lte: 5}")
         .getBytes("UTF-8")
     )
-    def violations(confs: (String, String)*)(extra: Boolean): List[String] = {
+    def violations(confs: (String, String)*)(extra: Boolean, where: String = "true"): List[String] = {
       val spark = buildSession((InvaractSparkSessionExtension.ContractConfKey -> contractFile.toString) +: confs: _*)
       try {
         val base = spark.range(3).withColumn("doubled", col("id") * 2)
-        val written = if (extra) base.withColumn("extra", col("id")) else base
+        val written = (if (extra) base.withColumn("extra", col("id")) else base).where(where)
         written.write.mode("overwrite").parquet(output)
         Nil
       } catch {
@@ -581,6 +663,10 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
       } finally spark.stop()
     }
     assert(violations()(extra = false) == List(ViolationType.DataQualityUnproven))
+    assert(violations()(extra = false, "doubled <= 5L") == Nil, "a filter proves it")
+    assert(violations()(extra = false, "doubled BETWEEN 0L AND 5L") == Nil, "and so does BETWEEN, however Spark plans it")
+    assert(violations()(extra = false, "doubled BETWEEN 0L AND 6L") == List(ViolationType.DataQualityUnproven), "6 may or may not occur")
+    assert(violations()(extra = false, "doubled > 5L") == List(ViolationType.DataQualityViolation), "nothing left can meet it")
     val unproven = ContractEnforcementRule.RequireProvenConstraintsConfKey -> "false"
     assert(violations(unproven)(extra = false) == Nil)
     assert(violations(unproven)(extra = true) == List(ViolationType.UndeclaredOutputColumn))

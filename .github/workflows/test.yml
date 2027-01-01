@@ -135,38 +135,7 @@ jobs:
 
       - name: Set up winutils.exe (Windows local-write support)
         if: runner.os == 'Windows'
-        shell: bash
-        # Hadoop's RawLocalFileSystem needs winutils.exe on Windows for any
-        # local-disk write at all (it shells out to it for chmod-equivalent
-        # permission calls) — Apache doesn't ship one. Pinned to a specific
-        # commit of a long-maintained community mirror (cdarlint/winutils),
-        # and checked against .github/downloads.txt like every download.
-        #
-        # Uses the 3.3.6 build, not 3.3.4-matching 3.3.5: 3.3.5's
-        # winutils.exe links MSVCR100.dll (the VC++ 2010 runtime), which
-        # GitHub's windows-latest images no longer ship, so it failed to
-        # even start (Shell$ExitCodeException with no output — the process
-        # never launched). 3.3.6 links the modern VCRUNTIME140.dll /
-        # Universal CRT, which the runner images do carry.
-        run: |
-          set -e
-          WINUTILS_REF="4c12f4040b8bb5ccc4b83938ce520602aea6c884"
-          WINUTILS_BASE="https://raw.githubusercontent.com/cdarlint/winutils/$WINUTILS_REF/hadoop-3.3.6/bin"
-
-          RUNNER_TEMP_POSIX="$(cygpath -u "$RUNNER_TEMP")"
-          HADOOP_BIN="${RUNNER_TEMP_POSIX}/hadoop/bin"
-          mkdir -p "$HADOOP_BIN"
-
-          .github/scripts/fetch "$WINUTILS_BASE/winutils.exe" "$HADOOP_BIN/winutils.exe"
-          .github/scripts/fetch "$WINUTILS_BASE/hadoop.dll" "$HADOOP_BIN/hadoop.dll"
-
-          # HADOOP_HOME is read by Hadoop's own Java code (Shell.java)
-          # directly, not just shell tooling, so — unlike PATH entries — it
-          # needs to be a real Windows path: the JVM's File APIs don't
-          # understand git-bash's POSIX form (/d/...) the way bash/tar/
-          # cygpath-aware tools do.
-          echo "HADOOP_HOME=$(cygpath -w "${RUNNER_TEMP_POSIX}/hadoop")" >> "$GITHUB_ENV"
-          echo "$HADOOP_BIN" >> "$GITHUB_PATH"
+        uses: $/.github/actions/setup-winutils
 
       # spark-submit (bash script) calls `ps -o`, unsupported by git-bash's
       # ps on windows-latest — use Spark's native .cmd launcher there
@@ -623,8 +592,9 @@ jobs:
     # from the matrix - the workflow file is the one source of truth for
     # which files each shard covers.
     #
-    # Fails on any file under spark-adapter/src/main/scala not claimed by
-    # exactly one shard: zero shards means a new file silently never gets
+    # Fails on any file under spark-adapter/src/main/scala or
+    # src/main/scala-spark-4 not claimed by exactly one shard (scala-spark-3
+    # holds only the empty half of what is in scala-spark-4): zero shards means a new file silently never gets
     # mutated at all (the actual failure mode this guards against); more
     # than one means the same mutants get generated and killed twice for no
     # benefit, at real wall-clock cost, on whichever shard runs longest.
@@ -669,7 +639,7 @@ jobs:
           claimed_set = set(claimed)
 
           actual = subprocess.run(
-              ["git", "ls-files", "spark-adapter/src/main/scala"],
+              ["git", "ls-files", "spark-adapter/src/main/scala", "spark-adapter/src/main/scala-spark-4"],
               capture_output=True,
               text=True,
               check=True,
@@ -682,7 +652,7 @@ jobs:
           drifted = False
           if missing:
               drifted = True
-              print(f"DRIFT: file(s) under spark-adapter/src/main/scala not assigned to any mutation-testing shard: {missing}")
+              print(f"DRIFT: file(s) under spark-adapter/src/main not assigned to any mutation-testing shard: {missing}")
           if stale:
               drifted = True
               print(f"DRIFT: mutation-testing shard references file(s) that no longer exist: {stale}")
@@ -1356,6 +1326,22 @@ jobs:
                   drifted = True
                   print(f"DRIFT in {prop_prefix}: {prop_prefix}.primary={primary} is not in its own 'verified' list {sorted(expected)}")
 
+          # Spark 4 has no version matrix: its jobs run on the primary versions, so nothing else can be called verified
+          for library in ("spark", "delta", "iceberg"):
+              verified, primary = props.get(f"spark4.{library}.verified"), props.get(f"spark4.{library}.primary")
+              if not primary or verified != primary:
+                  drifted = True
+                  print(f"DRIFT in spark4.{library}: verified is {verified}, but CI tests only the primary, {primary}")
+
+          # The PySpark cross-check runs on the Spark spark-adapter is built with, as a pin of its own
+          for path, key in (("lineage-crosscheck/python/requirements.txt", "spark.primary"),
+                            ("lineage-crosscheck/python/spark-4/requirements.txt", "spark4.spark.primary")):
+              with open(path) as f:
+                  pinned = re.findall(r"(?m)^pyspark==(\S+)", f.read())
+              if pinned != props.get(key):
+                  drifted = True
+                  print(f"DRIFT in {path}: it pins pyspark {pinned}, but {key} is {props.get(key)}")
+
           if drifted:
               sys.exit(1)
           print("No drift: every version claimed as verified is exercised by its *-version-matrix job, or is the primary one every other job runs on.")
@@ -1431,6 +1417,10 @@ jobs:
       - name: Unit-test check_spark_jar.py
         shell: bash
         run: cd .github/scripts && python3 -m unittest -v test_check_spark_jar
+
+      - name: Unit-test check_wrong_spark.py
+        shell: bash
+        run: cd .github/scripts && python3 -m unittest -v test_check_wrong_spark
 
       - name: Unit-test check_beam_jars.py
         shell: bash
@@ -1825,6 +1815,197 @@ jobs:
           (cd spark-adapter && sbt -batch "++2.13.x" assembly)
           python3 .github/scripts/check_spark_jar.py spark-adapter/target/scala-2.13/invaract-spark-adapter-*.jar
 
+  # Spark 4, on the release supported-versions.properties names (docs/SPARK_4_STUDY.md): what the jobs above and below hold on Spark
+  # 3.5 is held on it too. The adapter's tests, their coverage and Windows here, enforcement in `spark-4-jobs`, lineage and memory
+  # in the cross-check jobs' Spark 4 legs, mutation testing in mutation.yml's `spark-4` shard.
+  spark-4:
+    name: Spark 4 (spark-adapter's tests, ${{ matrix.os }}, Java ${{ matrix.java }})
+    runs-on: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # coverageFailOnMinimum: held to the same thresholds as on Spark 3.5
+          - os: ubuntu-latest
+            java: '21'
+            run: coverage; test; coverageReport
+          - os: windows-latest
+            java: '21'
+            run: test
+          # the oldest Java Spark 4 runs on, and the one in its own Docker images
+          - os: ubuntu-latest
+            java: '17'
+            run: test
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK ${{ matrix.java }} and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+        with:
+          java-version: ${{ matrix.java }}
+
+      - name: Set up winutils.exe (Windows local-write support)
+        if: runner.os == 'Windows'
+        uses: $/.github/actions/setup-winutils
+
+      - name: Publish the engine modules locally
+        uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: '2.13'
+
+      - name: Use Spark 4
+        uses: $/.github/actions/use-spark-4
+
+      - name: Test spark-adapter on Spark 4
+        shell: bash
+        env:
+          RUN: ${{ matrix.run }}
+        run: cd spark-adapter && sbt -batch "$RUN"
+
+  spark-4-jobs:
+    name: Spark 4 (real jobs, a cluster and Spark Connect)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    timeout-minutes: 60
+    # What the unit tests cannot show: the jar people install, in a real Spark 4. It blocks what it should (dev/regression), a job
+    # with the jar for another Spark stops instead of writing unchecked, the clients of a Spark Connect server are checked, and on a
+    # cluster, where driver and executors are processes of their own, all of it still holds.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      # the jar for Spark 3.5 first: the steps after `Use Spark 4` build for that
+      - name: Publish the engine modules locally
+        uses: $/.github/actions/publish-engine-modules
+
+      - name: Build the spark-adapter jar for Spark 3.5
+        shell: bash
+        run: cd spark-adapter && sbt -batch assembly
+
+      - name: Use Spark 4
+        uses: $/.github/actions/use-spark-4
+        with:
+          install: 'true'
+          tables: 'true'
+
+      - name: Build every module for Spark 4
+        shell: bash
+        run: SKIP_TESTS=1 ./dev/build
+
+      - name: Run the contract regression pack on Spark 4
+        shell: bash
+        run: SKIP_BUILD=1 ./dev/regression
+
+      - name: Find the jars
+        id: jars
+        shell: bash
+        run: |
+          echo "spark3=$(ls "$PWD"/spark-adapter/target/scala-2.12/invaract-spark-adapter-[0-9]*.jar)" >> "$GITHUB_OUTPUT"
+          echo "spark4=$(ls "$PWD"/spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-*.jar)" >> "$GITHUB_OUTPUT"
+
+      - name: Check that a job with the jar for another Spark stops
+        shell: bash
+        env:
+          SPARK3_JAR: ${{ steps.jars.outputs.spark3 }}
+          SPARK4_JAR: ${{ steps.jars.outputs.spark4 }}
+        run: |
+          python3 .github/scripts/check_wrong_spark.py --spark-home "$SPARK_HOME" --right "$SPARK4_JAR" --wrong "$SPARK3_JAR"
+          # and the other way, on Spark 3.5 as its Python package has it
+          python3 -m venv "$RUNNER_TEMP/spark35"
+          "$RUNNER_TEMP/spark35/bin/pip" install -q "pyspark==$(sed -n 's/^spark\.primary=//p' spark-adapter/src/main/resources/supported-versions.properties)"
+          python3 .github/scripts/check_wrong_spark.py --right "$SPARK3_JAR" --wrong "$SPARK4_JAR" \
+            --spark-home "$("$RUNNER_TEMP/spark35/bin/python" -c 'import os, pyspark; print(os.path.dirname(pyspark.__file__))')"
+
+      - name: Check a Spark Connect server and its clients
+        shell: bash
+        env:
+          SPARK4_JAR: ${{ steps.jars.outputs.spark4 }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/connect"
+          "$RUNNER_TEMP/connect/bin/pip" install -q "pyspark-client==$INVARACT_TEST_SPARK_VERSION"
+          "$RUNNER_TEMP/connect/bin/python" .github/scripts/check_spark_connect.py --spark-home "$SPARK_HOME" --jar "$SPARK4_JAR"
+
+      # On Java 17, which Spark's own images for a cluster have; the steps above ran on 21
+      - name: Check jobs on a cluster
+        shell: bash
+        env:
+          SPARK4_JAR: ${{ steps.jars.outputs.spark4 }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          test -x "$JAVA_HOME/bin/javac"
+          python3 .github/scripts/check_spark_cluster.py --spark-home "$SPARK_HOME" --jar "$SPARK4_JAR" --table-jars "$RUNNER_TEMP"/tables/*.jar
+
+  spark-4-yarn:
+    name: Spark 4 (jobs on YARN, with their data in HDFS)
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.engine == 'true'
+    timeout-minutes: 60
+    env:
+      HADOOP_VERSION: "3.4.1"
+    # The cluster check of `spark-4-jobs` on Hadoop's scheduler and file system, which is what Amazon EMR and Google Dataproc run
+    # jobs on: there it is YARN that starts the driver, passes on its environment and files, and says whether the job succeeded.
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21 and sbt
+        uses: $/.github/actions/setup-jdk-sbt
+
+      - name: Publish the engine modules locally
+        uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: '2.13'
+
+      - name: Use Spark 4
+        uses: $/.github/actions/use-spark-4
+        with:
+          install: 'true'
+          tables: 'true'
+
+      - name: Build the spark-adapter jar for Spark 4
+        shell: bash
+        run: cd spark-adapter && sbt -batch assembly
+
+      - name: Cache Hadoop
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/hadoop-${{ env.HADOOP_VERSION }}
+          key: hadoop-${{ env.HADOOP_VERSION }}-lean-checked
+
+      - name: Get Hadoop
+        shell: bash
+        run: |
+          home="$RUNNER_TEMP/hadoop-$HADOOP_VERSION"
+          if [ ! -x "$home/bin/yarn" ]; then
+            .github/scripts/fetch "https://archive.apache.org/dist/hadoop/common/hadoop-$HADOOP_VERSION/hadoop-$HADOOP_VERSION-lean.tar.gz" "$RUNNER_TEMP/hadoop.tar.gz"
+            tar -xzf "$RUNNER_TEMP/hadoop.tar.gz" -C "$RUNNER_TEMP"
+            rm "$RUNNER_TEMP/hadoop.tar.gz"
+          fi
+
+      # On Java 17, as the check on a standalone cluster
+      - name: Check jobs on YARN
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          test -x "$JAVA_HOME/bin/javac"
+          python3 .github/scripts/check_spark_cluster.py --spark-home "$SPARK_HOME" --jar "$(ls "$PWD"/spark-adapter/target/spark-4.*/assembly/invaract-spark-adapter-*.jar)" \
+            --yarn "$RUNNER_TEMP/hadoop-$HADOOP_VERSION" --table-jars "$RUNNER_TEMP"/tables/*.jar
+
   notification-kafka:
     name: Build and test notification-kafka
     runs-on: ubuntu-latest
@@ -1902,18 +2083,33 @@ jobs:
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # Two legs side by side: one after the other they were the longest check of a pull request. Everything but the memory
-    # check runs in the first, so a new spec runs there without being named.
+    # Legs side by side: one after the other they were the longest check of a pull request. Everything the others do not name
+    # runs in the first, so a new spec runs there without being named.
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: Lineage cross-check (Invaract vs openlineage-spark, Spline and DataHub)
-            tests: "* -com.invaract.crosscheck.DriverMemorySpec"
+            tests: "* -com.invaract.crosscheck.DriverMemorySpec -com.invaract.crosscheck.LongRunSpec -com.invaract.crosscheck.BenchmarkQueriesSpec"
           # each workload in a Spark driver of its own, Invaract's memory held to the driver's with no lineage tool
-          # (docs/OPENLINEAGE.md, section 5)
-          - name: Driver memory (Invaract vs no lineage tool)
-            tests: "com.invaract.crosscheck.DriverMemorySpec"
+          # (docs/OPENLINEAGE.md, section 5);
+          # and every TPC-DS and TPC-H query: a contract drafted from it, enforced, and broken, its result held to Spark's alone
+          - name: Driver memory (Invaract vs no lineage tool) and benchmark queries (TPC-DS and TPC-H)
+            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.BenchmarkQueriesSpec"
+          # what is kept of each write in an application that makes thousands
+          - name: Long-running application (thousands of writes)
+            tests: "com.invaract.crosscheck.LongRunSpec"
+          # The same on Spark 4, which Spline's agent has no release for: Invaract's lineage and fingerprints of every job have to be
+          # Spark 3.5's (Corpus.fingerprintsOnSpark4 names the exceptions)
+          - name: Lineage cross-check on Spark 4 (Invaract vs openlineage-spark and DataHub)
+            tests: "* -com.invaract.crosscheck.DriverMemorySpec -com.invaract.crosscheck.LongRunSpec -com.invaract.crosscheck.BenchmarkQueriesSpec"
+            spark4: true
+          - name: Driver memory (Invaract vs no lineage tool) and benchmark queries (TPC-DS and TPC-H) on Spark 4
+            tests: "com.invaract.crosscheck.DriverMemorySpec com.invaract.crosscheck.BenchmarkQueriesSpec"
+            spark4: true
+          - name: Long-running application on Spark 4 (thousands of writes)
+            tests: "com.invaract.crosscheck.LongRunSpec"
+            spark4: true
     # Runs the corpus of real Spark jobs in lineage-crosscheck/ with Invaract, openlineage-spark, Spline's agent and
     # DataHub's agent all capturing each, and fails when Invaract's lineage of any job, or how it differs from any reference, is not
     # what the checked-in baseline (lineage-crosscheck/src/test/resources/crosscheck-baseline.txt) records, when a
@@ -1932,6 +2128,12 @@ jobs:
 
       - name: Publish the engine modules locally
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ matrix.spark4 && '2.13' || '2.12' }}
+
+      - name: Use Spark 4
+        if: matrix.spark4
+        uses: $/.github/actions/use-spark-4
 
       - name: Publish spark-adapter locally
         shell: bash
@@ -1985,7 +2187,7 @@ jobs:
         run: cd lineage-crosscheck && sbt "testOnly com.invaract.crosscheck.LineageCrossCheckSpec"
 
   jdbc-databases:
-    name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     # spark-adapter's JdbcDatabasesSpec against real database servers, started as service containers: a table read or
     # written by dbtable, by a query or through a JDBC catalog is one location, the URL's credentials never shown, and
@@ -1993,6 +2195,13 @@ jobs:
     # having no server. Only when an engine module or this workflow changes, as the version matrices.
     needs: changes
     if: needs.changes.outputs.engine == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: JDBC against PostgreSQL, MySQL, SQL Server and Oracle
+          - name: JDBC on Spark 4 against PostgreSQL, MySQL, SQL Server and Oracle
+            spark4: true
     services:
       postgres:
         image: postgres:16-alpine
@@ -2045,6 +2254,12 @@ jobs:
 
       - name: Publish the engine modules locally
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ matrix.spark4 && '2.13' || '2.12' }}
+
+      - name: Use Spark 4
+        if: matrix.spark4
+        uses: $/.github/actions/use-spark-4
 
       - name: Run the JDBC database tests
         shell: bash
@@ -2060,10 +2275,19 @@ jobs:
         run: cd spark-adapter && sbt "testOnly com.invaract.sparkadapter.JdbcDatabasesSpec"
 
   lineage-crosscheck-pyspark:
-    name: Lineage cross-check, PySpark (Invaract vs openlineage-spark, Spline and DataHub)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Lineage cross-check, PySpark (Invaract vs openlineage-spark, Spline and DataHub)
+            requirements: lineage-crosscheck/python/requirements.txt
+          - name: Lineage cross-check, PySpark on Spark 4 (Invaract vs openlineage-spark and DataHub)
+            requirements: lineage-crosscheck/python/spark-4/requirements.txt
+            spark4: true
     # The PySpark corpus (lineage-crosscheck/python/corpus.py, PySparkCrossCheckSpec): each job a real PySpark job, in a
     # Python process of its own, with Invaract (spark-adapter's assembled jar, as a PySpark job installs it),
     # openlineage-spark, Spline's agent and DataHub's agent capturing it; held to crosscheck-baseline-pyspark.txt and docs-site's
@@ -2092,10 +2316,18 @@ jobs:
 
       - name: Install PySpark, pandas and pyarrow
         shell: bash
-        run: pip install -r lineage-crosscheck/python/requirements.txt
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: pip install -r "$REQUIREMENTS"
 
       - name: Publish the engine modules locally
         uses: $/.github/actions/publish-engine-modules
+        with:
+          scala: ${{ matrix.spark4 && '2.13' || '2.12' }}
+
+      - name: Use Spark 4
+        if: matrix.spark4
+        uses: $/.github/actions/use-spark-4
 
       - name: Publish and assemble spark-adapter
         shell: bash
@@ -2111,12 +2343,12 @@ jobs:
   summary:
     name: Test Summary
     runs-on: ubuntu-latest
-    needs: [test, changes, docker-regression, mutation-testing, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, beam-native-checker, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, scala-213, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
+    needs: [test, changes, docker-regression, mutation-testing, pythonio-native-checker, pythonio-python, pythonio-storage, pythonio-lint, mutation-shard-drift-check, spark-version-matrix, delta-version-matrix, iceberg-version-matrix, beam-version-matrix, beam-python, beam-native-checker, version-matrix-drift-check, docs-drift-check, workflow-scripts, adapter-scaffold-check, api-compatibility, coverage-gating, sbom, scala-213, spark-4, spark-4-jobs, spark-4-yarn, notification-kafka, registry-client, lineage-crosscheck, lineage-crosscheck-pyspark, fingerprint-spark-matrix, jdbc-databases, foss-scan, sast-scan]
     if: always()
     steps:
       - name: Check results
         run: |
-          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "cancelled" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.beam-native-checker.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.scala-213.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
+          if [ "${{ needs.test.result }}" == "failure" ] || [ "${{ needs.changes.result }}" == "failure" ] || [ "${{ needs.docker-regression.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "failure" ] || [ "${{ needs.mutation-testing.result }}" == "cancelled" ] || [ "${{ needs.pythonio-native-checker.result }}" == "failure" ] || [ "${{ needs.pythonio-python.result }}" == "failure" ] || [ "${{ needs.pythonio-storage.result }}" == "failure" ] || [ "${{ needs.pythonio-lint.result }}" == "failure" ] || [ "${{ needs.mutation-shard-drift-check.result }}" == "failure" ] || [ "${{ needs.spark-version-matrix.result }}" == "failure" ] || [ "${{ needs.delta-version-matrix.result }}" == "failure" ] || [ "${{ needs.iceberg-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-version-matrix.result }}" == "failure" ] || [ "${{ needs.beam-python.result }}" == "failure" ] || [ "${{ needs.beam-native-checker.result }}" == "failure" ] || [ "${{ needs.version-matrix-drift-check.result }}" == "failure" ] || [ "${{ needs.docs-drift-check.result }}" == "failure" ] || [ "${{ needs.workflow-scripts.result }}" == "failure" ] || [ "${{ needs.adapter-scaffold-check.result }}" == "failure" ] || [ "${{ needs.api-compatibility.result }}" == "failure" ] || [ "${{ needs.coverage-gating.result }}" == "failure" ] || [ "${{ needs.sbom.result }}" == "failure" ] || [ "${{ needs.scala-213.result }}" == "failure" ] || [ "${{ needs.spark-4.result }}" == "failure" ] || [ "${{ needs.spark-4-jobs.result }}" == "failure" ] || [ "${{ needs.spark-4-yarn.result }}" == "failure" ] || [ "${{ needs.notification-kafka.result }}" == "failure" ] || [ "${{ needs.registry-client.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck.result }}" == "failure" ] || [ "${{ needs.lineage-crosscheck-pyspark.result }}" == "failure" ] || [ "${{ needs.fingerprint-spark-matrix.result }}" == "failure" ] || [ "${{ needs.jdbc-databases.result }}" == "failure" ] || [ "${{ needs.foss-scan.result }}" == "failure" ] || [ "${{ needs.sast-scan.result }}" == "failure" ]; then
             echo "❌ Tests failed"
             exit 1
           else

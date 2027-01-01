@@ -29,7 +29,7 @@ Attach Invaract as usual, with `spark.invaract.dryRun=true` in place of a contra
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.dryRun=true \
   my-job.jar
@@ -44,6 +44,10 @@ it, and set spark.invaract.contract to it to switch to enforced mode:
 id: inferred_contract
 ...
 ```
+
+Add `--conf spark.invaract.guaranteedRules=true` and the draft also declares the
+[data-quality rules the job's code guarantees](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared),
+such as `{ type: range, gte: 0 }` for a column filtered on `amount >= 0`. It shows values from the job's code.
 
 If `spark.invaract.contract` is set too, it is ignored: dry run wins.
 
@@ -68,7 +72,7 @@ spark-submit \
   --conf spark.invaract.jobId=orders_nightly \
   --conf spark.invaract.job.metadata.team=orders \
   --files /etc/invaract/dry-run.properties \
-  --jars invaract-spark-adapter-0.12.2.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   my-job.jar
 ```
 
@@ -335,9 +339,9 @@ sink up: a `notifyConfig` that can't be read, or names a class that doesn't exis
 `WARN` and falls back to logging the inferred contract, instead of failing the job (enforcement
 mode, by contrast, still fails loudly on a bad `notifyConfig`). Delivery to an HTTP
 endpoint is asynchronous, and at application end the sink is given up to ten seconds to
-finish what it already accepted, so a short job doesn't lose its last events. Each
-`SparkSession` a job creates reports on its own; a job that spawns child sessions sends one
-summary per session.
+finish what it already accepted, so a short job doesn't lose its last events. The sessions a job
+creates report together, in one summary; a session with other `spark.invaract.*` settings has a
+summary of its own.
 </Aside>
 
 ## Migrating a job: from dry-run to enforcement
@@ -496,7 +500,7 @@ A job with several writes prints one draft per write. Save each draft to its own
 from the Invaract jar. No Spark job is run:
 
 ```bash
-java -cp "invaract-spark-adapter-0.12.2.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.MergeDraftsCli \
   --id customer_pipeline --version 1.0.0 drafts/
 ```
@@ -537,7 +541,8 @@ What the merge does, and what it refuses to guess:
   prints every conflict, exits `1`, and writes nothing. Re-run the stale write and merge
   again.
 - **Outputs stay distinct by location.** Two writes to one location merge only if they
-  agree on its schema.
+  agree on its columns and types. The merged output keeps the `constraints` both have, and
+  allows nulls where either does.
 - **A write that read nothing** keeps `derivedFrom: []`.
 - The merged contract is checked with the same validation as any contract file, and parses
   back with the normal parser. `--output merged.yaml` writes it to a file instead of

@@ -25,8 +25,39 @@ fixed.
 | A column **read** from a declared input that the contract does not declare | By design: by default only the columns a job writes are checked. |
 | A contract that names a **view** as an input | A read through a view is reported as a read of the tables under it: declare those tables. |
 
+On Spark 4, Invaract [follows a SQL variable](/guides/using-invaract-with-spark-4/#sql-variables-and-scripts) to
+the tables its value came from, and refuses the few uses it cannot follow.
+
 A write Invaract does see but cannot check is refused, not passed: see
 [Fail-Closed by Default](/concepts/fail-closed/).
+
+## Replacing a table with `saveAsTable` on Spark 3.5
+
+`df.write.mode("overwrite").saveAsTable("orders")` is checked before anything is removed, so a write that
+breaks the contract is refused and the old `orders` keeps its rows.
+
+On Spark 3.5 that takes some care, because Spark drops the old table before it plans the write that makes
+the new one (Delta and Iceberg tables aside). Invaract plans and checks that write first. In two cases
+**a refusal still comes after the drop**, and the old table is gone, with its rows unless it is external:
+
+- **Invaract cannot get at the write early.** It needs Java 9 or later with `java.lang` open to Spark, which
+  `spark-submit` always sets. A Spark started another way may not have it. The driver's log then has this warning
+  each time a table is replaced:
+
+  ```
+  Invaract: Spark is about to drop spark_catalog.default.orders and write it anew, and Invaract cannot check that write before the drop on this Java.
+  ```
+
+  Add `--add-opens=java.base/java.lang=ALL-UNNAMED` to the driver's Java options.
+- **The write is refused because its event could not be delivered**
+  (`spark.invaract.requireEventDelivery=true`): the event is sent when Spark makes the write.
+
+These are always checked before anything is removed, on every Spark and Java:
+
+```python
+df.write.mode("overwrite").insertInto("orders")          # an existing table, columns in the table's order
+spark.sql("INSERT OVERWRITE TABLE orders SELECT ...")
+```
 
 ## Closing what can be closed
 
@@ -44,5 +75,5 @@ cannot turn those checks off, and can close two more gaps:
 <Aside>
 The rest (RDD actions, code on the executors, data that has left Spark, a file moved by
 hand) cannot be seen by checking query plans at all. Keep jobs writing through the
-DataFrame API, `INSERT`, and `saveAsTable`, and review code that does otherwise.
+DataFrame API, `INSERT`, and `saveAsTable` (with [one caution](#replacing-a-table-with-saveastable-on-spark-35)), and review code that does otherwise.
 </Aside>

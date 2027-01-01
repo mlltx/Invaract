@@ -125,6 +125,23 @@ A refused write appears too, so a broken run is visible in the graph, not missin
 facet is `FAILED` with the violations, the `dataQualityAssertions` facet lists each one as a failed assertion, and the run
 ends `FAIL` with an `errorMessage` facet giving the reason.
 
+### Data quality assertions
+
+With [static data quality](/guides/verifying-static-data-quality/) checked, the output's `dataQualityAssertions` has one
+assertion per rule, with the column it is about and why the verdict is what it is:
+
+| The rule | `success` | `severity` |
+|---|---|---|
+| is guaranteed | `true` | `error` |
+| is broken by the job's code | `false` | `error` |
+| is neither: nothing shows that it holds | `false` | `warn` |
+| is guaranteed by the job's code, and the contract doesn't declare it | `true` | `warn`, and `name` is `invaract_undeclared_rule` |
+
+An unproven rule is not a success: the data may be fine, but nothing shows it. Before 0.14.0 it was sent as one, so a dashboard
+that counts failed assertions can show more of them after you upgrade, for the same jobs.
+
+The last row is there only with [`spark.invaract.guaranteedRules=true`](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared).
+
 ### Streaming queries
 
 A Spark streaming query is checked once, when it starts; its plan does not change between micro-batches. While it runs,
@@ -148,7 +165,7 @@ Each row is counted once, so a stream with a one-second trigger sends about 60 e
 | `symlinks`, `catalog` | each dataset | the catalog table it is registered as, named as openlineage-spark names it (see below) |
 | `lifecycleStateChange` | the output | `OVERWRITE` or `CREATE`, from the write's save mode |
 | `invaract_contract` | the output | the contract, the dataset's declared name, the verdict, the violations, and the transformation's fingerprint when one is computed (its `value`, its `logic`, its `code` with the functions identified and not, and the `configuration` its results depend on: see [Fingerprint a Transformation](/guides/fingerprinting-transformations/)) |
-| `dataQualityAssertions` | the output | the verdict and each violation as an assertion, for backends that show data quality |
+| `dataQualityAssertions` | the output | the verdict, each violation and each data-quality rule as an assertion, for backends that show data quality: see [below](#data-quality-assertions) |
 | `outputStatistics`, `version` | the output | rows, bytes and files written, and the Delta version or Iceberg snapshot, when the engine reports them |
 | `processing_engine`, `jobType`, `parent` | the run, the job | the engine and its version; the run's orchestrator run, when set |
 | `invaract_run` | the run | dry run or enforcement, Invaract's own run id, the job id and attributes, and the run's totals on its last event |
@@ -269,7 +286,7 @@ tests:
   ordinary job holds a few MB.
 - At the end of the job, at most `shutdownTimeoutMs` is spent sending what is left, and only when something is left.
 
-To publish less: `emission=endOfRun` sends two events per run, `failuresOnly=true` sends only failed runs,
+To publish less: `emission=endOfRun` sends two events per run (a run that touches over 1,000 datasets also sends one for each later write), `failuresOnly=true` sends only failed runs,
 `facets.disabled=columnLineage,schema` drops the largest facets, and `compression=gzip` shrinks what is sent.
 
 <Aside type="caution" title="Delivery is best effort">

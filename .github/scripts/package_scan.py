@@ -65,6 +65,7 @@ MANIFESTS = [
     Manifest("pythonio-adapter/lint", "pyproject", fs.SHIPPED),
     Manifest("beam-adapter/python", "pyproject", fs.SHIPPED),
     Manifest("lineage-crosscheck/python", "requirements", fs.TEST),
+    Manifest("lineage-crosscheck/python/spark-4", "requirements", fs.TEST),
     Manifest(".github/python-build", "requirements", fs.BUILD),
 ]
 

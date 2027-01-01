@@ -64,6 +64,9 @@
 #
 # SKIP_TESTS=1 ./dev/build builds the same jars without running the unit tests, for a caller whose commit is tested elsewhere
 # (CI's Docker image and SBOM job). Everything a person runs leaves it unset.
+#
+# INVARACT_TEST_SPARK_VERSION=4.1.4 ./dev/build builds the Spark adapter, what it is built from and the demo job for Spark 4 instead
+# (docs/SPARK_4_STUDY.md), each beside its Spark 3.5 build; the same setting then makes ./dev/regression run them.
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -88,6 +91,24 @@ if [ "${SKIP_TESTS:-}" = "1" ]; then
   TESTS=""
   echo "SKIP_TESTS=1 set, building without the unit tests."
 fi
+
+case "${INVARACT_TEST_SPARK_VERSION:-}" in
+  4.*)
+    # One at a time and without `clean`, which would delete these modules' Scala 2.12 jars too.
+    build_for_spark4() {
+      echo -e "${YELLOW}Building $1 for Spark $INVARACT_TEST_SPARK_VERSION (${*:2})...${NC}"
+      (cd "$1" && sbt -batch "${@:2}") || { echo -e "${RED}✗ $1 failed${NC}"; exit 1; }
+    }
+    for module in contract ir fingerprint verification-core adapter-testkit; do
+      build_for_spark4 "$module" "++2.13.x" $TESTS publishLocal
+    done
+    build_for_spark4 plugin $TESTS assembly
+    build_for_spark4 spark-adapter $TESTS assembly publishLocal
+    build_for_spark4 runner assembly
+    echo -e "${GREEN}✓ Built for Spark $INVARACT_TEST_SPARK_VERSION${NC}"
+    exit 0
+    ;;
+esac
 
 # Windows: contract/ir/plugin and those after them share one coursier/ivy
 # cache directory, and Windows enforces hard file locks on it that

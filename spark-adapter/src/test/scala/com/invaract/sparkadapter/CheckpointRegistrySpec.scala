@@ -430,7 +430,7 @@ class CheckpointRegistrySpec extends AnyFunSuite with BeforeAndAfterAll {
     val registry = new CheckpointRegistry
     val ck = checkpointed(registry, joinedSelect()) // (order_id: int, name: string)
     val leaf = ck.queryExecution.analyzed.collectFirst { case l: LogicalRDD => l }.get
-    def foreign(attrs: Attribute*) = LogicalRDD(attrs, leaf.rdd)(spark)
+    def foreign(attrs: Attribute*) = SparkTestClasses.logicalRdd(attrs, leaf.rdd, spark)
 
     val renamed = foreign(leaf.output.map(a => a.withName(a.name + "_x")): _*)
     val retyped = foreign(AttributeReference("order_id", StringType)(), AttributeReference("name", StringType)())

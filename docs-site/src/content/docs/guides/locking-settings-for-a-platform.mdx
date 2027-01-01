@@ -49,7 +49,7 @@ promise:
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.12.2.jar \
+     --jars invaract-spark-adapter-0.14.0.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -97,7 +97,7 @@ promise:
    |---|---|
    | YARN, cluster mode | `--conf spark.yarn.appMasterEnv.INVARACT_PINNED_CONF=/etc/invaract/pins.properties` |
    | Kubernetes | `--conf spark.kubernetes.driverEnv.INVARACT_PINNED_CONF=/etc/invaract/pins.properties` |
-   | Standalone, client mode, local | `export INVARACT_PINNED_CONF=/etc/invaract/pins.properties` in `spark-env.sh` or the launching shell |
+   | Standalone (either mode), local | `export INVARACT_PINNED_CONF=/etc/invaract/pins.properties` in `spark-env.sh` or the launching shell |
    | A managed cluster (Databricks and similar) | the cluster's environment variables |
 
 </Steps>

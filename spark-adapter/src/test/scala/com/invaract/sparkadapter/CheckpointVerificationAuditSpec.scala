@@ -473,10 +473,10 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
 
     assert(v.ck.outcome == Rejected(Set(ViolationType.DataQualityViolation)))
     assertSameAsTwin(v)
-    assert(v.legacy.outcome == Passed, "an opaque checkpoint can only ever be NotGuaranteed, which never blocks")
+    assert(v.legacy.outcome == Passed, "an opaque checkpoint is NotStaticallyVerifiable, which this setting never blocks")
   }
 
-  test("staticDataQuality: a proven-satisfied constraint is Guaranteed through a checkpoint (it used to be NotGuaranteed)") {
+  test("staticDataQuality: a proven-satisfied constraint is Guaranteed through a checkpoint, where an opaque one cannot be looked inside") {
     val out = outPath("dq_guaranteed.parquet")
     val v = verdicts(dqYaml(out), out, ConnectorSpecBase.lenient.copy(staticDataQuality = true))(ck => ck(spark.range(3).withColumn("currency", lit("GBP"))))
 
@@ -484,7 +484,7 @@ class CheckpointVerificationAuditSpec extends AnyFunSuite with BeforeAndAfterAll
     def verdictFor(r: Run) = r.event.flatMap(_.dataQuality.find(_.field == "currency")).map(_.verdict)
     assert(verdictFor(v.ck) == Some(DataQualityVerdict.Guaranteed))
     assert(verdictFor(v.twin) == Some(DataQualityVerdict.Guaranteed))
-    assert(verdictFor(v.legacy) == Some(DataQualityVerdict.NotGuaranteed))
+    assert(verdictFor(v.legacy) == Some(DataQualityVerdict.NotStaticallyVerifiable))
   }
 
   // ---- SensitivityLineage (report-only) ------------------------------------

@@ -126,7 +126,7 @@ object PlanPrinter {
         case ColumnReference(ref) => ref.toString
         case l: Literal           => literal(l, whole)
         case Alias(name, inner)   => s"${go(inner)} AS $name"
-        case Cast(inner, targetType) => s"CAST(${go(inner)} AS $targetType)"
+        case Cast(inner, targetType, _) => s"CAST(${go(inner)} AS $targetType)"
         case Arithmetic(op, List(single))     => s"$op(${go(single)})"
         case Arithmetic(op, List(left, right)) => s"(${go(left)} $op ${go(right)})"
         case Arithmetic(op, args)              => s"$op(${args.map(go).mkString(", ")})"

@@ -324,46 +324,26 @@ case class RoleConformanceCheckResult(
     Map("dataset" -> dataset, "datasetType" -> datasetType.name, "verdict" -> verdict.toString, "detail" -> detail)
 }
 
-/** The four-state verdict `StaticDataQualityVerifier` reaches for one
-  * output field against one of its contract-declared static properties
-  * (`nullable: false`, or a `FieldConstraint`) — see
-  * docs/STATIC_DATA_QUALITY_VERIFICATION.md §2.1. Deliberately never
-  * collapsed to pass/fail: `NotGuaranteed` and `NotStaticallyVerifiable`
-  * both mean "verification did not block this write," but they are not the
-  * same claim, and `VerificationResult.dataQuality` keeps them distinct so
-  * a human or downstream tool can tell "the transformation might still
-  * violate this at runtime" apart from "this needs a runtime DQ check,
-  * static analysis has nothing to say about it at all."
+/** The verdict `StaticDataQualityVerifier` reaches for one output field against one of its declared rules (`nullable: false`, or a
+  * `FieldConstraint`); docs/STATIC_DATA_QUALITY_VERIFICATION.md, "What holds today". Never collapsed to pass or fail: `NotGuaranteed` and
+  * `NotStaticallyVerifiable` are not proofs that anything is wrong. Under `VerificationOptions.requireProvenConstraints`, the default, a
+  * value constraint with either is refused all the same (`DATA_QUALITY_UNPROVEN`).
   */
 sealed trait DataQualityVerdict
 object DataQualityVerdict {
 
-  /** The transformation's own semantics prove this property holds for
-    * every possible row that reaches the output — no runtime check needed.
-    */
+  /** Every value the job's code can write to the field meets the rule. */
   case object Guaranteed extends DataQualityVerdict
 
-  /** Static analysis could not prove the property holds, but also found no
-    * proof that it's violated. The common, honest "I don't know" result —
-    * covers everything from "this column merely passes through a filter
-    * that happens not to narrow it" to "this depends on input data static
-    * analysis correctly refuses to assume anything about." Runtime DQ
-    * checking remains necessary.
-    */
+  /** The code neither guarantees the rule nor breaks it: whether it holds depends on the data. */
   case object NotGuaranteed extends DataQualityVerdict
 
-  /** The transformation's own semantics prove this property CANNOT hold —
-    * becomes a `Violation` (`ViolationType.DataQualityViolation`) and
-    * blocks the write, the same as any other structural violation.
-    */
+  /** The code breaks the rule: it writes a constant the rule does not allow, or can write no value that meets it. A
+    * `DATA_QUALITY_VIOLATION`, which refuses the write. */
   case object Violated extends DataQualityVerdict
 
-  /** The output column's derivation involves something this analysis
-    * deliberately does not attempt to reason about (a UDF, a window
-    * function, an aggregate, ...) — distinct from `NotGuaranteed` so a
-    * consumer can tell "nothing to prove" apart from "declined to even
-    * try, this needs a real runtime check."
-    */
+  /** As `NotGuaranteed`, because the field comes from something the analysis does not look inside (a UDF, `lag`, an untranslated
+    * node): no change of a filter or a constant would decide it. Also what a constraint of a type nothing checks gets. */
   case object NotStaticallyVerifiable extends DataQualityVerdict
 }
 
@@ -374,7 +354,18 @@ object DataQualityVerdict {
   * machine-parseable encoding; a caller that needs the underlying shape
   * already has it via `Contract.output(...).schema.field(field)`.
   */
-case class DataQualityCheckResult(field: String, constraint: String, verdict: DataQualityVerdict) {
+case class DataQualityCheckResult(
+  field: String,
+  constraint: String,
+  verdict: DataQualityVerdict,
+  /** Why, in words: what the job's code lets the field hold. `None` for a constraint nothing interprets. */
+  reason: Option[String] = None,
+  /** Of a `Guaranteed` result, whose guarantee it is: `job` (its code ensures it, whatever the inputs hold) or `input` (it holds only
+    * because the contract declares a rule of an input, which Invaract trusts and does not check). */
+  guaranteedBy: Option[String] = None,
+  /** For `input`, the input columns whose declared rules it rests on, as the contract names them (`orders.amount`). */
+  inputs: List[String] = Nil
+) {
 
   /** `verdict` rendered as its bare case-object name (`"Guaranteed"`,
     * `"NotGuaranteed"`, `"Violated"`, `"NotStaticallyVerifiable"`) — the
@@ -382,7 +373,13 @@ case class DataQualityCheckResult(field: String, constraint: String, verdict: Da
     * already uses for `violationType`, so a sink or `report.json` consumer
     * never needs to reflect on the Scala type itself.
     */
-  def toMap: Map[String, Any] = Map("field" -> field, "constraint" -> constraint, "verdict" -> verdict.toString)
+  def toMap: Map[String, Any] = Map("field" -> field, "constraint" -> constraint, "verdict" -> verdict.toString) ++
+    reason.map("reason" -> _) ++ guaranteedBy.map("guaranteedBy" -> _) ++ (if (inputs.isEmpty) Nil else List("inputs" -> inputs))
+}
+
+object DataQualityCheckResult {
+  val ByJob = "job"
+  val ByInput = "input"
 }
 
 /** One declared input `StructuralVerifier.verify` could not confirm was
@@ -480,6 +477,10 @@ case class UnverifiableInput(inputName: String, inputLocation: String, unknownNo
   * `fingerprintKey` keys every hash of the fingerprint (`FingerprintKey`: HMAC-SHA256), so a
   * hash cannot be matched against the hash of a guessed value without the key. `None` (the
   * default) hashes with plain SHA-256. It does not turn fingerprinting on.
+  *
+  * `guaranteedRules` reports the value rules the job's code guarantees that the contract does not declare
+  * (`VerificationResult.undeclaredRules`), and has a dry run declare them in the contract it drafts. Off by default: a rule shows the
+  * constants the job compares and writes, which can be personal data and a refusal hides. It refuses nothing.
   */
 case class VerificationOptions(
   rejectUndeclaredInputs: Boolean = false,
@@ -497,7 +498,8 @@ case class VerificationOptions(
   // The write half of rejectUndeclaredFields: a column written that the contract does not declare is refused, while a
   // column of an input that is read is not. An engine that is strict about what jobs write by default sets it (Spark:
   // ContractEnforcementRule.DefaultOptions).
-  rejectUndeclaredOutputFields: Boolean = false
+  rejectUndeclaredOutputFields: Boolean = false,
+  guaranteedRules: Boolean = false
 ) {
   /** Whether an undeclared column of a written dataset is refused. */
   def refusesUndeclaredOutputColumns: Boolean = rejectUndeclaredFields || rejectUndeclaredOutputFields
@@ -544,6 +546,9 @@ case class VerificationOptions(
   * couldn't confirm reading sometimes can't be confidently reported as
   * missing either). Report-only: an entry here never becomes a `Violation`
   * and never affects `passed`.
+  *
+  * `undeclaredRules` is `Nil` unless the check ran with `VerificationOptions.guaranteedRules`: the rules the job's code guarantees of
+  * the output's fields that the contract does not declare. Report-only.
   */
 case class VerificationResult(
   status: String,
@@ -552,7 +557,8 @@ case class VerificationResult(
   fingerprints: Option[TransformationFingerprint] = None,
   dataQuality: List[DataQualityCheckResult] = Nil,
   roleConformance: List[RoleConformanceCheckResult] = Nil,
-  unverifiableInputs: List[UnverifiableInput] = Nil
+  unverifiableInputs: List[UnverifiableInput] = Nil,
+  undeclaredRules: List[GuaranteedRule] = Nil
 ) {
   def passed: Boolean = status == "PASSED"
 }
@@ -564,7 +570,8 @@ object VerificationResult {
       fingerprints: Option[TransformationFingerprint] = None,
       dataQuality: List[DataQualityCheckResult] = Nil,
       roleConformance: List[RoleConformanceCheckResult] = Nil,
-      unverifiableInputs: List[UnverifiableInput] = Nil
+      unverifiableInputs: List[UnverifiableInput] = Nil,
+      undeclaredRules: List[GuaranteedRule] = Nil
   ): VerificationResult =
     VerificationResult(
       if (violations.isEmpty) "PASSED" else "FAILED",
@@ -573,6 +580,7 @@ object VerificationResult {
       fingerprints,
       dataQuality,
       roleConformance,
-      unverifiableInputs
+      unverifiableInputs,
+      undeclaredRules
     )
 }
