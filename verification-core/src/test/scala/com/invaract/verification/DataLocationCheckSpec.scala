@@ -87,11 +87,51 @@ class DataLocationCheckSpec extends AnyFunSuite {
     assert(why(DataLocationCheck.decide(contract("uk-cloud@1"), layers, Left("nobody said"))).endsWith("where this job runs is not known: nobody said"))
   }
 
-  test("a contract that names no policy is not judged, and nothing is read for it") {
-    assert(DataLocationCheck.decide(unrestricted, Nil, Left("nobody said")).isEmpty)
+  test("a contract that names no policy may run anywhere; a policy document that cannot be read is an error for any contract") {
+    assert(DataLocationCheck.decide(unrestricted, layers, Left("nobody said")).isEmpty)
     val unreadable = ConfigSource.fromMap(Map("orgPolicy" -> dir.resolve("absent.yaml").toString))
-    assert(DataLocationCheck.evaluate(unrestricted, unreadable, fail("the environment was read")).isEmpty)
+    intercept[OrgPolicyParseException](DataLocationCheck.evaluate(unrestricted, unreadable, Right(london)))
     intercept[OrgPolicyParseException](DataLocationCheck.evaluate(contract("uk-cloud@1"), unreadable, Right(london)))
+  }
+
+  private def requiring(more: String) = s"""version: "1.0"
+    |policies:
+    |  - { id: say-where, type: require_data_location_policy$more }
+    |""".stripMargin
+
+  test("an organization that requires every contract to name a policy refuses one that names none, wherever it runs") {
+    val requires = OrgPolicyParser.parse(requiring(""))
+    DataLocationCheck.decide(unrestricted, List(requires), Right(london)) match {
+      case List(v) =>
+        assert(v.violationType == "ORG_POLICY_VIOLATION" && v.rule.contains("say-where"))
+        assert(v.message.contains("requires contract 'orders' to name a data location policy"))
+      case other => fail(s"expected one violation: $other")
+    }
+    assert(DataLocationCheck.decide(unrestricted, layers :+ requires, Right(london)).size == 1, "in any layer")
+    assert(DataLocationCheck.decide(contract("uk-cloud@1"), layers :+ requires, Right(london)).isEmpty, "one is named, and met")
+    assert(DataLocationCheck.decide(contract("uk-cloud@1"), layers :+ requires, Right(london.copy(jurisdiction = "US"))).map(_.violationType) ==
+      List("DATA_LOCATION_MISMATCH"))
+  }
+
+  test("requiring a policy: no refusal in warn mode, for an exempted contract, or from another rule the contract breaks") {
+    def refusals(text: String) = DataLocationCheck.decide(unrestricted, List(OrgPolicyParser.parse(text)), Right(london))
+    assert(refusals(requiring(", mode: warn")).isEmpty)
+    def exempting(id: String) = requiring("") + s"exemptions: [ { contractId: $id, policyIds: [say-where], reason: moving } ]\n"
+    assert(refusals(exempting("orders")).isEmpty && refusals(exempting("other")).size == 1)
+    assert(refusals(requiring("") + "  - { id: owner, type: require_extension, key: owner }\n").flatMap(_.rule) == List("say-where"),
+      "the organizational policy's own check reports the rest")
+  }
+
+  test("the command denies a contract that names no policy where one is required") {
+    val (status, out, _) = command("--contract", file("unnamed.yaml", contractText(None)), "--org-policy", file("requires.yaml", requiring("")), "--environment", good)
+    assert(status == 1)
+    assert(out.startsWith("DENY: contract 'orders@1.0.0' - it names no data location policy\n  [ORG_POLICY_VIOLATION] "), out)
+  }
+
+  test("enforce: a contract refused for naming no policy is told what the organization asks of it") {
+    val violations = DataLocationCheck.decide(unrestricted, List(OrgPolicyParser.parse(requiring(""))), Right(london))
+    val e = intercept[ContractViolationException](DataLocationCheck.enforce(unrestricted, violations, None, None, None))
+    assert(e.getMessage.startsWith("Contract 'orders@1.0.0' does not meet the organizational policy, "), e.getMessage)
   }
 
   test("evaluate: the policy may be defined in any layer, and layers that are not valid are refused") {
@@ -115,7 +155,7 @@ class DataLocationCheckSpec extends AnyFunSuite {
     val e = intercept[ContractViolationException](DataLocationCheck.enforce(restricted, violations, Some(sink), Some("run-1"), Some(job)))
     assert(e.result.violations == violations && e.result.status == "FAILED" && e.result.contract == "orders@1.0.0")
     assert(e.getMessage.startsWith("Contract 'orders@1.0.0' may not be run here: its data location policy refuses this job.\n"))
-    assert(e.getMessage.contains("the job was refused for where it runs"))
+    assert(e.getMessage.contains("the job was refused for where it may run"))
     assert(e.getMessage.contains("[DATA_LOCATION_MISMATCH] data location policy 'uk-cloud@1' permits jurisdiction UK"))
     published.toList match {
       case List(v: ContractValidationEvent) =>

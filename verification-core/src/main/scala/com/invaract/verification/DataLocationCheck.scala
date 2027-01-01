@@ -10,7 +10,7 @@ import java.util.Properties
 import scala.collection.JavaConverters._
 import scala.util.control.NonFatal
 
-import com.invaract.contract.{Contract, DataLocationPolicy, OrgPolicy}
+import com.invaract.contract.{Contract, DataLocationPolicy, DataLocationPolicyRef, OrgPolicy, OrgPolicyEvaluator, PolicyType}
 import com.invaract.ir
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
 
@@ -48,7 +48,8 @@ object ExecutionEnvironment {
   * held to the environment the platform describes (docs/DATA_LOCATION_POLICY_PLAN.md).
   *
   * There are two answers. Whatever cannot be established - a policy nobody defined, an environment nobody described - is a
-  * refusal (`DATA_LOCATION_UNVERIFIABLE`), never a pass. A contract that names no policy is not judged.
+  * refusal (`DATA_LOCATION_UNVERIFIABLE`), never a pass. A contract that names no policy may run anywhere, unless the
+  * organization requires every contract to name one (`require_data_location_policy`).
   */
 object DataLocationCheck {
 
@@ -56,13 +57,20 @@ object DataLocationCheck {
     * @param layers the organizational policy's layers, which define the policies
     * @param environment where the job runs, or why that is not known */
   def decide(contract: Contract, layers: List[OrgPolicy], environment: Either[String, ExecutionEnvironment]): List[Violation] =
-    contract.dataLocationPolicy.toList.flatMap { ref =>
-      layers.flatMap(_.dataLocationPolicies).filter(_.ref == ref) match {
-        case List(policy) =>
-          environment.fold(why => List(Violations.dataLocationUnverifiable(ref, s"where this job runs is not known: $why")), judge(policy, _))
-        case Nil => List(Violations.dataLocationUnverifiable(ref, "no organizational policy this job is given defines it"))
-        case _   => List(Violations.dataLocationUnverifiable(ref, "the organizational policy defines it more than once"))
-      }
+    contract.dataLocationPolicy.fold(noneNamed(contract, layers))(judgeNamed(_, layers, environment))
+
+  /** The organization's rules that every contract name a policy, which this one breaks: those that block, and do not exempt it. */
+  private def noneNamed(contract: Contract, layers: List[OrgPolicy]): List[Violation] = {
+    val rules = layers.map(l => l.copy(policies = l.policies.filter(_.ruleType == PolicyType.RequireDataLocationPolicy)))
+    OrgPolicyEvaluator.evaluateLayers(contract, rules).enforceViolations.map(VerificationSetup.toViolation(contract, _))
+  }
+
+  private def judgeNamed(ref: DataLocationPolicyRef, layers: List[OrgPolicy], environment: Either[String, ExecutionEnvironment]): List[Violation] =
+    layers.flatMap(_.dataLocationPolicies).filter(_.ref == ref) match {
+      case List(policy) =>
+        environment.fold(why => List(Violations.dataLocationUnverifiable(ref, s"where this job runs is not known: $why")), judge(policy, _))
+      case Nil => List(Violations.dataLocationUnverifiable(ref, "no organizational policy this job is given defines it"))
+      case _   => List(Violations.dataLocationUnverifiable(ref, "the organizational policy defines it more than once"))
     }
 
   private def judge(policy: DataLocationPolicy, environment: ExecutionEnvironment): List[Violation] =
@@ -77,8 +85,7 @@ object DataLocationCheck {
 
   /** `decide`, with the policies the settings name. */
   def evaluate(contract: Contract, config: ConfigSource, environment: => Either[String, ExecutionEnvironment]): List[Violation] =
-    if (contract.dataLocationPolicy.isEmpty) Nil
-    else decide(contract, VerificationSetup.validOrgPolicyLayers(config).map(_._2), environment)
+    decide(contract, VerificationSetup.validOrgPolicyLayers(config).map(_._2), environment)
 
   /** Refuses the job for `violations`, if there are any: a FAILED validation is published to `sink`, then
     * `ContractViolationException` thrown. */
@@ -86,10 +93,11 @@ object DataLocationCheck {
     if (violations.nonEmpty) {
       val result = VerificationResult.of(s"${contract.id}@${contract.version}", violations)
       VerificationPipeline.publishValidation(contract, result, sink, runId, job)
-      val plan = ir.UnknownPlan("no transformation plan exists yet - the job was refused for where it runs")
+      val plan = ir.UnknownPlan("no transformation plan exists yet - the job was refused for where it may run")
       throw new ContractViolationException(result, VerificationPipeline.explain(contract, plan, result, headline(contract)))
     }
 
   private def headline(contract: Contract): String =
-    s"Contract '${contract.id}@${contract.version}' may not be run here: its data location policy refuses this job."
+    if (contract.dataLocationPolicy.isEmpty) VerificationSetup.orgPolicyHeadline(contract)
+    else s"Contract '${contract.id}@${contract.version}' may not be run here: its data location policy refuses this job."
 }

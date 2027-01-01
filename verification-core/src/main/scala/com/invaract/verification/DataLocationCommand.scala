@@ -70,7 +70,8 @@ object DataLocationCommand {
         out(
           if (a.json) JsonText.published(asJson(decision, named, policy, environment.toOption, violations))
           else {
-            val why = policy.fold("it names no data location policy, so it may run anywhere")(p => s"data location policy '$p'")
+            val unnamed = "it names no data location policy" + (if (violations.isEmpty) ", so it may run anywhere" else "")
+            val why = policy.fold(unnamed)(p => s"data location policy '$p'")
             (s"$decision: contract '$named' - $why" :: violations.flatMap(v => List(s"  [${v.violationType}] ${v.message}", s"    ${v.remediation}"))).mkString("\n")
           }
         )

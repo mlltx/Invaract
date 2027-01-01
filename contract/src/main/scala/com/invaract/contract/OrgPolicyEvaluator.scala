@@ -208,7 +208,7 @@ object OrgPolicyEvaluator {
       customPolicyTypes.get(ruleType).flatMap(className => CustomPolicyEvaluatorFactory.tryResolve(className).toOption)
     }
 
-  /** Ten of `PolicyType.All`'s twelve built-in types, each an ordinary
+  /** Eleven of `PolicyType.All`'s thirteen built-in types, each an ordinary
     * `CustomPolicyEvaluator` — the identical trait a third party's own
     * policy type implements via `OrgPolicy.customPolicyTypes`. Nothing
     * about a built-in type's *evaluation* is privileged anymore; what
@@ -268,6 +268,9 @@ object OrgPolicyEvaluator {
     PolicyType.RequireExtensionIf -> interpreted {
       case (contract, rule, InterpretedPolicy.RequireExtensionIf(ifKey, ifValue, thenKey, thenValue)) =>
         checkRequireExtensionIf(rule, contract, ifKey, ifValue, thenKey, thenValue)
+    },
+    PolicyType.RequireDataLocationPolicy -> interpreted { case (contract, rule, InterpretedPolicy.RequireDataLocationPolicy) =>
+      checkRequireDataLocationPolicy(rule, contract)
     },
     PolicyType.ForbidControlSensitivityTags -> interpreted {
       case (contract, rule, InterpretedPolicy.ForbidControlSensitivityTags(tags)) =>
@@ -647,6 +650,21 @@ object OrgPolicyEvaluator {
       )
     }
   }
+
+  private def checkRequireDataLocationPolicy(rule: PolicyRule, contract: Contract): List[PolicyViolation] =
+    if (contract.dataLocationPolicy.isDefined) Nil
+    else
+      List(
+        PolicyViolation(
+          rule.id,
+          rule.ruleType,
+          rule.mode,
+          dataset = None,
+          s"organizational policy '${rule.id}'${describe(rule)} requires contract '${contract.id}' to name a data location " +
+            "policy, saying where its job may run, but it names none.",
+          "Add 'dataLocationPolicy: <id>@<version>' to the contract, naming one of the organizational policy's dataLocationPolicies."
+        )
+      )
 
   /** Only when `contract` already satisfies `ifKey`/`ifValue` (via
     * `extensionSatisfies`) does it *also* need to satisfy `thenKey`/

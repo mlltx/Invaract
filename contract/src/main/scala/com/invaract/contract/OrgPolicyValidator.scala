@@ -280,6 +280,7 @@ object OrgPolicyValidator {
     case PolicyType.ForbidControlSensitivityTags => " (if 'tags' is set, expected a non-empty list of strings - omit 'tags' entirely to use the default pii/financial set)"
     case PolicyType.RequireControlRegistration => " (if 'requireRegistration' is set, expected a boolean - omit it entirely to default to true)"
     case PolicyType.RequireAbsoluteLocation => " (if 'catalogs' is set, expected a non-empty list of catalog names - omit it entirely to allow none)"
+    case PolicyType.RequireDataLocationPolicy => " (it takes no properties - remove the rule to turn it off, or set 'mode: warn' to report without blocking)"
     case _                                 => ""
   }
 

@@ -1,34 +1,92 @@
 ---
 title: Restrict Where a Job Runs
-description: Name a data location policy in a contract, and a Spark job started in the wrong country, region or kind of hosting is refused before it reads anything.
+description: Keep data in the right country, region and kind of hosting. A contract says where its job may run, and Spark refuses to start it anywhere else.
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Some data may only be processed in certain places: in the UK, say, and only in the cloud. A
-contract can name a **data location policy** that says so. Invaract then refuses to start a
-Spark job governed by that contract anywhere else.
+A nightly job processes customer records that must stay in the UK. One evening someone
+copies its launch command and sends it to a cluster in Virginia. The code is correct, the
+output is correct, and every test passes. The job still broke the rules the moment it
+started, and nobody finds out until an audit.
 
-Three things are checked, and all three must be permitted:
+Invaract can stop that job before it reads a single row.
 
-| Attribute | Example | Values |
+## The big idea
+
+Think of a train station with a ticket gate.
+
+| At the station | In Invaract | Who writes it |
 |---|---|---|
-| Hosting environment | `CLOUD` | `CLOUD` or `ON_PREMISES` |
-| Jurisdiction | `UK` | Your organization's own names |
-| Processing region | `europe-west2` | Your organization's own names |
+| The ticket says which journey you're on | The **contract** names a data location policy | Pipeline owner |
+| The rule says where that ticket is valid | The **data location policy** lists the places permitted | Platform owner |
+| The sign on the wall says which station this is | The **environment file** says where this cluster is | Platform owner |
+| The gate compares them, and opens or stays shut | **Invaract** checks as Spark starts | Nobody: it runs by itself |
 
-Spark jobs only, for now. On Beam and in Python, a write under a contract that names a policy is
-refused, so nothing is published unchecked.
+The gate asks three questions, and all three answers must be permitted:
 
-## Set it up
+1. **What kind of hosting is this?** `CLOUD` or `ON_PREMISES`
+2. **Which jurisdiction is it in?** For example, `UK`
+3. **Which processing region is it?** For example, `europe-west2`
+
+If even one answer is wrong, or missing, the gate stays shut.
+
+## Why teams use it
+
+- **Mistakes are caught early.** A job sent to the wrong place stops while Spark is starting,
+  before Spark has read any data, not weeks later in an audit.
+- **The rule travels with the data's contract.** It doesn't live in a wiki page that people
+  have to remember, and no job code changes.
+- **One place to decide.** The platform owner writes "UK, in the cloud" once. Every
+  pipeline that needs it points to it by name.
+- **Refusals leave a record.** Each one can be [published as an event](/guides/notification-sinks/),
+  so you can show an auditor that the rule is enforced, not just written down.
+
+## See it work
+
+You need a clone of Invaract, [built](/getting-started/installation/) with `./dev/build`. The
+repository comes with a UK-only contract and two pretend clusters, so you can ask the question
+without starting Spark. First, London:
+
+```bash
+java -cp spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar \
+  com.invaract.verification.DataLocationCommand \
+  --contract demo/contracts/invaract_output_uk_cloud.yaml \
+  --org-policy demo/data-location/org-policy.yaml \
+  --environment demo/data-location/london.properties
+```
+
+```
+ALLOW: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
+```
+
+Now change `london` to `virginia` and run it again. Before you look at the answer, predict it:
+how many of the three questions will Virginia fail?
+
+```
+DENY: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
+  [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits jurisdiction UK, but this job runs in 'US'
+    Run this job where the jurisdiction is UK. If 'US' should be permitted, whoever owns the policy has to publish a version that permits it, and the contract has to name that version.
+  [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
+    Run this job where the processing region is europe-west2. If 'us-east4' should be permitted, whoever owns the policy has to publish a version that permits it, and the contract has to name that version.
+```
+
+Two. Virginia passes the hosting question, because it *is* a cloud. It fails on jurisdiction
+and region, and Invaract names both at once so you don't fix one only to meet the other.
+
+## For platform owners: set it up
+
+Write the policy once and describe each cluster once. After that, a new pipeline needs only a
+short settings file from you and one line in its contract.
 
 <Steps>
 
-1. ### Define the policy
+1. ### Write the policy
 
-   In your [organizational policy](/reference/org-policy-format/) document:
+   Add it to your [organizational policy](/guides/enforcing-organizational-policy/) file:
 
    ```yaml
+   # /policies/org.yaml
    version: "1.0"
    dataLocationPolicies:
      - id: uk-cloud-restricted
@@ -39,25 +97,13 @@ refused, so nothing is published unchecked.
        processingRegions: [europe-west2]
    ```
 
-   Each list holds the values that are permitted. Values are compared ignoring case, and
-   otherwise exactly: there are no wildcards, and `EU` does not include `FR`.
+   Each list holds what is permitted. You choose the names for jurisdictions and regions; just
+   use the same ones everywhere. Capital letters don't matter. Everything else must match
+   exactly: there are no wildcards, and `EU` does not include `FR`.
 
-   To change what a policy permits, add a new `version` and leave the old one alone.
-   Contracts name an exact version, so they move to the new one when their owners choose to.
+2. ### Put up the sign on each cluster
 
-2. ### Name it in the contract
-
-   ```yaml
-   id: customer_orders_report
-   version: "1.0.0"
-   dataLocationPolicy: uk-cloud-restricted@1
-   ```
-
-   The version is required. There is no `latest`.
-
-3. ### Describe each environment
-
-   Whoever runs the cluster puts a small file on it, saying where it is:
+   Save a small file on every cluster that says where it is:
 
    ```properties
    # /etc/invaract/environment.properties
@@ -66,31 +112,157 @@ refused, so nothing is published unchecked.
    processingRegion=europe-west2
    ```
 
-   It must be a local file on the machine the driver runs on. Keep it with the machines, not
-   with the job: then a job sent to the wrong cluster meets that cluster's file.
+   It has to be a local file on the machine the Spark driver runs on. Keep it with the
+   machines, never with the job. That way a job sent to the wrong cluster meets *that*
+   cluster's sign.
 
-4. ### Pin the settings
+3. ### Tell Invaract where both files are
 
-   In the file `INVARACT_PINNED_CONF` names
-   ([Lock Settings for a Platform](/guides/locking-settings-for-a-platform/)):
+   Give each pipeline a pinned settings file, naming its contract:
 
    ```properties
+   # /etc/invaract/customer-orders-report.properties
    spark.invaract.contract=/contracts/customer_orders_report.yaml
    spark.invaract.orgPolicy=/policies/org.yaml
    spark.invaract.executionEnvironment=/etc/invaract/environment.properties
    ```
 
-   `executionEnvironment` is believed only from this file. Set with `--conf` or in the job's
-   code it is ignored, because a job could otherwise say it runs wherever it likes. Attach
-   Invaract with `spark.plugins.defaultList`, as that guide shows, so the check happens as the
-   driver starts.
+   A pinned file is one a job's Spark settings can't override. Invaract believes
+   `executionEnvironment` only when it comes from there. Otherwise a job could bring its own
+   sign and claim to be anywhere.
+
+4. ### Switch the gate on
+
+   Point the driver's `INVARACT_PINNED_CONF` environment variable at the pinned file, and
+   attach Invaract:
+
+   ```bash
+   export INVARACT_PINNED_CONF=/etc/invaract/customer-orders-report.properties
+   spark-submit \
+     --jars invaract-spark-adapter-0.11.0.jar \
+     --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
+     my-job.py
+   ```
+
+   That `export` works when the driver runs on the machine you submit from.
+   [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/) shows how to set it
+   on YARN, Kubernetes and managed clusters.
+
+5. ### Test that it says no
+
+   A gate you've only seen open isn't tested. Send a job with a UK-only contract to a cluster
+   outside the UK, and check that it's refused.
 
 </Steps>
 
-## What a refusal looks like
+### Make every contract name a policy
 
-The same demo job, started with an environment file that says Virginia. Spark never finishes
-starting, no executor is requested, and nothing is read:
+So far the gate checks contracts that ask for it. A contract that names no policy can still
+run anywhere. To close that gap, add one rule to the same organizational policy file:
+
+```yaml
+policies:
+  - id: every-contract-says-where
+    type: require_data_location_policy
+    description: Every contract must say where its job may run.
+```
+
+This is your switch, and job owners can't reach it:
+
+| You want it | What to do | What happens to a contract that names no policy |
+|---|---|---|
+| **Off** | Leave the rule out. This is how you start. | It runs anywhere. |
+| **On trial** | Add `mode: warn` to the rule. | It runs, and the warning is published to your [notification sink](/guides/notification-sinks/). |
+| **On** | Keep the rule, without `mode: warn`. | It's refused. |
+
+Go through them in that order. To see who would be affected before you turn it on, check a
+folder of contracts against the policy file:
+
+```bash
+java -cp invaract-spark-adapter-0.11.0.jar \
+  com.invaract.contract.cli.OrgPolicyLintCli /policies/org.yaml /contracts
+```
+
+Here it is on two of Invaract's demo contracts, one without a policy and one with:
+
+```
+[FAIL] contracts/invaract_output.yaml: [every-contract-says-where] organizational policy 'every-contract-says-where' (Every contract must say where its job may run.) requires contract 'invaract_demo_output' to name a data location policy, saying where its job may run, but it names none.
+       remediation: Add 'dataLocationPolicy: <id>@<version>' to the contract, naming one of the organizational policy's dataLocationPolicies.
+[ OK ] contracts/invaract_output_uk_cloud.yaml
+```
+
+If one pipeline needs more time, give it an
+[exemption](/guides/enforcing-organizational-policy/#grant-exemptions-without-weakening-the-policy)
+with an end date, and leave the rule on for everyone else.
+
+<Aside type="caution" title="Do Beam or Python jobs share this policy file?">
+Only Spark can check where a job runs today. Beam and Python jobs refuse to write under a
+contract that names a policy, because they can't check it. So if the rule also reaches them,
+they're refused either way. Put the rule in a separate file and give it only to your Spark
+jobs, with `spark.invaract.orgPolicyOverlays`
+([Layer policies](/guides/enforcing-organizational-policy/#layer-a-stricter-policy-on-top-of-an-org-wide-baseline)).
+</Aside>
+
+### Change a policy later
+
+Say a second UK region opens. Add version `2` and leave version `1` exactly as it is:
+
+```yaml
+  - id: uk-cloud-restricted
+    version: 2
+    hostingEnvironments: [CLOUD]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2, uk-south]
+```
+
+Contracts name an exact version, so nothing changes for a pipeline until its owner moves to
+version 2. Never edit a version people already use: Invaract can't tell that you did, and every
+contract naming it would change meaning overnight.
+
+## For pipeline owners: use it
+
+<Steps>
+
+1. ### Pick a policy
+
+   Ask your platform owner which ones exist, or look under `dataLocationPolicies` in the
+   organizational policy file.
+
+2. ### Add one line to your contract
+
+   ```yaml
+   id: customer_orders_report
+   version: "1.0.0"
+   dataLocationPolicy: uk-cloud-restricted@1
+   ```
+
+   That's the policy's `id`, an `@`, and its version. The version is required, and there is no
+   `latest`. Your job's code doesn't change.
+
+3. ### Check before you submit
+
+   Run the command from [See it work](#see-it-work) with your own three files. It's quick
+   enough for a CI step, and its exit status tells a script what happened:
+
+   | Exit status | Meaning |
+   |---|---|
+   | `0` | The job may run there. |
+   | `1` | It may not. |
+   | `2` | Nothing was checked: an argument is wrong, or a contract or policy file can't be read. |
+
+   Treat anything but `0` as a no. Add `--json` if a program will read the answer. The
+   contract has to be a file; the command doesn't fetch a `registry://` reference.
+
+4. ### Run your job as usual
+
+   In the right place, you won't notice Invaract is there.
+
+</Steps>
+
+## When a job is refused
+
+Here is the demo job started for real in "Virginia". Spark never finishes starting, and
+no data is read or written:
 
 ```
 com.invaract.verification.ContractViolationException: Contract 'invaract_demo_uk_cloud@1.0.0' may not be run here: its data location policy refuses this job.
@@ -100,49 +272,75 @@ Why it violates the contract (2 violations):
   2. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
 ```
 
-The refusal also reaches your [notification sink](/guides/notification-sinks/) as a `FAILED`
-validation event.
+Look for the name in square brackets. It tells you what to do next:
 
-Anything that can't be established is refused too, as `DATA_LOCATION_UNVERIFIABLE`: no
-environment file, one with a value missing, or a policy nobody has defined.
-[Dry-run mode](/guides/dry-run-mode/) never stops a job, so it doesn't check.
+| You see | What it means | What to do |
+|---|---|---|
+| `DATA_LOCATION_MISMATCH` | The job is in the wrong place. | Submit it to a cluster the policy permits. |
+| `DATA_LOCATION_UNVERIFIABLE` | Invaract can't tell where the job is, or can't find the policy. | Check the spelling of the policy in your contract. If that's right, ask your platform owner: the environment file or the policy is missing. |
+| `ORG_POLICY_VIOLATION`, "names none" | Your organization requires a policy, and your contract has none. | Add the `dataLocationPolicy` line. |
 
-## Ask before you submit
-
-To find out without starting Spark, in a scheduler or a CI step, run the same check as a
-command. It needs only Java and the Invaract jar:
-
-```bash
-java -cp invaract-spark-adapter-0.11.0.jar com.invaract.verification.DataLocationCommand \
-  --contract demo/contracts/invaract_output_uk_cloud.yaml \
-  --org-policy demo/data-location/org-policy.yaml \
-  --environment demo/data-location/london.properties
-```
+**Catching the error doesn't hide it.** If a job's code catches the refusal and carries on
+without Spark, the Spark driver still exits with status `1`, so your scheduler sees a failure:
 
 ```
-ALLOW: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
+Invaract: exiting with status 1 because this job was refused for where it may run, whatever its own code did about it.
 ```
 
-It exits `0` when the job may run there, `1` when it may not, and `2` when it judged nothing
-(a wrong argument, or a contract or policy file it can't read). `--json` prints the decision for
-another program to read. The contract must be a file; a `registry://` reference isn't
-fetched. The job is still checked again where it actually runs.
+Two ways of launching a job report their own status instead, so there, watch for the `FAILED`
+event as well:
 
-## What this does not do
+- **`python my-job.py`**, rather than `spark-submit my-job.py`: Python decides the exit status,
+  and it can be `0`.
+- **YARN in cluster mode**: YARN keeps its own record of how the job ended, and may show
+  success. We haven't tested this one.
 
-<Aside type="caution" title="It trusts the platform's files">
-Invaract compares what the files say. It doesn't ask the cloud provider whether a machine
-really is in the region its file names. Keep the environment file and the pinned settings
-somewhere the job's user can't write.
-</Aside>
+## What the gate can't see
 
-- **Where data is stored isn't checked.** A job running in the right place can still write to a
-  bucket somewhere else, if its contract declares that location.
-- **Only the driver's environment is checked**, not each executor's. For a cluster that spans
-  regions, describe it by a region you would permit only if all of it qualifies.
-- **A job's own code runs until it creates its Spark session.** That is the first moment Spark
-  gives a plugin. Use the command above to stop a job earlier.
-- **A job that catches the error can carry on without Spark**, and exit `0`. Watch for the
-  `FAILED` event rather than relying on the exit status alone.
-- **Attached without the plugin**, through `spark.sql.extensions` or in the job's code, the check
-  happens at the session's first query, when executors may already have started.
+Know these before you rely on it:
+
+- **It believes the signs.** Invaract compares what the files say; it doesn't ask the cloud
+  provider. Keep the environment file and the pinned settings where jobs can't write to them.
+- **It checks where a job runs, not where data is stored.** A job in London can still write to
+  a bucket in Virginia if its contract declares that location.
+- **It checks the driver, not each executor.** If a cluster spans regions, describe it as a
+  permitted region only when all of it is.
+- **A job's own code runs until it creates its Spark session.** That's the first moment Spark
+  lets a plugin act. To stop a job sooner, run the command before you submit.
+- **Use the plugin.** Attached through `spark.sql.extensions` or in the job's code instead,
+  Invaract checks at the first query, when executors may already be running.
+- **[Dry-run mode](/guides/dry-run-mode/) doesn't check.** It never stops a job.
+
+## Check your understanding
+
+Try each one before you open the answer.
+
+<details>
+<summary>1. A policy permits <code>CLOUD</code>, <code>UK</code> and <code>europe-west2</code>. A cluster's file says <code>ON_PREMISES</code>, <code>UK</code> and <code>london-dc1</code>. Does the job run?</summary>
+
+No. The jurisdiction is right, but hosting and region aren't permitted, and all three must be.
+</details>
+
+<details>
+<summary>2. A developer adds <code>--conf spark.invaract.executionEnvironment=my-london.properties</code> to a job on the Virginia cluster. Does it get through?</summary>
+
+No. Invaract ignores that setting unless it comes from the pinned file, so Virginia's own sign
+still counts.
+</details>
+
+<details>
+<summary>3. A contract names no policy, and the organization hasn't added <code>require_data_location_policy</code>. Where can its job run?</summary>
+
+Anywhere. That's the gap the rule closes.
+</details>
+
+## Remember
+
+- The **contract** names a policy. The **policy** lists permitted places. The **environment
+  file** says where the cluster is. Invaract compares them before the job starts.
+- If anything is wrong or missing, the answer is no.
+- Platform owners set up the rule and the signs. Pipeline owners add one line.
+
+**Next:** see every key in [Organizational Policy Format](/reference/org-policy-format/#data-location-policies-datalocationpolicies),
+or stop jobs from loosening any Invaract setting in
+[Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).

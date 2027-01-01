@@ -106,8 +106,9 @@ object ContractEnforcementRule {
       beforeEnforcing(session)
       val resolvedContract = resolveContractLocations(contract, session)
       val resolvedOptions = resolveVerificationOptions(options, session)
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
-      SparkDataLocation.atSessionStart(governedContract, SparkConfigSource(session), None, None, None)
+      val (governedContract, governedOptions) = SparkDataLocation.atSessionStart(resolvedContract, SparkConfigSource(session), None, None, None) {
+        enforceOrgPolicy(resolvedContract, resolvedOptions, session, None, None)
+      }
       val checkpointRegistry = new CheckpointRegistry
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, None, None, None)
@@ -143,8 +144,9 @@ object ContractEnforcementRule {
       val applicationId = Some(session.sparkContext.applicationId)
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
       val job = Some(DryRunReporter.jobInfoOf(session))
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
-      SparkDataLocation.atSessionStart(governedContract, SparkConfigSource(session), Some(sink), applicationId, job)
+      val (governedContract, governedOptions) = SparkDataLocation.atSessionStart(resolvedContract, SparkConfigSource(session), Some(sink), applicationId, job) {
+        enforceOrgPolicy(resolvedContract, resolvedOptions, session, Some(sink), applicationId, job)
+      }
       val checkpointRegistry = new CheckpointRegistry
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, Some(sink), applicationId, job)

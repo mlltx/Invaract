@@ -20,14 +20,21 @@ start and at session start (`SparkDataLocation`, `spark-adapter`); `policy.dataL
 | The driver-start check always runs when a contract is set | Only when `executionEnvironment` is pinned | A platform that uses none of this has nothing new read at start-up. A contract that needs it is still refused, at session start. |
 | A `DATA_LOCATION` event for every decision | A refusal is the usual `FAILED` validation event; a permitted start is one INFO line | No new event type for consumers to learn. |
 
+**Added since** (2027-01-01).
+
+- A refused driver exits with status 1 even when its job catches the refusal (`SparkDataLocation.failDriver`, a Hadoop
+  `ShutdownHookManager` hook at priority 0 that flushes the sink, then halts). It covers the driver's start, the session, and a
+  contract or policy that cannot be read. `SparkDataLocationSpec` runs real jobs in JVMs of their own. It does not reach a
+  PySpark job started as `python job.py` (Python's own status is the one seen; checked: 0), and probably not YARN cluster
+  mode, whose ApplicationMaster reports a job's end before the hook runs (from reading Spark, not tested).
+- `require_data_location_policy`, an organizational policy type: on while it is in `policies`, only reported with `mode: warn`,
+  off without it. `DataLocationCheck` applies it too, so the driver's start and the command refuse for it as well.
+
 **Left out, in the order worth adding.**
 
-1. Ending the driver with status 1 when a job catches the refusal and carries on without Spark (section 5). Until then such
-   a job can exit 0, having done no Spark work.
-2. The policy type `require_data_location_policy`, so an organization can insist every contract names one.
-3. An auditable record of permitted starts, with a digest of the policy's content, and a lint that refuses a published
+1. An auditable record of permitted starts, with a digest of the policy's content, and a lint that refuses a published
    version edited in place. Until then nothing but review stops such an edit.
-4. A conformance-kit scenario: the capability is attested by a Spark test, not run as a neutral job.
+2. A conformance-kit scenario: the capability is attested by a Spark test, not run as a neutral job.
 
 ## 1. What this delivers
 

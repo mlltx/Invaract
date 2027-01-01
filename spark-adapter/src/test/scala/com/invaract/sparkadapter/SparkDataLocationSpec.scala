@@ -5,16 +5,25 @@ package com.invaract.sparkadapter
 
 import com.invaract.contract.ContractParser
 import com.invaract.verification.{ContractViolationException, VerificationOptions}
-import com.invaract.verification.notification.{ContractValidationEvent, TestNotificationSink}
+import com.invaract.verification.notification.{ContractValidationEvent, NotificationEvent, NotificationSink, TestNotificationSink}
 import org.apache.spark.sql.SparkSession
+import org.scalatest.BeforeAndAfterEach
 import org.scalatest.funsuite.AnyFunSuite
 
+import java.lang.management.ManagementFactory
 import java.nio.file.{Files, Path}
+import java.util.concurrent.TimeUnit
+import scala.collection.JavaConverters._
+import scala.collection.mutable.ListBuffer
+import scala.io.Source
 
 /** Where a job may run, on real Spark applications (`SparkDataLocation`): refused as the driver starts when attached by
   * `InvaractSparkPlugin`, and as enforcement is installed on a session however it is attached. What the policy decides is
   * `DataLocationCheckSpec`'s; here it is what Spark gives it to decide on, and what a refusal leaves undone. */
-class SparkDataLocationSpec extends AnyFunSuite {
+class SparkDataLocationSpec extends AnyFunSuite with BeforeAndAfterEach {
+
+  // a refusal makes this JVM exit with status 1: the tests' own must not
+  override protected def afterEach(): Unit = SparkDataLocation.forgetRefusal()
 
   private val dir: Path = Files.createTempDirectory("invaract-spark-data-location")
 
@@ -131,7 +140,9 @@ class SparkDataLocationSpec extends AnyFunSuite {
     PinnedSettings.withPinsForTest(pins(absent, Some(london))) {
       assert(intercept[Exception](application()(_ => fail("the application started"))).getMessage.contains("absent.yaml"))
     }
+    assert(SparkDataLocation.forgetRefusal(), "and the driver fails, whatever its code does")
     PinnedSettings.withPinsForTest(pins(absent, None))(application()(_ => ()))
+    assert(!SparkDataLocation.forgetRefusal())
     // pinned, but naming no file: refused at the start as well
     val blank = PinnedSettings.withPinsForTest(pins(restricted, Some(" ")))(refused(application()(_ => fail("the application started"))))
     assert(types(blank) == List("DATA_LOCATION_UNVERIFIABLE"))
@@ -156,5 +167,96 @@ class SparkDataLocationSpec extends AnyFunSuite {
       spark.stop()
       forgetSessions()
     }
+  }
+
+  private val requiring = file("requiring.yaml", "version: \"1.0\"\npolicies: [ { id: say-where, type: require_data_location_policy } ]\n")
+  private val warning = file("warning.yaml", "version: \"1.0\"\npolicies: [ { id: say-where, type: require_data_location_policy, mode: warn } ]\n")
+
+  test("an organization that requires a policy refuses a contract naming none: as the driver starts, or at the session") {
+    def job(contract: String, environment: Option[String], overlay: String)(body: SparkSession => Unit): Unit =
+      PinnedSettings.withPinsForTest(pins(contract, environment, "spark.invaract.orgPolicyOverlays" -> overlay))(application()(body))
+
+    val atStart = refused(job(open, Some(london), requiring)(_ => fail("the application started")))
+    assert(types(atStart) == List("ORG_POLICY_VIOLATION") && atStart.getMessage.contains("to name a data location policy"))
+    assert(SparkDataLocation.forgetRefusal())
+
+    job(open, None, requiring)(spark => assert(types(refused(write(spark))) == List("ORG_POLICY_VIOLATION")))
+    assert(SparkDataLocation.forgetRefusal())
+
+    job(open, Some(london), warning)(write)
+    job(restricted, Some(london), requiring)(write)
+    assert(!SparkDataLocation.forgetRefusal(), "permitted, so the driver's exit status is its own")
+  }
+
+  test("at the session: a policy document that cannot be read fails the driver of a job that names a policy, and another refusal does not") {
+    val spark = SparkSession.builder().master("local[1]").appName("data-location").config("spark.ui.enabled", "false").getOrCreate()
+    try {
+      val unreadable = Map("spark.invaract.orgPolicy" -> dir.resolve("absent-policy.yaml").toString)
+      def install(contract: String, settings: Map[String, String]) =
+        PinnedSettings.withPinsForTest(settings)(intercept[Exception](ContractEnforcementRule.forContract(ContractParser.parseFile(contract))(spark)))
+      assert(install(restricted, unreadable).getMessage.contains("absent-policy.yaml"))
+      assert(SparkDataLocation.forgetRefusal())
+      install(open, unreadable)
+      assert(!SparkDataLocation.forgetRefusal())
+      val owner = file("owner.yaml", "version: \"1.0\"\npolicies: [ { id: owner, type: require_extension, key: owner } ]\n")
+      install(open, Map("spark.invaract.orgPolicy" -> owner))
+      assert(!SparkDataLocation.forgetRefusal(), "refused, but not for where it may run")
+    } finally {
+      spark.stop()
+      forgetSessions()
+    }
+  }
+
+  test("the exit: what the sink still holds is sent, then the driver ends with status 1, even if the sink fails") {
+    val order = ListBuffer.empty[String]
+    def sink(fails: Boolean) = new NotificationSink {
+      override def publish(event: NotificationEvent): Unit = ()
+      override def flush(timeoutMs: Long): Unit = {
+        order += "flush"
+        if (fails) throw new IllegalStateException("unreachable")
+      }
+    }
+    SparkDataLocation.exitingHook(Some(sink(fails = false)), status => order += s"exit $status").run()
+    intercept[IllegalStateException](SparkDataLocation.exitingHook(Some(sink(fails = true)), status => order += s"exit $status").run())
+    SparkDataLocation.exitingHook(None, status => order += s"exit $status").run()
+    assert(order.toList == List("flush", "exit 1", "flush", "exit 1", "exit 1"))
+  }
+
+  // --- the exit status of a real job that catches the refusal, in a JVM of its own ---
+
+  private def runJob(attached: String, settings: Map[String, String]): (Int, String, Boolean) = {
+    val at = Files.createTempDirectory(dir, "job")
+    val lines = settings.map { case (k, v) => s"$k=${v.replace('\\', '/')}" }
+    val pinned = Files.write(at.resolve("pins.properties"), lines.mkString("\n").getBytes("UTF-8"))
+    val flags = ManagementFactory.getRuntimeMXBean.getInputArguments.asScala.filterNot(_.startsWith("-agent")).toList
+    val args = flags ++ List("-cp", System.getProperty("java.class.path"), RefusedJob.getClass.getName.stripSuffix("$"), attached, out.toString)
+    // in an argument file: the class path is longer than a Windows command line may be
+    val argFile = at.resolve("job.args")
+    Files.write(argFile, args.map(a => "\"" + a.replace("\\", "\\\\").replace("\"", "\\\"") + "\"").mkString("\n").getBytes("UTF-8"))
+    val log = at.resolve("job.log").toFile
+    val builder = new ProcessBuilder(s"${System.getProperty("java.home")}/bin/java", s"@$argFile").redirectErrorStream(true).redirectOutput(log)
+    builder.environment().put(PinnedSettings.EnvVar, pinned.toString)
+    deleteOutput()
+    val process = builder.start()
+    assert(process.waitFor(5, TimeUnit.MINUTES), "the job did not end")
+    val source = Source.fromFile(log)
+    try ((process.exitValue(), source.mkString, Files.exists(out)))
+    finally source.close()
+  }
+
+  private def deleteOutput(): Unit = org.apache.commons.io.FileUtils.deleteQuietly(out.toFile)
+
+  test("a real job that catches the refusal and ends normally still exits with status 1, having written nothing") {
+    List("plugin" -> pins(restricted, Some(virginia)), "extension" -> pins(restricted, Some(virginia))).foreach { case (attached, settings) =>
+      val (status, log, wrote) = runJob(attached, settings)
+      assert(log.contains("THE JOB CAUGHT ContractViolationException"), log)
+      assert(status == SparkDataLocation.ExitStatus && SparkDataLocation.ExitStatus == 1 && !wrote, log)
+      assert(log.contains("exiting with status 1 because this job was refused for where it may run"), log)
+    }
+  }
+
+  test("a real job that may run where it runs exits with its own status") {
+    val (status, log, wrote) = runJob("plugin", pins(restricted, Some(london)))
+    assert(status == 0 && wrote && log.contains("THE JOB WROTE"), log)
   }
 }

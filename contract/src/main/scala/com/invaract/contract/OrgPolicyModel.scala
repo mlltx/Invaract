@@ -270,6 +270,13 @@ object PolicyType {
     */
   val RequireAbsoluteLocation = "require_absolute_location"
 
+  /** The contract must name a data location policy (`Contract.dataLocationPolicy`), so that none can leave out where its job
+    * may run. Which policy it names, and whether the job meets it, is `dataLocationPolicies`' and the engine's part. Checked
+    * once against the contract, so `scope`/`when` have no effect. No properties, and any given is malformed: an
+    * `enabled: false` left unread would say the rule is off while it is on. It is on where it is in `policies`.
+    */
+  val RequireDataLocationPolicy = "require_data_location_policy"
+
   val All: Set[String] = Set(
     RequireCatalog,
     RequireField,
@@ -282,7 +289,8 @@ object PolicyType {
     ForbidControlSensitivityTags,
     RequireControlRegistration,
     RequireRegisteredControlType,
-    RequireAbsoluteLocation
+    RequireAbsoluteLocation,
+    RequireDataLocationPolicy
   )
 
   /** The subset of `All` whose `InterpretedPolicy` is a `ContractPolicy`
@@ -291,7 +299,7 @@ object PolicyType {
     * is set on one, without hardcoding a per-type check that would need a
     * new branch for every future contract-level type.
     */
-  val ContractLevelTypes: Set[String] = Set(RequireExtension, RequireExtensionIf)
+  val ContractLevelTypes: Set[String] = Set(RequireExtension, RequireExtensionIf, RequireDataLocationPolicy)
 }
 
 /** A `PolicyRule`, decoded into one of the shapes Invaract currently knows
@@ -385,6 +393,9 @@ object InterpretedPolicy {
     */
   case class RequireExtensionIf(ifKey: String, ifValue: Option[String], thenKey: String, thenValue: Option[String])
       extends ContractPolicy
+
+  /** See `PolicyType.RequireDataLocationPolicy`. */
+  case object RequireDataLocationPolicy extends ContractPolicy
 }
 
 /** One organizational policy rule. `id` is required and must be unique
@@ -486,6 +497,8 @@ case class PolicyRule(
         case None      => Some(InterpretedPolicy.RequireControlRegistration(requireRegistration = true))
         case Some(raw) => PolicyRule.parseBoolean(raw).map(InterpretedPolicy.RequireControlRegistration)
       }
+    case PolicyType.RequireDataLocationPolicy =>
+      if (properties.isEmpty) Some(InterpretedPolicy.RequireDataLocationPolicy) else None
     case PolicyType.RequireRegisteredControlType =>
       Some(InterpretedPolicy.RequireRegisteredControlType)
     case PolicyType.RequireExtensionIf =>

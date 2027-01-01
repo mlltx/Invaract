@@ -46,7 +46,7 @@ how every job runs today. Everything below only applies once a platform attaches
    extension — the same convention Invaract's own demo contracts use for
    `invaract-contract.schema.json`.
 
-2. Twelve policy types are interpreted today, all listed in
+2. Thirteen policy types are interpreted today, all listed in
    [Reference → Organizational Policy Format](/reference/org-policy-format/#policy-types); the
    ones most policies start from are below. That's not everything an organization needs,
    though: see [Write your own policy type](#write-your-own-policy-type) below for a type
@@ -63,6 +63,7 @@ how every job runs today. Everything below only applies once a platform attaches
    | `require_absolute_location` | `catalogs` (optional) | The dataset's `location` is a URL or a path from the root, never a relative location that matches anything ending in it. See [Pin every location](#common-organizational-policy-patterns) below. |
    | `require_dataset_type` | `types` (optional) | The dataset declares a `type` at all, optionally pinned to one of `types` (a string or a list). See [Declare Input and Output Types](/guides/declaring-input-and-output-types/#make-it-mandatory-with-an-organizational-policy). |
    | `require_extension_if` | `ifKey`/`thenKey` (required), `ifValue`/`thenValue` (optional) | A conditional `require_extension` — only once the contract satisfies `ifKey` must it also satisfy `thenKey`. See [Conditional requirements](#conditional-requirements-require_extension_if) below. |
+   | `require_data_location_policy` | *(none)* | The contract names a policy on where its job may run. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/#make-every-contract-name-a-policy). |
 
    ```yaml
    policies:
@@ -118,9 +119,9 @@ how every job runs today. Everything below only applies once a platform attaches
          sensitivityTag: pii
    ```
 
-   `require_extension` is the one exception: it checks the contract document as a whole,
-   not any one dataset, so `scope`/`when` don't apply to it — setting either on a
-   `require_extension` rule produces a lint warning, not an error.
+   `require_extension`, `require_extension_if` and `require_data_location_policy` are the
+   exceptions: they check the contract document as a whole, not any one dataset, so
+   `scope`/`when` don't apply to them — setting either produces a lint warning, not an error.
 
 </Steps>
 
@@ -557,7 +558,7 @@ product. See [The catalogue decides in both directions](/reference/org-policy-fo
 
 ## Write your own policy type
 
-The twelve built-in types cover a lot of ground, but they're a closed set — an
+The thirteen built-in types cover a lot of ground, but they're a closed set — an
 organization's own vocabulary ("every dataset must carry an `approvedBy` extension
 matching one of these three names," "every output's location must fall under one of
 these three approved prefixes") isn't limited to it. `customPolicyTypes` maps a

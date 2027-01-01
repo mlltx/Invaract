@@ -299,7 +299,7 @@ object VerificationSetup {
     )
   }
 
-  private def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
+  private[verification] def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
     val location = violation.dataset.flatMap(name => (contract.inputs ++ contract.outputs).find(_.name == name)).map(_.location)
     Violations.orgPolicy(violation.message, violation.remediation, location, violation.policyId)
   }
