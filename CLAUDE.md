@@ -366,6 +366,32 @@ later PR flips `mimaPreviousArtifacts` to the new `com.invaract` coordinate and 
 transitional filter, so future comparisons run against the new namespace's own baseline
 instead of the pre-rename one forever.
 
+## Security Findings Requirement
+
+Both scans, SAST (the repository's own code) and FOSS (its open-source components), report what a pull request adds in one comment on
+it (CI's `scan-comment` job). **Every new finding is resolved in the pull request that brings it in, whatever its severity, Low
+included.** The SAST gate fails only at High, so a green check does not mean there is nothing to do: read the comment (each finding
+expands to show where it is, what it means and how to fix it) each time it is posted or updated. Left for later, findings pile up
+until nobody reads them.
+
+For each new finding:
+
+1. **Find out whether it can really go wrong here**, by reading the code it points at, or how the component is used. The scan's advice
+   is general and can be wrong: correct it when it is (`FIX_HINTS` in `.github/scripts/sast_scan.py`).
+2. **If it can, fix it**, with a test that would have caught it, or by upgrading the component (docs/CVE_REMEDIATION.md).
+3. **If it cannot, or there is no fix yet, record the decision** on its line of the baseline (`.github/sast/baseline.txt`,
+   `<module>/foss-baseline.txt`, `.github/foss/packages-baseline.txt`): `false-positive: <why the tool is wrong here>`,
+   `accepted: <why the risk is acceptable, and what would end it>` or `fixing: <the change under way>`. The reason is about this code,
+   not copied from the line above. Never leave `untriaged`, and never rewrite code only to hide a pattern from the tool.
+4. **Remove the entries the comment says nothing matches any more.**
+
+Then run the scan again (`./dev/sast-scan`, `./dev/foss-scan <module>`) and check that it lists nothing new, and that the comment says
+so once CI has run. `--update-baseline` writes the keys for you, but only from a scan of everything: with `--module`, `./dev/sast-scan`
+removes the other modules' entries, and it does not see CodeQL's findings, which only CI has.
+
+A finding the change did not cause (an advisory published since, in a pull request that touches no build file) is not that pull
+request's to fix: say so, and resolve it in one of its own.
+
 ## External Attachability Requirement
 
 Any new opt-in engine capability — a new verification knob, a new resolution
@@ -582,8 +608,9 @@ A user-facing feature or fix is not complete until:
 - [ ] Examples updated where the change affects one
 - [ ] Existing documentation checked for accuracy against the change
 - [ ] `cd docs-site && npm run build` succeeds
+- [ ] Every new finding of the SAST and FOSS scans resolved, Low included (the "Security Findings Requirement")
 
-CI enforces the last item automatically (`.github/workflows/deploy-docs.yml` builds
+CI enforces the documentation build automatically (`.github/workflows/deploy-docs.yml` builds
 `docs-site/` on every push touching it); the rest is a manual check, the same way the
 Mutation Testing Requirement above is manual-but-mandatory. A merged PR that changes user-
 facing behavior without a corresponding `docs-site/` update should be treated as
@@ -1092,7 +1119,7 @@ newest commit waits, so a commit pushed in between is tested with the next one:
   on a coverage problem (a canary not detected, a main Scala file no tool analysed); the report is the job's summary.
   A `uses:` by tag fails it (zizmor): `./dev/pin-actions` pins it to a commit. docs/SAST_SCAN.md
 - **`scan-comment`**: on a pull request, one comment for both scans, laid out for a phone and updated in place, only when a scan
-  found something new (`.github/scripts/scan_comment.py`)
+  found something new (`.github/scripts/scan_comment.py`); each finding in it is resolved in that pull request ("Security Findings Requirement")
 - **`release-dry-run.yml`** (separate workflow, on changes to publishing files): signs and bundles all six
   modules with a throwaway key; see docs/RELEASING.md
 - **`release-python.yml`** (separate workflow): builds the `invaract` wheels (one per platform carrying its native

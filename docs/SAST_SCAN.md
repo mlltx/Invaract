@@ -71,12 +71,13 @@ A finding is keyed by tool, rule, file and a hash of the flagged code, never its
 finding new and changing the flagged line does: a changed vulnerable line gets looked at again.
 
 The scan **fails** on a new finding at or above the gate (**High**, `--fail-on`), and on a coverage problem. Lower new findings
-are listed and do not fail. A baseline entry nothing matches any more (the code was fixed or changed) is reported, not failed:
+are listed and do not fail, but are resolved in the same pull request all the same, Low included (CLAUDE.md, "Security Findings
+Requirement"). A baseline entry nothing matches any more (the code was fixed or changed) is reported, not failed:
 `./dev/sast-scan --update-baseline` removes it. The gate starts at High; lowering it to Medium is `--fail-on Medium` in
 `dev/sast-scan`'s callers once the Medium findings have been triaged.
 
 Working through it: take a finding, fix it or decide it is acceptable, then `--update-baseline` and replace `untriaged` on its
-line with the reason. Commit both.
+line with the reason. Commit both. Update the baseline from a scan of everything: with `--module`, the other modules' entries are removed.
 
 ## Why a clean result can be trusted
 
