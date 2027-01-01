@@ -36,6 +36,8 @@ start and at session start (`SparkDataLocation`, `spark-adapter`); `policy.dataL
    version edited in place. Until then nothing but review stops such an edit.
 2. A conformance-kit scenario: the capability is attested by a Spark test, not run as a neutral job.
 
+What comes next, where a job's *data* may be written as well as these records, is planned in docs/CROSS_BORDER_POLICY_PLAN.md.
+
 ## 1. What this delivers
 
 A data contract can name a centrally owned policy saying **where the job that processes this data may run**. On Spark,
