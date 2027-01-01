@@ -336,7 +336,7 @@ class DestructiveDdlSupportSpec extends ConnectorSpecBase {
       com.invaract.verification.notification.JobInfo(name = Some("newcomer")),
       com.invaract.verification.VerificationOptions(),
       () => 1L,
-      (plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry)),
+      Some((plan, registry) => ContractEnforcementRule.inferOutcome(plan, Some(registry))),
       Map.empty
     )
     capturedPlans.clear()

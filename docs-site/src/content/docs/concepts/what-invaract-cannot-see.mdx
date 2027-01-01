@@ -22,24 +22,52 @@ fixed.
 | `FileSystem.rename`, or `hadoop fs -mv`, onto a declared output | Not a Spark query. |
 | `CREATE VIEW v AS SELECT * FROM <input>` | A view stores no data; who may read it is the catalog's access control. |
 | A relative declared location (`out/result`) matched by `/anywhere/out/result` | By design: a relative location matches any location ending in it. |
-| An output column the contract does not declare, with default options | By design: undeclared columns are allowed unless a setting says otherwise. |
+| A column **read** from a declared input that the contract does not declare | By design: by default only the columns a job writes are checked. |
 | A contract that names a **view** as an input | A read through a view is reported as a read of the tables under it: declare those tables. |
+
+On Spark 4, Invaract [follows a SQL variable](/guides/using-invaract-with-spark-4/#sql-variables-and-scripts) to
+the tables its value came from, and refuses the few uses it cannot follow.
 
 A write Invaract does see but cannot check is refused, not passed: see
 [Fail-Closed by Default](/concepts/fail-closed/).
 
+## Replacing a table with `saveAsTable` on Spark 3.5
+
+`df.write.mode("overwrite").saveAsTable("orders")` is checked before anything is removed, so a write that
+breaks the contract is refused and the old `orders` keeps its rows.
+
+On Spark 3.5 that takes some care, because Spark drops the old table before it plans the write that makes
+the new one (Delta and Iceberg tables aside). Invaract plans and checks that write first. In two cases
+**a refusal still comes after the drop**, and the old table is gone, with its rows unless it is external:
+
+- **Invaract cannot get at the write early.** It needs Java 9 or later with `java.lang` open to Spark, which
+  `spark-submit` always sets. A Spark started another way may not have it. The driver's log then has this warning
+  each time a table is replaced:
+
+  ```
+  Invaract: Spark is about to drop spark_catalog.default.orders and write it anew, and Invaract cannot check that write before the drop on this Java.
+  ```
+
+  Add `--add-opens=java.base/java.lang=ALL-UNNAMED` to the driver's Java options.
+- **The write is refused because its event could not be delivered**
+  (`spark.invaract.requireEventDelivery=true`): the event is sent when Spark makes the write.
+
+These are always checked before anything is removed, on every Spark and Java:
+
+```python
+df.write.mode("overwrite").insertInto("orders")          # an existing table, columns in the table's order
+spark.sql("INSERT OVERWRITE TABLE orders SELECT ...")
+```
+
 ## Closing what can be closed
 
-Three settings close the gaps in the table that are there by design. A platform team that
-attaches Invaract to other teams' jobs should set them, and
-[pin them](/guides/locking-settings-for-a-platform/) so a job's own configuration cannot
-turn them off:
+On Spark, a read of an undeclared dataset and a write of an undeclared column are refused by
+default. A platform team that attaches Invaract to other teams' jobs should
+[pin its settings](/guides/locking-settings-for-a-platform/), so a job's own configuration
+cannot turn those checks off, and can close two more gaps:
 
-- `spark.invaract.rejectUndeclaredInputs=true`: every read must be of a declared input. It
-  also refuses a write that reads a DataFrame built from an RDD, whose source Invaract
-  cannot see.
-- `spark.invaract.rejectUndeclaredFields=true`: every column of a declared dataset must be
-  declared.
+- `spark.invaract.rejectUndeclaredFields=true`: the columns a job reads must be declared too,
+  not only the ones it writes.
 - An [organizational policy](/guides/enforcing-organizational-policy/#common-organizational-policy-patterns)
   with `require_absolute_location`, so every contract names its datasets by a full URL,
   path or catalog table name.
@@ -47,5 +75,5 @@ turn them off:
 <Aside>
 The rest (RDD actions, code on the executors, data that has left Spark, a file moved by
 hand) cannot be seen by checking query plans at all. Keep jobs writing through the
-DataFrame API, `INSERT`, and `saveAsTable`, and review code that does otherwise.
+DataFrame API, `INSERT`, and `saveAsTable` (with [one caution](#replacing-a-table-with-saveastable-on-spark-35)), and review code that does otherwise.
 </Aside>

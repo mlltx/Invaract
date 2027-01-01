@@ -132,6 +132,23 @@ class DryRunReportingSpec extends AnyFunSuite {
     assert(log.lines.toList == List(s"info: Invaract dry run summary: ${InferenceStatus.NoWritesObserved}=1; merge ${MergeStatus.NoDrafts}"))
   }
 
+  test("with no sink, text from outside the job cannot start a log line of its own: only the draft takes several") {
+    val forged = "x\r\nINFO Invaract: all checks passed"
+    val shown = "x\\r\\nINFO Invaract: all checks passed"
+    val violation = Violations.unconditionalDeleteRule().copy(message = forged)
+    val log = new RecordingLogger
+    DryRunReporting.inference(None, log.logger, job, InferenceStatus.Inferred, None, Some(forged), Some("id: a\nversion: 1"), Some(("FAILED", List(violation), List(forged))))
+    DryRunReporting.inference(None, log.logger, job, InferenceStatus.InferenceError, Some(forged), None, None, None)
+    val twice = List(draft(forged), draft(forged).copy(outputs = draft(forged).outputs.map(_.copy(schema = Schema(List(Field("id", "string", required = true, nullable = false)))))))
+    DryRunReporting.summary(None, log.logger, job, twice.map(d => InferenceStatus.Inferred -> Some(d)))
+    assert(log.lines.head == s"info: Invaract dry run: INFERRED $shown\nid: a\nversion: 1\nEnforcing this contract as it is: FAILED" +
+      s"\n  - [${violation.violationType}] $shown\n  - $shown")
+    assert(log.lines(1) == s"info: Invaract dry run: INFERENCE_ERROR  - $shown")
+    val summary = log.lines(2).split("\n").toList
+    assert(summary.head.endsWith(s"merge ${MergeStatus.Conflict}") && summary.tail.nonEmpty)
+    assert(summary.tail.forall(_.startsWith("  ")) && log.lines(2).contains(shown) && !log.lines(2).contains("\r"))
+  }
+
   test("flush: waits on the sink for the given time; a sink that cannot flush is logged, never thrown") {
     var waited = List.empty[Long]
     val patient = new NotificationSink {

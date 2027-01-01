@@ -1,0 +1,103 @@
+---
+title: Use Polars Frames
+description: Read an input as a Polars LazyFrame, write a frame or a query as its contract declares, and what each Polars release does.
+sidebar:
+  order: 18.3
+---
+
+A Polars job keeps its queries: read an input as a LazyFrame, build on it, and hand the query to `invaract.write`. Polars
+does the reading and the writing with its own streaming engine, and Invaract checks both against the contract.
+
+```python
+import invaract
+import polars as pl
+
+with invaract.run("contract.yaml"):
+    orders = invaract.read("orders", as_="polars-lazy")   # was pl.scan_parquet("data/in/orders/*.parquet")
+    daily = (
+        orders.filter(pl.col("status") == "paid")
+        .group_by("region")
+        .agg(orders=pl.len(), revenue=pl.col("amount").sum(), first_at=pl.col("ordered_at").min())
+    )
+    invaract.write(daily, "daily")                        # was daily.sink_parquet("data/out/daily.parquet")
+```
+
+## Read lazily
+
+`invaract.read(name, as_="polars-lazy")` returns a LazyFrame of a Parquet input or a Delta table without reading its data: only
+the columns and rows your query needs are read, when it runs. The checker is told how many empty values each column holds
+before you get the frame. Parquet files record that themselves, so it is read from their footers; a nested column, or a
+file written without statistics, is counted first.
+
+- Run the query, or write it, inside the run. Its files must not change while the job runs, as for any Polars scan.
+- An output may overwrite the input it was read from: the new files take the place of the old ones only after the whole run passes.
+- Files on object storage or HDFS, and files whose schemas differ, are read a batch at a time through pyarrow. Only the columns the
+  query uses are read; its filters are applied as the rows arrive.
+- Any other format (CSV, JSON, an Iceberg or a database table, ...) is read whole, then handed over as a LazyFrame.
+
+`as_="polars"` returns a DataFrame, read whole.
+
+## Write a frame or a query
+
+`invaract.write` takes a DataFrame or a LazyFrame. For a Parquet output or a Delta table, Polars writes the files itself, with
+its own defaults (zstd compression, its own row groups, one or more files for each partition), and the query runs once, without its result being held in
+memory. Every other format, and the [data checks](/guides/checking-data-values-at-run-time/) of a partition column, take the
+result a batch at a time instead.
+
+## How columns are converted
+
+Polars gives some results a type your contract doesn't declare: a count is `UInt32`, and a sum of `Decimal(10,2)` is
+`Decimal(38,2)`. Such a column is written as the contract declares it, with no cast in the job, when no value can change:
+
+| Polars holds | the contract declares | written as declared when |
+|---|---|---|
+| any integer | another integer type | every value fits |
+| `Decimal(p,s)`, any integer | `decimal(p,s)` with as many decimal places or more | every value fits |
+| `Float32`; an integer of 32 bits or fewer | `double` | always |
+| `Int8`, `Int16`, `UInt8`, `UInt16` | `float` | always |
+| `Categorical`, `Enum` | `string` | always |
+| a `Datetime` with a time zone | `timestamp` | always: the same moments, in the frame's own precision |
+| `Null` (a column with no values) | any type but one with a `map` in it | always |
+| `List`, `Array`, `Struct` | `array<...>`, `struct<...>` | its members do, by this table |
+
+Anything else is the job's to convert, and the write is refused: a float is never made an integer, an `Int64` never a `double`, decimal places are
+never dropped, and a time zone is never added. The refusal says what to do. The job above, against `first_at: timestamp`:
+
+```
+Why it violates the contract (1 violation):
+  1. [OUTPUT_FIELD_TYPE_MISMATCH] field 'first_at' declares type 'timestamp' but the actual OUTPUT schema has type 'timestamp_ntz'
+
+How to correct it:
+  1. Cast 'first_at' to 'timestamp' in the transformation, or update the contract to declare 'timestamp_ntz' if the new type is intentional.
+
+In Polars:
+  - 'first_at' (Datetime(time_unit='us', time_zone=None) in Polars) is not written as timestamp: its datetimes have no time zone, and the contract's type is a moment in UTC: say which zone they are in, for example pl.col('first_at').dt.replace_time_zone('UTC'), or declare the field timestamp_ntz
+```
+
+A LazyFrame's values are only known as it runs, so one that does not fit its declared type ends the write then. The run is
+refused in the same way, and nothing is published.
+
+In a [dry run](/guides/using-invaract-with-python/#start-from-a-job-with-no-contract), with no contract yet, an unsigned integer
+column is written as the signed type that holds it, so the draft contract declares a count as `long`. A `UInt64` has no such type
+and stays as it is.
+
+## Which Polars releases
+
+Polars 1.0 and later work. For large data, use **1.38 or later**: reading and writing by Polars itself, and the conversions
+above that say "every value fits", need it. With an older release:
+
+- a lazy read goes through pyarrow, and an output is written by pyarrow, a batch at a time;
+- before 1.34, a LazyFrame's whole result is collected before it is written;
+- a conversion that depends on the values is not made, and the write is refused: cast the column in the job.
+
+## Not supported
+
+- A location with a wildcard (`data/in/part-*.parquet`): name the folder.
+- Merging into a Delta table, or reading an earlier version of one.
+- Polars' own reader and writer options, such as `compression=` and `n_rows=`. Use `.head(n)` on the LazyFrame for the latter.
+
+## Related
+
+- [Use Invaract with Python Jobs](/guides/using-invaract-with-python/)
+- [Check a frame without writing it](/guides/python-pandas-frames/#check-a-frame-without-writing-it), which takes Polars frames too.
+- [Python Package API](/reference/python-api/): every argument of `read`, `write` and `check`.

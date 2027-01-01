@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../contract/schema/invaract-org-policy.schema.json
-# Where demo/contracts/invaract_output_uk_cloud.yaml's job may run (dev/regression's Cases 11/12).
+# Where demo/contracts/invaract_output_uk_cloud.yaml's job may run (dev/regression's Cases 16/17).
 version: "1.0"
 dataLocationPolicies:
   - id: uk-cloud-restricted

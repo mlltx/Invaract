@@ -17,7 +17,8 @@ object Reference {
   case object Spline extends Reference("spline")
   /** DataHub's Spark agent, compared in DataHub's model (DataHub.scala). */
   case object DataHub extends Reference("datahub")
-  val all: List[Reference] = List(OpenLineageSpark, Spline, DataHub)
+  /** Spline's agent has no release for Spark 4 or Scala 2.13. */
+  val all: List[Reference] = List(OpenLineageSpark, Spline, DataHub).filter(_ != Spline || !Harness.onSpark4)
 }
 
 /** Why Invaract's lineage of a job differs from a reference's. */
@@ -154,6 +155,11 @@ object Corpus {
 
   /** The corpus, with each job's notes on DataHub (`dataHubNotes`) added. */
   lazy val jobs: List[Job] = withDataHubNotes(listed, dataHubAsOpenLineageSpark, dataHubNotes)
+
+  /** The jobs whose fingerprints are not the same on Spark 4 as on Spark 3.5, and why. */
+  val fingerprintsOnSpark4: Map[String, String] = Map(
+    "iceberg-merge" -> "Spark 4 rewrites a copy-on-write MERGE into fewer steps, and marks each row with the operation it is for"
+  )
 
   /** `listed` with each job's note on DataHub added: its own (`notes`), or, for a job in `asOpenLineageSpark`, whose
     * difference from DataHub is its difference from openlineage-spark in DataHub's model, openlineage-spark's note.
@@ -754,6 +760,15 @@ object Corpus {
   /** The agent merges every query a run makes into one DataHub job (its default), so the inputs of every query, the
     * write's and those Spark runs for itself, are the write's inputs. */
   private val merged = "DataHub's agent merges every query of a run into one DataHub job, so an input of any of them is an input of the write"
+
+  /** The differences of `merged` that not every run shows. Spark reads a Parquet file's schema in a job that is no SQL query, and the agent
+    * looks that job up in Spark's scheduler when it hears that it started. On Spark 4.1 it has sometimes ended by then (2 runs in 9 of
+    * `glob-path`), and the agent reports nothing for it. So a run without one of these counts as one with it. */
+  val missedByDataHubAtTimes: Map[String, String] = Map(
+    "glob-path" -> "input: only datahub: file:<in>/orders",
+    "single-file" -> "input: only datahub: file:<in>/orders",
+    "foreach-batch" -> "input: only datahub: file:<in>/orders/part-00000-<uuid>-c000.snappy.parquet"
+  )
 
   private val dataHubNotes: Map[String, Note] = Map(
     "csv-input" -> theirs(s"$merged: here the CSV file itself, which the query Spark runs to infer the file's schema reads. The write reads sales.csv, the directory, as openlineage-spark and Invaract report it."),

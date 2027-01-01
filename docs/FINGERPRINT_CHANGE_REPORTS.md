@@ -169,8 +169,8 @@ unchanged.
 ### 3.3 Where users get it
 
 - **The library** in `fingerprint`, which any adapter and any tool can call.
-- **A command:** `dev/fingerprint-diff <before> <after>`, and the same entry point in the published jar
-  (`java -cp invaract-spark-adapter.jar com.invaract.fingerprint.DiffMain`). It reads two validation or
+- **A command:** `dev/fingerprint-diff <before> <after>`, and the same entry point in the published
+  `verification-core` jar (`java -cp invaract-verification-core.jar com.invaract.verification.FingerprintDiffCommand`). It reads two validation or
   dry-run events (a file sink's JSON lines, picking a job's output by name) or two manifests, and prints
   the report as text or JSON.
 - **Publishing the manifest** is opt-in and attachable without touching the job (CLAUDE.md's External
@@ -302,8 +302,8 @@ Where the build follows the plan, the plan above is the description. Where it do
   hash they cannot resolve, and the manifest travels on the validation event.
 - **The command** is `com.invaract.verification.FingerprintDiffCommand`, in `verification-core` rather
   than `fingerprint`: reading events needs the event JSON and YAML readers that live there.
-  `dev/fingerprint-diff` runs it with plain Java from `verification-core`'s jar, or any jar that bundles
-  it (`INVARACT_JAR`, such as `spark-adapter`'s); it needs no Spark. Without `--fail-on` it only
+  `dev/fingerprint-diff` runs it with plain Java from `verification-core`'s jar (`INVARACT_JAR` names
+  another; not `spark-adapter`'s, which leaves Scala to Spark); it needs no Spark. Without `--fail-on` it only
   reports (status 0); `--fail-on LEVEL` exits 1 at that severity or a more serious one; 2 when there is
   nothing to compare (a file that cannot be read or holds no fingerprint, wrong arguments). Its title is
   the contract the AFTER run was checked against.

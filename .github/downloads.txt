@@ -1,0 +1,15 @@
+# The archives and programs this repository's scripts, CI jobs and Docker image download, each with the checksum it must have.
+# .github/scripts/fetch downloads one only when it is listed here and matches, so a file replaced where it is served, or
+# a version changed without its checksum, stops the script. One per line: the checksum (SHA-256 or SHA-512, as its publisher gives it) and the URL.
+#
+# To add or update one, take the checksum its publisher lists (beside the file, as <url>.sha512 or <url>.sha256), not the
+# downloaded file's own. winutils has no published checksum: these are of the files inspected when they were added.
+66097faf48b12f8673dc13256a44d731c27c86a5831cd8ca930c6fd9dd9bdf31d40593095e959461351d55da1a8e3ad5ed95e0b4b51bea87ca3989ab002ea8ce https://archive.apache.org/dist/spark/spark-3.5.9/spark-3.5.9-bin-hadoop3.tgz
+1461b6c425d290913e7be97bfec738abc843c663d177dc57e32b82874d20144ed67dcca692a57efc4e5b40d2f001ee0e9e0d2d7b088ae58f5378ecac92739076 https://archive.apache.org/dist/spark/spark-4.1.4/spark-4.1.4-bin-hadoop3.tgz
+822cb1531333847e740d942cacf24295a588255786afe11f11c8ff9695be1caae425ddbafd4fda8b0f1fce88336efa05f16d5425659ab225075864ab6b8702bf https://archive.apache.org/dist/hadoop/common/hadoop-3.4.1/hadoop-3.4.1-lean.tar.gz
+a86fffe35f066b65d5e02ebb4a2cad1cfbb418f830bf5f73d27f3073eecafdcd https://github.com/sbt/sbt/releases/download/v1.9.8/sbt-1.9.8.tgz
+496a591eb1e67df2a620f710d529ba6ddfe1c19149e6647cc4e320bb0efd8553 https://raw.githubusercontent.com/cdarlint/winutils/4c12f4040b8bb5ccc4b83938ce520602aea6c884/hadoop-3.3.6/bin/winutils.exe
+d7ab36a68518748cef142be2da5069b4c763c2cd764c1d2e6ac48c7200405be3 https://raw.githubusercontent.com/cdarlint/winutils/4c12f4040b8bb5ccc4b83938ce520602aea6c884/hadoop-3.3.6/bin/hadoop.dll
+08a9af43013687b90d4dfd255c1b25b8fd4629f573f4381a3dcea59b14a8b775f35bce872f5544023e7f79af4e43b1c7fdbf8c79bbca32fb9f1ffb95bb361e89 https://maven-central.storage-download.googleapis.com/maven2/io/delta/delta-spark_4.1_2.13/4.5.0/delta-spark_4.1_2.13-4.5.0.jar
+f4e4b252b20b1525fb78b1bc66c26203f6bcf444b1cf5e2f6ad82ab9bcf53834f979a66e3c2bbcf92e9933a1014beca1f04657765ae920cb6ffb4398f64a57f6 https://maven-central.storage-download.googleapis.com/maven2/io/delta/delta-storage/4.5.0/delta-storage-4.5.0.jar
+ac1e2cb00970309f0c6bf241fabf334aef373c1f3e3b443181d429d5f2c0903ace47df9cfc1d55c95807a096cf405ae0a8868831b9e9eb5696dfdb6380587f38 https://maven-central.storage-download.googleapis.com/maven2/org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/1.12.0/iceberg-spark-runtime-4.1_2.13-1.12.0.jar

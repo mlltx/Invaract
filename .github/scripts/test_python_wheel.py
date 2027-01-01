@@ -52,7 +52,26 @@ class VersionTest(unittest.TestCase):
             f.write(text)
 
     def test_the_repository_states_one_version(self):
-        self.assertRegex(pw.release_version(), r"^\d+\.\d+\.\d+")
+        for name, package in pw.PACKAGES.items():
+            with self.subTest(name):
+                self.assertRegex(pw.release_version(package=package), r"^\d+\.\d+\.\d+")
+
+    def test_the_beam_release_its_wheels_are_tried_beside_is_the_adapters_primary(self):
+        self.assertRegex(pw.beam_version(), r"^\d+\.\d+\.\d+$")
+
+    def test_a_beam_version_that_differs_is_named(self):
+        self.write("beam-adapter/python/invaract_beam/__init__.py", '__version__ = "0.2.0"\n')
+        self.write("beam-adapter/python/pyproject.toml", '[project]\nname = "invaract-beam"\nversion = "0.1.0"\n')
+        self.write("beam-adapter/build.sbt", 'ThisBuild / version := "0.2.0"\n')
+        with self.assertRaisesRegex(SystemExit, r"distribution \(beam-adapter/python/pyproject.toml\): 0.1.0"):
+            pw.release_version(self.root, pw.PACKAGES["invaract-beam"])
+
+    def test_each_package_runs_the_checker_a_wheel_carries_by_that_name(self):
+        for package, code in ((pw.PACKAGES["invaract"], "_checker.py"), (pw.PACKAGES["invaract-beam"], "runner.py")):
+            with self.subTest(package.module), open(os.path.join(pw.ROOT, package.folder, package.module, code), encoding="utf-8") as f:
+                text = f.read()
+                self.assertIn(f'"bin", "{package.checker}")', text)
+                self.assertIn(f'"lib", "{package.checker}.jar")', text)
 
     def test_agreeing_versions_are_the_release_version(self):
         self.assertEqual(pw.release_version(self.root), "1.2.0")
@@ -66,7 +85,7 @@ class VersionTest(unittest.TestCase):
 
     def test_a_missing_version_is_named(self):
         self.write("pythonio-adapter/build.sbt", 'version := "1.2.0"\n')
-        with self.assertRaisesRegex(SystemExit, "the checker's version"):
+        with self.assertRaisesRegex(SystemExit, "the version of the checker"):
             pw.versions(self.root)
 
 

@@ -23,12 +23,13 @@ been verified, not just what the code happens to compile against. For Apache Bea
 |---|---|---|
 | 3.5.6 | ✅ Verified | Floor of the supported range. |
 | 3.5.7 | ✅ Verified | Verified patch. |
-| 3.5.9 | ✅ Verified | Newest verified patch, and the current primary version — what a real `./dev/test` run installs and what `spark-adapter` is built against by default. |
+| 3.5.9 | ✅ Verified | Current primary version — what a real `./dev/test` run installs and what `spark-adapter` is built against by default. |
+| 3.5.10 | ✅ Verified | Newest verified patch. |
 {/* generate-version-docs:END */}
 
 Every other 3.5.x patch at or above 3.5.6 is expected to work (Spark's own patch releases
 don't change Catalyst's plan shapes), but is only a claim, not something CI checks for you —
-treat the three rows above as what's actually proven.
+treat the rows above as what's actually proven.
 
 <Aside type="danger" title="Below 3.5.6 does not work">
 Spark 3.5.1 through 3.5.5 are not supported, confirmed by a real CI failure rather than
@@ -37,10 +38,42 @@ class Spark only introduced in 3.5.6. Below that, installing the enforcement rul
 Delta-extended session throws `ClassNotFoundException`.
 </Aside>
 
-<Aside type="caution" title="Spark 4.x is not supported">
-Invaract is built for Scala 2.12, and Spark 4.0 requires Scala 2.13. Running Invaract
-against a Spark 4.x cluster isn't a configuration a real user has today.
-</Aside>
+## Spark 4
+
+Spark 4 has jars of its own, one for each minor release (4.1, 4.2, ...), because Spark 4 changes what
+Invaract relies on between them. See [Use with Spark 4](/guides/using-invaract-with-spark-4/).
+
+| Spark | Status | Jar |
+|---|---|---|
+| 4.1 | 🧪 Beta. Tested on {/* generate-version-docs:BEGIN spark4.spark.list */}4.1.4{/* generate-version-docs:END */}, with Delta Lake {/* generate-version-docs:BEGIN spark4.delta.list */}4.5.0{/* generate-version-docs:END */} and Iceberg {/* generate-version-docs:BEGIN spark4.iceberg.list */}1.12.0{/* generate-version-docs:END */} | `invaract-spark-adapter-4.1_2.13-<version>.jar` |
+| 4.2, 4.3 | Not yet: Iceberg has no release for them | |
+| 4.0 | Not planned | |
+
+## How long a Spark version is supported
+
+"Supported" means that a release's jar is tested on that Spark on every change to Invaract, that its
+bugs are fixed, and that it is in every Invaract release.
+
+| | What you can rely on |
+|---|---|
+| **Spark 3.5** | Supported for as long as Apache Spark releases fixes for it, and for 6 months after its last one |
+| **A Spark 4 release** (4.1, then 4.2, ...) | Supported until 6 months after Invaract supports the next one, or 6 months after its last fix from Apache Spark, whichever is later |
+| **A new Spark 4 release** | Gets a jar once Delta Lake and Iceberg both have a release for it, and every check that holds the others passes. It starts as a beta |
+| **A new patch release** (4.1.4 to 4.1.5) | The jar you have runs on it. Until it is tested, Invaract logs a warning; [`requireVerifiedVersions`](/guides/installing-the-enforcement-rule/#version-compatibility-warnings) turns that into a refusal |
+| **Dropping a version** | Said in the release notes at least 6 months before. The jars already released stay available |
+| **Managed platforms** (Databricks, EMR, Dataproc, ...) | Not tested. Each runs a Spark of its own, so try Invaract there in dry run first |
+
+**Beta** means the jar passes the same checks as the others, and bugs in it are fixed the same way, but
+it hasn't yet been proven on real jobs in production. Fingerprints and the refusals listed in
+[Use with Spark 4](/guides/using-invaract-with-spark-4/#moving-a-job-from-spark-35) can still change
+between releases; the release notes say when they do.
+
+## The wrong jar
+
+Each jar runs only on the Spark it is for: the Spark 3.5 jar on Spark 3 with Scala 2.12, a Spark 4 jar on
+its own minor release. On any other, the job stops when it starts and the message names both
+versions. (Before 0.13.0 the job could go on, unchecked: see
+[Common Problems](/troubleshooting/common-problems/#the-job-stops-with-invaract-this-jar-is-for-spark-).)
 
 ## How this is verified
 
@@ -58,13 +91,12 @@ release instead.
 
 ## Java and Scala
 
-| Component | Version |
-|---|---|
-| Java | 21 (runtime); compiled to JVM 1.8 bytecode, so a JDK 11+ runtime also works |
-| Scala | 2.12.18 |
+| | Spark 3.5 jar | Spark 4.1 jar |
+|---|---|---|
+| Java | 11, 17 or 21 | 17 or 21 |
+| Scala | 2.12 | 2.13 |
 
-Scala 2.13 cross-compilation isn't done — see the Spark 4.x note above for why it would be
-needed before a newer Spark line could be supported.
+There is no jar for a Spark 3.5 built for Scala 2.13.
 
 ## Apache Beam versions
 
@@ -74,7 +106,7 @@ releases, so each supported release is run through the full conformance suite in
 | SDK | Tested releases | Notes |
 |---|---|---|
 | Java | {/* generate-version-docs:BEGIN beam.list */}2.60.0, 2.65.0, 2.70.0 and 2.77.0{/* generate-version-docs:END */} | The job brings its own Beam; the adapter does not bundle it. |
-| Python | {/* generate-version-docs:BEGIN beam.python.list */}2.68.0, 2.71.0, 2.74.0 and 2.77.0{/* generate-version-docs:END */} | The checker it runs needs Java 11 or later on the machine that launches the pipeline. |
+| Python | {/* generate-version-docs:BEGIN beam.python.list */}2.68.0, 2.71.0, 2.74.0 and 2.77.0{/* generate-version-docs:END */} | No Java needed on Linux and macOS. Elsewhere, Java 11 or later on the machine that launches the pipeline. |
 
 The requirements of each SDK are in its guide:
 [Java](/guides/using-invaract-with-apache-beam/#what-a-job-needs) and

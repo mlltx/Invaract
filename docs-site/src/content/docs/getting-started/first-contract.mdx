@@ -1,5 +1,5 @@
 ---
-title: Your First Contract
+title: "Demo: Block a Bad Write"
 description: Watch Invaract reject a real Spark write that violates its contract.
 sidebar:
   order: 3
@@ -7,10 +7,8 @@ sidebar:
 
 import { Steps, Aside } from '@astrojs/starlight/components';
 
-[Quick Start](/getting-started/quick-start/) showed a *passing* write. This walks
-through making one fail — the moment that actually demonstrates what Invaract is for —
-using a contract already included in the repository, run directly against the real demo
-job.
+[Try the Demo](/getting-started/quick-start/) showed a write that passes. This one is refused.
+It uses the same demo job, with a contract from the repository that the job breaks.
 
 <Steps>
 
@@ -117,13 +115,13 @@ This is the same guarantee `./dev/regression` checks automatically on every push
 
 <Aside type="note" title="Same install mechanism as your own job would use">
 `DemoJobHarness` installs Invaract the same way [Install the Enforcement
-Rule](/guides/installing-the-enforcement-rule/) recommends for a real job — purely via
-`spark.sql.extensions` and `spark.invaract.contract`, no `ContractEnforcementRule` call of
-its own. The command above doesn't show those as `--conf` flags because `DemoJobHarness`
+Rule](/guides/installing-the-enforcement-rule/) recommends for a real job — through Spark
+settings, with no `ContractEnforcementRule` call of its own. The command above doesn't show those as `--conf` flags because `DemoJobHarness`
 sets them itself, from the contract path you already passed as its fourth argument.
 </Aside>
 
 ## What's next
 
-Now that you've seen a contract reject a real write, learn the full format so you can
-write your own: [Write a Contract](/guides/writing-a-contract/).
+- [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/): do the same with
+  a job of your own.
+- [Write a Contract](/guides/writing-a-contract/): the full format.

@@ -1,0 +1,41 @@
+name: Build a native checker
+description: >
+  Sets up GraalVM and compiles a checker's jar to a native program, with the settings the jar carries
+  (META-INF/native-image). Leaves GraalVM's `java` on the PATH.
+
+# Used for both checkers (pythonio-adapter's and beam-adapter's), by the jobs that test them on every change and by the
+# workflows that build the wheels carrying them, so that what is tested is built as what is shipped.
+inputs:
+  jar:
+    description: The checker's jar; may be a pattern matching one file
+    required: true
+  output:
+    description: Where to write the program
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up GraalVM
+      uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1
+      with:
+        java-version: '21'
+        distribution: 'graalvm-community'
+        github-token: ${{ github.token }}
+
+    - name: Build the native checker
+      shell: bash
+      env:
+        JAR: ${{ inputs.jar }}
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        mkdir -p "$(dirname "$OUTPUT")"
+        OPTIONS=()
+        if [ "$RUNNER_OS" = macOS ]; then
+          # else the linker records the runner's own macOS as the oldest the program runs on, and so does the wheel's tag
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          OPTIONS=(-H:NativeLinkerOption=-mmacosx-version-min=11.0)
+        fi
+        # unquoted, so that the pattern is expanded
+        # shellcheck disable=SC2086
+        native-image "${OPTIONS[@]}" -jar $JAR -o "$OUTPUT"

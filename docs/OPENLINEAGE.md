@@ -59,6 +59,10 @@ input field with every way it reached the column, the columns sorted by name and
 any other facet is the latest report's (`OpenLineageMapper.merged`). For fewer requests, `emission=endOfRun` sends only
 `START` and the terminal event.
 
+A run keeps the first 1,000 datasets it reports for that event (`maxRunDatasets`), so an application that never ends and writes
+somewhere new each time does not fill the driver's memory. What it reads and writes after that is in its `RUNNING` events alone,
+which `endOfRun` then sends too, from that point on, so that nothing is lost.
+
 The run ends when the adapter says so - `NotificationSink.endRun(job)`, a neutral signal every wrapping sink passes on and
 every other sink ignores (a `JobSummaryEvent` or `DryRunSummaryEvent` ends it too) - or, failing that, when the process
 ends (a JVM shutdown hook, bounded by `shutdownTimeoutMs`). A run that saw a refused write ends `FAIL`; otherwise
@@ -155,7 +159,7 @@ Standard facets (OpenLineage 2-0-2, the versions pinned in `verification-core/sr
 |---|---|---|
 | `schema` | inputs, outputs | the schemas the adapter reports (`CheckedWrite.inputSchemas`, `.outputSchema`; `WriteEvent.schema`), nested fields for structs |
 | `columnLineage` | outputs | `ir.Lineage.traceDetailed` over the write's plan (section 11), each source column resolved to its read (`PlanFacts.locationResolver`). `DIRECT` edges per output column (`IDENTITY`, `TRANSFORMATION`, `AGGREGATION`, `masking` for a hash, `mask` or a count); `INDIRECT` edges per output column (`CONDITIONAL`: a `CASE WHEN`'s tests; `WINDOW`: a window's partitioning and ordering) and for the whole output (`FILTER`, `JOIN`, `GROUP_BY`, `SORT`; with `columnLineage.datasetLineageEnabled=false`, on every output column instead), every one resolved through the plan to the read columns it comes from. A read's reported columns bound what it can be a source of, and only the columns the write has get lineage |
-| `dataQualityAssertions` | outputs | the contract check: one assertion for the contract as a whole, one per violation (its type, column, expected, actual), and the static data-quality results |
+| `dataQualityAssertions` | outputs | the contract check: one assertion for the contract as a whole, one per violation (its type, column, expected, actual), one per static data-quality result, and one per `undeclaredRules` entry, named `invaract_undeclared_rule`. `success` is only what is shown to hold: an unproven rule is `false` with `severity` `warn`, which the facet's own schema allows for ("a test can fail without blocking the pipeline") |
 | `outputStatistics` | outputs of completed writes | `WriteEvent`'s rows, bytes and files, where the engine reports them |
 | `datasetVersion` | outputs of completed writes | the Delta version or Iceberg snapshot the write committed |
 | `lifecycleStateChange` | outputs | `OVERWRITE` for an overwrite, `CREATE` for a write that creates its table |
@@ -279,8 +283,9 @@ What turning it on costs the job:
   dataset it reported once with its column lineage edges, for the terminal event (section 2.1).
 - The driver as a whole is measured beside the same driver with no lineage tool, openlineage-spark, Spline and DataHub's
   agent, on a small job, a hundred writes and a 300-step `withColumn` job (lineage-crosscheck's `DriverMemorySpec`,
-  docs-site's generated "Driver Memory" page): CI holds Invaract's live heap after each job within 32 MB of the driver's
-  with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs. It found the checkpoint
+  docs-site's generated "Driver Memory" page): CI's "Driver memory" job holds Invaract's live heap after each job within
+  32 MB of the driver's with no lineage tool, and the 300-step job to run in 32 MB more heap than that driver needs (a heap too small ends the
+  driver at its first `OutOfMemoryError`; Spark otherwise waits for ever for the thread it killed). It found the checkpoint
   registry keeping every analyzed plan's translation (docs/SPARK_ADAPTER.md, "`CheckpointRegistry`"), now fixed, and
   that Spline's agent scans the whole classpath as it starts (`spark.spline.scanClasspath=false` turns that off).
 - At the job's end: at most `shutdownTimeoutMs` (default five seconds) waiting for delivery - only when there is still
@@ -418,6 +423,13 @@ rewrites the baseline and the page. CI runs it (`lineage-crosscheck`) on every p
 
 The same run pins each job's fingerprints (`fingerprint-baseline.txt`, `fingerprint-baseline-pyspark.txt`): one that
 moves without `FingerprintHasher.CurrentVersion` bumped fails, and `CROSSCHECK_UPDATE` will not rewrite it.
+
+**On Spark 4** (`INVARACT_TEST_SPARK_VERSION=4.1.4`) both corpora run again, without Spline, whose agent has no release for it, and with
+baselines of their own (`crosscheck-baseline-spark4.txt`, `crosscheck-baseline-pyspark-spark4.txt`). Invaract's lineage of every job has to
+be what it is on 3.5, and so do the fingerprints, but for the jobs `Corpus.fingerprintsOnSpark4` names. ANSI mode is off in both, since it
+is meant to change a configuration fingerprint. The run found two defects no unit test had, both fixed: the last write of a job named its table
+without the warehouse, and SQL inserts and Iceberg deletes had other fingerprints (docs/SPARK_ADAPTER.md, "Spark version compatibility").
+
 `CROSSCHECK_ONLY=fingerprints` with `INVARACT_TEST_SPARK_VERSION=<version>` checks only that, on another Spark: CI's
 `fingerprint-spark-matrix` does so on every Spark version spark-adapter is tested against
 (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, section 15).

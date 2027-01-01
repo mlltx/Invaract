@@ -207,7 +207,10 @@ class SparkOpenLineageSpec extends AnyFunSuite {
   test("the parent and root runs an orchestrator injects (spark.openlineage.parent*, rootParent*) make the run their child") {
     val parent = "01890b4c-bb6b-7a8c-8f5b-2a6c35dd2a0e"
     val root = "01890b4c-bb6b-7a8c-8f5b-2a6c35dd2a0f"
+    // the output-only contract declares no input, which this test is not about
+    val undeclaredInputs = "spark.invaract.rejectUndeclaredInputs" -> "false"
     val events = runWith(Map(
+      undeclaredInputs,
       "spark.openlineage.parentJobNamespace" -> "airflow", "spark.openlineage.parentJobName" -> "dag.task", "spark.openlineage.parentRunId" -> parent,
       "spark.openlineage.rootParentJobNamespace" -> "airflow", "spark.openlineage.rootParentJobName" -> "dag", "spark.openlineage.rootParentRunId" -> root
     ), Some(outputOnly))
@@ -217,7 +220,7 @@ class SparkOpenLineageSpec extends AnyFunSuite {
       assert(facet.path("run").get("runId").asText() == parent && facet.path("job").get("name").asText() == "dag.task", e.get("eventType").asText())
       assert(facet.path("root").path("run").get("runId").asText() == root && facet.path("root").path("job").get("name").asText() == "dag")
     }
-    val partial = runWith(Map("spark.openlineage.parentJobNamespace" -> "airflow", "spark.openlineage.parentRunId" -> parent), Some(outputOnly))
+    val partial = runWith(Map(undeclaredInputs, "spark.openlineage.parentJobNamespace" -> "airflow", "spark.openlineage.parentRunId" -> parent), Some(outputOnly))
     assert(partial.forall(e => !e.path("run").path("facets").has("parent")), "a parent missing its job name is no parent")
   }
 

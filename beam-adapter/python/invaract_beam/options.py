@@ -27,7 +27,9 @@ SETTINGS = {
     "fingerprint_manifest": "numeric, all or hidden: publish the fingerprint's manifest (no fingerprint is computed for Python pipelines, so none is published and a warning says so).",
     "fingerprint_signing_key_env": "Name of the environment variable holding the PEM private key published fingerprints are signed with (the name, never the key; no fingerprint is computed for Python pipelines).",
     "fingerprint_key_env": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; no fingerprint is computed for Python pipelines).",
+    "require_proven_constraints": "false: run a pipeline whose output constraints nothing proves or checks (refused by default).",
     "static_data_quality": "true: prove the contract's value constraints (declared unsupported for Python pipelines, so a run with it is refused).",
+    "guaranteed_rules": "true: list the value rules the job's code guarantees and the contract does not declare (Beam's graph does not show them, so none are listed and a warning says so).",
     "role_consistency": "true: check each input's declared role (declared unsupported for Python pipelines, so a run with it is refused).",
     "runtime_data_quality": "true: check written values against declared constraints (declared unsupported for Python pipelines, so a run with it and constrained outputs is refused).",
     "trusted_steps": "Comma-separated names of steps the platform trusts not to move governed data (* for any run of characters).",
@@ -56,12 +58,14 @@ class InvaractOptions(PipelineOptions):
                  "so a CI build needs no data, cluster or credentials for it.")
         parser.add_argument(
             "--invaract_checker_jar", default=None,
-            help="Path of the Invaract checker jar. Default: the INVARACT_BEAM_CHECKER_JAR environment variable.")
+            help="Path of an Invaract checker jar to run with Java. Default: the INVARACT_BEAM_CHECKER_JAR environment variable, else "
+                 "the checker this package carries.")
         parser.add_argument(
             "--invaract_java", default=None,
-            help="The java program that runs the checker. Default: $JAVA_HOME/bin/java, else java on the PATH.")
+            help="The java program that runs a checker jar. Default: $JAVA_HOME/bin/java, else java on the PATH.")
         parser.add_argument(
             "--invaract_java_options", default=None,
-            help="Options for the checker's JVM (-Xmx512m). With no checker jar, these must give it a classpath.")
+            help="Options for the JVM a checker jar runs in (-Xmx512m). A classpath here (-cp), with no checker jar named, runs the "
+                 "checker from it, with classes of your own such as a notification sink.")
         for name, description in SETTINGS.items():
             parser.add_argument("--invaract_" + name, default=None, help=description)

@@ -51,9 +51,9 @@ def test_every_kind_of_table_is_written(kind, make):
 def test_a_polars_lazyframe_is_described_before_it_runs_and_runs_batch_by_batch():
     pl = pytest.importorskip("polars")
     frame = pl.LazyFrame(ROWS)
-    schema, batches, notes = _frames.stream(frame)
-    assert notes == [] and schema.names == ["region", "total"]
-    assert sum(b.num_rows for b in batches) == 3
+    described = _frames.stream(frame)
+    assert described.notes == [] and described.schema.names == ["region", "total"]
+    assert sum(b.num_rows for b in described.batches) == 3
 
 
 @pytest.mark.parametrize("as_", ["pandas", "polars", "polars-lazy", "arrow"])

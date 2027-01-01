@@ -8,8 +8,8 @@ import com.invaract.verification.LogText
 import com.invaract.contract.{Contract, ContractParser, Dataset, Formats, LogicalSchema, RuleType}
 import com.invaract.ir.{UnknownPlan, Write}
 import com.invaract.verification.{
-  AdapterCapabilities, CheckedWrite, ContractInference, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker, LocationMatching, OutputChecker, TrustedSteps,
-  VerificationOptions, VerificationPipeline, Violation
+  AdapterCapabilities, CheckedWrite, ContractInference, ContractViolationException, DeepPlans, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InferredWrite, InputChecker,
+  LocationMatching, OutputChecker, TrustedSteps, VerificationOptions, VerificationPipeline, Violation
 }
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, NotificationSink}
 import org.apache.beam.sdk.Pipeline
@@ -24,7 +24,8 @@ import scala.util.control.NonFatal
   * It owns the engine-specific half only: translating the pipeline (`BeamTranslator`) and handing each write over, as a
   * `CheckedWrite`, to `VerificationPipeline.verifyWrite`, which does the validation, the verifier order, the events and the
   * rejection text for every engine alike. In dry-run mode it infers a draft contract from each write instead and enforces nothing;
-  * `contractMetadata` (the platform's `contractMetadata` setting) goes into every draft's `extensions` and every dry-run event.
+  * `contractMetadata` (the platform's `contractMetadata` setting) goes into every draft's `extensions` and every dry-run event, and
+  * `policy` (the organizational policy) is held against every draft.
   */
 final class BeamCheck private[beamadapter] (
     contract: Option[Contract],
@@ -34,7 +35,8 @@ final class BeamCheck private[beamadapter] (
     capabilities: Option[AdapterCapabilities],
     trusted: TrustedSteps = TrustedSteps.Nobody,
     advice: BeamAdvice = BeamAdvice.Java,
-    contractMetadata: Map[String, String] = Map.empty
+    contractMetadata: Map[String, String] = Map.empty,
+    policy: DryRunPolicy = DryRunPolicy.Unset
 ) {
   private val logger = LoggerFactory.getLogger(classOf[BeamCheck])
   private def runId: Option[String] = job.runId
@@ -47,20 +49,33 @@ final class BeamCheck private[beamadapter] (
   def verify(pipeline: Pipeline): Unit = verifyTranslation(BeamTranslator.translate(pipeline))
 
   /** Tells the sink this check's run is over (`NotificationSink.endRun`): the pipeline was refused, or checked and handed to its
-    * runner. A sink keeping state per run (OpenLineage) publishes its end then, not when the process exits. Never throws. */
-  def endRun(): Unit =
+    * runner. A sink keeping state per run (OpenLineage) publishes its end then, not when the process exits. Then waits for the
+    * sink to deliver what it was given, since the process may end here: the Python package's checker always does. Never throws. */
+  def endRun(): Unit = {
     try sink.foreach(_.endRun(Some(job)))
     catch { case scala.util.control.NonFatal(e) => logger.warn(LogText.oneLine(s"Invaract: the notification sink could not end the run ($e)")) }
+    flush()
+  }
 
-  /** `verify`, for a pipeline already translated: how a pipeline read from its portable form is checked (`PortableCheck`). */
-  private[beamadapter] def verifyTranslation(translated: BeamTranslation): Unit = {
+  private def flush(): Unit = DryRunReporting.flush(sink, logger, BeamCheck.FlushTimeoutMs)
+
+  /** `verify`, given the translation: how a pipeline read from its portable form is checked (`PortableCheck`). Translating and
+    * checking recurse along the pipeline, so both run on a thread with room for thousands of steps in a row. */
+  private[beamadapter] def verifyTranslation(translation: => BeamTranslation): Unit =
+    DeepPlans.onLargeStack(verifyTranslated(translation), BeamCheck.StackBytes).left.foreach(e => throw e)
+
+  private def verifyTranslated(translated: BeamTranslation): Unit = {
     // a step that ends the pipeline is let through when it reads only what writes report, or when the platform trusts it (D14)
     translated.reportSteps.foreach(s => logger.info(LogText.oneLine(s"Invaract: $s ends the pipeline but reads only what writes report (file or table names), not data; let through")))
     val (trustedSteps, unverifiable) = translated.unverifiable.partition(u => u.trustable && trusted.trusts(u.name))
     trustedSteps.foreach(u => logger.info(LogText.oneLine(s"Invaract: ${u.name} ends the pipeline without a recognised write and is a trusted step; let through")))
     val translation = translated.copy(unverifiable = unverifiable)
     contract match {
-      case Some(c) => enforce(c, translation)
+      case Some(c) =>
+        // a refusal is likely to end the program, which would take an event still being sent with it; a pipeline let through
+        // is not kept waiting for its events
+        try enforce(c, translation)
+        catch { case e: ContractViolationException => flush(); throw e }
       case None    => infer(translation)
     }
   }
@@ -132,7 +147,7 @@ final class BeamCheck private[beamadapter] (
           if (degradations.isEmpty) (InferenceStatus.Inferred, None) else (InferenceStatus.InferredDegraded, Some(degradations.mkString("; ")))
         // the draft checked against the write it describes, as enforcement would check it
         val declared = BeamCheck.asDeclared(draft, w)
-        val selfCheck = DryRunSelfCheck.of(draft, declared, w.inputSchemas, schema, options, caseSensitive = true, Set(BeamTranslator.UnlocatedSourceType))
+        val selfCheck = DryRunSelfCheck.of(draft, declared, w.inputSchemas, schema, options, caseSensitive = true, Set(BeamTranslator.UnlocatedSourceType), policy)
         report(status, reason, Some(w.location), Some(ContractParser.write(draft)), Some(selfCheck),
           DryRunReporting.lineage(draft, declared, w.inputSchemas, schema))
         status -> Some(draft)
@@ -148,7 +163,7 @@ final class BeamCheck private[beamadapter] (
     // the whole job is known before it runs, so its summary is published straight away rather than when it ends; every draft
     // is merged, a degraded one included (as Spark merges it), so the summary describes every write a draft describes
     DryRunReporting.summary(sink, logger, job, outcomes, contractMetadata)
-    DryRunReporting.flush(sink, logger, BeamCheck.FlushTimeoutMs)
+    flush()
   }
 
   private def report(
@@ -162,8 +177,10 @@ final class BeamCheck private[beamadapter] (
 }
 
 private[beamadapter] object BeamCheck {
+  /** Enough for tens of thousands of steps in a row; a limit, not a cost, since only what is used is committed. */
+  private val StackBytes = 64L * 1024 * 1024
 
-  /** How long the dry run waits for its sink to deliver the job's events before the pipeline is handed on. */
+  /** How long a check waits for its sink to deliver the job's events: a dry run or a refusal as it finishes, any run as it ends. */
   val FlushTimeoutMs = 10000L
 
   /** The formats a text writer can be producing: Beam's text writers publish no delimiter or encoding, so a write through one

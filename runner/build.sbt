@@ -16,7 +16,15 @@ organization := "com.invaract"
 // 3.5.7 was still affected) - see spark-adapter/build.sbt's comment for
 // the full detail, including why 3.5.9 rather than the bare-minimum
 // 3.5.8.
-val sparkVersion = "3.5.9"
+val spark35 = "3.5.9"
+
+// INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for Spark 4, as it does spark-adapter, for `dev/regression` there
+// (docs/SPARK_4_STUDY.md). What it builds goes in a directory of its own under target. Another Spark 3.5 changes nothing here.
+val spark4 = sys.env.get("INVARACT_TEST_SPARK_VERSION").filter(_.startsWith("4."))
+val sparkVersion = spark4.getOrElse(spark35)
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+scalaVersion := (if (spark4.isDefined) "2.13.17" else scalaVersion.value)
+target := (if (spark4.isDefined) target.value / s"spark-$sparkLine" else target.value)
 
 libraryDependencies ++= Seq(
   // `provided`, as a real job declares Spark: the Spark install that runs invaract-spark-runner.jar supplies it, so the jar
@@ -97,7 +105,8 @@ dependencyOverrides ++= Seq(
   // CVE-2022-46751 (GHSA-hedq-r4mx-jhh8, XXE in Ivy's XML parsing), fixed
   // in 2.5.2. Confirmed via `sbt Compile/dependencyTree` that 2.5.1 is
   // this module's actual resolved winner.
-  "org.apache.ivy" % "ivy" % "2.5.2",
+  // 2.6.0: GHSA-j482-hm6j-v5jj, a path traversal in Ivy's PackagerResolver, which nothing here uses.
+  "org.apache.ivy" % "ivy" % "2.6.0",
   // 0.25 -> 2.0.3: CVE-2024-36114 (Unsafe-based OOB access) plus
   // CVE-2025-67721 (reused-output-buffer leak in Snappy/LZ4, still
   // present at 0.27) - see spark-adapter/build.sbt's comment for the
@@ -191,7 +200,7 @@ dependencyOverrides ++= Seq(
 libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-contract" % "0.13.0",
   "com.invaract" %% "invaract-ir" % "0.6.0",
-  "com.invaract" %% "invaract-spark-adapter" % "0.11.0"
+  "com.invaract" %% (if (spark4.isDefined) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.14.0"
 )
 
 // registry-client is deliberately NOT a dependency here, matching
@@ -207,7 +216,7 @@ libraryDependencies ++= Seq(
 // harness", never published to Central) - no Maven coordinate to depend on
 // via libraryDependencies, so this one stays as a direct jar reference,
 // same as before.
-unmanagedJars in Compile += file("../plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar")
+unmanagedJars in Compile += file("../plugin/target") / (if (spark4.isDefined) s"spark-$sparkLine/scala-2.13" else "scala-2.12") / "invaract-spark-plugin-0.2.0.jar"
 
 assembly / assemblyJarName := "invaract-spark-runner.jar"
 // META-INF/services files are concatenated, not discarded with the rest of META-INF, so what registers itself through one is
@@ -265,3 +274,7 @@ sparkClasspath := {
   out
 }
 assembly := assembly.dependsOn(sparkClasspath).value
+
+// The pins above are for what Spark 3.5 brings, and would lower much of what Spark 4 does. Its build of this module, a test harness that
+// is never published, runs on whatever the Spark install has. Last in this file, so that it covers every pin.
+dependencyOverrides := (if (spark4.isDefined) Seq.empty else dependencyOverrides.value)

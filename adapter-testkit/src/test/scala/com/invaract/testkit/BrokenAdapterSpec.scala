@@ -266,7 +266,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       new Variant(rewriteChecked = c => c.copy(formatOptions = c.formatOptions.map { case (l, o) => l -> (o + ("delimiter" -> ",")) })),
       Set("csv-options-match")),
     Mistake("cannot classify a row-level change", new Variant(rewriteChecked = _.copy(rowMutation = None)),
-      Set("unconditional-delete-forbidden")),
+      Set("unconditional-delete-forbidden", "always-true-delete-forbidden")),
     Mistake("flattens nested types to strings",
       new Variant(rewriteChecked = c => c.copy(outputSchema = c.outputSchema.copy(fields = c.outputSchema.fields.map { f =>
         f.dataType match {
@@ -320,8 +320,13 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
   // Scenarios that are a negative control (the happy path, or the default of an option) rather than the catch for a mistake.
   private val controls: Map[String, Exemption] = Map(
     "undeclared-output-column-allowed-by-default" -> ControlFor("undeclared-output-column-rejected", "the default of rejectUndeclaredFields"),
+    "an-unproven-constraint-is-blocked-by-default" -> HeldByCore(
+      "verification-core/src/test/scala/com/invaract/verification/RequireProvenConstraintsSpec.scala",
+      "by default, a constraint nothing proves or checks refuses the write, naming the field and the constraint",
+      "the shared proof requirement"),
     "fingerprint-flags-nothing-for-a-deterministic-job" -> ControlFor("fingerprint-flags-a-generated-id", "the deterministic job a generated id is told apart from"),
     "filtered-delete-allowed" -> ControlFor("unconditional-delete-forbidden", "the delete the rule must not block"),
+    "a-filter-that-rules-nulls-out-meets-a-required-column" -> ControlFor("output-nullability-mismatch", "the column that allows nulls until the job filters them out"),
     "runtime-data-quality-passes" -> ControlFor("runtime-data-quality-violation-blocks", "the rows that meet the constraint, a value at its bound and an empty one among them"),
     "derived-from-excuses-an-input-the-output-is-not-built-from" -> ControlFor("derived-from-rejects-a-read-of-another-outputs-source", "the write the mapping must let through"),
     "derived-from-requires-every-source-of-the-output" -> HeldByCore(inputOutputChecker,

@@ -119,7 +119,7 @@ even though the harness itself is not the thing being changed.
    └─> fingerprint/target/scala-2.12/invaract-fingerprint-0.4.0.jar
 
 3. Build spark-adapter (needs contract, ir, fingerprint published locally)
-   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar
+   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar
        (already bundles fingerprint's compiled classes via sbt-assembly —
        a consumer installing only this jar gets fingerprinting for free)
 
@@ -155,8 +155,10 @@ even though the harness itself is not the thing being changed.
 `invaract_output_broken_example.yaml` — asserting the write *succeeds* in
 the first case and is *aborted* in the second. That pass/fail pair, not
 just a single green run, is what actually demonstrates
-`ContractEnforcementRule` enforces anything. See "Contract regression
-pack" in [docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md).
+`ContractEnforcementRule` enforces anything. Its other cases submit
+`PlainSparkJob` (`plugin/`), a job with no Invaract code, with the shipped
+`spark-adapter` jar attached by configuration alone, as a user installs it.
+See "Contract regression pack" in [docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md).
 
 ### Report generation flow
 
@@ -415,7 +417,10 @@ application whose plugin it cannot load, and a `DriverPlugin`'s `init` runs befo
 the application ends up with; the session built afterwards honours it, from Scala and from
 PySpark (confirmed with a prototype, then `InvaractSparkPluginJobSpec`). The extension
 injects its rule once per `SparkSessionExtensions`, so being listed twice is harmless.
-`PinnedSettings` fixes the second: the environment variable `INVARACT_PINNED_CONF` names a
+`LaunchSettings` narrows the
+second without any setup: an application launched with a contract reads Invaract's settings
+from its `SparkContext`'s conf, which a running job cannot change.
+`PinnedSettings` closes it: the environment variable `INVARACT_PINNED_CONF` names a
 file whose settings `SparkConfigSource` reads instead of the session's: while it is named, it
 is the only source, so a setting the platform did not pin cannot be set by the job either. An
 environment variable, because it is the one input a job's Spark calls cannot overwrite and
@@ -566,7 +571,8 @@ Full detail lives in each module's own docs
 Testing Requirement." Summary:
 
 - **`contract`/`ir`**: pure Scala unit tests (`sbt test` in each module),
-  plus whole-module mutation testing (Stryker4s) blocking CI.
+  plus mutation testing (Stryker4s): the files a pull request changes block
+  it, and whole modules are run nightly, which a release needs to have passed.
 - **`spark-adapter`**: unit tests against real Spark (`local[*]`,
   including a real H2 JDBC read — no Spark behavior is mocked), a
   property-based fuzz suite (`SparkPlanAdapterFuzzSpec`, random chains of
@@ -574,18 +580,23 @@ Testing Requirement." Summary:
   mutation testing.
 - **The harness (`plugin`/`runner`) via real end-to-end `spark-submit`**,
   exercising the whole engine as installed, per ADR-005 —
-  `./dev/regression`'s own four cases (below) are what CI actually runs for
+  `./dev/regression`'s own cases (below) are what CI actually runs for
   this; `./dev/test` is the equivalent single-pass proof a contributor runs
   locally/interactively (dev/lib.sh's own doc), not something any CI job
   invokes.
 - **`./dev/regression`**: the pass/fail pair proving `ContractEnforcementRule`
-  actually enforces something, not just that a harness run completes — now
-  twelve cases, not two: schema-level enforcement (Cases 1/2), static
-  data-quality enforcement (Cases 3/4, docs/STATIC_DATA_QUALITY_VERIFICATION.md),
-  role consistency (Cases 5/6), a job that checkpoints between reading and
-  writing (Cases 7/8, the harness's `--checkpoint` flag), per-output input
-  scoping via `derivedFrom` (Cases 9/10), and where a job may run
-  (`dataLocationPolicy`, Cases 11/12).
+  actually enforces something, not just that a harness run completes, and
+  that the jar users install does so attached the way the docs say. Cases
+  1/2 are the pair above, installed in the job's own code; Cases 3 to 17
+  attach the shipped jar with `--jars` and `spark.plugins` to a job with no
+  Invaract code: static data quality (3/4,
+  docs/STATIC_DATA_QUALITY_VERIFICATION.md), role consistency (5/6), a
+  checkpoint between reading and writing (7/8), `derivedFrom` (9/10), a
+  refused overwrite keeping the previous output (11), a dry run's draft
+  enforced (12/13), a job that swallows the refusal (14), executors in a
+  process of their own (15, Linux), and where a job may run (`dataLocationPolicy`,
+  16/17, with the settings pinned). Which violations are found is not its
+  business: the conformance scenarios hold those.
   Runs twice in CI: directly, once per OS/Java combination in the `test`
   job's matrix, and again via Docker in the separate `docker-regression` job
   (`docker/Dockerfile`).
@@ -617,7 +628,7 @@ one, coverage gating, is covered above.
 | Report generation | <100ms | JSON serialization |
 | **Total `./dev/test`** | **~30-60s** | After first (cold-cache) build |
 | Mutation testing `ir` (CI) | ~1-2 min | Separate parallel CI job, not part of `./dev/test`; no Spark dependency |
-| Mutation testing `spark-adapter` (CI) | ~30-40 min | Separate parallel CI job, not part of `./dev/test` — the actual bottleneck, not the ~1-5 min this table previously (and wrongly) estimated. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md's mutation-testing-speed investigation for what was and wasn't a real lever here |
+| Mutation testing `spark-adapter` (CI) | ~2 h | 12 parallel jobs, nightly on `main` when the module changed (`.github/workflows/mutation.yml`), not part of `./dev/test`; a pull request runs only the files it changes. Runs the whole-module suite once per generated mutant against Delta+Iceberg-backed Spark sessions; see docs/SPARK_ADAPTER.md's mutation-testing-speed investigation for what was and wasn't a real lever here |
 
 ## Future Architecture Directions
 
@@ -659,7 +670,7 @@ this contract," "assess the blast radius of a contract change,"
 - [Apache Spark Documentation](https://spark.apache.org/docs/3.5.1/)
 - [Scala Language Documentation](https://docs.scala-lang.org/2.12/)
 - [sbt Documentation](https://www.scala-sbt.org/)
-- [ODCS Specification](https://github.com/opendatadiscovery/open-data-contracts-standard)
+- [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
 - [OpenLineage Specification](https://openlineage.io/docs/)
 
 ---

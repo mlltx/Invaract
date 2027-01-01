@@ -386,7 +386,7 @@ class CanonicalizerSpec extends AnyFunSuite {
       case other                                  => fail(s"expected Alias to wrap the resolved computation, got $other")
     }
     Canonicalizer.resolveExprDeep(Cast(passthrough, "double"), inner) match {
-      case Cast(Arithmetic("+", _), "double") => // expected
+      case Cast(Arithmetic("+", _), "double", _) => // expected
       case other                               => fail(s"expected Cast to wrap the resolved computation, got $other")
     }
     Canonicalizer.resolveExprDeep(BooleanExpr("NOT", List(Comparison("=", passthrough, Literal(0, "integer")))), inner) match {

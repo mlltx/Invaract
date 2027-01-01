@@ -1,36 +1,25 @@
 ---
 title: Verify Static Data Quality
-description: Prove — not predict — that a transformation's own logic guarantees a value-domain property, before any row is ever written.
+description: See which data-quality rules your job's own code guarantees, which it breaks, and which nothing shows, before a row is written and without reading any data.
 sidebar:
   order: 4.6
 ---
 
 import { Aside } from '@astrojs/starlight/components';
 
-A contract can already require an output field to be non-null
-(`nullable: false`). Beyond that, a field can declare that it must always equal a
-specific constant, always be one of a finite set of values, always fall within a
-numeric range, always fall within a range *relative to another field on the same row*
-(e.g. `end_date >= start_date`), or (for a string-typed field) always have a specific
-length — and Invaract will attempt to *prove*, from the transformation's own translated
-logic, that the requirement holds for every possible row, not just check it against
-whatever data happened to be present on one run.
+A contract can say what an output's values must be: never null, one of a list, within a range.
+Invaract reads the job's own logic and tells you, for each rule, whether the code **guarantees** it,
+**breaks** it, or does neither. It reads no data, so it costs the same for ten rows as for ten billion,
+and the answer holds for every run of that code, not only today's.
 
 <Aside type="note" title="Spark only">
-Static data-quality proofs need the expressions a job computes each column with, which Spark's plan gives and Beam's pipeline graph doesn't. On Beam, turning `staticDataQuality` on refuses the pipeline with `UNSUPPORTED_CONTRACT_FEATURE` before it runs. A Python job's rows can be held to the same constraints as it writes them instead: see [Check Data Values at Run Time](/guides/checking-data-values-at-run-time/).
+This needs the expressions a job computes each column with, which Spark's plan gives and Beam's pipeline graph
+doesn't. On Beam, turning `staticDataQuality` on refuses the pipeline with `UNSUPPORTED_CONTRACT_FEATURE` before it
+runs. A Python job's rows can be held to the same rules as it writes them instead: see
+[Check Data Values at Run Time](/guides/checking-data-values-at-run-time/).
 </Aside>
 
-<Aside type="caution" title="This proves guarantees, not predicts them">
-The objective is never "will this data quality rule probably pass?" — it's "does the
-transformation's own code *guarantee* this property?" When the analysis can't prove
-something either way, it says so honestly (`NotGuaranteed`/`NotStaticallyVerifiable`)
-rather than pretending to have checked it. A false claim of a guarantee would be worse
-than not proving one at all — see
-[the design document](https://github.com/mlltx/Invaract/blob/main/docs/STATIC_DATA_QUALITY_VERIFICATION.md)
-for the full reasoning.
-</Aside>
-
-## Declare a constraint
+## Declare the rules
 
 ```yaml
 outputs:
@@ -40,209 +29,198 @@ outputs:
       fields:
         - name: customer_id
           type: long
-          nullable: false          # NOT NULL - no separate constraint needed
+          nullable: false          # never null: no separate constraint needed
         - name: currency
           type: string
           constraints:
-            - type: equals
-              value: GBP
+            - { type: equals, value: GBP }
         - name: status
           type: string
           constraints:
-            - type: oneOf
-              values: [ACTIVE, INACTIVE]
+            - { type: oneOf, values: [ACTIVE, INACTIVE] }
         - name: amount
           type: double
           constraints:
-            - type: range
-              gte: 0
+            - { type: range, gte: 0 }
         - name: identifier
           type: string
           constraints:
-            - type: length
-              exact: 10
-        - name: start_date
+            - { type: length, exact: 10 }
+        - name: start_day
           type: long
-        - name: end_date
+        - name: end_day
           type: long
           constraints:
-            - type: fieldRange
-              gte: start_date
+            - { type: fieldRange, gte: start_day }
 ```
 
-See [Reference → Contract Format](/reference/contract-format/#static-data-quality-constraints)
-for the full `constraints` shape.
+[Contract Format](/reference/contract-format/#static-data-quality-constraints) has every constraint and its
+properties. A null breaks none of them, as with SQL's `CHECK`; `nullable: false` is the rule about nulls.
 
-## Enable it
+## What happens to a write
 
-Like fingerprinting, this is real additional analysis work Invaract shouldn't impose on
-every existing caller by default — off unless you turn it on, via `spark-submit --conf`:
+| Verdict | Meaning | The write, by default |
+|---|---|---|
+| `Guaranteed` | Every value the code can write meets the rule. | goes ahead |
+| `Violated` | The code breaks the rule: it writes a constant the rule does not allow (`ELSE 'UNKNOWN'`), or can produce no value that meets it. | refused: `DATA_QUALITY_VIOLATION` |
+| `NotGuaranteed` | The code neither guarantees nor breaks it. The data may well be fine; nothing in the job shows it. | refused: `DATA_QUALITY_UNPROVEN` |
+| `NotStaticallyVerifiable` | The same, because the column comes from something Invaract does not look inside, such as a UDF. | refused: `DATA_QUALITY_UNPROVEN` |
+
+To let through what is only unproven, set `spark.invaract.requireProvenConstraints=false`. The driver's log then names
+what was not checked:
+
+```
+Invaract: NOT CHECKED: the write to /data/out goes ahead although nothing shows it meets amount (<= 5), as requireProvenConstraints is false.
+```
+
+With that off, also set `spark.invaract.staticDataQuality=true` to keep refusing what the code breaks, and to have
+every verdict reported:
 
 ```bash
 spark-submit \
-  --class com.example.MyRealJob \
-  --master yarn \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=/path/to/contract.yaml \
+  --conf spark.invaract.requireProvenConstraints=false \
   --conf spark.invaract.staticDataQuality=true \
+  --jars invaract-spark-adapter-0.14.0.jar \
   my-real-job.jar
 ```
 
-As long as the job already installs Invaract the ordinary way, that `--conf` is enough —
-`ContractEnforcementRule.resolveVerificationOptions` reads `spark.invaract.staticDataQuality`
-off the real `SparkSession`, the identical mechanism
-[`spark.invaract.computeFingerprint`](/guides/fingerprinting-transformations/#turn-it-on)
-already uses. A platform team can turn this on for a job whose source they don't control.
+This is the way to start with an existing job: see what the code already guarantees, then turn enforcement on.
 
-Setting it explicitly in code works the same way too:
+## What proves a rule
 
-```scala
-import com.invaract.sparkadapter.{ContractEnforcementRule}
-import com.invaract.verification.{VerificationOptions}
-val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(
-    ContractEnforcementRule.forContract(contract, VerificationOptions(staticDataQuality = true))
-  ))
-  .getOrCreate()
+Write the job as you normally would. These are understood, in SQL and in the DataFrame API alike.
+[Data Quality Rule Examples](/guides/data-quality-rule-examples/) has about a hundred queries, each with the rule it guarantees or breaks:
+
+| The job has | So it is known that |
+|---|---|
+| `WHERE amount >= 0`, `BETWEEN`, `IN (...)`, `<>`, `AND`, `OR`, `NOT` | the rows kept meet it, and the columns compared are not null |
+| `JOIN ... ON a.id = b.id` | both keys are not null. An outer join's other side may be null, and keeps its other rules |
+| `CASE WHEN amount < 0 THEN 0 ELSE amount END` | the result is never below 0 |
+| `greatest(amount, 0)`, `least(x, 100)`, `coalesce(x, 0)`, `nvl` | the clamp, or the fallback, holds |
+| `lit("GBP")`, `CASE ... THEN 'ACTIVE' ELSE 'INACTIVE' END` | the column holds only those values |
+| `count(*)`, `row_number()`, `rank()` | never null; at least 1 in a group or window |
+| `sum`, `avg`, `min`, `max`, `first` of a column | what follows from the column's own range: a sum of amounts that are not negative is not negative |
+| `+`, `-`, `*`, `/` by a constant, `abs`, `round`, `floor`, `ceil`, numeric casts | the range moves with the values |
+| `WHERE length(code) = 2`, `lpad(id, 10, '0')`, `substring(x, 1, 3)`, `md5(x)`, `sha2(x, 256)`, `concat` | the length |
+| `WHERE end_day >= start_day` | a `fieldRange` between the two |
+| `GROUP BY`, `DISTINCT`, `UNION`, `explode`, subqueries, renames | what was known of each column still is |
+
+### Rules on inputs are trusted
+
+A rule on an **input** field is taken as true, and followed through the job. Declare it there when the team that owns
+the input already guarantees it:
+
+```yaml
+inputs:
+  - name: orders
+    location: silver/orders
+    schema:
+      fields:
+        - name: amount
+          type: double
+          constraints:
+            - { type: range, gte: 0 }
 ```
 
-## What "proven" actually means here
+A job that copies `amount` then guarantees `amount >= 0` in its output. Invaract does not check the input's data: the
+guarantee is as good as the declaration.
 
-Invaract's transformation IR already traces column-level provenance for
-[lineage](/concepts/transformation-ir/) and [sensitivity
-propagation](/reference/contract-format/#sensitivity-tags). Static data-quality
-verification adds a second, parallel trace over the same IR: instead of asking "where did
-this column's data come from," it asks "what value-domain facts can I prove hold for this
-column, given what I can trust about the input." A `nullable: false`/`constraints` entry on
-a **contract input** field seeds that trace as a trusted axiom; the trace then follows the
-plan's `Filter`/`Project`/`Conditional`/`Arithmetic`/`Join`/... nodes the same way lineage
-does, narrowing or widening what's provable at each step.
+## Read the results
 
-A few worked examples (the full set, mechanically traced, is in
-[the design document](https://github.com/mlltx/Invaract/blob/main/docs/STATIC_DATA_QUALITY_VERIFICATION.md#7-worked-examples-walked-through-the-mechanism)):
-
-- **A `WHERE customer_id IS NOT NULL` filter** upstream of the output proves `nullable:
-  false` on `customer_id`, with no input axiom needed at all.
-- **`.withColumn("currency", lit("GBP"))`** proves `constraints: [{type: equals, value:
-  GBP}]` directly — the literal *is* the constant.
-- **A `CASE WHEN is_active THEN 'ACTIVE' ELSE 'INACTIVE' END`** proves `constraints: [{type:
-  oneOf, values: [ACTIVE, INACTIVE]}]` — both branches are constants and every case is
-  covered (there's an `ELSE`).
-- **A clamp** (`CASE WHEN amount < 0 THEN 0 ELSE amount END`) proves `constraints: [{type:
-  range, gte: 0}]`, again with no input axiom.
-- **An input contract declaring `constraints: [{type: length, exact: 10}]` on an
-  `identifier` field**, passed straight through unchanged, proves the same `length: exact:
-  10` constraint on the output — the axiom flows through a pure passthrough for free, the
-  same mechanism `nullable: false`/`range` already use for Example 5's shape.
-- **Negating a column the input contract already guarantees non-negative** — `.withColumn("amount",
-  -col("amount"))` — provably *violates* a `gte: 0` constraint on the output: the
-  transformation's own logic guarantees the opposite of what's required, which is exactly
-  the case that aborts the write (see "The four verdicts" below).
-- **A nested field's own constraint** — `struct(col("zip"), lit("US").as("country"))`
-  with `constraints: [{type: equals, value: US}]` declared on `address.country`'s own
-  [nested `properties`](/reference/contract-format/) — proves `Guaranteed` the same way a
-  flat column does, by tracing into the struct the transformation itself just built.
-- **A cross-field bound** — an `end_date` field with `constraints: [{type: fieldRange,
-  gte: start_date}]` proves `Guaranteed` whenever `end_date`'s own proven lower bound is
-  already `>=` `start_date`'s own proven upper bound (e.g. an input contract declaring
-  `start_date`'s own `range: {lte: 1000}` alongside `end_date`'s own `range: {gte:
-  1000}`, both passed straight through) — a direct comparison between each field's own
-  already-analyzed value range, not a new kind of tracing.
-
-## The four verdicts
-
-Every field-level check reaches one of four verdicts — deliberately never collapsed to a
-simple pass/fail:
-
-| Verdict | Meaning | Blocks the write? |
-|---|---|---|
-| `Guaranteed` | The transformation's own logic proves the property holds for every possible row. | No — nothing to block. |
-| `Violated` | The transformation's own logic proves the property is **broken** for some possible row. | **Yes** — `DATA_QUALITY_VIOLATION`, same abort path as any other violation. |
-| `NotGuaranteed` | Neither proof nor disproof was possible — the honest, common "I don't know." | No. |
-| `NotStaticallyVerifiable` | The column's derivation involves something this analysis deliberately doesn't reason about (a UDF, a window function, an aggregate). | No. |
-
-Only `Violated` produces a real `Violation` (see [Violation
-Types](/reference/violation-types/#static-data-quality-violations)) and aborts the write —
-the same as a schema mismatch or a broken plan-shape rule.
-`Guaranteed`/`NotGuaranteed`/`NotStaticallyVerifiable` are reporting only, populating
-`VerificationResult.dataQuality`, and never affect whether the check passes on their own.
-This matters more here than for most flags: a narrow, deliberately conservative first
-implementation will legitimately return `NotGuaranteed`/`NotStaticallyVerifiable` for a
-large fraction of real transformations — most don't hit the whitelist of provable
-constructs yet — and that's expected, not a regression.
-
-**On a published `ContractValidationEvent`**, if you've also set up
-[a notification sink](/guides/notification-sinks/) — every entry from every field-level
-check, all four verdicts, on both a PASSED and a FAILED check:
+Every verdict is in the `dataQuality` list of the `CONTRACT_VALIDATION` event, if you have a
+[notification sink](/guides/notification-sinks/), whether the check passed or failed. Each says why, and a guarantee says
+whose it is:
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "dataQuality": [{"field": "customer_id", "constraint": "notNull", "verdict": "Guaranteed"}, {"field": "amount", "constraint": "range(gte=0)", "verdict": "NotGuaranteed"}]}
+"dataQuality": [
+  {"field": "amount", "constraint": ">= 0", "verdict": "Guaranteed", "reason": "the job lets it hold only values >= 0", "guaranteedBy": "input", "inputs": ["orders.amount"]},
+  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed", "reason": "the job lets it hold only one of: LARGE, SMALL", "guaranteedBy": "job"},
+  {"field": "discount", "constraint": ">= 0 and <= 1", "verdict": "NotGuaranteed", "reason": "the job lets it hold only values >= 0"}
+]
 ```
 
-Empty (`"dataQuality": []`) whenever `spark.invaract.staticDataQuality` isn't enabled, or
-the contract declares no field `constraints` at all — the same opt-in-and-empty-by-default
-shape `fingerprints` uses.
+| `guaranteedBy` | Whose guarantee |
+|---|---|
+| `job` | The job's own code ensures it, whatever its inputs hold. |
+| `input` | It holds only because the contract declares a rule on an input, which Invaract trusts and does not check. `inputs` names the columns: if the team that owns one breaks its promise, this job writes bad data without a word. |
 
-**Programmatically**, on the `VerificationResult` itself:
+A refusal gives the same reason, in the exception and in the event's `violations`:
 
-```scala
-val result: VerificationResult = ??? // from your own check
-result.dataQuality.foreach { check =>
-  println(s"${check.field} (${check.constraint}): ${check.verdict}")
-}
+```
+the job's own code breaks the constraint the contract declares for output field 'amount' (>= 0): it writes a value the
+constraint does not allow, or can write none that meets it: the job writes -1
 ```
 
-## Runtime data quality is still necessary
+A reason shows numbers from the job's code. It shows a text only when your rule names it (otherwise `a hidden text of 7
+characters`), and nothing of a column the contract tags with `sensitivityTags`.
 
-This does not replace runtime data-quality checking. Null *rate*, averages, uniqueness,
-row counts, freshness, referential integrity, and statistical distributions are facts
-about the *data*, not the *transformation's code* — nothing about a plan's shape can prove
-them, and this module correctly never tries. What it *can* prove is a narrower, but
-zero-cost, class of guarantee: properties that are true for every possible run because
-they're baked into the transformation's own logic, catchable before a single row is
-written rather than rediscovered downstream by a job that profiles the output after the
-fact.
+The list is empty when the contract declares no rules of this kind. In code, it is `VerificationResult.dataQuality`.
 
-## What this doesn't check yet
+## Find the rules you haven't declared
 
-- **Anything involving a UDF, a window function, or an aggregate function** — always
-  `NotStaticallyVerifiable`, deliberately: guessing at arbitrary function behavior is
-  exactly the false-guarantee risk this feature exists to avoid.
-- **A `CASE WHEN` branch whose *value* is itself a computed expression** (not a bare column
-  reference or literal) doesn't get the same conditional narrowing a bare column reference
-  does — a documented MVP simplification, not a soundness gap (it only ever under-claims,
-  never over-claims, a guarantee).
-- **A constraint declared on a nested (struct/record) field** — `constraints`/`nullable:
-  false` on a field's own [nested `properties`](/reference/contract-format/) — is now
-  proven for real whenever the parent struct is built by the transformation itself (e.g.
-  `struct(col("zip"), col("city"))`, even through an intervening rename like
-  `.withColumn("address", struct(...)).select("address", ...)`): the same "construct,
-  then extract" resolution a flat output column already gets, now reached one level into
-  a nested field a contract declares its own obligation on. It still reports
-  `NotStaticallyVerifiable` when the struct comes from anywhere this analysis can't trace
-  into — a struct-typed column read straight from the input with no transformation at
-  all, the result of a UDF, or an `Aggregate`/`Window`/`Union`/`Join` output. The struct
-  field *itself* (at the top level) is unaffected either way — its own `nullable`/
-  `constraints` are checked normally. A flat output column produced by extracting one
-  field straight back out of a struct built in the same expression (e.g.
-  `struct(col("zip"), col("city")).getField("zip")`) is checked for real too, the same as
-  any other computed column.
-- **String constraints beyond `length`** — pattern/regex requirements aren't supported at
-  all. `length` itself is proven through a pure passthrough (an unchanged input column),
-  a string literal, `LENGTH`/`CHAR_LENGTH`/`CHARACTER_LENGTH`, `UPPER`/`LOWER`, and
-  `TRIM`/`LTRIM`/`RTRIM` — not the full string-function surface (`SUBSTRING`, `CONCAT`,
-  `REPLACE`, ... all resolve to `NotGuaranteed`, the same honest "I don't know" every
-  other unrecognized construct gets).
-- **Sampling, historical runs, or current data** — never consulted. Every proof (or
-  disproof) comes from the transformation's translated logic and the contract's declared
-  input properties alone.
-- **A `fieldRange` constraint on a nested field, or referencing a nested field** —
-  always `NotStaticallyVerifiable`: cross-field comparison only resolves between
-  top-level output fields, deliberately, to avoid an ambiguous match against an
-  unrelated field that happens to share a nested field's bare name. Both the
-  constrained field and the field it references must also be numeric-typed — the
-  proof is a direct comparison of each side's own analyzed numeric range.
-- **A formula relationship between fields** (`total = quantity * price`, an arithmetic
-  identity, not an ordering) — genuinely different from `fieldRange`: an ordering bound
-  is proven from each side's own already-known value range alone, while a formula
-  identity would need to trace how one column's expression actually relates to
-  another's. Not supported.
+A job's code often guarantees more than its contract says. To see what, set `spark.invaract.guaranteedRules=true`:
+
+- **With a contract**, each `CONTRACT_VALIDATION` event lists them in `undeclaredRules`, written as a contract declares them:
+
+  ```json
+  "undeclaredRules": [
+    {"field": "orders", "rule": "nullable: false"},
+    {"field": "orders", "rule": "{ type: range, gte: 1 }"},
+    {"field": "currency", "rule": "{ type: equals, value: GBP }"}
+  ]
+  ```
+
+  Copy one into the field's `constraints` (or set its `nullable: false`), and from then on a change to the job that drops
+  the guarantee is refused.
+
+- **With [OpenLineage](/guides/openlineage/#data-quality-assertions)**, each is an assertion on the output, named
+  `invaract_undeclared_rule`.
+
+- **With a contract and no sink**, they are in the driver's log, on one line, once for the same rules of the same output:
+
+  ```
+  Invaract: the job's code guarantees rules that contract ruled@1.0.0 does not declare for /data/out: id: { type: range, gte: 1 }; currency: { type: equals, value: GBP }
+  ```
+
+- **In a [dry run](/guides/dry-run-mode/)**, the contract it drafts already declares them.
+
+Only what the code ensures by itself is listed, not what rests on an input's declaration. A field with a rule of the same kind,
+or with a list of allowed values, gets no second one. The setting refuses nothing.
+
+<Aside type="caution" title="It shows values from the job's code">
+A job that filters on `email = 'ada@example.com'` guarantees `{ type: equals, value: "ada@example.com" }`, and that is what
+the event, the log and the draft would say. That is why it is off by default. Columns the contract tags with `sensitivityTags` are left
+out, but a dry run has no contract to say which those are.
+</Aside>
+
+## When a rule is not proven
+
+- **Make the job establish it**: a filter, a clamp or a fallback. This also protects you from bad data.
+- **Declare it on the input**, if it is already true there.
+- **Check it on the data** with a tool made for that, if it is a fact about the data and not about the code: a null
+  rate, a uniqueness, a freshness, a row count.
+
+<Aside type="note" title="nullable: false">
+Spark marks every column read from a file as one that may be null, and still does after `WHERE customer_id IS NOT NULL`.
+Invaract accepts the column when either Spark's schema or the job's logic rules nulls out, and otherwise refuses the write with
+`OUTPUT_FIELD_NULLABILITY_MISMATCH`, whatever `requireProvenConstraints` says. The rows a `MERGE`, `UPDATE` or `DELETE`
+changes are held to the table's schema alone.
+</Aside>
+
+## What it does not do
+
+- **Look inside** a UDF, `lag`/`lead`, or a function it has no rule for. A function it does not know is not even
+  assumed to keep a value that is not null: many return null for bad input (`to_date('x')`, `CAST('x' AS INT)`, a
+  division by zero).
+- **Bound dates.** `range` is for numbers. A date column can have `equals`, `oneOf`, and a `fieldRange` that a filter or
+  a join of the job's compares.
+- **Follow a struct read from an input** into its fields. A nested field's rule is proven when the job builds the struct
+  itself (`struct(...)`), and is `NotStaticallyVerifiable` otherwise. A `fieldRange` works between top-level fields only.
+- **Match patterns.** There is no regular-expression rule. A constraint type Invaract does not know is reported when the
+  job starts, and listed as `not a constraint Invaract checks`; a misspelt one (`oneof`) makes the contract invalid.
+- **Relate columns by a formula** (`total = quantity * price`).
+
+Two things are assumed of the arithmetic: it does not overflow, and a double's rounding is ignored. If a sum can overflow
+an `INT`, turn on Spark's ANSI mode, which makes that an error.

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 These scripts, under `dev/`, are how you build, exercise, and demonstrate Invaract from
-a cloned repository (see [Installation](/getting-started/installation/)).
+a cloned repository (see [Build from Source](/getting-started/installation/)).
 
 | Command | Purpose |
 |---|---|
@@ -16,7 +16,7 @@ a cloned repository (see [Installation](/getting-started/installation/)).
 | `./dev/location-provider-demo` | Run the demo job against a contract whose input location is a `ref://` reference, resolved at startup from a location map. See [Resolve Dataset Locations at Runtime](/guides/resolving-dataset-locations/). |
 | `./dev/catalog-registration-demo` | A narrated walkthrough of catalog registration: three real Spark sessions against an embedded Hive metastore, one per scenario, printing every event published. See [Require Catalog Registration](/guides/requiring-catalog-registration/). |
 | `./dev/registry-demo` | Start a real invaract-registry server, register a contract into it, and run the demo job against a `registry://<id>@<version>` reference resolved from that server. See [Use a Contract Registry](/guides/using-a-contract-registry/). |
-| `./dev/regression` | Contract regression pack — proves a satisfied contract executes and a violated one is aborted before any output is written. See [Prove Enforcement with the Regression Pack](/guides/running-the-regression-pack/). |
+| `./dev/regression` | Contract regression pack — proves, with real Spark jobs and the jar you install, that a satisfied contract executes and a violated one is aborted before any output is written. Needs Python 3. See [Prove Enforcement with the Regression Pack](/guides/running-the-regression-pack/). |
 | `./dev/regression-docker` | Same regression pack, in a self-contained Docker image — no local JDK/sbt/Spark needed. |
 | `./dev/report [FILE]` | Print a demo run's report as a short summary: the verdict, any violations with their fixes, and the rows and columns read and written. `./dev/test` ends with it. `FILE` is another report, such as a regression case (default `demo/output/report.json`). `--plan` adds the translated plan and where each column comes from. Exits `0` when the report could be read, whatever its verdict, and `2` when it could not. Needs Python 3. See [View Verification Results](/guides/viewing-results/). |
 | `./dev/fingerprint-diff BEFORE AFTER` | Compare two runs of a job from the events they published, and print what changed: columns, rows, functions, settings, datasets. Options: `--fail-on LEVEL` (exit `1` on a change that serious), `--select TEXT`, `--json`, `--title NAME`, `--literals POLICY` (show no more values than `hidden`, `numeric` or `all` would; use `hidden` in a CI log), `--help`. `--verify KEY` (compare only runs whose fingerprints are signed by the private key matching the public key in `KEY`). Exits `2` without comparing when the two runs' hashes were made with different keys, or when `--verify` finds a run unsigned or changed. Exits `0` otherwise, and `2` when it can't compare: a file can't be read or carries no fingerprint, or an option is wrong. Needs only Java; `JAVA_OPTS` reaches it (`JAVA_OPTS=-Xmx4g` for a very wide job's events). See [Find Out What Changed Between Two Runs](/guides/finding-what-changed/). |
@@ -33,21 +33,27 @@ inside a module's directory (`contract`, `ir`, `fingerprint`, `verification-core
 | Command | Purpose |
 |---|---|
 | `sbt test` | Run that module's test suite in isolation. |
-| `sbt assembly` | Build the module's jar. In `beam-adapter`, this builds the checker jar Beam Python pipelines need, `target/scala-2.12/invaract-beam-checker-0.1.0.jar`. |
+| `sbt assembly` | Build the module's jar. In `beam-adapter`, this builds the checker for Beam Python pipelines as a Java program, `target/scala-2.12/invaract-beam-checker-0.1.0.jar`; the jar Java pipelines need comes from `sbt package`. Both need the modules they depend on published locally first: see [Build Invaract yourself](/getting-started/run-on-beam/#build-invaract-yourself). |
 
 ## Contract command-line tools
 
 These check contracts without running any job, which makes them useful in a contracts
-repository's own CI. Run them from the repository root; file paths are relative to
-`contract/`, or absolute.
+repository's own CI. They are in the released Spark jar, so you don't need a clone of this
+repository. Put this before each command below:
+
+```bash
+java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
+  com.invaract.contract.cli.<command>
+```
 
 | Command | Purpose | Guide |
 |---|---|---|
-| `cd contract && sbt "runMain com.invaract.contract.cli.MergeDraftsCli --id <id> --version <version> <drafts-dir>"` | Merge the dry-run drafts of a job with several writes into one contract. | [Dry-run mode](/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes) |
-| `cd contract && sbt "runMain com.invaract.contract.cli.OrgPolicyLintCli <org-policy.yaml> <contracts-dir>"` | Check every contract in a directory against an organizational policy. | [Enforce an organizational policy](/guides/enforcing-organizational-policy/) |
-| `cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli <contracts-dir>"` | Check that contracts which feed each other agree on the dataset types between them. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
+| `MergeDraftsCli --id <id> --version <version> <drafts-dir>` | Merge the dry-run drafts of a job with several writes into one contract. | [Dry-run mode](/guides/dry-run-mode/#merging-drafts-from-a-job-with-several-writes) |
+| `OrgPolicyLintCli <org-policy.yaml> <contracts-dir>` | Check every contract in a directory against an organizational policy. | [Enforce an organizational policy](/guides/enforcing-organizational-policy/) |
+| `CrossContractLintCli <contracts-dir>` | Check that contracts which feed each other agree on the dataset types between them. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
 
-For example, from a real run against the demo's own contracts:
+In a clone, `sbt` runs them from source instead (paths are relative to `contract/`). For example,
+from a real run against the demo's own contracts:
 
 ```text
 $ cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli ../demo/contracts/"
@@ -58,7 +64,7 @@ $ cd contract && sbt "runMain com.invaract.contract.cli.CrossContractLintCli ../
 
 `./dev/test` and `./dev/regression` wrap this; running it directly is useful for trying a
 contract against the demo job without the full harness (as in
-[Your First Contract](/getting-started/first-contract/)):
+[Demo: Block a Bad Write](/getting-started/first-contract/)):
 
 ```bash
 spark-submit \

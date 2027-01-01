@@ -68,13 +68,13 @@ class SchemaDdlSupportSpec extends ConnectorSpecBase {
        |        - { name: dt, type: string }
        |$extraFields""".stripMargin
 
-  private val strict = VerificationOptions(rejectUndeclaredFields = true)
+  private val strict = ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)
 
-  private def run(yaml: String, options: VerificationOptions = VerificationOptions())(sql: String): List[(String, Option[String])] =
+  private def run(yaml: String, options: VerificationOptions = ConnectorSpecBase.lenient)(sql: String): List[(String, Option[String])] =
     try { withContract(yaml, options)(spark.sql(sql).collect()); Nil }
     catch { case e: ContractViolationException => e.result.violations.map(v => v.violationType -> v.column) }
 
-  private def refusal(yaml: String, options: VerificationOptions = VerificationOptions())(sql: String): ContractViolationException =
+  private def refusal(yaml: String, options: VerificationOptions = ConnectorSpecBase.lenient)(sql: String): ContractViolationException =
     intercept[ContractViolationException](withContract(yaml, options)(spark.sql(sql).collect()))
 
   private def columns(table: String): List[String] = spark.table(table).columns.toList

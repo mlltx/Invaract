@@ -57,6 +57,8 @@ jobs:
           set -e
           for module in contract ir fingerprint verification-core adapter-testkit spark-adapter beam-adapter; do
             echo "=== $module ==="
+            # beam-adapter's checker carries the contract registry client, which needs only contract
+            if [ "$module" = beam-adapter ]; then (cd registry-client && sbt -batch publishLocal); fi
             (cd "$module" && sbt -batch publishLocal publishSigned)
           done
 

@@ -10,7 +10,7 @@ import java.util.Properties
 import scala.collection.JavaConverters._
 import scala.util.control.NonFatal
 
-import com.invaract.contract.{Contract, DataLocationPolicy, DataLocationPolicyRef, OrgPolicy, OrgPolicyEvaluator, PolicyType}
+import com.invaract.contract.{Contract, DataLocationPolicy, DataLocationPolicyRef, OrgPolicy, PolicyType}
 import com.invaract.ir
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
 
@@ -62,7 +62,7 @@ object DataLocationCheck {
   /** The organization's rules that every contract name a policy, which this one breaks: those that block, and do not exempt it. */
   private def noneNamed(contract: Contract, layers: List[OrgPolicy]): List[Violation] = {
     val rules = layers.map(l => l.copy(policies = l.policies.filter(_.ruleType == PolicyType.RequireDataLocationPolicy)))
-    OrgPolicyEvaluator.evaluateLayers(contract, rules).enforceViolations.map(VerificationSetup.toViolation(contract, _))
+    OrgPolicyLayers(rules).evaluate(contract)._1
   }
 
   private def judgeNamed(ref: DataLocationPolicyRef, layers: List[OrgPolicy], environment: Either[String, ExecutionEnvironment]): List[Violation] =
@@ -85,7 +85,7 @@ object DataLocationCheck {
 
   /** `decide`, with the policies the settings name. */
   def evaluate(contract: Contract, config: ConfigSource, environment: => Either[String, ExecutionEnvironment]): List[Violation] =
-    decide(contract, VerificationSetup.validOrgPolicyLayers(config).map(_._2), environment)
+    decide(contract, VerificationSetup.dataLocationLayers(config), environment)
 
   /** Refuses the job for `violations`, if there are any: a FAILED validation is published to `sink`, then
     * `ContractViolationException` thrown. */

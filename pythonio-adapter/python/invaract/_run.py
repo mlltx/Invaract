@@ -210,6 +210,12 @@ class Run:
             schema, batches = _datasets.read_batches(where, fmt, fields, partition_by, used)
             self._ask(describe(schema=_protocol.columns(schema, _frames.count_nulls(schema, batches))))
             return (_frames.as_frame(chunk, as_, dtype_backend) for chunk in _frames.chunks(schema, batches(), chunksize))
+        if as_ == "polars-lazy":
+            # nothing is read yet but the files' footers, which say how many empty values each column holds
+            scanned = _datasets.scan(where, fmt, fields, partition_by)
+            if scanned is not None:
+                self._ask(describe(schema=_protocol.columns(scanned.schema, scanned.nulls)))
+                return scanned.frame
         table = _datasets.read_table(where, fmt, fields, partition_by, used)
         nulls = {n: table.column(n).null_count for n in table.column_names}
         self._ask(describe(schema=_protocol.columns(table.schema, nulls)))
@@ -218,28 +224,56 @@ class Run:
     def write(self, frame, name, location, fmt, save_mode, partition_by=None, partition_overwrite=None, csv=None):
         """``invaract.write``: ``frame`` described to the checker, staged, and its empty values (and data checks) reported."""
         declared = self._declared("outputs", name)
-        # a pandas frame is written as the contract declares where pandas cannot hold it, and no value changes (_pandas)
+        # a pandas or Polars frame is written as the contract declares where no value changes (_pandas, _polars)
         described = _frames.stream(frame, declared.get("fields", []), dry_run=self.dry_run)
         if described is None:
             kind = f"{type(frame).__module__}.{type(frame).__qualname__}"
             self._ask(_protocol.unverifiable_write(name, f"a {kind} offers no Arrow stream (__arrow_c_stream__)", location))
             raise CheckNotRun(f"Invaract could not describe the table handed to invaract.write('{name}')")
-        schema, batches, notes = described
+        schema = described.schema
         target = self._target(declared, location, fmt, save_mode, partition_by, partition_overwrite)
         used = _csv_options(name, target.format.lower(), declared, csv)
-        with _noted(notes):
-            # the pre-check, before anything is staged: everything but the empty values, which only the data shows
-            self._ask(_protocol.write(name, location, target.format, target.mode, _protocol.columns(schema), target.layout,
-                                      _catalog(target.where, target.format), used))
+
+        def describe(schema, notes):
+            with _noted(described.library, notes):
+                self._ask(_protocol.write(name, location, target.format, target.mode, _protocol.columns(schema), target.layout,
+                                          _catalog(target.where, target.format), used))
+
+        # the pre-check, before anything is staged: everything but the empty values, which only the data shows
+        describe(schema, described.notes)
         out = self._output(name, target, used)
         required = {f["name"] for f in declared.get("fields", []) if f.get("required")}
         # with runtimeDataQuality on, the checker sent this output's data checks: each batch is evaluated as it is staged
         checks = _checks.Evaluation(declared["checks"]) if "checks" in declared else None
         started = time.monotonic()
-        nulls = out.stage(schema, self._counted(name, checks.observe(batches) if checks else batches), required)
+        try:
+            nulls = self._stage(name, out, described, required, checks)
+        except Exception as e:
+            unconverted = described.polars.unconverted(e) if described.polars is not None else None
+            if unconverted is None:
+                raise
+            # a value a LazyFrame's query produced does not fit the declared type: the column is not of that type, which the
+            # checker is told as it would have been of a frame already collected
+            describe(*unconverted)
+            raise
         self._seconds[name] += time.monotonic() - started
-        with _noted(notes):
+        with _noted(described.library, described.notes):
             self._ask(_protocol.written(name, nulls, checks.results() if checks else None))
+
+    def _stage(self, name, out, described, required, checks):
+        """Stages the frame ``described`` in ``out``, its rows counted and its ``checks`` evaluated, and returns the empty values
+        each column held: by Polars itself where it can write the output's files, else a batch at a time."""
+        # a partition key is not in the files its checks would read
+        if described.polars is not None and not (checks and checks.columns() & set(out.layout.keys)):
+            sunk = out.sink(described.polars, required)
+            if sunk is not None:
+                for file in sunk.files:
+                    self._rows[name] += file.rows
+                    if checks:
+                        checks.evaluate_file(out.staged_path(file.path))
+                return sunk.nulls
+        batches = checks.observe(described.batches) if checks else described.batches
+        return out.stage(described.schema, self._counted(name, batches), required)
 
     def _target(self, declared, location, fmt, save_mode, partition_by, partition_overwrite):
         """Where and how a write goes: what the job says (``location=``, ``format=``, ...), else what the contract declares,
@@ -393,13 +427,13 @@ def check(frame, name, contract=None, csv=None):
 
 
 @contextlib.contextmanager
-def _noted(notes):
-    """Adds ``notes`` (what the package knows of how pandas held the frame) to a refusal raised inside."""
+def _noted(library, notes):
+    """Adds ``notes`` (what the package knows of how ``library`` held the frame) to a refusal raised inside."""
     try:
         yield
     except ContractViolation as refused:
         if notes:
-            refused.add_notes("In pandas", notes)
+            refused.add_notes(f"In {library}", notes)
         raise
 
 

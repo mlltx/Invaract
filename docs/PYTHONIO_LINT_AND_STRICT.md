@@ -21,6 +21,7 @@ logic, check the tables below first.
 | Report a library's reader, writer or `connect` | `MODULE_RULES` in the catalogue: add the name to the rule's pattern | `lint/tests/test_evasions.py`, `python/tests/strict_matrix.py` |
 | Report a function that opens a file by name and mode | `OPENERS` (where its mode is, and the letters that write); `DATA_OPENERS` too if opening it to read is a read of data | the same two |
 | Report a method of a frame that writes | `FRAME_WRITES` | the same two |
+| Watch such a method whose name is too common for the scan (`serialize`) | `CLASS_WRITES` (the watch alone, on the classes in `FRAME_CLASSES`) | the same two |
 | Watch a library that writes from compiled code | the above, then add its top-level name to `COMPILED` | `python/tests/strict_matrix.py` |
 | Watch a database driver | `DRIVERS` | `strict_matrix.py` (needs the driver installed) |
 | Name the parameter a reader or writer takes its path in | `SOURCES` or `DESTINATIONS` | `test_strict_unit.py` fails and names it when a library adds one |
@@ -95,10 +96,18 @@ the write happened when reported, and that it did not when enforced.
 |---|---|
 | `events.py` | Python's audit events, each read as what the job did. `EVENTS` is the table. |
 | `judges.py` | What a call of a wrapped function is about to do, from its arguments: one judge per shape of call (a writer, a reader, an opener, SQL, a `connect`). |
-| `wrapping.py` | Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later. |
+| `wrapping.py` | Installs the hooks and wraps what the catalogue names, in every library loaded and every library imported later. Each module wraps only itself as it loads, and the outermost import then goes once through what changed (`WrapAfterLoad.exec_module`): importing pandas loads over 300 modules, and going through everything after each one took half a minute. A run opening looks into everything. |
 | `placing.py` | Whose doing something is (the package's, the job's, a library's) and where in the job's code. |
 | `watcher.py` | One watch: leaves out what is no finding, keeps one finding per call site, refuses when enforced. |
 | `_state.py` | What the parts share: who is watching now. |
+
+**What is part of a call.** While a call that has been accounted for runs, what the library opens on that thread is the same
+read or write and is no second finding. What the job's own code does there is: a library runs the job's functions (a pandas
+converter, a function in a Polars or DuckDB query), and `placing.quiet` goes by whose code is nearest between the wrapper
+and what is seen. `placing.place` then puts it at the job's own code there, not at the line that made the call, whose marker is
+not for it. Code made from text (`eval`, a notebook's cell) is whose the module it runs in is. Where nothing says (`exec` given
+names of its own), it is taken for the job's but placed by the code that ran it, so what it does inside a marked call is still
+covered by that marker, and inside one of the package's own calls is not reported: libraries make code that way too.
 
 A wrapper never leads to the function it wraps (it has no `__wrapped__`), so code that unwraps functions as a matter of
 course does not step around the watch. `wrapping.original_of` is how the package's own tests get to it.

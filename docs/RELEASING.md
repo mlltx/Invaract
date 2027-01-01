@@ -108,7 +108,14 @@ project's Sonatype account.
    enforcement), plus scoped mutation testing for any touched `ir`/
    `spark-adapter` file, per CLAUDE.md's own requirements — a version bump
    is not exempt from any of this.
-5. Merge to `main`.
+5. Merge to `main`, and wait for a nightly mutation run to pass on it
+   (`.github/workflows/mutation.yml`; to have it sooner, Actions, "Mutation
+   testing", Run workflow). `release.yml` stops before publishing anything
+   when the code it would release differs, in anything that affects a
+   mutation score, from every commit such a run has passed on. The versioned
+   `spark-v` release on GitHub is held the same way: the run that would have
+   made it says so in a warning, and the next push to `main`, or "Publish
+   Spark Engine Jars" run by hand, makes it once the mutation run has passed.
 6. Tag the merged commit and push the tag:
    ```
    git tag v2026.09.0   # any tag matching v* — the tag name itself isn't
@@ -175,6 +182,10 @@ The Python I/O adapter (docs/PYTHONIO_ADAPTER.md) is released to **PyPI**, separ
 modules above, by `.github/workflows/release-python.yml`, on a tag of its own (`python-v<version>`; a `v*`
 tag never starts it, and it never starts `release.yml`).
 
+The Beam package, `invaract-beam`, is not released this way yet: `.github/workflows/beam-python-wheels.yml` builds and tests its
+wheels, and attaches them to the rolling `jars-latest` release for every tested commit on `main`
+(docs/BEAM_PYTHON_ADAPTER.md, D10). Publishing it to PyPI needs the setup below for that name too.
+
 ## What gets published
 
 - **`invaract`**, as five wheels: one per platform with a native checker built for it (Linux x86_64 and
@@ -226,6 +237,9 @@ name that version.
    wheel and the lint, installs each wheel in a new virtual environment and runs the example job with
    it (`python_wheel.py smoke`: it must run the checker the wheel carries, publish a passing run and
    refuse a failing one), then publishes to PyPI and creates the GitHub release.
+   After the **first** release, take the "Not on PyPI yet" notes out of the user documentation: `grep -rn "PyPI" docs-site/src
+   pythonio-adapter/*/README.md` lists them, and the quick start's build steps (`getting-started/python-quick-start.mdx`) become
+   `pip install "invaract[pandas,lint]"`.
 5. PyPI refuses a version that already exists, as Central does. If the workflow fails after publishing
    one package and not the other, re-run the failed jobs; to change what a published version contains,
    release a new version.

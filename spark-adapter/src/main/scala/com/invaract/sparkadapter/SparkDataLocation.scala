@@ -10,6 +10,7 @@ import com.invaract.verification.{
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
 import org.apache.hadoop.util.ShutdownHookManager
 import org.apache.spark.SparkContext
+import org.apache.spark.sql.SparkSession
 import org.slf4j.LoggerFactory
 
 import scala.util.control.NonFatal
@@ -84,15 +85,17 @@ private[sparkadapter] object SparkDataLocation {
     * enforce, then refuses it if it may not be run here. Judged first, so that the driver is made to fail whichever of the
     * two refuses: a contract that had to name a policy and does not is refused by the organizational policy, along with
     * whatever else that finds wrong. */
-  def atSessionStart[T](contract: Contract, config: ConfigSource, sink: Option[NotificationSink], runId: Option[String], job: Option[JobInfo])(install: => T): T = {
+  def atSessionStart[T](session: SparkSession, contract: Contract, sink: Option[NotificationSink], runId: Option[String], job: Option[JobInfo])(install: => T): T = {
+    // one client of a Spark Connect server, with a contract of its own, does not decide how the server exits
+    def failJob(): Unit = if (SparkJobs.clientOf(session).isEmpty || SparkConfigSource.fixedForApplication(session)) failDriver(sink)
     val found =
-      try violations(contract, config)
+      try violations(contract, SparkConfigSource(session))
       catch {
         case NonFatal(e) =>
-          if (contract.dataLocationPolicy.isDefined) failDriver(sink)
+          if (contract.dataLocationPolicy.isDefined) failJob()
           throw e
       }
-    if (found.nonEmpty) failDriver(sink)
+    if (found.nonEmpty) failJob()
     val installed = install
     DataLocationCheck.enforce(contract, found, sink, runId, job)
     installed

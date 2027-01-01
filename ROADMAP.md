@@ -214,7 +214,7 @@ The goal of Phase 0 is to establish the organizational, legal, and technical inf
     namespace verification)
   - [x] GitHub Releases with binaries — done: `publish-spark-jars.yml`
     republishes `contract`/`ir`/`spark-adapter`/`fingerprint` jars as
-    GitHub Release assets on the rolling `spark-jars-latest` tag on every
+    GitHub Release assets on the rolling `jars-latest` tag on every
     push to `main` that passes CI.
   - [ ] Documentation on artifact locations (docs-site/, once a real
     release exists)
@@ -237,10 +237,8 @@ and `docs/VERSIONING.md`.
   - Adapter pattern for different Spark APIs
 
 - [x] **Scala compatibility** — `docs/COMPATIBILITY.md` documents the
-  supported Scala 2.12.18 binary, explicitly scopes cross-compilation as
-  future work ("No cross-compilation needed for Phase 0"; Scala 2.13 via
-  cross-compilation planned for 0.2.0+), and covers the Spark 4.x /
-  Scala-2.13-only implication.
+  supported Scala 2.12.18 binary and the Scala 2.13 build of
+  `spark-adapter` and its shared modules, which Spark 4.x needs.
   - Supported Scala versions
   - Binary compatibility guarantees
   - Cross-compilation strategy
@@ -1140,12 +1138,8 @@ stable node-by-node release to release (see docs/SPARK_ADAPTER.md's
       `.devcontainer/post-create.sh`) — the exact propagation-gap class
       the note above once caught is now a single source of truth instead
       of six hand-synced copies.
-    - **Deferred, not attempted**: Spark 4.x. Every module here pins
-      `scalaVersion := "2.12.18"` with no cross-build configured, and
-      Spark 4.0 requires Scala 2.13 — supporting 4.x is a real
-      cross-compilation project (all 5 modules, likely new connector
-      version pins too) plus a fresh Catalyst plan-shape investigation,
-      not an additional matrix leg. Tracked here, not silently dropped.
+    - **Beta**: Spark 4.1, with a jar of its own from 0.13.0. What is left before
+      it is out of beta is in docs/SPARK_4_STUDY.md's "What it would take".
     - Full detail in docs/SPARK_ADAPTER.md's "Spark version compatibility"
       section and docs-site's "Spark Version Support" reference page.
 
@@ -3938,6 +3932,14 @@ first written: one field's value compared against *another field on the same row
       `derivedFrom` contract run twice under `rejectUndeclaredInputs`: a write
       that reads only its own output's inputs passes, one that reads an input
       outside its `derivedFrom` is aborted with `UNDECLARED_INPUT`.
+- [x] **Follow-up: `./dev/regression` installs the shipped jar as users do** (10 -> 15 cases).
+      Every case had installed the engine in the job's own code, from the harness's jar, so the
+      pack passed 10/10 with `InvaractSparkPlugin` and `InvaractSparkSessionExtension` deleted.
+      Cases 3 to 10 now submit `PlainSparkJob` (`plugin/`, no Invaract code) with the
+      `spark-adapter` jar in `--jars`, `spark.plugins` and `--conf` alone, and check for exactly
+      the expected violations. New: a refused overwrite keeps the previous output (11), a dry run's
+      draft enforced on the same job (12/13), a job that swallows the refusal still fails (14),
+      executors in a process of their own (15, Linux).
 - [x] **Follow-up: merge dry-run drafts (`ContractDraftMerger`/`MergeDraftsCli`)**
       (`contract` module, pure and Spark-free, additive - no MiMa break): the
       per-write drafts dry-run prints (positional `input`, `input_1`, ...) are
@@ -4077,12 +4079,13 @@ Extend verification engine to support multiple execution engines.
       to Flink proven; a check-only mode (`--invaractCheckOnly=true`) checks an unmodified job in CI without running
       it or building its runner
 - [x] Beam Python pipelines (docs/BEAM_PYTHON_ADAPTER.md): the `invaract_beam` package's wrapper runner writes the
-      pipeline's portable form and runs a Java checker on it, which translates it with the Beam adapter's own
+      pipeline's portable form and runs a checker on it, which translates it with the Beam adapter's own
       translator; conforms to 44 scenarios (13 by refusing safely: transformation-shape rules and analyses are
       unsupported), real Python pipelines in CI's `beam-python` job, a matrix over Python SDK releases from 2.68
       that records the test pipelines afresh with each. A refusal's advice is the adapter's own
-      (`UnverifiableOperation`), with the flag spelled for the SDK. Publishing the package and the checker jar is
-      still to do
+      (`UnverifiableOperation`), with the flag spelled for the SDK. The package's wheels for Linux and macOS carry the
+      checker as a native program, so no Java is needed and a check takes about 0.02 s; they are attached to the rolling
+      `jars-latest` release. Publishing them to PyPI is still to do
 - [x] Every declared output must be written (`check.outputsWritten`): Beam refuses the pipeline before it
       runs; Spark reports at application end, with an opt-in failing exit status
 - [ ] Python I/O adapter (docs/PYTHON_IO_ADAPTER_DESIGN.md, decisions settled 2026-11-01): Python jobs read and

@@ -60,8 +60,8 @@ extensions:
 | `dataLocationPolicy` | no | Where the job may run: `<id>@<version>` of a policy your organization defines. Spark refuses to start the job anywhere else. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/). |
 | `inputs` | no | List of datasets the transformation reads. |
 | `outputs` | yes | List of datasets the transformation produces. At least one required. |
-| `rules` | no | List of `{type, ...properties}`. Most types are recorded, not yet interpreted — three are interpreted and enforced today, see [Enforce Row-Level DML Rules](/guides/enforcing-dml-rules/). |
-| `customRuleTypes` | no | Map of `type:` name → fully-qualified `CustomRuleVerifier` class name, for a rule type outside the three built-in ones. See [Write your own rule type](/guides/enforcing-dml-rules/#write-your-own-rule-type). |
+| `rules` | no | List of `{type, ...properties}`. Seven types are enforced: three [row-level DML rules](/guides/enforcing-dml-rules/) and four [transformation shape rules](/guides/enforcing-transformation-rules/). Any other type is kept and not checked. |
+| `customRuleTypes` | no | Map of `type:` name → fully-qualified `CustomRuleVerifier` class name, for a rule type outside the built-in ones. See [Write your own rule type](/guides/enforcing-dml-rules/#write-your-own-rule-type). |
 | `extensions` | no | Free-form map, merged with any unrecognized top-level keys. |
 
 ## Dataset fields (`inputs[]` / `outputs[]`)
@@ -255,13 +255,15 @@ outputs:
 | `oneOf` | `values` (non-empty list) | The field's value must always be one of these. |
 | `range` | any of `gte`/`gt`/`lte`/`lt` (numeric; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always fall within these bounds. |
 | `length` | `exact`, or either/both of `min`/`max` (non-negative integers; at least one required; `exact` combined with `min`/`max` is malformed, as is `min` > `max`) | The field's string length must always match `exact`, or fall within `min`/`max` (inclusive). |
-| `fieldRange` | any of `gte`/`gt`/`lte`/`lt` (each naming another field in the *same* schema; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always satisfy these bounds *relative to another field's own value* on the same row (e.g. `end_date >= start_date`). Only proven for top-level, numeric-typed output fields on both sides — see the guide below. |
+| `fieldRange` | any of `gte`/`gt`/`lte`/`lt` (each naming another field in the *same* schema; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always satisfy these bounds *relative to another field's own value* on the same row (e.g. `end_date >= start_date`). Between top-level fields only. Two numbers are compared by what is known of each; two dates only where the job's own filter or join compares them. |
 
-`NOT NULL` needs no entry here — `nullable: false` (above) already states it, and is
-proven by the same mechanism as any other constraint here. See
-[Verify Static Data Quality](/guides/verifying-static-data-quality/) for how these are
-*proven*, not merely predicted, and why an unproven constraint never fails a write on its
-own.
+A null breaks none of these: `nullable: false` (above) is the rule about nulls. By default a write
+is refused unless each constraint is proven from the job's logic, or checked on the data: see
+[Verify Static Data Quality](/guides/verifying-static-data-quality/), and
+[Data Quality Rule Examples](/guides/data-quality-rule-examples/) for each rule with queries that guarantee it.
+
+A `type` that is not in the table is not checked. It is reported when the job starts, and one that is
+a misspelling of a real type (`oneof`) makes the contract invalid.
 
 ## Catalog registration
 
@@ -313,7 +315,7 @@ So a location that starts from a root, such as `/data/orders` or `s3://bucket/or
 that one place. A relative one, such as `orders` or `sales/orders`, matches any location that
 ends in it: a contract needn't know where a deployment keeps its data, but `orders` can't tell
 two teams' `.../orders` apart. An organization that wants every location pinned can require
-it with the [`require_absolute_location`](/reference/org-policy-format/#require_absolute_location)
+it with the [`require_absolute_location`](/reference/org-policy-format/#allow-only-absolute-locations)
 policy.
 
 | Contract says | The job reads or writes | Matches? |
@@ -490,7 +492,7 @@ See [Enforce Transformation Shape Rules](/guides/enforcing-transformation-rules/
 A third, independent mechanism — not a `rules` entry at all, but a `constraints` list on a
 *field* (see [Static data-quality constraints](#static-data-quality-constraints) above) —
 is checked by `StaticDataQualityVerifier` against per-column value-domain facts it can
-*prove* from the transformation's own semantics, opt-in via `staticDataQuality`. See
+*prove* from the transformation's own semantics; by default a constraint it cannot prove refuses the write (`requireProvenConstraints`). See
 [Verify Static Data Quality](/guides/verifying-static-data-quality/). The same constraints
 can instead be checked on the rows a job actually writes, opt-in via `runtimeDataQuality`,
 on an engine that sees them (Python jobs): see

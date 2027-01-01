@@ -559,7 +559,9 @@ object VersionChanges {
   /** Version 6 is the first to publish a manifest, so it is the first a report can compare in detail: no version
     * before it is ever compared node by node. */
   val All: Map[Int, Change] = Map(
-    6 -> Change("the first version whose fingerprints carry a manifest", Set.empty)
+    6 -> Change("the first version whose fingerprints carry a manifest", Set.empty),
+    // no tag: it moves the name in a few queries' column references, and naming the tag would put every change of a column down to it
+    7 -> Change("the name of an aggregate HAVING or ORDER BY uses in a query that reads a table twice", Set.empty)
   )
 
   /** Whether a version after `from`, up to `to` (either way round), changed how the node `edit` is at is fingerprinted. */

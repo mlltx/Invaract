@@ -18,6 +18,9 @@ name := "invaract-ir"
 // `sbt "show version" "show ThisBuild/version"` before fixing it there).
 ThisBuild / version := "0.6.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---
@@ -182,6 +185,18 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.CatalogIdentity.this"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.CatalogIdentity$"),
+  // Deliberate break: Cast gained `sourceType` (what tells a cast that keeps every value from one that can give null,
+  // docs/STATIC_DATA_QUALITY_VERIFICATION.md), the last parameter, defaulted, so source that builds one compiles unchanged; the
+  // generated apply/copy/constructor take one more argument and unapply returns three fields. ColumnPropertyState, excluded above,
+  // gained `written` and `excluded` the same way.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Cast.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Cast.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Cast.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.Cast$"),
+  // Not an API change: PropertyAnalysis.Run is private to its object, as Lineage's is (above).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.outputsOfT"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.resolveExprT"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.this"),
   // Deliberate break: UDF gained `code` (an identity of the function's code, for the fingerprint's code level,
   // docs/SEMANTIC_LINEAGE_FINGERPRINTING.md section 18), the last parameter, defaulted, so source that builds one
   // compiles unchanged; the generated apply/copy/constructor take one more argument and unapply returns four fields.
@@ -191,3 +206,7 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.ir.UDF.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.UDF$")
 )
+
+// One suite at a time: LocaleIndependenceTest changes the JVM's default locale, and a suite running beside it would
+// upper-case and lower-case in Turkish.
+Test / parallelExecution := false

@@ -9,8 +9,8 @@
 # docs-site's "Find Out What Changed Between Two Runs".
 #
 # It runs in plain Java from verification-core's jar, which bundles it: no
-# Spark is needed. INVARACT_JAR may name another Invaract jar that bundles it
-# (spark-adapter's, a released one) instead of building this repository's.
+# Spark is needed. INVARACT_JAR may name a released one instead of building
+# this repository's. Not spark-adapter's jar: it leaves Scala to Spark.
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,29 +40,38 @@ has_command() {
   ! command -v unzip >/dev/null 2>&1 || unzip -l "$1" 2>/dev/null | grep -q "$CLASS_FILE"
 }
 
+# Whether the jar holds Scala's library, which plain Java needs: the spark-adapter jar leaves it to Spark.
+has_scala() {
+  ! command -v unzip >/dev/null 2>&1 || unzip -l "$1" 2>/dev/null | grep -q "scala/Option.class"
+}
+
 JAR="${INVARACT_JAR:-}"
 if [ -n "$JAR" ]; then
   if [ ! -f "$JAR" ]; then
     fail "INVARACT_JAR names '$JAR', and there is no such file." \
-      "Point it at an Invaract jar (invaract-spark-adapter-*.jar works), or unset it to build this repository's."
+      "Point it at an invaract-verification-core-*.jar, or unset it to build this repository's."
   fi
   if ! has_command "$JAR"; then
     fail "INVARACT_JAR names '$JAR', which doesn't contain the comparison." \
-      "It takes the spark-adapter or verification-core jar of a release that has it; or unset it to build this repository's."
+      "It takes the verification-core jar of a release that has it; or unset it to build this repository's."
+  fi
+  if ! has_scala "$JAR"; then
+    fail "INVARACT_JAR names '$JAR', which carries no Scala library, so plain Java can't run it." \
+      "The spark-adapter jar leaves Scala to Spark: name an invaract-verification-core-*.jar, or unset it to build this repository's."
   fi
 else
   JAR="$(ls "$SCRIPT_DIR"/verification-core/target/scala-2.12/invaract-verification-core-[0-9]*.jar 2>/dev/null | head -1)"
   if [ -z "$JAR" ] || ! has_command "$JAR"; then
     echo "fingerprint-diff: building Invaract first, with ./dev/build. This happens once, and takes a few minutes." >&2
-    echo "  To skip it, set INVARACT_JAR to an Invaract jar you already have, such as invaract-spark-adapter-*.jar." >&2
+    echo "  To skip it, set INVARACT_JAR to an invaract-verification-core-*.jar you already have." >&2
     if ! (cd "$SCRIPT_DIR" && ./dev/build) >&2; then
       fail "the build failed, so there is nothing to run; its output above says why." \
-        "Or set INVARACT_JAR to an Invaract jar you already have, and run this again."
+        "Or set INVARACT_JAR to an invaract-verification-core-*.jar you already have, and run this again."
     fi
     JAR="$(ls "$SCRIPT_DIR"/verification-core/target/scala-2.12/invaract-verification-core-[0-9]*.jar 2>/dev/null | head -1)"
     if [ -z "$JAR" ]; then
       fail "the build finished, but left no verification-core jar in verification-core/target/scala-2.12." \
-        "Set INVARACT_JAR to an Invaract jar you already have, and run this again."
+        "Set INVARACT_JAR to an invaract-verification-core-*.jar you already have, and run this again."
     fi
   fi
 fi

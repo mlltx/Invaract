@@ -6,7 +6,7 @@ status: active
 description:
   purpose: >
     A variant of demo/contracts/invaract_output.yaml, used by ./dev/regression
-    with the harness's --checkpoint flag: the job reads demo/input/sample.csv,
+    with PlainSparkJob's --checkpoint flag: the job reads demo/input/sample.csv,
     CHECKPOINTS it, then writes. It additionally declares a second input,
     `orders_typo`, at a location the job never reads (a typo of sample.csv) -
     the mistake a contract author actually makes. A .checkpoint() must not

@@ -42,12 +42,14 @@ class ExpressionParametersSpec extends AnyFunSuite with BeforeAndAfterAll {
       }
     }
     assert(swept > 300, s"the sweep reached only $swept functions")
+    if (SparkTestClasses.onSpark4) parameters("allowDecimalPrecisionLoss") += "NumericEvalContext" // inside evalContext, which the sweep does not enter
     val undecided = parameters.keySet -- ExpressionParameters.Included.keySet -- ExpressionParameters.Excluded.keySet
     assert(undecided.isEmpty, "parameters neither kept nor left out (add each to ExpressionParameters.Included or .Excluded, with why): " +
       undecided.toList.sorted.map(n => s"$n (${parameters(n).toList.sorted.mkString(", ")})").mkString("; "))
     // the lists decide each parameter once, and name only what Spark has
     assert((ExpressionParameters.Included.keySet intersect ExpressionParameters.Excluded.keySet).isEmpty)
-    val stale = (ExpressionParameters.Included.keySet ++ ExpressionParameters.Excluded.keySet) -- parameters.keySet
+    val stale = (ExpressionParameters.Included.keySet ++ ExpressionParameters.Excluded.keySet) -- parameters.keySet --
+      (if (SparkTestClasses.onSpark4) Nil else ExpressionParameters.ExcludedOnSpark4.keySet)
     assert(stale.isEmpty, s"listed parameters no registered function has: $stale")
   }
 

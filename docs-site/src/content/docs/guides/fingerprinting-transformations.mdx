@@ -41,7 +41,7 @@ code changes:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/etc/invaract/orders_daily.yaml \
   --conf spark.invaract.notifyConfig=/etc/invaract/notify.properties \
@@ -79,7 +79,7 @@ doesn't; a fingerprint of the graph alone would miss the logic inside its steps.
 against, so keep those events.
 
 ```json
-{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 6, "overall": {"version": 6, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "equivalent": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "code": {"version": 6, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8", "functions": [], "unidentified": []}, "configuration": {"version": 6, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 6, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 6, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "code": {"...": "..."}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
+{"eventType": "CONTRACT_VALIDATION", "status": "PASSED", "...": "...", "fingerprints": {"version": 7, "overall": {"version": 7, "algorithm": "SHA-256", "value": "7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b"}, "logic": {"version": 7, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "equivalent": {"version": 7, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8"}, "code": {"version": 7, "algorithm": "SHA-256", "value": "cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8", "functions": [], "unidentified": []}, "configuration": {"version": 7, "algorithm": "SHA-256", "value": "26fbccb5d5ad96d25134e443a7da726808237993660b2fca7889a984702ddf2d", "settings": ["evalMode=LEGACY"]}, "inputs": {"file:/tmp/invaract-fingerprint-example/raw/orders#0": {"version": 7, "algorithm": "SHA-256", "value": "12789decf21121758b30b19080f0a66e101dcb6624e08958447bc8124a385ac9"}}, "outputs": {"customer_id": {"expression": {"...": "..."}, "lineage": {"...": "..."}, "combined": {"version": 7, "algorithm": "SHA-256", "value": "d0ad273a8a49f68fdae80a82730e3f04f78e821bc953d53f3e274f59ae122549"}, "code": {"...": "..."}, "nonDeterministic": false}, "value": {"...": "..."}}, "rowMutation": null}}
 ```
 
 With `fingerprintManifest` on, `fingerprints` also holds a `manifest`: every expression the
@@ -98,7 +98,7 @@ contract that declares `value` as `long` (the job produces a `double`):
 How to correct it:
   1. Cast 'value' to 'long' in the transformation, or update the contract to declare 'double' if the new type is intentional.
 
-Fingerprints (v6, SHA-256):
+Fingerprints (v7, SHA-256):
   overall: 7173bc8758e3b735afc616302a32c3351494c89d7d7d9a0c7be03d761275eb0b
   logic: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
   equivalent: cf03518e60f0e9f0a79e7ec21192472d8267f89bb5c67cefe1395635db1476d8
@@ -217,7 +217,7 @@ These are the `Fingerprints` sections of the two real exception messages (the co
 `email` as an `integer`, so both writes were rejected and printed them):
 
 ```
-Fingerprints (v6, SHA-256):
+Fingerprints (v7, SHA-256):
   overall: 86954885f7da4bc272a893b38fe1c253da6f3133a4e47020bf2ee75a03dd1574
   logic: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
   equivalent: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
@@ -229,7 +229,7 @@ Fingerprints (v6, SHA-256):
 ```
 
 ```
-Fingerprints (v6, SHA-256):
+Fingerprints (v7, SHA-256):
   overall: 86954885f7da4bc272a893b38fe1c253da6f3133a4e47020bf2ee75a03dd1574
   logic: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
   equivalent: 6cea2ca8db7613272bea398bd0a1150e99c93e83a6bacf2f170b868dba3443b4
@@ -369,7 +369,8 @@ with no change to the job itself — and its `version` changes with it:
 
 | Version | What changed | Jobs whose fingerprint differs from the version before |
 | --- | --- | --- |
-| 6 (current) | A query whose `HAVING` or `ORDER BY` uses an aggregate it does not select (`HAVING max(status) = 'paid'`) fingerprints the same on every run; under version 5 it could differ between two runs of the same job. The first version with a manifest. | Only such queries. |
+| 7 (current) | The same as version 6, in a query that reads a table twice (a subquery over it, a self-join), which version 6 missed. | Only such a job: its fingerprint could differ between two runs, and no longer can. |
+| 6 | A query whose `HAVING` or `ORDER BY` uses an aggregate it does not select (`HAVING max(status) = 'paid'`) fingerprints the same on every run; under version 5 it could differ between two runs of the same job. The first version with a manifest. | Only such queries. |
 | 5 | Fingerprints what earlier versions missed: casts, windows, unions, a function's parameters, a sample. | Any job that uses one of those. |
 
 `./dev/fingerprint-diff` compares runs of different versions: it lists the changes the
@@ -377,7 +378,7 @@ upgrade explains apart from the job's own
 ([details](/guides/finding-what-changed/#when-the-two-runs-used-different-invaract-releases)).
  Invaract's own build
 holds a corpus of real Spark and PySpark jobs to their fingerprints and fails when one moves
-under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7 and 3.5.9
+under an unchanged version, on every Spark version Invaract supports (3.5.6, 3.5.7, 3.5.9 and 3.5.10
 give every job the same fingerprints), so a matching `version` means two fingerprints are
 comparable, whichever release took them and whichever of those Spark versions ran the job.
 

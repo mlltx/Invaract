@@ -25,9 +25,10 @@ class CapabilityMatrixPageSpec extends AnyFunSuite {
   test("the row-level DML capabilities are verified by their scenarios") {
     val c = CapabilityMatrixPage.coverage
     assert(c.verified(Capability.WriteRowLevelDml).toSet == Set(
-      "row-level-delete-checked-as-write", "row-level-delete-own-table-is-not-an-input", "unconditional-delete-forbidden", "filtered-delete-allowed"
+      "row-level-delete-checked-as-write", "row-level-delete-own-table-is-not-an-input", "unconditional-delete-forbidden", "always-true-delete-forbidden",
+      "filtered-delete-allowed"
     ))
-    assert(c.verified(Capability.RulesDml).toSet == Set("unconditional-delete-forbidden", "filtered-delete-allowed"))
+    assert(c.verified(Capability.RulesDml).toSet == Set("unconditional-delete-forbidden", "always-true-delete-forbidden", "filtered-delete-allowed"))
   }
 
   /** The repository root: `..` from a normal test run, but a mutation run executes from a copy of the module under

@@ -17,6 +17,9 @@
 // scenarios). The same deliberate ScenarioJob break, and the ScenarioOutput one, declared below.
 ThisBuild / version := "0.4.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---

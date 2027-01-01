@@ -43,3 +43,7 @@ demo/output/**/*.json
 __pycache__/
 # mutmut's working copy (Python mutation testing)
 mutants/
+
+# a checker built into the Beam Python package by CI or by hand (python_wheel.py puts them in the wheels)
+beam-adapter/python/invaract_beam/bin/
+beam-adapter/python/invaract_beam/lib/

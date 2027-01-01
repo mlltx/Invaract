@@ -1,0 +1,70 @@
+name: Use Spark 4
+description: >
+  Sets INVARACT_TEST_SPARK_VERSION to the Spark 4 release supported-versions.properties names, which makes this repository's builds
+  and dev/ scripts use it. With `install`, also downloads that release and puts it in SPARK_HOME and on the PATH; with `tables`, the
+  jars of Delta Lake and Iceberg for it, into tables/ under RUNNER_TEMP.
+
+# For the jobs that build or run Invaract on Spark 4 (docs/SPARK_4_STUDY.md).
+
+inputs:
+  install:
+    description: "'true' for a job that runs a real spark-submit (Linux only); sbt fetches Spark's libraries by itself"
+    required: false
+    default: 'false'
+  tables:
+    description: "'true' for a job whose spark-submit uses Delta Lake or Iceberg tables"
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Which Spark 4
+      id: version
+      shell: bash
+      run: |
+        version="$(sed -n 's/^spark4\.spark\.primary=//p' spark-adapter/src/main/resources/supported-versions.properties | tr -d '\r')"
+        test -n "$version"
+        echo "Spark $version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "INVARACT_TEST_SPARK_VERSION=$version" >> "$GITHUB_ENV"
+
+    - name: Cache Spark ${{ steps.version.outputs.version }}
+      if: inputs.install == 'true'
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ${{ runner.temp }}/spark4
+        key: spark-${{ runner.os }}-${{ steps.version.outputs.version }}-hadoop3-checked
+
+    - name: Download Spark ${{ steps.version.outputs.version }}
+      if: inputs.install == 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        .github/scripts/fetch "https://archive.apache.org/dist/spark/spark-$VERSION/spark-$VERSION-bin-hadoop3.tgz" "$RUNNER_TEMP/spark4.tgz"
+        mkdir -p "$RUNNER_TEMP/spark4"
+        tar -xzf "$RUNNER_TEMP/spark4.tgz" -C "$RUNNER_TEMP/spark4" --strip-components=1
+        rm -f "$RUNNER_TEMP/spark4.tgz"
+
+    - name: Put Spark ${{ steps.version.outputs.version }} on the PATH
+      if: inputs.install == 'true'
+      shell: bash
+      run: |
+        echo "SPARK_HOME=$RUNNER_TEMP/spark4" >> "$GITHUB_ENV"
+        echo "$RUNNER_TEMP/spark4/bin" >> "$GITHUB_PATH"
+
+    # From Google's mirror of Maven Central, which does not rate-limit; .github/downloads.txt has Maven Central's checksums
+    - name: Get Delta Lake and Iceberg
+      if: inputs.tables == 'true'
+      shell: bash
+      run: |
+        primary() { sed -n "s/^spark4\\.$1\\.primary=//p" spark-adapter/src/main/resources/supported-versions.properties; }
+        delta="$(primary delta)"; iceberg="$(primary iceberg)"; line="${INVARACT_TEST_SPARK_VERSION%.*}"
+        maven=https://maven-central.storage-download.googleapis.com/maven2
+        mkdir -p "$RUNNER_TEMP/tables"
+        for jar in "io/delta/delta-spark_${line}_2.13/$delta/delta-spark_${line}_2.13-$delta.jar" "io/delta/delta-storage/$delta/delta-storage-$delta.jar" \
+            "org/apache/iceberg/iceberg-spark-runtime-${line}_2.13/$iceberg/iceberg-spark-runtime-${line}_2.13-$iceberg.jar"; do
+          .github/scripts/fetch "$maven/$jar" "$RUNNER_TEMP/tables/${jar##*/}"
+        done

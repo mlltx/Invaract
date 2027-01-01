@@ -27,7 +27,10 @@ import org.slf4j.LoggerFactory
   * not permit where the job runs (`SparkDataLocation`), before the application asks its cluster for an executor.
   */
 class InvaractSparkPlugin extends SparkPlugin {
-  override def driverPlugin(): DriverPlugin = new InvaractSparkPlugin.Driver
+  override def driverPlugin(): DriverPlugin = {
+    SparkRelease.check() // before any other class of Invaract's: on another Scala version they do not load
+    new InvaractSparkPlugin.Driver
+  }
   override def executorPlugin(): ExecutorPlugin = null
 }
 

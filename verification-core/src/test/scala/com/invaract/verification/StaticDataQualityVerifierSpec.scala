@@ -295,10 +295,8 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     assert(results == List(DataQualityCheckResult("amount", ">= 0", DataQualityVerdict.NotStaticallyVerifiable)))
   }
 
-  test("a range constraint is Violated when both sides have a genuine lower bound and the proven one is strictly looser") {
-    // Both proven and required carry only a lower bound (no upper bound on either side), so this
-    // exercises escapesBelow's real (Some, Some) numeric comparison directly, distinct from the
-    // boundary-tie test above (which ties exactly and never distinguishes < from <= or >).
+  test("a range known only to be wider than required, below, is NotGuaranteed: no value outside it is known to occur") {
+    // Both proven and required carry only a lower bound.
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("amount", "integer", constraints = List(rangeConstraint(gte = Some(-10)))))),
       List(dataset("out", "gold.out", Field("amount", "integer", constraints = List(rangeConstraint(gte = Some(0))))))
@@ -306,10 +304,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "amount", col("amount", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("amount", ">= 0", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("amount", ">= 0", DataQualityVerdict.NotGuaranteed)))
   }
 
-  test("a range constraint is Violated when the proven side is unbounded above but the required side is bounded") {
+  test("a range with no known upper bound is NotGuaranteed where one is required") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("amount", "integer", constraints = List(rangeConstraint(gte = Some(0)))))),
       List(dataset("out", "gold.out", Field("amount", "integer", constraints = List(FieldConstraint(FieldConstraintType.Range, Map("lte" -> 10))))))
@@ -317,10 +315,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "amount", col("amount", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("amount", "<= 10", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("amount", "<= 10", DataQualityVerdict.NotGuaranteed)))
   }
 
-  test("a range constraint is Violated when both sides have a genuine upper bound and the proven one is strictly looser") {
+  test("a range known only to be wider than required, above, is NotGuaranteed") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("amount", "integer", constraints = List(FieldConstraint(FieldConstraintType.Range, Map("lte" -> 100)))))),
       List(dataset("out", "gold.out", Field("amount", "integer", constraints = List(FieldConstraint(FieldConstraintType.Range, Map("lte" -> 50))))))
@@ -328,7 +326,7 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "amount", col("amount", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("amount", "<= 50", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("amount", "<= 50", DataQualityVerdict.NotGuaranteed)))
   }
 
   test("an upper-bound tie between an exclusive proven bound's value and an inclusive required bound is NotGuaranteed, not Violated") {
@@ -394,7 +392,7 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     assert(results == List(DataQualityCheckResult("name", "LENGTH = 10", DataQualityVerdict.NotStaticallyVerifiable)))
   }
 
-  test("a length constraint is Violated when both sides have a genuine min and the proven one is strictly looser") {
+  test("a length known only to be wider than required, below, is NotGuaranteed") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("name", "string", constraints = List(lengthConstraint(min = Some(1)))))),
       List(dataset("out", "gold.out", Field("name", "string", constraints = List(lengthConstraint(min = Some(5))))))
@@ -402,10 +400,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "name", col("name", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("name", "LENGTH >= 5", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("name", "LENGTH >= 5", DataQualityVerdict.NotGuaranteed)))
   }
 
-  test("a length constraint is Violated when the proven side is unbounded above but the required side is bounded") {
+  test("a length with no known maximum is NotGuaranteed where one is required") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("name", "string", constraints = List(lengthConstraint(min = Some(0)))))),
       List(dataset("out", "gold.out", Field("name", "string", constraints = List(lengthConstraint(max = Some(20))))))
@@ -413,15 +411,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "name", col("name", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("name", "LENGTH <= 20", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("name", "LENGTH <= 20", DataQualityVerdict.NotGuaranteed)))
   }
 
-  test("a length constraint is Violated when the proven side is unbounded below but the required side has a genuine lower bound") {
-    // The direct mirror of the "unbounded above" test above, isolating
-    // lengthEscapesBelow's own (None, Some(_)) => true case specifically:
-    // required's upper is left unset so escapesAbove independently reports
-    // no escape, meaning only escapesBelow's own correctness can be what
-    // drives this Violated verdict.
+  test("a length with no known minimum is NotGuaranteed where one is required") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("name", "string", constraints = List(lengthConstraint(max = Some(20)))))),
       List(dataset("out", "gold.out", Field("name", "string", constraints = List(lengthConstraint(min = Some(5))))))
@@ -429,22 +422,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "name", col("name", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("name", "LENGTH >= 5", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("name", "LENGTH >= 5", DataQualityVerdict.NotGuaranteed)))
   }
 
-  test("a length constraint's strict escape checks (not just the boundary tie) are exercised on both sides by a denormalized min/max proven state") {
-    // A contract can declare an input's own length as `{min: 10, max: 10}`
-    // instead of `{exact: 10}` - both interpret to the same real value
-    // domain, but Property.Length keeps them as genuinely distinct case
-    // class shapes (min/max is never auto-collapsed to exact once built -
-    // only Length.tighten/widen's own fromBounds does that normalization).
-    // Against an `exact: 10` requirement, this denormalized {min:10,max:10}
-    // proven state fails the `tighten(required) == p` structural-equality
-    // check even though the real numeric envelopes are identical, forcing
-    // resolution through lengthEscapesBelow/lengthEscapesAbove - both of
-    // which must correctly report "no escape" (10 is not < 10, and not >
-    // 10) for the verdict to be the honest NotGuaranteed it should be,
-    // rather than a false Violated.
+  test("a length declared as min and max of one number is that exact length") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("name", "string", constraints = List(lengthConstraint(min = Some(10), max = Some(10)))))),
       List(dataset("out", "gold.out", Field("name", "string", constraints = List(lengthConstraint(exact = Some(10))))))
@@ -452,10 +433,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "name", col("name", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("name", "LENGTH = 10", DataQualityVerdict.NotGuaranteed)))
+    assert(results == List(DataQualityCheckResult("name", "LENGTH = 10", DataQualityVerdict.Guaranteed)))
   }
 
-  test("a length constraint is Violated when both sides have a genuine max and the proven one is strictly looser") {
+  test("a length known only to be wider than required, above, is NotGuaranteed") {
     val contract = contractWith(
       List(dataset("orders", "raw.orders", Field("name", "string", constraints = List(lengthConstraint(max = Some(100)))))),
       List(dataset("out", "gold.out", Field("name", "string", constraints = List(lengthConstraint(max = Some(50))))))
@@ -463,7 +444,7 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val plan = Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "name", col("name", Some("raw.orders"))))
 
     val results = StaticDataQualityVerifier.verify(contract, plan)
-    assert(results == List(DataQualityCheckResult("name", "LENGTH <= 50", DataQualityVerdict.Violated)))
+    assert(results == List(DataQualityCheckResult("name", "LENGTH <= 50", DataQualityVerdict.NotGuaranteed)))
   }
 
   test("a length constraint sitting exactly on the required boundary is Guaranteed, an exact tie is a real proof (unlike Range's exclusive/inclusive tie)") {
@@ -1049,5 +1030,126 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
     val violations = StaticDataQualityVerifier.violations(results)
     assert(violations.map(_.column) == List(Some("b"), Some("e")))
     assert(violations.forall(_.violationType == ViolationType.DataQualityViolation))
+  }
+
+  // --- What each verdict means ------------------------------------------------
+
+  private val amount = col("amount", Some("raw.orders"))
+  private val status = col("status", Some("raw.orders"))
+  private def constraint(kind: String, properties: (String, Any)*) = FieldConstraint(kind, properties.toMap)
+  private def range(properties: (String, Any)*) = constraint(FieldConstraintType.Range, properties: _*)
+  private def lit(v: Any) = Literal(v, v match { case _: String => "string"; case _ => "integer" })
+
+  /** The verdict on one output column `x` of `fieldType`, written as `expr` from `raw.orders` with what the contract declares of its columns. */
+  private def judged(expr: Expr, fieldType: String, required: FieldConstraint, declared: Field*): DataQualityVerdict =
+    judgedPlan(project(Read(DatasetRef("raw.orders")), "x", expr), fieldType, required, declared: _*)
+  private def judgedPlan(plan: Plan, fieldType: String, required: FieldConstraint, declared: Field*): DataQualityVerdict = {
+    val contract = contractWith(List(dataset("orders", "raw.orders", declared: _*)), List(dataset("out", "gold.out", Field("x", fieldType, constraints = List(required)))))
+    StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), plan)).map(_.verdict).head
+  }
+  private def oneOfTwo(a: Expr, b: Expr) = Conditional(List((col("flag"), a)), Some(b))
+  import DataQualityVerdict._
+
+  test("a constant the code writes that the constraint does not allow is Violated, whatever else the column holds") {
+    val ai = oneOfConstraint("ACTIVE", "INACTIVE")
+    assert(judged(oneOfTwo(lit("OLD"), status), "string", ai) == Violated && judged(oneOfTwo(lit("ACTIVE"), status), "string", ai) == NotGuaranteed)
+    assert(judged(oneOfTwo(lit(-1), amount), "integer", range("gte" -> 0)) == Violated && judged(oneOfTwo(lit(0), amount), "integer", range("gte" -> 0)) == NotGuaranteed)
+    assert(judged(oneOfTwo(lit("abc"), status), "string", lengthConstraint(max = Some(2))) == Violated)
+    assert(judged(oneOfTwo(lit("ab"), status), "string", lengthConstraint(max = Some(2))) == NotGuaranteed)
+    assert(judged(oneOfTwo(lit("OLD"), status), "string", equalsConstraint("ACTIVE")) == Violated)
+  }
+
+  test("a set the column may only be wider than is NotGuaranteed; one with nothing allowed is Violated") {
+    def of(values: String*) = Field("status", "string", constraints = List(oneOfConstraint(values: _*)))
+    val ai = oneOfConstraint("ACTIVE", "INACTIVE")
+    assert(judged(status, "string", ai, of("ACTIVE")) == Guaranteed && judged(status, "string", ai, of("ACTIVE", "INACTIVE")) == Guaranteed)
+    assert(judged(status, "string", ai, of("ACTIVE", "OLD")) == NotGuaranteed && judged(status, "string", ai, of("OLD", "GONE")) == Violated)
+    assert(judged(status, "string", oneOfConstraint("AB", "CD"), Field("status", "string", constraints = List(lengthConstraint(exact = Some(3))))) == Violated)
+    assert(judged(status, "string", oneOfConstraint("AB", "CDE"), Field("status", "string", constraints = List(lengthConstraint(exact = Some(3))))) == NotGuaranteed)
+    val five = constraint(FieldConstraintType.OneOf, "values" -> java.util.Arrays.asList(5, 6))
+    assert(judged(amount, "integer", five, Field("amount", "integer", constraints = List(range("gt" -> 6)))) == Violated)
+    assert(judged(amount, "integer", five, Field("amount", "integer", constraints = List(range("gte" -> 6)))) == NotGuaranteed)
+  }
+
+  test("a constant is compared by value, not by how each parser typed it; a text and a number are not compared") {
+    def equalTo(literal: Literal, fieldType: String, v: Any) = judged(literal, fieldType, equalsConstraint(v))
+    assert(equalTo(Literal(new java.math.BigDecimal("5.00"), "decimal"), "decimal(10,2)", 5) == Guaranteed && equalTo(Literal(5L, "long"), "long", 5.0) == Guaranteed)
+    assert(equalTo(Literal(19753, "date"), "date", "2024-01-31") == Guaranteed && equalTo(Literal(19753, "date"), "date", new java.util.Date(1706659200000L)) == Guaranteed)
+    assert(equalTo(Literal(19754, "date"), "date", "2024-01-31") == Violated)
+    assert(equalTo(Literal("5", "string"), "string", 5) == NotGuaranteed && equalTo(Literal(1L, "timestamp"), "timestamp", "2024-01-31") == NotGuaranteed)
+  }
+
+  test("a range: every value in it, none, only its edge, or some") {
+    def of(declared: FieldConstraint, required: FieldConstraint, fieldType: String = "double") =
+      judged(amount, fieldType, required, Field("amount", fieldType, constraints = List(declared)))
+    assert(of(range("gte" -> 1, "lte" -> 9), range("gte" -> 0, "lte" -> 9)) == Guaranteed)
+    assert(of(range("lt" -> 0), range("gte" -> 0)) == Violated && of(range("lt" -> -5), range("gte" -> 0)) == Violated && of(range("gt" -> 9), range("lte" -> 5)) == Violated)
+    assert(of(range("lte" -> 0), range("gte" -> 0)) == Violated, "only 0 would do")
+    assert(of(range("gte" -> 0, "lte" -> 9), range("gte" -> 5, "lte" -> 5)) == NotGuaranteed, "one value is what is asked for")
+    assert(of(range("gte" -> 0, "lte" -> 50), range("gte" -> 0, "lte" -> 10)) == NotGuaranteed)
+    assert(of(range("gt" -> 0), range("gte" -> 1)) == NotGuaranteed && of(range("gt" -> 0), range("gte" -> 1), "integer") == Guaranteed && of(range("gt" -> 0), range("gte" -> 1), "long") == Guaranteed)
+  }
+
+  test("a length: every one allowed, none, or some") {
+    def of(declared: FieldConstraint, required: FieldConstraint) = judged(status, "string", required, Field("status", "string", constraints = List(declared)))
+    val (two, upTo5, from3) = (lengthConstraint(exact = Some(2)), lengthConstraint(max = Some(5)), lengthConstraint(min = Some(3)))
+    assert(of(two, upTo5) == Guaranteed && of(two, from3) == Violated && of(upTo5, two) == NotGuaranteed && of(from3, two) == Violated)
+    assert(of(lengthConstraint(min = Some(2)), two) == NotGuaranteed && of(upTo5, lengthConstraint(min = Some(5))) == NotGuaranteed && of(from3, from3) == Guaranteed)
+    assert(of(lengthConstraint(min = Some(1), max = Some(5)), lengthConstraint(min = Some(1), max = Some(4))) == NotGuaranteed)
+  }
+
+  test("a null breaks no constraint but NOT NULL") {
+    val nothing = Literal(null, "string")
+    assert(judged(nothing, "string", oneOfConstraint("A")) == Guaranteed && judged(nothing, "integer", range("gte" -> 0)) == Guaranteed && judged(nothing, "string", lengthConstraint(min = Some(1))) == Guaranteed)
+    assert(judged(oneOfTwo(lit("A"), nothing), "string", oneOfConstraint("A")) == Guaranteed)
+  }
+
+  test("every constraint an input declares is trusted, not only the first of a kind") {
+    val declared = Field("amount", "integer", constraints = List(range("gte" -> 0), range("lte" -> 9)))
+    assert(judged(amount, "integer", range("gte" -> 0, "lte" -> 9), declared) == Guaranteed)
+  }
+
+  test("two inputs read under one alias: only what both declare is trusted") {
+    def of(second: Field*) = {
+      val inputs = List(dataset("a", "raw.a", Field("amount", "integer", nullable = false, constraints = List(range("gte" -> 0)))), dataset("b", "raw.b", second: _*))
+      val contract = contractWith(inputs, List(dataset("out", "gold.out", Field("x", "integer", constraints = List(range("gte" -> 0))))))
+      def branch(name: String) = project(Read(DatasetRef(name), Some("t")), "x", col("amount", Some("t")))
+      List(List("raw.a", "raw.b"), List("raw.b", "raw.a")).map(names => StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), Union(names.map(branch)))).head.verdict)
+    }
+    assert(of(Field("amount", "integer")) == List(NotGuaranteed, NotGuaranteed) && of() == List(NotGuaranteed, NotGuaranteed))
+    assert(of(Field("amount", "integer", constraints = List(range("gte" -> 5)))) == List(Guaranteed, Guaranteed))
+  }
+
+  test("a fieldRange is Guaranteed by a condition of the job's that compares the two") {
+    def of(op: String, required: FieldConstraint, condition: Boolean = true) = {
+      val read = Read(DatasetRef("raw.orders"))
+      val kept = if (condition) Filter(read, Comparison(op, col("e"), col("s"))) else read
+      val contract = contractWith(Nil, List(dataset("out", "gold.out", Field("start", "date"), Field("end", "date", constraints = List(required)))))
+      StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), projectFields(kept, "start" -> col("s"), "end" -> col("e")))).map(_.verdict)
+    }
+    assert(of(">=", fieldRangeConstraint(gte = Some("start"))) == List(Guaranteed) && of(">", fieldRangeConstraint(gt = Some("start"))) == List(Guaranteed))
+    assert(of(">=", fieldRangeConstraint(gt = Some("start"))) == List(NotGuaranteed) && of(">=", fieldRangeConstraint(gte = Some("start")), condition = false) == List(NotGuaranteed))
+    assert(of("<=", fieldRangeConstraint(lte = Some("start"))) == List(Guaranteed) && of("<", fieldRangeConstraint(lt = Some("start"))) == List(Guaranteed))
+    assert(of("<=", fieldRangeConstraint(gte = Some("start"))) == List(NotGuaranteed) && of("<=", fieldRangeConstraint(lt = Some("start"))) == List(NotGuaranteed))
+  }
+
+  test("a field is found whichever case the job writes its name in") {
+    val contract = contractWith(Nil, List(dataset("out", "gold.out", Field("region", "string", constraints = List(equalsConstraint("EU"))))))
+    assert(StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "Region", lit("EU")))).map(_.verdict) == List(Guaranteed))
+  }
+
+  test("a nested field's bad constant is Violated when it is all the field holds, and undecided where a filter may drop it") {
+    val nested = Field("s", "struct", properties = List(Field("code", "string", constraints = List(oneOfConstraint("A")))))
+    val contract = contractWith(Nil, List(dataset("out", "gold.out", nested)))
+    def of(value: Expr) = StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "s", StructConstruct(List("code" -> value))))).map(_.verdict)
+    assert(of(lit("B")) == List(Violated) && of(oneOfTwo(lit("B"), lit("A"))) == List(NotGuaranteed) && of(lit("A")) == List(Guaranteed))
+  }
+
+  test("a constraint of a type nothing checks is reported as not checked, and is not one a job must prove") {
+    val pattern = FieldConstraint("pattern", Map("regex" -> "A.*"))
+    val contract = contractWith(Nil, List(dataset("out", "gold.out", Field("x", "string", constraints = List(pattern, oneOfConstraint("A"))))))
+    val results = StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "x", lit("A"))))
+    assert(results.map(r => (r.constraint, r.verdict)) == List("IN (A)" -> Guaranteed, "pattern (not a constraint Invaract checks)" -> NotStaticallyVerifiable))
+    assert(StaticDataQualityVerifier.unproven(contract, "gold.out", results).isEmpty && StaticDataQualityVerifier.unproven(contract, "gold.out", Nil) == List("x" -> "IN (A)"))
   }
 }

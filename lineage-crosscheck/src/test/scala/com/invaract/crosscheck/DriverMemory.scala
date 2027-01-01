@@ -6,9 +6,11 @@ package com.invaract.crosscheck
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.functions._
 
+import java.io.File
 import java.lang.management.ManagementFactory
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
+import java.nio.file.{Files, Path, Paths}
+import java.util.concurrent.TimeUnit
 import scala.collection.JavaConverters._
 
 /** One driver's run of one workload, then its memory: what DriverMemorySpec runs in a JVM of its own, with a lineage tool
@@ -23,6 +25,12 @@ object DriverMemoryProbe {
     * write of a plan built by 300 `withColumn` calls (memory that grows with the plan, and with the plans Spark analyzes
     * on the way: one per step). */
   val Workloads: List[String] = List("tiny", "many", "wide")
+
+  /** The heap still in use once everything nothing holds is collected: more than once, because Spark's cleaner lets go of more after. */
+  private[crosscheck] def liveHeap(): Long = {
+    (1 to 3).foreach { _ => System.gc(); Thread.sleep(300) }
+    ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+  }
 
   def main(args: Array[String]): Unit = {
     val Array(workload, in, out, report) = args
@@ -40,14 +48,13 @@ object DriverMemoryProbe {
     Thread.sleep(3000) // the tools that publish off the job's thread finish with the last write
     val heap = ManagementFactory.getMemoryPoolMXBeans.asScala.filter(_.getType == java.lang.management.MemoryType.HEAP)
     val peakHeap = heap.map(_.getPeakUsage.getUsed).sum
-    (1 to 3).foreach { _ => System.gc(); Thread.sleep(300) }
-    val live = ManagementFactory.getMemoryMXBean.getHeapMemoryUsage.getUsed
+    val live = liveHeap()
     val metaspace = ManagementFactory.getMemoryPoolMXBeans.asScala.find(_.getName == "Metaspace").map(_.getUsage.getUsed).getOrElse(0L)
     // the process's peak resident memory (Linux); 0 where /proc is not there
     val peakRss = scala.util.Try(scala.io.Source.fromFile("/proc/self/status").getLines().find(_.startsWith("VmHWM"))
       .map(_.split("\\s+")(1).toLong * 1024).getOrElse(0L)).getOrElse(0L)
     def mb(bytes: Long) = f"${bytes / 1048576.0}%.1f"
-    Files.write(java.nio.file.Paths.get(report),
+    Files.write(Paths.get(report),
       s"""{"seconds":${f"$seconds%.2f"},"liveHeapMB":${mb(live)},"peakHeapMB":${mb(peakHeap)},"metaspaceMB":${mb(metaspace)},"peakRssMB":${mb(peakRss)}}""".getBytes(StandardCharsets.UTF_8))
     spark.stop()
   }
@@ -63,11 +70,11 @@ final case class MemoryTool(id: String, title: String, jars: List[String], setti
 object MemoryTools {
   private val InvaractJars = List("/com.invaract/", "invaract-")
   private val SplineJars = List("spark-3.5-spline-agent-bundle")
-  private val OpenLineageSparkJars = List("openlineage-spark_2.12", "openlineage-java", "openlineage-sql-java", "spark-extension-interfaces")
+  private val OpenLineageSparkJars = List("openlineage-spark_2.1", "openlineage-java", "openlineage-sql-java", "spark-extension-interfaces")
   private val DataHubJars = List("acryl-spark-lineage")
   /** This module's test dependencies that are neither Spark nor a lineage tool: left out of every run. */
   val Others: List[String] = List("delta-spark", "delta-storage", "iceberg-spark-runtime", "spark-sql-kafka", "spark-token-provider-kafka",
-    "kafka_2.12", "kafka-clients", "/com.h2database/", "scalatest", "scalactic")
+    "kafka_2.1", "kafka-clients", "/com.h2database/", "trino", "scalatest", "scalactic")
 
   /** Invaract's settings for a run in `dir`: its OpenLineage configuration, publishing to a file there. */
   private def invaract(dir: Path): Map[String, String] = {
@@ -85,7 +92,8 @@ object MemoryTools {
   val invaractEnforce: MemoryTool = MemoryTool("invaract", "Invaract, enforcing a contract", InvaractJars, dir => {
     val contract = dir.resolve("contract.yaml")
     Files.write(contract, s"""id: memory\nversion: "1.0.0"\noutputs:\n  - { name: out, location: "${Harness.slashes(dir.resolve("out"))}" }\n""".getBytes(StandardCharsets.UTF_8))
-    invaract(dir) + ("spark.invaract.contract" -> contract.toString)
+    // the contract declares no input: the read is not what is being measured
+    invaract(dir) + ("spark.invaract.contract" -> contract.toString) + ("spark.invaract.rejectUndeclaredInputs" -> "false")
   })
   val invaractDryRun: MemoryTool = MemoryTool("invaract-dry-run", "Invaract, dry-run mode", InvaractJars, dir => invaract(dir) + ("spark.invaract.dryRun" -> "true"))
   val splineDefault: MemoryTool = MemoryTool("spline", "Spline agent 2.4.0", SplineJars, spline(scan = true))
@@ -96,13 +104,14 @@ object MemoryTools {
   val dataHub: MemoryTool = MemoryTool("datahub", "DataHub agent 1.9.0", DataHubJars, dir => Map(
     "spark.extraListeners" -> DataHub.listener) ++ DataHub.settings(dir.resolve("datahub.json")))
 
-  val all: List[MemoryTool] = List(none, invaractEnforce, invaractDryRun, splineDefault, splineNoScan, openLineageSpark, dataHub)
+  val all: List[MemoryTool] =
+    List(none, invaractEnforce, invaractDryRun) ++ (if (Harness.onSpark4) Nil else List(splineDefault, splineNoScan)) ++ List(openLineageSpark, dataHub)
 }
 
 /** Runs DriverMemoryProbe in a driver JVM of its own: this module's test classpath without the other tools' jars and
   * without the connectors only the cross-check's corpus uses, the tool attached by its settings. */
 object DriverMemoryRunner {
-  private lazy val classpath: List[String] = System.getProperty("java.class.path").split(java.io.File.pathSeparator).toList
+  private lazy val classpath: List[String] = System.getProperty("java.class.path").split(File.pathSeparator).toList
 
   /** The JVM options the forked test JVM runs with that Spark needs on Java 17 and later (`--add-opens`, build.sbt). */
   private lazy val opens: List[String] =
@@ -113,22 +122,29 @@ object DriverMemoryRunner {
 
   def run(tool: MemoryTool, workload: String, heapMB: Int, root: Path, input: Path): Either[String, MemoryRun] = {
     val dir = Files.createTempDirectory(root, s"${tool.id}-$workload-")
+    val report = dir.resolve("report.json")
+    java(tool, dir, heapMB, DriverMemoryProbe.getClass, List(workload, input.toString, dir.resolve("out").toString, report.toString)).toLeft {
+      val r = Captured.json.readTree(report.toFile)
+      MemoryRun(r.get("liveHeapMB").asDouble, r.get("peakHeapMB").asDouble, r.get("metaspaceMB").asDouble, r.get("peakRssMB").asDouble, r.get("seconds").asDouble)
+    }
+  }
+
+  /** Runs `main` with `arguments` in a JVM of its own, `tool` attached; the end of its log if it failed. */
+  def java(tool: MemoryTool, dir: Path, heapMB: Int, main: Class[_], arguments: List[String], jvm: List[String] = Nil, minutes: Int = 5): Option[String] = {
     val others = MemoryTools.all.flatMap(_.jars).distinct.filterNot(tool.jars.contains) ++ MemoryTools.Others
     val cp = classpath.filterNot(e => others.exists(part => e.replace('\\', '/').contains(part)))
     val settings = tool.settings(dir) + ("spark.testing.memory" -> TestingMemory)
-    val javaBin = Harness.slashes(java.nio.file.Paths.get(System.getProperty("java.home"), "bin", "java"))
-    val report = dir.resolve("report.json")
-    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's
-    val command = List(javaBin, s"-Xmx${heapMB}m", s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}") ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
-      List("-cp", cp.mkString(java.io.File.pathSeparator), DriverMemoryProbe.getClass.getName.stripSuffix("$"),
-        workload, input.toString, dir.resolve("out").toString, report.toString)
-    val log = dir.resolve("driver.log").toFile
-    val process = new ProcessBuilder(command.asJava).redirectErrorStream(true).redirectOutput(log).start()
-    if (!process.waitFor(15, java.util.concurrent.TimeUnit.MINUTES)) { process.destroyForcibly(); return Left("did not end in 15 minutes") }
-    if (process.exitValue() == 0 && Files.exists(report)) {
-      val r = Captured.json.readTree(report.toFile)
-      Right(MemoryRun(r.get("liveHeapMB").asDouble, r.get("peakHeapMB").asDouble, r.get("metaspaceMB").asDouble, r.get("peakRssMB").asDouble, r.get("seconds").asDouble))
-    } else Left(new String(Files.readAllBytes(log.toPath), StandardCharsets.UTF_8).linesIterator.toList.takeRight(5).mkString("\n"))
+    val javaBin = Harness.slashes(Paths.get(System.getProperty("java.home"), "bin", "java"))
+    // the test JVM's temporary directory (target/test-tmp, emptied after the run), not the machine's.
+    // ExitOnOutOfMemoryError: a heap too small often kills one of Spark's own threads, a task's for instance, and the
+    // main thread then waits for that task for ever. The run is over at the first such error, and does not fit.
+    val command = List(javaBin, s"-Xmx${heapMB}m", "-XX:+ExitOnOutOfMemoryError", s"-Djava.io.tmpdir=${System.getProperty("java.io.tmpdir")}") ++ jvm ++ opens ++ settings.map { case (k, v) => s"-D$k=$v" } ++
+      List("-cp", cp.mkString(File.pathSeparator), main.getName.stripSuffix("$")) ++ arguments
+    val log = dir.resolve("driver.log")
+    val process = new ProcessBuilder(command.asJava).redirectErrorStream(true).redirectOutput(log.toFile).start()
+    if (!process.waitFor(minutes, TimeUnit.MINUTES)) { process.destroyForcibly(); Some(s"did not end in $minutes minutes") }
+    else if (process.exitValue() == 0) None
+    else Some(new String(Files.readAllBytes(log), StandardCharsets.UTF_8).linesIterator.toList.takeRight(5).mkString("\n"))
   }
 
   /** The smallest heap, in 16 MB steps between `from` and 512 MB, `tool` runs `workload` in: `None` if not even 512. */

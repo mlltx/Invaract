@@ -36,6 +36,12 @@ inputs:
     description: JDK version the calling job builds with (part of the cache key)
     required: false
     default: '21'
+  scala:
+    description: >
+      '2.12', or '2.13' for a job that builds for Spark 4: the modules `modules.json` marks `scala213`, on that Scala, in a cache
+      of their own
+    required: false
+    default: '2.12'
 
 runs:
   using: composite
@@ -55,16 +61,16 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
-          ~/.ivy2/local/com.invaract/invaract-contract_2.12
-          ~/.ivy2/local/com.invaract/invaract-ir_2.12
-          ~/.ivy2/local/com.invaract/invaract-fingerprint_2.12
-          ~/.ivy2/local/com.invaract/invaract-verification-core_2.12
-          ~/.ivy2/local/com.invaract/invaract-adapter-testkit_2.12
-          ~/.ivy2/local/com.invaract/invaract-registry-client_2.12
-        key: ivy-local-engine-${{ runner.os }}-jdk${{ inputs.java-version }}-${{ steps.sources.outputs.hash }}
+          ~/.ivy2/local/com.invaract/invaract-contract_${{ inputs.scala }}
+          ~/.ivy2/local/com.invaract/invaract-ir_${{ inputs.scala }}
+          ~/.ivy2/local/com.invaract/invaract-fingerprint_${{ inputs.scala }}
+          ~/.ivy2/local/com.invaract/invaract-verification-core_${{ inputs.scala }}
+          ~/.ivy2/local/com.invaract/invaract-adapter-testkit_${{ inputs.scala }}
+          ~/.ivy2/local/com.invaract/invaract-registry-client_${{ inputs.scala }}
+        key: ivy-local-engine-${{ runner.os }}-jdk${{ inputs.java-version }}${{ inputs.scala != '2.12' && format('-scala{0}', inputs.scala) || '' }}-${{ steps.sources.outputs.hash }}
 
     - name: Publish contract, ir, fingerprint and verification-core locally (spark-adapter's libraryDependencies)
-      if: steps.cache.outputs.cache-hit != 'true'
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.scala == '2.12'
       shell: bash
       run: |
         set -e
@@ -75,6 +81,18 @@ runs:
         # The adapter conformance kit (a test-scope dependency of spark-adapter; it needs
         # verification-core published first).
         (cd adapter-testkit && sbt publishLocal)
-        # The default contract registry client, which the Python I/O checker carries built in (pythonio-adapter's
+        # The default contract registry client, which the Python I/O and Beam checkers carry built in (pythonio-adapter's
         # build.sbt says why); it needs only contract.
         (cd registry-client && sbt publishLocal)
+
+    # modules.json is in dependency order; spark-adapter, the last of them, is the calling job's own to build
+    - name: Publish them on Scala ${{ inputs.scala }}
+      if: steps.cache.outputs.cache-hit != 'true' && inputs.scala != '2.12'
+      shell: bash
+      env:
+        SCALA: ${{ inputs.scala }}
+      run: |
+        set -e
+        for module in $(jq -r '.modules[] | select(.scala213 and .name != "spark-adapter") | .name' modules.json | tr -d '\r'); do
+          (cd "$module" && sbt "++$SCALA.x" publishLocal)
+        done

@@ -123,8 +123,9 @@ private[pythonioadapter] object PythonIoPackageConformanceAdapter {
       "computeFingerprint" -> options.computeFingerprint,
       "staticDataQuality" -> options.staticDataQuality,
       "roleConsistency" -> options.roleConsistency,
-      "runtimeDataQuality" -> options.runtimeDataQuality
-    ).collect { case (name, true) => PythonIoConfigSource.variable(name) -> "true" }.toMap
+      "runtimeDataQuality" -> options.runtimeDataQuality,
+      "requireProvenConstraints" -> options.requireProvenConstraints
+    ).map { case (name, on) => PythonIoConfigSource.variable(name) -> on.toString }.toMap
 
   /** An output the scenario registers in a catalog is, for a Python job, an Iceberg table: its location names the catalog,
     * namespace and table, as Beam's adapter makes it a BigQuery table. The contract's other requirements are unchanged. */

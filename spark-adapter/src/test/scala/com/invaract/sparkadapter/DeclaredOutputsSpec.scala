@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.verification.{VerificationOptions, ViolationType}
 import com.invaract.verification.notification.{ContractValidationEvent, JobInfo, NotificationEvent, NotificationSink}
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.scalatest.funsuite.AnyFunSuite
@@ -141,6 +142,23 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(none.get.getMessage.contains("the job's writes: none)"), "and says so when there were none")
   }
 
+  test("a job that writes to very many places keeps a few of them for the message, and still knows which outputs it wrote") {
+    val out = Files.createTempDirectory("declared-outputs-many")
+    def ended(last: String*) = {
+      val outputs = new DeclaredOutputs(contract(out), None, None, None)
+      (1 to DeclaredOutputs.MaxShown).foreach(i => outputs.record(s"$out/elsewhere/$i"))
+      assert(outputs.locations.size == DeclaredOutputs.MaxShown)
+      last.foreach(l => outputs.record(s"$out/$l"))
+      assert(outputs.locations.size == DeclaredOutputs.MaxShown)
+      outputs.finish()
+    }
+    assert(ended("report", "audit").isEmpty)
+    val missing = ended("audit", "audit").get
+    assert(missing.result.violations.map(_.location) == List(Some(s"$out/report")))
+    assert(missing.getMessage.contains(s"$out/elsewhere/${DeclaredOutputs.MaxShown}, ...)"), "and says there were more")
+    assert(!ended("elsewhere/1").get.getMessage.contains("..."), "one it already shows is no more")
+  }
+
   test("a write recorded with its table counts for an output that names the table; the plan still shows where it landed") {
     val c = ContractParser.parse(
       """id: t
@@ -225,6 +243,42 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(halted.isEmpty)
   }
 
+  test("inside YARN's application master the exit hook ends the application, tells YARN why it failed, and leaves a failing job alone") {
+    val out = Files.createTempDirectory("declared-outputs-yarn")
+    /** What YARN was told and the driver halted with, and whether the application was ended. */
+    def run(master: Option[YarnSaysMaster], written: String*): (List[(String, String)], List[Int], Boolean) = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      try {
+        val outputs = new DeclaredOutputs(contract(out), None, None, None)
+        written.foreach(w => outputs.record(s"$out/$w"))
+        val halted = ListBuffer.empty[Int]
+        DeclaredOutputs.yarnExitHook(spark.sparkContext, outputs, master.map(new YarnMaster(_)), halted += _).run()
+        (master.toList.flatMap(_.told), halted.toList, spark.sparkContext.isStopped)
+      } finally spark.stop()
+    }
+    val (told, halted, ended) = run(Some(new YarnSaysMaster(0)), "report")
+    assert(told.map(_._1) == List("FAILED") && told.head._2.contains("MISSING_OUTPUT") && told.head._2.contains("audit"))
+    assert(halted.isEmpty && ended)
+    assert(run(Some(new YarnSaysMaster(0)), "report", "audit") == ((Nil, Nil, true)))
+    assert(run(Some(new YarnSaysMaster(15)), "report") == ((Nil, Nil, false)), "Spark reports the job's own failure")
+    assert(run(None, "report") == ((Nil, List(DeclaredOutputs.ExitStatus), true)), "no master to tell: YARN sees the driver die")
+    assert(run(None, "report", "audit") == ((Nil, Nil, true)))
+    assert(!new YarnMaster("not a master").fail("x") && !new YarnMaster("not a master").failing)
+    assert(YarnMaster.running.isEmpty, "this test runs in none")
+
+    /** When the hook runs, for an application that says it runs so. */
+    def priority(settings: (String, String)*): Int = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      try {
+        settings.foreach { case (k, v) => org.apache.spark.TestSparkConf.set(spark.sparkContext, k, v) }
+        DeclaredOutputs.exitHookFor(spark.sparkContext, new DeclaredOutputs(contract(out), None, None, None), _ => ())._2
+      } finally spark.stop()
+    }
+    val sparks = 40 // where Spark registers its own shutdown with Hadoop's: ShutdownHookManager.install
+    assert(priority("spark.master" -> "yarn", "spark.submit.deployMode" -> "cluster") > sparks)
+    for (other <- List(Nil, List("spark.master" -> "yarn"), List("spark.submit.deployMode" -> "cluster"))) assert(priority(other: _*) < sparks, other)
+  }
+
   test("finishAll ends and forgets every contract an application enforces; discardAll forgets them unjudged") {
     val out = Files.createTempDirectory("declared-outputs-finish")
     val sink = new Capture
@@ -239,6 +293,64 @@ class DeclaredOutputsSpec extends AnyFunSuite {
       assert(DeclaredOutputs.finishAll(spark.sparkContext).isEmpty)
     } finally spark.stop()
     assert(sink.validations.map(_.status).count(_ == "FAILED") == 1, "nothing is reported for the forgotten records at the end")
+  }
+
+  test("an application that has ended is forgotten, reported once: nothing keeps its stopped context in memory") {
+    val out = Files.createTempDirectory("declared-outputs-forgotten")
+    val sink = new Capture
+    val c = contract(out)
+    // the application runs in a method of its own, so no local of this test holds it afterwards
+    def ended(): java.lang.ref.WeakReference[SparkContext] = {
+      val spark = session(c, sink)
+      val sc = spark.sparkContext
+      spark.range(3).write.parquet(s"$out/report")
+      spark.stop()
+      assert(sink.validations.count(_.status == "FAILED") == 1, "the output never written is reported at the end")
+      assert(DeclaredOutputs.trackedApplications.forall(_ ne sc), "forgotten when it ends")
+      // a session first used after its application stopped still builds its check rule: that must not bring the record back
+      ContractEnforcementRule.forContract(c, VerificationOptions(), sink)(spark)
+      assert(DeclaredOutputs.trackedApplications.forall(_ ne sc), "not tracked again once it has stopped")
+      SparkSession.clearActiveSession()
+      SparkSession.clearDefaultSession()
+      new java.lang.ref.WeakReference(sc)
+    }
+    val ref = ended()
+    def released(context: java.lang.ref.WeakReference[SparkContext]): Boolean = {
+      (1 to 20).takeWhile(_ => context.get != null).foreach { _ => System.gc(); Thread.sleep(100) }
+      context.get == null
+    }
+    val released1 = released(ref)
+    assert(sink.validations.count(_.status == "FAILED") == 1, "reported once")
+    // the same application without Invaract: where Spark itself holds on to it, this cannot tell whether Invaract does
+    def endedWithoutInvaract(): java.lang.ref.WeakReference[SparkContext] = {
+      val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false").getOrCreate()
+      val sc = spark.sparkContext
+      spark.range(3).write.parquet(s"$out/without")
+      spark.stop()
+      SparkSession.clearActiveSession()
+      SparkSession.clearDefaultSession()
+      new java.lang.ref.WeakReference(sc)
+    }
+    if (!released1) assume(released(endedWithoutInvaract()), "this Spark keeps a stopped application's context in memory without Invaract too")
+    assert(released1, "the stopped application's context is still held")
+  }
+
+  test("an application enforcing two contracts is judged on both when it ends, and both are forgotten") {
+    val out = Files.createTempDirectory("declared-outputs-two-contracts")
+    val (first, second) = (new Capture, new Capture)
+    val c = contract(out)
+    val spark = SparkSession.builder().master("local[1]").appName("DeclaredOutputsSpec").config("spark.ui.enabled", "false")
+      .withExtensions { e =>
+        e.injectCheckRule(s => ContractEnforcementRule.forContract(c, VerificationOptions(), first)(s))
+        e.injectCheckRule(s => ContractEnforcementRule.forContract(c.copy(id = "another"), VerificationOptions(), second)(s))
+      }.getOrCreate()
+    val sc = spark.sparkContext
+    try {
+      spark.range(3).write.parquet(s"$out/report")
+      assert(DeclaredOutputs.trackedApplications.count(_ eq sc) == 2, "one record per contract while it runs")
+    } finally spark.stop()
+    assert(first.validations.count(_.status == "FAILED") == 1 && second.validations.count(_.status == "FAILED") == 1)
+    assert(DeclaredOutputs.trackedApplications.forall(_ ne sc))
   }
 
   // --- the exit status of a real job, in a JVM of its own ---
@@ -279,4 +391,11 @@ class DeclaredOutputsSpec extends AnyFunSuite {
     assert(status == 0, log)
     assert(!log.contains("MISSING_OUTPUT"), log)
   }
+}
+
+/** Stands in for Spark's `ApplicationMaster`, with what `YarnMaster` uses of it: a test cannot run in one. */
+class YarnSaysMaster(status: Int) {
+  private var exitCode: Int = status
+  var told: List[(String, String)] = Nil
+  def unregister(status: org.apache.hadoop.yarn.api.records.FinalApplicationStatus, diagnostics: String): Unit = told :+= (status.name -> diagnostics)
 }

@@ -30,7 +30,7 @@ STARTUP_HOOKS = ("sitecustomize", "usercustomize")
 
 def from_environment(environ=None):
     """The scanner the environment asks for, or ``None`` when ``INVARACT_LINT`` is off or not set."""
-    environ = os.environ if environ is None else environ
+    environ = _settings.current() if environ is None else environ
     try:
         mode = _settings.mode(environ, LINT)
     except ValueError as e:

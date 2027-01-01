@@ -658,3 +658,61 @@ def test_the_report_of_a_launched_job_names_the_job(job):
 def test_what_the_launcher_starts_is_a_job_whatever_the_patterns_say(job):
     ran = job(FORGOT, "launcher", env={"INVARACT_REQUIRE_RUN": "enforce", "INVARACT_ATTACH_EXCLUDE": "*"})
     assert ran.status == 2 and "opened no run" in ran.said
+
+
+# --- the settings are the ones the job was started with ----------------------------------------------------------------------
+
+REMOVED = "import os\nfor name in [n for n in os.environ if n.startswith('INVARACT_')]:\n    del os.environ[name]\n"
+
+
+@pytest.mark.parametrize("point", EVERY_POINT)
+def test_a_job_that_removes_the_settings_is_held_to_them(job, point):
+    ran = job(REMOVED + "open('out.txt', 'w').write('x')\n", point, env={"INVARACT_REQUIRE_RUN": "enforce"})
+    assert ran.status == 2
+    assert "changed INVARACT_CHECKER, INVARACT_NOTIFY_CONFIG, INVARACT_REQUIRE_RUN after it started, which has no effect" in ran.said
+    assert "opened no run, so nothing checked it (INVARACT_REQUIRE_RUN=enforce)" in ran.said
+    assert [f["target"] for f in ran.findings()] == ["out.txt"], "it is reported where the platform said"
+
+
+def test_a_policy_a_job_removes_still_holds_it_with_nothing_else_asked(job):
+    """No watch and no required run: nothing attaches, and the settings are still kept from the start."""
+    policy = 'version: "1.0"\npolicies:\n  - { id: owner-required, type: require_extension, key: owner }\n'
+    ran = job(REMOVED + RUN, env={"INVARACT_ORG_POLICY": "policy.yaml"}, files={"policy.yaml": policy})
+    assert ran.status == 1 and "ORG_POLICY_VIOLATION" in ran.stderr and not ran.published()
+
+
+@pytest.mark.parametrize("change", ["os.environ['INVARACT_DRY_RUN'] = 'true'", "os.environ['INVARACT_CONTRACT'] = 'loose.yaml'"])
+def test_a_setting_a_job_adds_or_replaces_has_no_effect(job, change):
+    loose = CONTRACT.replace("type: long", "type: string")
+    ran = job(f"import os\n{change}\n" + RUN, env={"INVARACT_CONTRACT": "contract.yaml"}, files={"loose.yaml": loose})
+    assert ran.status == 0 and ran.published(), ran.stderr[-2000:]
+    assert "which has no effect" in ran.said and ran.said.count("which has no effect") == 1
+    assert "DRY_RUN_SUMMARY" not in [e["eventType"] for e in ran.events]
+
+
+def test_a_job_started_with_no_setting_is_configured_by_its_own_code(job):
+    source = f"import os\nos.environ['INVARACT_CHECKER'] = {checker_command()!r}\nos.environ['INVARACT_DRY_RUN'] = 'true'\n" + (
+        "import invaract\nwith invaract.run():\n    invaract.read('orders', location='data/in/orders')\n    print(invaract._run._current.mode)\n")
+    ran = job(source, env={"INVARACT_CHECKER": "", "INVARACT_NOTIFY_CONFIG": ""})
+    assert ran.status == 0 and ran.stdout.strip() == "dry-run" and "no effect" not in ran.said, ran.stderr[-2000:]
+
+
+# --- a setting misspelt ---------------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("source", ["print('computes')\n", RUN])
+def test_a_misspelt_setting_leaves_the_job_not_checked(job, source):
+    ran = job(source, env={"INVARACT_REQIRE_RUN": "enforce"})
+    assert ran.status == 2 and not ran.published()
+    assert "INVARACT_REQIRE_RUN is not a setting Invaract reads (did you mean INVARACT_REQUIRE_RUN?)" in ran.said
+
+
+def test_in_a_dry_run_a_misspelt_setting_is_said_once_and_refuses_nothing(job):
+    ran = job("import invaract\nwith invaract.run():\n    invaract.read('orders', location='data/in/orders')\n",
+              env={"INVARACT_DRY_RUN": "true", "INVARACT_ORG_POLCY": "policy.yaml"})
+    assert ran.status == 0, ran.stderr[-2000:]
+    assert ran.said.count("did you mean INVARACT_ORG_POLICY?") == 1
+
+
+def test_a_variable_of_the_platforms_own_is_no_misspelt_setting(job):
+    ran = job(RUN, env={"INVARACT_TOKEN": "x"})
+    assert ran.status == 0 and ran.published() and "did you mean" not in ran.said, ran.stderr[-2000:]

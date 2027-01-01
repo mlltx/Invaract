@@ -81,3 +81,6 @@ jobs:
         with:
           working-directory: ${{ matrix.module }}
           correlator: dependency-graph-${{ matrix.module }}
+          # The action resolves every version in a module's crossScalaVersions. The Scala 2.13 builds (docs/SPARK_4_STUDY.md) are not
+          # published, so their siblings are not there to resolve and no user has their dependencies. Goes when a 2.13 jar is released.
+          modules-ignore: invaract-${{ matrix.module }}_2.13

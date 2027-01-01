@@ -602,4 +602,69 @@ class OrgPolicyValidatorTest extends AnyFunSuite {
     assert(!result.isValid)
     assert(result.errors.exists(e => e.path == "bu-overlay: exemptions[0]" && e.message.contains("unknown policy id 'catalog-required'")))
   }
+
+  private def warningsFor(yaml: String): List[String] = {
+    val result = OrgPolicyValidator.validate(OrgPolicyParser.parse("version: \"1.0\"\npolicies:\n" + yaml))
+    assert(result.isValid, result.errors)
+    result.warnings.map(_.toString)
+  }
+
+  test("properties nested under 'properties:' are a Warning saying where to write them: the rule runs with its defaults") {
+    val warnings = warningsFor(
+      """  - id: ok
+        |    type: require_catalog
+        |  - id: no-restricted
+        |    type: forbid_control_sensitivity_tags
+        |    properties:
+        |      tags: [restricted]
+        |""".stripMargin)
+    assert(warnings == List(
+      "[Warning] policies[1]: 'properties' is not a property forbid_control_sensitivity_tags reads, so it has no effect on policy " +
+        "'no-restricted' (it reads 'tags'). Write a rule's properties next to 'type', not under a key of their own."
+    ))
+  }
+
+  test("a property a built-in type does not read is a Warning each, in order, suggesting the one it is close to") {
+    val warnings = warningsFor(
+      """  - id: hive-only
+        |    type: require_catalog
+        |    zzz: 1
+        |    tecnology: hive
+        |    scpe: outputs
+        |""".stripMargin)
+    assert(warnings.map(_.split(" is not a property").head) == List("scpe", "tecnology", "zzz").map(k => s"[Warning] policies[0]: '$k'"))
+    assert(warnings(0).endsWith("Did you mean 'scope'?") && warnings(1).endsWith("Did you mean 'technology'?"))
+    assert(warnings(2).endsWith("(it reads 'technology')."), "nothing is close to it, so nothing is suggested")
+  }
+
+  test("a type that takes no properties says so") {
+    assert(warningsFor("  - id: d\n    type: require_dataset_description\n    min: 3\n").head.contains("(it takes none)."))
+  }
+
+  test("every property a built-in type reads, with every common key, draws no Warning") {
+    val warnings = warningsFor(
+      """  - { id: a, type: require_catalog, technology: hive, description: d, scope: outputs, mode: warn, when: { sensitivityTag: pii } }
+        |  - { id: b, type: require_field, name: f, fieldType: long }
+        |  - { id: c, type: field_naming_convention, pattern: "[a-z]+" }
+        |  - { id: d, type: require_extension, key: owner, value: x }
+        |  - { id: e, type: require_format, formats: [delta] }
+        |  - { id: f, type: require_dataset_description }
+        |  - { id: g, type: require_extension_if, ifKey: a, ifValue: b, thenKey: c, thenValue: d }
+        |  - { id: h, type: require_dataset_type, types: [SOURCE] }
+        |  - { id: i, type: forbid_control_sensitivity_tags, tags: [pii] }
+        |  - { id: j, type: require_control_registration, requireRegistration: false }
+        |  - { id: k, type: require_absolute_location, catalogs: [spark_catalog] }
+        |""".stripMargin)
+    assert(warnings.isEmpty, warnings)
+  }
+
+  test("what each built-in type reads is listed for every type, so a new one cannot be left out") {
+    assert(PolicyType.PropertiesOf.keySet == PolicyType.All)
+  }
+
+  test("a custom type's properties are its own: no Warning about them") {
+    val rule = PolicyRule("x", "my_type", Map("properties" -> 1, "anything" -> 2))
+    val issues = OrgPolicyValidator.validate(OrgPolicy("1.0", List(rule))).issues
+    assert(!issues.exists(_.message.contains("is not a property")), issues)
+  }
 }

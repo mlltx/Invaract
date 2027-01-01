@@ -336,6 +336,16 @@ object Scenarios {
       operations = Set(Capability.WriteRowLevelDml)
     ),
     Scenario(
+      "always-true-delete-forbidden",
+      "a DELETE whose predicate is true of every row (WHERE 1 = 1) is blocked like one with no predicate",
+      "The contract forbids deleting every row at once, and a job's delete has a condition that is always true, so it still deletes everything. Invaract stops it.",
+      Set(Capability.RulesDml, Capability.WriteRowLevelDml),
+      contract(outputFields = dmlOutputFields, inputs = "", rules = "  - type: forbid_unconditional_delete"),
+      job(output = ScenarioOutput("out/report", format = "delta"), rowChange = Some(RowChange.AlwaysTrueDelete)),
+      defaults, Expectation.Reject(Set(ViolationType.RuleUnconditionalDelete)),
+      operations = Set(Capability.WriteRowLevelDml)
+    ),
+    Scenario(
       "filtered-delete-allowed",
       "a DELETE with a predicate passes a contract that carries forbid_unconditional_delete",
       "Same contract, but the job deletes only the rows matching a condition. Invaract lets it through.",
@@ -371,8 +381,8 @@ object Scenarios {
     ),
     Scenario(
       "undeclared-output-column-allowed-by-default",
-      "an output column the contract does not declare is allowed unless rejectUndeclaredFields is on",
-      "A job adds an extra column the contract does not list. By default Invaract allows extras, because most teams add columns over time.",
+      "with rejectUndeclaredFields off, an output column the contract does not declare is allowed",
+      "A job adds an extra column the contract does not list. With the no-extra-columns option off, Invaract allows it, because most teams add columns over time.",
       Set(Capability.CheckSchema),
       contract(), job(columns = passThrough :+ OutColumn("extra", FromInput(0, "label"))), defaults, Expectation.Pass
     ),
@@ -659,12 +669,29 @@ object Scenarios {
       analysis = Analysis(dataQuality = Some(Set("total" -> "Guaranteed")))
     ),
     Scenario(
+      "a-filter-that-rules-nulls-out-meets-a-required-column",
+      "a required column copied from an input that allows nulls is let through when the job's own filter leaves none, and the proof is reported",
+      "The contract says total must always have a value, and it is copied from a column that can be empty. The job keeps only the rows where it is above 0, so none is empty, and Invaract lets the job through.",
+      Set(Capability.AnalysisStaticDataQuality, Capability.CheckSchema),
+      contract(outputFields = dqOutputFields("", "", totalRequired = true)),
+      job(columns = List(OutColumn("id", FromInput(0, "id")), OutColumn("total", FromInput(0, "amount"))), filterColumn = Some("amount")), staticDq, Expectation.Pass,
+      analysis = Analysis(dataQuality = Some(Set("total" -> "Guaranteed")))
+    ),
+    Scenario(
       "static-data-quality-cannot-prove-a-passthrough",
-      "with staticDataQuality, a range declared on a column copied from an unconstrained input is reported not guaranteed, and does not block",
-      "The contract gives a range for a column that is simply copied from an input. Invaract cannot know the input's values, so it reports not guaranteed, and does not block.",
+      "with requireProvenConstraints off, a range declared on a column copied from an unconstrained input is reported not guaranteed, and does not block",
+      "A team writes values Invaract cannot vouch for and turns the proof requirement off. The range on a copied column is reported as not guaranteed, and does not block.",
       Set(Capability.AnalysisStaticDataQuality),
-      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), staticDq, Expectation.Pass,
-      analysis = Analysis(dataQuality = Some(Set("id" -> "NotGuaranteed", "total" -> "Guaranteed")))
+      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), staticDq.copy(requireProvenConstraints = false),
+      Expectation.Pass, analysis = Analysis(dataQuality = Some(Set("id" -> "NotGuaranteed", "total" -> "Guaranteed")))
+    ),
+    Scenario(
+      "an-unproven-constraint-is-blocked-by-default",
+      "by default, a range declared on a column copied from an unconstrained input refuses the write: nothing shows it holds",
+      "The contract gives a range for a column that is simply copied from an input. Nothing shows the values are in range, so Invaract stops the write rather than let the contract look enforced.",
+      Set(Capability.AnalysisStaticDataQuality),
+      contract(outputFields = dqOutputFields(rangeGte(0), "", totalRequired = true)), job(), defaults,
+      Expectation.Reject(Set(ViolationType.DataQualityUnproven))
     ),
     Scenario(
       "static-data-quality-violation-blocks",

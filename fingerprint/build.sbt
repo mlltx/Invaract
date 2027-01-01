@@ -1,6 +1,9 @@
 name := "invaract-fingerprint"
 ThisBuild / version := "0.4.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---
@@ -141,6 +144,13 @@ scalacOptions ++= Seq(
   // node kind.
   "-Xfatal-warnings"
 )
+
+// Two names that 2.12 needs and 2.13 calls deprecated, in source both versions compile. Only those two: -Xfatal-warnings
+// above must go on failing the build for everything else.
+scalacOptions ++= {
+  if (scalaBinaryVersion.value == "2.13") Seq("-Wconf:cat=deprecation&msg=JavaConverters:s,cat=deprecation&msg=ArrayStack:s")
+  else Nil
+}
 
 assembly / assemblyJarName := "invaract-fingerprint-0.4.0.jar"
 

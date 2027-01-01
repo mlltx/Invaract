@@ -23,13 +23,19 @@ On Spark, Invaract itself is installed with
 Beam, by the `--runner` above; a Python job, by reading and writing through the `invaract` package
 ([Use Invaract with Python Jobs](/guides/using-invaract-with-python/)). The settings below then apply. Every setting is optional.
 Settings that switch something on take `true` or `false` (in any case), and are off unless
-set to `true`. Any other value, such as `yes`, is refused when the job starts, with an error
+set to `true`. `requireProvenConstraints` is on unless set to `false`, and on Spark so are the
+checks for undeclared inputs and undeclared output columns (see
+[Making the checks stricter](#making-the-checks-stricter)). Any other value, such as `yes`, is refused when the job starts, with an error
 naming the setting.
 
 On Spark, a setting that names a file (`contract`, `orgPolicy`, `orgPolicyOverlays`,
 `locationMap`, `notifyConfig`) takes a local path or any URI the job's Hadoop configuration can
 read (`s3a://`, `hdfs://`, `abfss://`, `gs://`, `dbfs:/`, `file:/`); see
 [Where the contract file can live](/guides/installing-the-enforcement-rule/#where-the-contract-file-can-live).
+
+On Beam, such a setting takes a path on the machine that launches the pipeline, not a `gs://` or
+`s3://` one. A flag given twice is an error in Java, and in Python the last one wins, so a platform puts its flags at
+the end of the command ([Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#attach-it-in-one-place)).
 
 A setting Invaract does not read is refused too, so a typo can't leave a check switched off
 without anyone noticing. On Spark, a `spark.invaract.*` key that is not on this page stops the
@@ -40,6 +46,18 @@ Invaract does not read 'spark.invaract.rejectUndeclaredInput'. Did you mean 'spa
 ```
 
 In dry-run mode the same message is a warning and the job carries on.
+
+A Python job refuses a variable whose name is almost a setting's, with exit status 2 (a dry run only says so):
+
+```
+INVARACT_ORG_POLCY is not a setting Invaract reads (did you mean INVARACT_ORG_POLICY?)
+```
+
+An `INVARACT_*` variable that looks like no setting is left alone, as it may be your own (`INVARACT_TOKEN`).
+
+**A Python job's settings are the ones it was started with.** When any variable on this page is set as the job starts, what
+the job's own code does to them afterwards has no effect, and Invaract says so on standard error. A job started with none of
+them can set them itself. A notebook or a test runner isn't a job, so there they can change at any time.
 
 ## Choosing what to enforce
 
@@ -59,10 +77,12 @@ In dry-run mode the same message is a warning and the job carries on.
 
 | Setting | Spark | Beam Java | Beam Python | Python | What it does | Guide |
 |---|---|---|---|---|---|---|
-| Reject undeclared inputs | `spark.invaract.rejectUndeclaredInputs` | `--invaractRejectUndeclaredInputs` | `--invaract_reject_undeclared_inputs` | `INVARACT_REJECT_UNDECLARED_INPUTS` | `true`: a read the contract doesn't declare blocks the write (`UNDECLARED_INPUT`), including one inside a subquery or in the second path of a read. On Spark, a write that reads a DataFrame built from an RDD is blocked too (`UNVERIFIABLE_WRITE`), since what the RDD was computed from can't be seen. | [Violation types](/reference/violation-types/) |
-| Reject undeclared fields | `spark.invaract.rejectUndeclaredFields` | `--invaractRejectUndeclaredFields` | `--invaract_reject_undeclared_fields` | `INVARACT_REJECT_UNDECLARED_FIELDS` | `true`: an output column the contract doesn't declare blocks the write (`UNDECLARED_FIELD`). | [Violation types](/reference/violation-types/) |
+| Reject undeclared inputs | `spark.invaract.rejectUndeclaredInputs` | `--invaractRejectUndeclaredInputs` | `--invaract_reject_undeclared_inputs` | `INVARACT_REJECT_UNDECLARED_INPUTS` | On Spark, on unless `false`; elsewhere on when `true`: a read the contract doesn't declare blocks the write (`UNDECLARED_INPUT`), including one inside a subquery or in the second path of a read. On Spark, a write that reads a DataFrame built from an RDD is blocked too (`UNVERIFIABLE_WRITE`), since what the RDD was computed from can't be seen. | [Violation types](/reference/violation-types/) |
+| Reject undeclared fields | `spark.invaract.rejectUndeclaredFields` | `--invaractRejectUndeclaredFields` | `--invaract_reject_undeclared_fields` | `INVARACT_REJECT_UNDECLARED_FIELDS` | A column the contract doesn't declare blocks the write. On Spark, unset checks the columns a job **writes** (`UNDECLARED_OUTPUT_COLUMN`); `true` also checks the columns it reads (`UNDECLARED_INPUT_COLUMN`); `false` checks neither. Elsewhere, on when `true`, for both. | [Violation types](/reference/violation-types/) |
+| Require proven constraints | `spark.invaract.requireProvenConstraints` | `--invaractRequireProvenConstraints` | `--invaract_require_proven_constraints` | `INVARACT_REQUIRE_PROVEN_CONSTRAINTS` | On unless `false`: a write is refused unless each value constraint its output declares is proven from the job's logic or checked on its data (`DATA_QUALITY_UNPROVEN`). `false` writes it and logs what went unchecked. Beam cannot prove constraints, so it refuses a contract that has them unless this is `false`; a Python job checks them with `runtimeDataQuality`. | [Verify static data quality](/guides/verifying-static-data-quality/) |
 | Static data quality | `spark.invaract.staticDataQuality` | `--invaractStaticDataQuality` | `--invaract_static_data_quality` | `INVARACT_STATIC_DATA_QUALITY` | `true`: prove the contract's value constraints from the job's logic. | [Verify static data quality](/guides/verifying-static-data-quality/) |
-| Runtime data quality | `spark.invaract.runtimeDataQuality` | `--invaractRuntimeDataQuality` | `--invaract_runtime_data_quality` | `INVARACT_RUNTIME_DATA_QUALITY` | `true`: check every row a job writes against its outputs' declared value constraints before publishing (Python jobs; Spark and Beam refuse constrained outputs). | [Check data values at run time](/guides/checking-data-values-at-run-time/) |
+| Guaranteed rules | `spark.invaract.guaranteedRules` | `--invaractGuaranteedRules` | `--invaract_guaranteed_rules` | `INVARACT_GUARANTEED_RULES` | `true`: list the value rules the job's code guarantees and the contract does not declare, in each validation event (`undeclaredRules`), in OpenLineage, or with no sink in the driver's log, and declare them in the contract a dry run drafts. It shows values from the job's code. Spark only: elsewhere none are listed, and a warning says so. | [Find the rules you haven't declared](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared) |
+| Runtime data quality | `spark.invaract.runtimeDataQuality` | `--invaractRuntimeDataQuality` | `--invaract_runtime_data_quality` | `INVARACT_RUNTIME_DATA_QUALITY` | `true`: check every row a job writes against its outputs' declared value constraints before publishing (Python jobs, which refuse a constrained output while it is off; Spark and Beam refuse one while it is on). | [Check data values at run time](/guides/checking-data-values-at-run-time/) |
 | Role consistency | `spark.invaract.roleConsistency` | `--invaractRoleConsistency` | `--invaract_role_consistency` | `INVARACT_ROLE_CONSISTENCY` | `true`: check that each dataset is used the way its declared role says. | [Declare input and output types](/guides/declaring-input-and-output-types/) |
 | Fingerprint | `spark.invaract.computeFingerprint` | `--invaractComputeFingerprint` | `--invaract_compute_fingerprint` | `INVARACT_COMPUTE_FINGERPRINT` | `true`: add a fingerprint of the transformation's logic to each validation event. | [Fingerprint a transformation](/guides/fingerprinting-transformations/) |
 | Fingerprint manifest | `spark.invaract.fingerprintManifest` | `--invaractFingerprintManifest` | `--invaract_fingerprint_manifest` | `INVARACT_FINGERPRINT_MANIFEST` | `true` (or `numeric`), `all` or `hidden`: add the fingerprint and its manifest to each validation event, so `./dev/fingerprint-diff` can say what changed between two runs. The value chooses which values from the job's code the manifest shows: numbers, booleans, nulls, dates and times (`numeric`), every value (`all`), or none (`hidden`). `false` is off; any other value stops the job. Turns `computeFingerprint` on. If the job's code also chooses one, the stricter holds. Values next to a field the contract tags with `sensitivityTags` are never shown. | [Find out what changed](/guides/finding-what-changed/) |
@@ -110,15 +130,21 @@ These control the Beam wrapper runner itself, not what Invaract checks.
 |---|---|---|
 | `--invaractDelegate` | `--invaract_delegate` | The runner the pipeline is handed to once it passes, for example `DataflowRunner`. Default: `DirectRunner`. |
 | `--invaractCheckOnly` | `--invaract_check_only` | `true`: check the pipeline (or, in dry-run mode, infer its contract) and stop. Nothing runs, so a CI build needs no data, cluster or credentials. |
-| — | `--invaract_checker_jar` | Path of the checker jar. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
-| — | `--invaract_java` | The `java` program that runs the checker. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
-| — | `--invaract_java_options` | Options for the checker's JVM, for example `-Xmx512m`. |
+| — | `--invaract_checker_jar` | Path of a checker jar to run with Java in place of the checker the package carries. Default: the `INVARACT_BEAM_CHECKER_JAR` environment variable. |
+| — | `--invaract_java` | The `java` program, when the checker runs with Java. Default: `$JAVA_HOME/bin/java`, else `java` on the `PATH`. |
+| — | `--invaract_java_options` | Options for Java, when the checker runs with it, for example `-Xmx512m`. A `-cp` runs the checker from that classpath. |
 
 ## Pinned settings (Spark)
 
-A job's own code can set any Spark setting, including `spark.invaract.*` ones: a
-`SparkSession.builder.config(...)` in the job replaces what `spark-submit --conf` gave. A
-platform that must stop a job loosening Invaract's settings gives them in a file instead: the
+When an application is launched with `spark.invaract.contract` (and not in dry-run mode),
+Invaract reads its settings as they were when the application started. A `spark.conf.set`, a
+`newSession()` with its own settings or a later `SparkSession.builder.config(...)` cannot
+switch to dry run, name another contract or turn a stricter check off; the driver's log names
+what was ignored. An application launched without a contract is configured by the job itself.
+
+A `SparkSession.builder.config(...)` that runs before the application's `SparkContext` exists
+is part of that launch, and replaces what `spark-submit --conf` gave. A platform that must
+also stop that gives Invaract its settings in a file instead: the
 environment variable `INVARACT_PINNED_CONF` of the driver names a `.properties` file of
 settings, spelt as above.
 
@@ -143,12 +169,12 @@ variable on each scheduler, and what pinning does and does not promise.
 | Environment variable | What it does |
 |---|---|
 | `INVARACT_CHECKER` | The command that runs the checker, split as a shell would: a native checker, or `java -jar <path>/invaract-pythonio-checker.jar`. Default: the checker the installed package carries (see [Use Invaract with Python Jobs](/guides/using-invaract-with-python/#install-the-package)). |
-| `INVARACT_LINT` | `off` (default), `report` or `enforce`: scan the job's own code with invaract-lint when the run starts (and, for code imported while it runs, when it finishes), and publish a `CODE_SCAN` event; `enforce` refuses the run for a read or write made outside the package that no `# invaract: allow` marker explains (`UNGOVERNED_DATA_ACCESS`). Needs `pip install invaract[lint]`. See [Scan the job's code when it starts](/guides/using-invaract-with-python/#scan-the-jobs-code-when-it-starts). |
+| `INVARACT_LINT` | `off` (default), `report` or `enforce`: scan the job's own code with invaract-lint when the run starts (and, for code imported while it runs, when it finishes), and publish a `CODE_SCAN` event; `enforce` refuses the run for a read or write made outside the package that no `# invaract: allow` marker explains (`UNGOVERNED_DATA_ACCESS`). Needs `pip install invaract[lint]`. See [Scan the job's code when it starts](/guides/python-unchecked-reads-and-writes/#scan-the-jobs-code-when-it-starts). |
 | `INVARACT_LINT_PATHS` | Files and folders to scan instead of the modules the job has loaded, comma-separated. |
 | `INVARACT_LINT_EXCLUDE` | Files and folders the scan leaves out, by name or glob, comma-separated. |
-| `INVARACT_STRICT` | `off` (default), `report` or `enforce`: watch what the job does as it runs, from before its first line (from `import invaract` with `INVARACT_ATTACH=import`). A read or write made around the package (a file, a table, a database, the network, another program, native code) is published in a `CODE_SCAN` event of phase `RUNTIME`; with `enforce` it is refused before it happens (`UNGOVERNED_DATA_ACCESS`). Needs `invaract-lint` installed (`pip install invaract[lint]`). See [Watch what the job does as it runs](/guides/using-invaract-with-python/#watch-what-the-job-does-as-it-runs). |
+| `INVARACT_STRICT` | `off` (default), `report` or `enforce`: watch what the job does as it runs, from before its first line (from `import invaract` with `INVARACT_ATTACH=import`). A read or write made around the package (a file, a table, a database, the network, another program, native code) is published in a `CODE_SCAN` event of phase `RUNTIME`; with `enforce` it is refused before it happens (`UNGOVERNED_DATA_ACCESS`). Judged by the job's run, so set it with `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN` to cover a job that opens none. Slows a job's start: [what the watch costs](/guides/python-unchecked-reads-and-writes/#what-the-watch-costs). Needs `invaract-lint` installed (`pip install invaract[lint]`). See [Watch what the job does as it runs](/guides/python-unchecked-reads-and-writes/#watch-what-the-job-does-as-it-runs). |
 | `INVARACT_STRICT_ALLOW` | What strict mode lets through, as comma-separated patterns (`*` matches anything) matched against what was reached: a file's path (`logs/*`, `*.log`), a connection's `host:port`, a database's `driver:host`, a program's name. Each is reported as an exception, with the pattern as its reason. |
-| `INVARACT_REQUIRE_RUN` | `off` (default), `report` or `enforce`: a job that reads or writes data and opens no run says what it touched, and publishes it (a `CODE_SCAN` event and a `JOB_SUMMARY`, with `invaract.run=none` among the job's attributes); with `enforce` it ends with exit status 2. Turns the watch on in `report` mode when `INVARACT_STRICT` is not set. See [Require a run](/guides/using-invaract-with-python/#require-a-run). |
-| `INVARACT_AUTO_RUN` | `true`: Invaract opens the job's run itself, at its first `invaract.read` or `invaract.write`, or as it ends if it touched data some other way, by the contract `INVARACT_CONTRACT` names (or a dry run). Its events carry `invaract.run=auto` and `invaract.attach`. Turns the watch on in `report` mode when `INVARACT_STRICT` is not set. See [Let Invaract open the run](/guides/using-invaract-with-python/#let-invaract-open-the-run). |
-| `INVARACT_ATTACH` | `startup` (default): attach as Python starts, through the `.pth` file the package installs, when any of `INVARACT_STRICT`, `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN` is set; `import`: attach only when the job imports `invaract`. `python -m invaract <program>` (the launcher) attaches either way. See [The start-up hook and the launcher](/guides/using-invaract-with-python/#the-start-up-hook-and-the-launcher). |
-| `INVARACT_ATTACH_INCLUDE`, `INVARACT_ATTACH_EXCLUDE` | Which programs count as jobs, beyond the default (a script or module of the job's own, or code given with `-c`): comma-separated patterns matched against a script's path and file name, a module's dotted name, `-c` or `-`. Exclude wins. See [What counts as a job](/guides/using-invaract-with-python/#what-counts-as-a-job). |
+| `INVARACT_REQUIRE_RUN` | `off` (default), `report` or `enforce`: a job that reads or writes data and opens no run says what it touched, and publishes it (a `CODE_SCAN` event and a `JOB_SUMMARY`, with `invaract.run=none` among the job's attributes); with `enforce` it ends with exit status 2. Turns the watch on in `report` mode when `INVARACT_STRICT` is not set. See [Require a run](/guides/attaching-invaract-to-python-jobs/#require-a-run). |
+| `INVARACT_AUTO_RUN` | `true`: Invaract opens the job's run itself, at its first `invaract.read` or `invaract.write`, or as it ends if it touched data some other way, by the contract `INVARACT_CONTRACT` names (or a dry run). Its events carry `invaract.run=auto` and `invaract.attach`. Turns the watch on in `report` mode when `INVARACT_STRICT` is not set. See [Let Invaract open the run](/guides/attaching-invaract-to-python-jobs/#let-invaract-open-the-run). |
+| `INVARACT_ATTACH` | `startup` (default): attach as Python starts, through the `.pth` file the package installs, when any of `INVARACT_STRICT`, `INVARACT_REQUIRE_RUN` or `INVARACT_AUTO_RUN` is set; `import`: attach only when the job imports `invaract`. `python -m invaract <program>` (the launcher) attaches either way. See [The start-up hook and the launcher](/guides/attaching-invaract-to-python-jobs/#the-start-up-hook-and-the-launcher). |
+| `INVARACT_ATTACH_INCLUDE`, `INVARACT_ATTACH_EXCLUDE` | Which programs count as jobs, beyond the default (a script or module of the job's own, or code given with `-c`): comma-separated patterns matched against a script's path and file name, a module's dotted name, `-c` or `-`. Exclude wins. See [What counts as a job](/guides/attaching-invaract-to-python-jobs/#what-counts-as-a-job). |

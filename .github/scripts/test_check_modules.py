@@ -126,18 +126,21 @@ class Lists(unittest.TestCase):
 
 
 class MutationJobs(unittest.TestCase):
-    TEXT = "jobs:\n  mutation-testing-kit:\n    x: 1\n  mutation-testing-eng-adapter:\n    x: 1\n  mutation-testing-eng-adapter-incremental:\n    x: 1\n  summary:\n    needs: [test, mutation-testing-kit, mutation-testing-eng-adapter, mutation-testing-eng-adapter-incremental]\n    steps: []\n"
+    JOB = "  mutation-testing-{0}:\n    needs: plan\n    if: contains(fromJSON(needs.plan.outputs.modules), '{0}')\n    x: 1\n"
+    TEXT = "jobs:\n" + JOB.format("kit") + JOB.format("eng-adapter") + "  other:\n    x: 1\n"
 
-    def test_jobs_present_and_awaited_is_clean(self):
-        self.assertEqual(c.check_mutation_jobs("t.yml", self.TEXT, ["kit", "eng-adapter"]), [])
+    def test_a_planned_job_for_each_is_clean(self):
+        self.assertEqual(c.check_mutation_jobs("m.yml", self.TEXT, ["kit", "eng-adapter"]), [])
 
     def test_a_module_with_no_job_is_reported(self):
-        found = c.check_mutation_jobs("t.yml", self.TEXT, ["kit", "eng-adapter", "core"])
+        found = c.check_mutation_jobs("m.yml", self.TEXT, ["kit", "eng-adapter", "core"])
+        self.assertEqual(len(found), 1)
         self.assertIn("no `mutation-testing-core` job", found[0])
 
-    def test_a_job_the_summary_does_not_await_is_reported(self):
-        found = c.check_mutation_jobs("t.yml", self.TEXT.replace("mutation-testing-kit, ", ""), ["kit"])
-        self.assertIn("summary", found[0])
+    def test_a_job_the_plan_does_not_start_is_reported_with_its_line(self):
+        for wrong in ("'other'", "'kit-adapter'"):
+            found = c.check_mutation_jobs("m.yml", self.TEXT.replace("'eng-adapter'", wrong), ["kit", "eng-adapter"])
+            self.assertEqual(found, ["m.yml:6: `mutation-testing-eng-adapter` does not run when the plan names eng-adapter"])
 
 
 class Tree(unittest.TestCase):
@@ -221,12 +224,65 @@ class Tree(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("emptied after the tests", found[0])
 
+    def scala213(self, a=None, b=None, c_=None):
+        ok = 'scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n'
+        self.write("a/build.sbt", ok if a is None else a)
+        self.write("b/build.sbt", ok if b is None else b)
+        self.write("c/build.sbt", 'scalaVersion := "2.12.18"\n' if c_ is None else c_)
+        modules = [{"name": "a", "scala213": True}, {"name": "b", "scala213": True}, {"name": "c"}]
+        return c.check_scala213(self.root, modules)
+
+    def test_scala213_modules_that_agree_are_clean(self):
+        self.assertEqual(self.scala213(), [])
+
+    def test_a_scala213_module_without_both_versions_in_order_is_named(self):
+        for versions in ("", 'crossScalaVersions := Seq("2.12.18")\n', 'crossScalaVersions := Seq("2.13.17", "2.12.18")\n'):
+            found = self.scala213(b='scalaVersion := "2.12.18"\n' + versions)
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0].startswith("b/build.sbt: a scala213 module sets"))
+
+    def test_scala213_modules_with_different_versions_are_named(self):
+        found = self.scala213(b='scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.18")\n')
+        self.assertEqual(found, ["b/build.sbt: crossScalaVersions is 2.12.18, 2.13.18, but a/build.sbt has 2.12.18, 2.13.17"])
+
+    def test_a_scala213_module_that_defaults_to_2_13_is_named(self):
+        found = self.scala213(a='scalaVersion := "2.13.17"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn("scalaVersion is not 2.12.18", found[0])
+
+    def test_a_cross_built_module_the_registry_does_not_mark_is_named(self):
+        found = self.scala213(c_='scalaVersion := "2.12.18"\ncrossScalaVersions := Seq("2.12.18", "2.13.17")\n')
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not mark c scala213", found[0])
+
+    def test_a_module_that_names_another_2_13_for_spark_4_is_named(self):
+        named = 'scalaVersion := "2.12.18"\nscalaVersion := (if (onSpark4) "{}" else scalaVersion.value)\n'
+        self.assertEqual(self.scala213(c_=named.format("2.13.17")), [])
+        self.assertEqual(self.scala213(c_=named.format("2.13.16")), ["c/build.sbt: scalaVersion is 2.13.16 for Spark 4, but a/build.sbt has 2.13.17"])
+
+    def test_the_spark_4_build_order(self):
+        modules = [{"name": "a", "scala213": True}, {"name": "b", "scala213": True}, {"name": "s", "scala213": True, "spark4": True}, {"name": "c"}]
+        script = "    for module in {}; do\n      build_for_spark4 \"$module\" x\n    done\n"
+        self.assertEqual(c.check_spark4_build("dev/build", script.format("a b"), modules), [])
+        for wrong in ("a", "b a", "a b c"):
+            self.assertEqual(len(c.check_spark4_build("dev/build", script.format(wrong), modules)), 1, wrong)
+        self.assertEqual(len(c.check_spark4_build("dev/build", "", modules)), 1)
+
     def test_a_module_without_a_foss_baseline_is_named(self):
         self.write("a/foss-baseline.txt", "# none\n")
         found = c.check_foss_baselines(self.root, [{"name": "a"}, {"name": "b"}])
         self.assertEqual(len(found), 1)
         self.assertTrue(found[0].startswith("b/foss-baseline.txt: missing"))
         self.assertIn("./dev/foss-scan b --update-baseline", found[0])
+
+    def test_a_spark4_build_has_a_foss_baseline_too(self):
+        self.write("a/foss-baseline.txt", "")
+        found = c.check_foss_baselines(self.root, [{"name": "a", "spark4": True}])
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("a/foss-baseline-spark4.txt: missing"))
+        self.assertIn("./dev/foss-scan a@spark4 --update-baseline", found[0])
+        self.write("a/foss-baseline-spark4.txt", "")
+        self.assertEqual(c.check_foss_baselines(self.root, [{"name": "a", "spark4": True}]), [])
 
     def test_modules_with_foss_baselines_are_clean(self):
         self.write("a/foss-baseline.txt", "")

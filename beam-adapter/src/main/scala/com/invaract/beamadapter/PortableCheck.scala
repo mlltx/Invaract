@@ -7,20 +7,22 @@ import com.invaract.verification.{ConfigSource, ContractViolationException}
 
 import java.io.PrintStream
 import java.nio.file.{Files, Paths}
-import scala.util.control.NonFatal
 
 /** The checker a Beam pipeline written in Python is checked by: the program the Python package (`invaract_beam`, in this module's
   * `python/` folder) runs, once, after the job has built its pipeline and before it hands it to the real runner
   * (docs/BEAM_PYTHON_ADAPTER.md, D1 and D4).
   *
   * {{{
-  * java -jar invaract-beam-checker.jar --pipeline=<file> [--sdk_version=2.77.0] [--runner=DataflowRunner] [--job_name=...] [--check_only=true]
+  * invaract-beam-checker --pipeline=<file> [--sdk_version=2.77.0] [--runner=DataflowRunner] [--job_name=...] [--check_only=true]
   *     [--invaract_contract=...] [--invaract_dry_run=true] [--invaract_<setting>=...]
   * }}}
   *
   * `--pipeline` is the pipeline's portable form, as the Python SDK serializes it; the Invaract settings are the engine-neutral ones
   * (`BeamSettings`), spelled as the Python package spells its flags. The check is the Java adapter's own (`BeamCheck`), over the same
   * translation, with the Python adapter's declaration (`BeamCapabilities.python`) and events naming the engine `beam-python`.
+  *
+  * It is built as a native program for each platform a wheel of the package is made for, and as a jar run with Java for any other
+  * (the same arguments after `java -jar invaract-beam-checker.jar`).
   *
   * The exit status is what the Python package acts on: 0, submit the pipeline; 1, the contract refuses it (the explanation is
   * printed to standard output); 2, it could not be checked (an unknown setting, a file that is not a pipeline, a contract that
@@ -59,14 +61,17 @@ object PortableCheck {
       }
       val check = python.check(new PythonConfigSource(settings), python.jobInfo(given.get("job_name"), given.get("sdk_version"), given.get("runner"), checkOnly))
       // the checker's run is the job's run as far as Invaract is concerned: it ends here, refused or let through to be submitted
-      try check.verifyTranslation(BeamTranslator.translate(PortablePipeline.steps(Files.readAllBytes(Paths.get(pipeline))), python.steps))
-      finally check.endRun()
+      try {
+        val steps = PortablePipeline.steps(Files.readAllBytes(Paths.get(pipeline)))
+        check.verifyTranslation(BeamTranslator.translate(steps, python.steps))
+      } finally check.endRun()
       Passed
     } catch {
       case e: ContractViolationException =>
         out.println(e.getMessage)
         Refused
-      case NonFatal(e) =>
+      // anything at all, errors included: left to the JVM it would end the program with status 1, which means refused
+      case e: Throwable =>
         out.println(s"Invaract could not check the pipeline, so it is not submitted: ${e.getClass.getSimpleName}: ${e.getMessage}")
         NotChecked
     }

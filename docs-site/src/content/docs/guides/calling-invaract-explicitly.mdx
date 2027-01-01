@@ -40,14 +40,14 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
   .getOrCreate()
 ```
 
 From this point on, every write your job attempts is checked against `contract` before it
 executes. A violation throws `ContractViolationException` — before any output is created —
 with a human-readable explanation of what the contract expected, what the plan contained,
-and how to fix it (see [Your First Contract](/getting-started/first-contract/) for a real
+and how to fix it (see [Demo: Block a Bad Write](/getting-started/first-contract/) for a real
 example of that message). Reach for this over `spark.invaract.contract` when your contract
 comes from somewhere a plain file path can't name — built at runtime, fetched from a
 registry, assembled from more than one document.
@@ -55,6 +55,14 @@ registry, assembled from more than one document.
 See [Install the Enforcement Rule](/guides/installing-the-enforcement-rule/) for handling a
 rejection, reporting on a write with `SparkAdapterListener`, and version compatibility
 warnings — none of that changes based on which path installed the rule.
+
+<Aside title="If your job calls injectCheckRule">
+Earlier versions of this page installed the rule with
+`.withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))`. On Spark 3.5 that still does the
+same. `ContractEnforcementRule.install`, new in 0.13.0, is the form to use from now on:
+[on Spark 4](/guides/using-invaract-with-spark-4/) Invaract needs it to check `CALL` statements, which Spark runs before a
+rule installed the old way sees them.
+</Aside>
 
 ## Resolve dataset locations
 
@@ -70,7 +78,7 @@ val contract = ContractLocationResolution.resolve(
   resolver
 )
 val spark = SparkSession.builder()
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract)))
   .getOrCreate()
 ```
 
@@ -100,7 +108,7 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(sink match {
+  .withExtensions(ContractEnforcementRule.install(_, sink match {
     case Some(s) => ContractEnforcementRule.forContract(contract, VerificationOptions(), s)
     case None    => ContractEnforcementRule.forContract(contract)
   }))
@@ -134,7 +142,8 @@ val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(
+  .withExtensions(ContractEnforcementRule.install(
+    _,
     ContractEnforcementRule.dryRun(contract => inferredContract = Some(contract))
   ))
   .getOrCreate()
@@ -157,25 +166,29 @@ inferred and what it deliberately can't.
 ```scala
 import com.invaract.sparkadapter.{ContractEnforcementRule}
 import com.invaract.verification.{VerificationOptions}
-val options = VerificationOptions(
+// DefaultOptions is what Spark enforces when told nothing; change from there
+val options = ContractEnforcementRule.DefaultOptions.copy(
   computeFingerprint = true,
-  rejectUndeclaredInputs = true,
-  rejectUndeclaredFields = true
+  rejectUndeclaredFields = true // the columns read must be declared too
 )
 
 val spark = SparkSession
   .builder()
   .appName("MyJob")
   .master("local[*]")
-  .withExtensions(_.injectCheckRule(ContractEnforcementRule.forContract(contract, options)))
+  .withExtensions(ContractEnforcementRule.install(_, ContractEnforcementRule.forContract(contract, options)))
   .getOrCreate()
 ```
 
 Each flag composes with its `spark.invaract.*` conf-key equivalent
-(`computeFingerprint`/`rejectUndeclaredInputs`/`rejectUndeclaredFields`) rather than
-overriding it: a flag ends up on if *either* side turns it on, so a platform attaching a
-`--conf` can never be silently overridden by code that left it at its default, and code
-that deliberately opted in can never be silently turned off by a missing conf key.
+(`computeFingerprint`/`rejectUndeclaredInputs`/`rejectUndeclaredFields`). A missing conf
+key leaves the code's choice. `computeFingerprint=false` never turns off what code asked
+for; `rejectUndeclaredInputs=false`, `rejectUndeclaredFields=false` and
+`requireProvenConstraints=false` do turn their check off.
+
+Options you build yourself with `VerificationOptions(...)` have the two undeclared checks
+off. Start from `ContractEnforcementRule.DefaultOptions` to keep them, as above;
+`forContract(contract)` with no options uses it.
 
 `fingerprintManifest = Some(LiteralPolicy.Numeric)` (from `com.invaract.fingerprint`, or
 `LiteralPolicy.All`/`LiteralPolicy.NoLiterals`) also publishes the fingerprint's manifest, which

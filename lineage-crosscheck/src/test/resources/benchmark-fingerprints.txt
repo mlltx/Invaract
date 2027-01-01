@@ -1,0 +1,376 @@
+version 7
+
+[tpcds-q1 write 1]
+  logic 5820c8761609c941abfaf3ebed2f47e66999f04264de90c1c7da8c7da6dada5c
+
+[tpcds-q2 write 1]
+  logic 8f0b69c974db1be606605b80782e9b62d803b2211756b5f1d9bd7dcd6e60a3db
+
+[tpcds-q3 write 1]
+  logic ca186b300dd29eafbec84cd460d56badbe7ce701bd0fae76ab44105da6159ffe
+
+[tpcds-q4 write 1]
+  logic ebbb3116af52c3a1c23ebd2ec00700ec74764428f2c3768fa275c77243d78538
+
+[tpcds-q5 write 1]
+  logic d5d421275a49379437c0fa20a2098d1d9194e9c9bfeb733b5d7c207963fcc8b5
+
+[tpcds-q6 write 1]
+  logic 17fe7298538e7f4986bab78938cdc94fa459b285002b9feefa8bf60dd7504197
+
+[tpcds-q7 write 1]
+  logic 7657666a9410e53a9efe21eff9bdb652613b2810f5c091e3dfa619751e8cfb3b
+
+[tpcds-q8 write 1]
+  logic 6550b7482ba1dc5e7be83cd9ed6973581c9bdc5ef9d9ff59953899384c314da7
+
+[tpcds-q9 write 1]
+  logic 49609e5636f920208c8dcaf5be02ba1cd28f8bbed66eb5efbffa7d6b0e45fadc
+
+[tpcds-q10 write 1]
+  logic 8957c83e19b9d29b02c947bc41b89b7a7df1b5c5c6d3509da2a453487cec6b72
+
+[tpcds-q11 write 1]
+  logic 15ffb1c88f648905170c26e631172b15ac9b130ad3d9161496070d0854aac70c
+
+[tpcds-q12 write 1]
+  logic cdf7273fb41479be2edc6cbcf772d08eb36e2ec38370bfceb14fb96f3c64db48
+
+[tpcds-q13 write 1]
+  logic face0a4885906f6ca7934c8b76599778fad84f2f308d71d7e603b5b3e0d2fb9f
+
+[tpcds-q14a write 1]
+  logic 25705a10e5a558851fd6d39e1c679ca71b2bcc92757f50dac350718ecafc612b
+
+[tpcds-q14b write 1]
+  logic dc7c21f523948e30eb08fce0c1b199d37013c4b00d14094226c4e2a845a48de2
+
+[tpcds-q15 write 1]
+  logic d2247c9605b2eedb6ebebd7ebc052b13815e95e7f2ff0a68eeb38b6733b6f260
+
+[tpcds-q16 write 1]
+  logic 3c34adc46fce08cb8b7851860f33175e861cb29f3372384642f5a6f34fbb0c55
+
+[tpcds-q17 write 1]
+  logic b793a1270fe591aa0dd237f5a8808684d2c326d1e88dce13799128b23f69d979
+
+[tpcds-q18 write 1]
+  logic 32d4a349f76c4a2f6f9a950a4c38ae37759582da2eae777ed039651ebfc13fea
+
+[tpcds-q19 write 1]
+  logic ac4ad8a187424209f859b3e17f0ce2e6faa66fa72b3286df8153cb9e08ac0164
+
+[tpcds-q20 write 1]
+  logic 4947b968d3ae0f5d49c264718112fa99e865b843295e1a0c24c3ef52db267f17
+
+[tpcds-q21 write 1]
+  logic a6685f101972405b95e273b2c433a65b8502184fded41c873f315a5b3daedd69
+
+[tpcds-q22 write 1]
+  logic a4025c9b3589032e67eecd07b58d7027f2c483f76ad2878860383629b571a2ee
+
+[tpcds-q23a write 1]
+  logic 2167ea6991890d271ffea6e3ac5d73c1742f1fa539c4007c8e37ed3e6bd9eba3
+
+[tpcds-q23b write 1]
+  logic 48d27f45001e53a9de6b93111278cc19a7320eec0e78f24c43ac376dbe44189a
+
+[tpcds-q24a write 1]
+  logic e2460e53be7bb0c90cd02cbf54fb61bdc43cfba5321c0876e794e71e8ff79734
+
+[tpcds-q24b write 1]
+  logic 0f8fbe367128061d0e5c75585f55815fe7aaed1438f4ce2826161c687f830b3b
+
+[tpcds-q25 write 1]
+  logic 7f8ad35853191a15e08bfa84c7e1d89bdca20f4e7bee1e9f6315dc789f1547bb
+
+[tpcds-q26 write 1]
+  logic 17ee9109c9efad2c04fc3f03bdf85b651185184e1d48dc3081cf9576da216595
+
+[tpcds-q27 write 1]
+  logic 05d6de25ff50f5409d9bf0b7172ad7cfaf65252f63af408ec7b1adf084168253
+
+[tpcds-q28 write 1]
+  logic 5f8e4b6e30dfe6506e93b829be6bd77016c476ba81df144d7a246c98c92c7a7c
+
+[tpcds-q29 write 1]
+  logic b60ae1aa0f0ecd15274aa1bcfdfb982da25672f2b6764b7ef367b83aaca4b5fe
+
+[tpcds-q30 write 1]
+  logic c8780a273a801bb7d8ce2f19d71d6cf5be89435ba766e4917426b766e13be071
+
+[tpcds-q31 write 1]
+  logic aaab2939d22027c82ca04865a63249b7a9697e7b10cc4f3b69e4bb7cf60ec78c
+
+[tpcds-q32 write 1]
+  logic 7aa69878c97e4dd98ebb8f4a0bd32c451c731f4764e6e9efc89b18d270182eee
+
+[tpcds-q33 write 1]
+  logic 9bbf1476a6a680daeac5320e865f1506675ef6ae9e07db01402f67ca467b16c9
+
+[tpcds-q34 write 1]
+  logic f5d0a350d6f9b8a37123b1ae64b34770e3168bba0ba27f7598a2be2b5004bbfd
+
+[tpcds-q35 write 1]
+  logic 7c647dd79d1f6e50be530a30b8cf831a60a724b6e6953a4632bbff63ca456116
+
+[tpcds-q36 write 1]
+  logic e8cbfa67890cd306c97cf7269c2ed200fec6aa938238cc1115955baeae32a7f7
+
+[tpcds-q37 write 1]
+  logic ab403a2c70fcda6cd0e754ecde20cd1bdc0a37df515a1847ba93ca67d90b6e6c
+
+[tpcds-q38 write 1]
+  logic e040d46276dd7d3d93236b318ec93f6afecb9b082561ee5eaa34ecad93534fd5
+
+[tpcds-q39a write 1]
+  logic 2e826395f627577d5227a333e857996d16e01c00b3a4d7ce26ca8fefef19b9f1
+
+[tpcds-q39b write 1]
+  logic 6022aa67ff9507deee6815096787450cf60b4dd29c3679490f74c2609af80c08
+
+[tpcds-q40 write 1]
+  logic c667666239233e119b99b5fe94bb3f9cfb9ac5274e5ee9000a5d68911d362d8b
+
+[tpcds-q41 write 1]
+  logic 1b63efe514ae6530e8336defd1a17158820ea9989974628a7f5aec39245b5906
+
+[tpcds-q42 write 1]
+  logic 02d96a08937bc9c8da67768fd9a13583b8e03dc227fdd8ca8330c42f588686f4
+
+[tpcds-q43 write 1]
+  logic 56e3e43f2c989da59871c5ef57f594946f69c546f90eb32f1a390f5ab8b1db3f
+
+[tpcds-q44 write 1]
+  logic 791055919714c9edae59ee994deec6afecfeac2ce8eb782aed07ae5e9718184d
+
+[tpcds-q45 write 1]
+  logic 8c3941c84461f598872a103766fe3b9ac88aa828b4b10b290357c4a212844e96
+
+[tpcds-q46 write 1]
+  logic dd95f663dc43113ffe0a05120d7b1f14f8afa2a2ce128b011fd07fe4af6b751f
+
+[tpcds-q47 write 1]
+  logic d94f5cf65804a6fb37f66e98fb0ef8ca39d39be23f31cf5742bf1b57703c250a
+
+[tpcds-q48 write 1]
+  logic 6c2f664d80cfeeba78d3c49ebd003c63860e8a868134990e07274b1dd6fbbfde
+
+[tpcds-q49 write 1]
+  logic bfd0f67900056a6dcaf9d0a65f85338e8b600d2957099ec392cb43776e4a837a
+
+[tpcds-q50 write 1]
+  logic 11103dcf34c602715570d2bad3a26e02fb29a4524a3f8cb44248b09c97978b50
+
+[tpcds-q51 write 1]
+  logic 562ad7453b9ce8e6c37edc1341ba0796f614fdb402f82bbe064d6b611071cfe8
+
+[tpcds-q52 write 1]
+  logic ad899d912dccbdee2afa227cc7f589049677bead16e4e584baf7708b6278c1f8
+
+[tpcds-q53 write 1]
+  logic 110a7ac7544a959e4cfc3d310c6cc0d2036dc3470023f0298f4c1b072812c0a1
+
+[tpcds-q54 write 1]
+  logic 5b529669701421d57c0fa9237bd4e87dd21081c372e13b2bd09b4e7015502d51
+
+[tpcds-q55 write 1]
+  logic bbf85666acea33e7c31f753fd3c994740081730ec5dba6babd3c3a4d102e58b5
+
+[tpcds-q56 write 1]
+  logic cf0d854099dd3b76d717d44de50f9f011d75ed82d690252982ce0ea442731f19
+
+[tpcds-q57 write 1]
+  logic 640886851a80ad75b77487ce762619016327b25b1fc38760123838b81b79e968
+
+[tpcds-q58 write 1]
+  logic b1e8f0f0cd66da2ca33a87a873575ca3bb1af717c03501bdd42a8890aadf96a4
+
+[tpcds-q59 write 1]
+  logic c78164197ebed1756fb538c4d1cf5594352427165d4d73892e926cacc8aa423a
+
+[tpcds-q60 write 1]
+  logic fefec3ec9b3822849fb5d569de0c45ca09ba455dfff9c3229999d0df28dac39d
+
+[tpcds-q61 write 1]
+  logic 984746a6e0126655d2ed97ab673dfd4624207788b5d252166247eb9cf005f630
+
+[tpcds-q62 write 1]
+  logic 14d8b9b6d2c90deed5f279d7f16cb5f4b162130e612b64c93505920a035cfe65
+
+[tpcds-q63 write 1]
+  logic 9c3d76bd3eaa2d8ac3ae35756cf554bc430314ce8fff040ff3e7eec6340919c1
+
+[tpcds-q64 write 1]
+  logic 513989159092b3ab87e5d5bdb501e7ec5c0ea69cc7c5a2182e49617392723f1b
+
+[tpcds-q65 write 1]
+  logic 30f030d7597f464ab23a3143a36d823da1bc07ed473f0cb95a1b2be04c232384
+
+[tpcds-q66 write 1]
+  logic 3c8517e199261bad50e6f20a4f07bc5ae50dab88606389b9ab0b78d2acbb3aed
+
+[tpcds-q67 write 1]
+  logic 23473d03e0f9c15fe51a60f1391fc8e516e09ca69572145fda5c5d134f260fb2
+
+[tpcds-q68 write 1]
+  logic 736fe6bf52d08d4e2ccecb52d627cf1447750ebe889d161b3fae601dd4c98144
+
+[tpcds-q69 write 1]
+  logic 1a9e803a0c6a05bbf0b48079bc38d6bc66d9770c90f648b999ac5ee27868903f
+
+[tpcds-q70 write 1]
+  logic a4255d902feb389c680112aff899b4a04588bf10d1d4b408d224e66cf1d1f77e
+
+[tpcds-q71 write 1]
+  logic ab18d69ce9716f30ad53891b2f8f98b63a4c639c02f2f8792909bff706bea4aa
+
+[tpcds-q72 write 1]
+  logic 251ebd5e9a2fb5cc7dbfaf91e6fad3fa113cbfc98ddcb622c89a3562d5debcc3
+
+[tpcds-q73 write 1]
+  logic fd713b2707842e3b31ece17e92b7df7e5f495aac633c4821e82bd71af974f0a8
+
+[tpcds-q74 write 1]
+  logic a360ca5ab5d7758a0308ce1a560066c8d3433c08b7d6ce5b263c2ee895d33d41
+
+[tpcds-q75 write 1]
+  logic 499759c67e319a0f5403023c76ea0ffe5f8cb78192b7672846c51687af3497e6
+
+[tpcds-q76 write 1]
+  logic 6a5e87531990a84d4c32eeb2243178264aa41537892a4372096e09545901007d
+
+[tpcds-q77 write 1]
+  logic 25a5dcc78ad7049b7c1a1b6cc947909b3bf1487b97718363522e7d2fcbfb36db
+
+[tpcds-q78 write 1]
+  logic 1b6a68791c9201825007a08e68625605d40cc79ee1d70256e41d7249867f1507
+
+[tpcds-q79 write 1]
+  logic f068b96463549563e8442cbdcd9c22b6fbea201d8f687e9490935d778af7bd18
+
+[tpcds-q80 write 1]
+  logic 20d87b7b85a6a687854e3c765b45cf6efd4ceb491e6889077a4ad54e84cc28e6
+
+[tpcds-q81 write 1]
+  logic 18662660dc9157a849c5d901d4e07ff96bec14361c5237902afb56cff9600108
+
+[tpcds-q82 write 1]
+  logic 6bb024c5527c3a1774a5c76a5f6058ade9fb0cdcfeaa464dda35bfccad351c4f
+
+[tpcds-q83 write 1]
+  logic 60a4b2e86eb11d4f365062f1074a2e94ec4adeb12ece7a29c8508a3e1d6e6677
+
+[tpcds-q84 write 1]
+  logic 54cde28968e0d82f3bc4e229d8343d9d1f71895f710f19213e915776b4605fa8
+
+[tpcds-q85 write 1]
+  logic f41d64d8ee162f4658ce6faaf4b8a1154bd1c6f34fb19d394bacd5b9372798af
+
+[tpcds-q86 write 1]
+  logic 7a8cf865ba3ac099e51f888b4c3b5fe3c6bce8f4bbfd56c2b3c3f98f75db3060
+
+[tpcds-q87 write 1]
+  logic ecd1355ea2aee67e252e3f1d4c8957681028bcacf5b9acd375038c0607434597
+
+[tpcds-q88 write 1]
+  logic 9574d7e1abf0e48bf98a7635be141de35bba51cf90a0735aba54769086a2a224
+
+[tpcds-q89 write 1]
+  logic 298a8f46b5a799473e25d236224dbe05f74b9439cfec28279de2177f22f6bc31
+
+[tpcds-q90 write 1]
+  logic 81a9b3b8b857cf39962bd91c052f99b56b9dd64be0135948e01296a63ac52f53
+
+[tpcds-q91 write 1]
+  logic e0ce98c4193f065a49922ab0ffe9954700ca49b5d5ece7e1c13b65b185574797
+
+[tpcds-q92 write 1]
+  logic 1733a27a24b78de50eb2ff2ae7819b016ad2973138a8bcc7ef6e3daac940c306
+
+[tpcds-q93 write 1]
+  logic 35cd7bfd37fd1b9ead206130e099f46861384e946ffb5fec3f9473db2730ef18
+
+[tpcds-q94 write 1]
+  logic 224c6b66a7301c8e80007f72a3b685001cb3113b348553f00a511c6364cec4b2
+
+[tpcds-q95 write 1]
+  logic 79e2badeb80d5a34e497e39ca52231e83a800491c0ebf79e9a14f6c9fcfe4a12
+
+[tpcds-q96 write 1]
+  logic dce4995e5cb3768e128c0d0a6038a1f2a92c1fac926beadad13922e21382b42b
+
+[tpcds-q97 write 1]
+  logic e88ff64871aaaaaeeac2c95a97ed266595ae37179c24e2f59e8ce9804019dd56
+
+[tpcds-q98 write 1]
+  logic 1ec0ef575df3869e2db9e85867140b572220b536182b994b73b8d9f6615b9310
+
+[tpcds-q99 write 1]
+  logic a0b5398264cd00fa5513fdc4ee14d1a8a24fdf966e3b3c3c9f0f555c64e9cef7
+
+[tpch-q1 write 1]
+  logic 49cee0c7ff901d53b498bf2433fc03040ce373f5fcb5d89c316de54115fb1bdd
+
+[tpch-q2 write 1]
+  logic 448b35b6e119e0961f5ba3c677721092bee86096e5bba2ac47bbec50a439c964
+
+[tpch-q3 write 1]
+  logic a25881913359fbe8a7351b02a15323b67b3818ab53a45163b16406da95938760
+
+[tpch-q4 write 1]
+  logic fb09f569232c2354e5b1d97daccea4c18fbba249f64b546df81bb71acc238f7b
+
+[tpch-q5 write 1]
+  logic ea3d2ab9586dfd8b9d2791a05aaa9ba8da78024a7e31028bf038dfc447281104
+
+[tpch-q6 write 1]
+  logic 10651152cfe02d72f670ce4466771b32030477cb219765b1b8b3299415f36f7f
+
+[tpch-q7 write 1]
+  logic acf8ab36ace7fbef9baf7dd012c7d55e1d61bc499b989519aa23efaa6f9308f5
+
+[tpch-q8 write 1]
+  logic 5fdf4bf7c10d4d00e45956da5ce29ecc4a54af3b726431485a8815d9ca336d3b
+
+[tpch-q9 write 1]
+  logic 171339fa979b0ddbde4a8e59112d3587a9eb39285f21e8eb8d7733c975f5ea82
+
+[tpch-q10 write 1]
+  logic 8c579b4ab51e406dc66d4ee6ebded7ee2cb788b443c33edf79a33c978b7f8114
+
+[tpch-q11 write 1]
+  logic 2a5f6c620a4492608740b23ce250f8e4c0edeb748aea5ae15d8bac286df372a8
+
+[tpch-q12 write 1]
+  logic 140bfb81fcbb3faa32b09c135ff9055e59af3393cfd597f5cf2bc4a238443659
+
+[tpch-q13 write 1]
+  logic 117035a405171e6ecdcd936909e0c2f126436c86f6ebcd8bd2d9dab160afef8e
+
+[tpch-q14 write 1]
+  logic 16929c8598e19b6696d5114928acaa18348150f3e21b8be7964a4d0752f35d85
+
+[tpch-q15 write 1]
+  logic 28e3e776aeb87e02abee3b835395c170d8f1fb73a02ee713705b1f55b700f3ad
+
+[tpch-q16 write 1]
+  logic 264f28ff9971d9d8c0da1e3db3af9f3eedd5206d0d3181c909a68282d7e98461
+
+[tpch-q17 write 1]
+  logic 1f871b5697816e371b27be3ee5e695bcb16082de95c15198c50d110ed0017e85
+
+[tpch-q18 write 1]
+  logic 6e184e7d49b64d4dde3a050a5e5a8dc9c78aec734174ff75c0882a2cdc24ff11
+
+[tpch-q19 write 1]
+  logic a4ad2bf8f8cd59589180d51a91b41aa3fc41ae464976286393913f22d1c97f98
+
+[tpch-q20 write 1]
+  logic 31a16308a5432f876f699af2243bbeb5c977394f3495a312712aa0fae9163a09
+
+[tpch-q21 write 1]
+  logic a3fddfb92f9b084060cf0ae8abea0919a004804869f344e8824c46c6a1cae5db
+
+[tpch-q22 write 1]
+  logic b5c0d46c8a905222318652dbc2b94a12ac47d22a8968c9d13ed47eea63350965

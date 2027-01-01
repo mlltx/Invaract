@@ -50,9 +50,10 @@ directly), so until then the only symptom is an upload step that fails and is al
 
 ## Reading the report
 
-On a pull request the scan is one comment, laid out to read on a phone and updated in place. **New** findings come first, the
-ones that fail the scan opened. **Known findings** are one collapsed entry per kind of flaw: tap it to see what it means, how to
-fix it (once, not 19 times), and every place it is, each a link that opens the code. The whole report, with the code around every
+On a pull request a **new** finding goes in the comment all the security scans share (`.github/scripts/scan_comment.py`), laid
+out to read on a phone and updated in place, the findings that fail the scan opened; when no scan has anything new there is no
+comment. The scan's own `target/sast/comment.md` also has the **known findings**, one collapsed entry per kind of flaw: what it
+means, how to fix it (once, not 19 times), and every place it is, each a link that opens the code. The whole report, with the code around every
 finding, is the job's summary and the `sast-report` artifact (`report.md`, `report.json`).
 
 **Severity.** Semgrep rules carry their own (GitLab's `security-severity`, this repository's rules likewise). SpotBugs'

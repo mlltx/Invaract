@@ -68,6 +68,19 @@ class ExpressionTranslationSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   // ---- Literals of relevant types ----------------------------------------
 
+  test("BETWEEN is the two comparisons it stands for, and NULLIF the IF it does, on every Spark: the value they use twice is no function of its own") {
+    val df = baseDf()
+    assert(translate(df.where("amount BETWEEN 5 AND id")).plan == translate(df.where("amount >= 5 AND amount <= id")).plan)
+    assert(translate(df.where("NOT amount + 1 BETWEEN 5 AND 9")).plan == translate(df.where("NOT (amount + 1 >= 5 AND amount + 1 <= 9)")).plan)
+    assert(translate(df.where("amount BETWEEN 1 AND 5")).plan != translate(df.where("amount BETWEEN 1 AND 6")).plan)
+    def value(sql: String): Expr = projectColumns(df.selectExpr(s"$sql AS v")).head.expr
+    value("NULLIF(upper(name), 'BOB')") match {
+      case Function("NULLIF", List(Conditional(List((isBob, _)), Some(otherwise)))) =>
+        assert(isBob == value("upper(name) = 'BOB'") && otherwise == value("upper(name)"))
+      case other => fail(s"not the IF it is: $other")
+    }
+  }
+
   test("literals: integer, long, double, float, string, boolean, decimal, date, and null translate with the right logical type") {
     val df = baseDf().select(
       lit(42).as("int_lit"),
@@ -130,7 +143,7 @@ class ExpressionTranslationSpec extends AnyFunSuite with BeforeAndAfterAll {
     // for being *a* literal (bare or Cast-wrapped), not an exact shape.
     def isLiteralOperand(e: Expr): Boolean = e match {
       case Literal(_, _)       => true
-      case Cast(Literal(_, _), _) => true
+      case Cast(Literal(_, _), _, _) => true
       case _                     => false
     }
     def opAndCol(name: String): (String, String) = byName(name) match {

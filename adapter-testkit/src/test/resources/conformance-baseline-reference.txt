@@ -8,6 +8,7 @@ extended-type-not-produced
 row-level-delete-checked-as-write
 row-level-delete-own-table-is-not-an-input
 unconditional-delete-forbidden
+always-true-delete-forbidden
 filtered-delete-allowed
 catalog-required-output-unregistered
 catalog-required-output-registered
@@ -50,7 +51,9 @@ required-group-by-wrong-keys
 fingerprint-flags-nothing-for-a-deterministic-job
 fingerprint-flags-a-generated-id
 static-data-quality-proves-a-constant
+a-filter-that-rules-nulls-out-meets-a-required-column
 static-data-quality-cannot-prove-a-passthrough
+an-unproven-constraint-is-blocked-by-default
 static-data-quality-violation-blocks
 runtime-data-quality-passes
 runtime-data-quality-violation-blocks

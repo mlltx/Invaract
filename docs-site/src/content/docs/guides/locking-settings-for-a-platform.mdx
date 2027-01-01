@@ -7,11 +7,27 @@ sidebar:
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
+<Aside type="note" title="Spark only">
+Plain Python jobs need no pinned file: their settings are fixed as the job starts. See [Set Up Invaract for a Python
+Platform](/guides/python-platform-setup/#what-this-setup-cant-stop) for what a platform can and can't rely on there.
+</Aside>
+
 A platform team that attaches Invaract to other teams' Spark jobs needs two things from it:
 that Invaract is never missing from a job by accident, and that a job's own configuration
-cannot loosen what the platform set. This guide sets up both.
+cannot loosen what the platform set. This guide sets up both. For the whole rollout, from watching
+to enforcing, see [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/).
+
+This is for Spark. Beam has no equivalent: see
+[Roll Out Invaract Across Beam Pipelines](/guides/rolling-out-on-beam/#know-which-pipelines-are-covered) for how to find
+pipelines that were not checked.
 
 ## What can and cannot be promised
+
+Without any of this, an application launched with `spark.invaract.contract` already holds its
+settings while it runs: `spark.conf.set` and `newSession()` cannot change them
+([Pinned settings](/reference/configuration/#pinned-settings-spark)). What a job can still do
+is set them in `SparkSession.builder.config(...)` before Spark starts, or drop Invaract by
+setting `spark.plugins` or `spark.sql.extensions`. This setup closes both.
 
 A job's code runs inside the Spark driver with every permission the driver has, so nothing
 inside that process can stop an author who sets out to defeat a check. What this setup does
@@ -33,7 +49,7 @@ promise:
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.11.0.jar \
+     --jars invaract-spark-adapter-0.14.0.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -81,7 +97,7 @@ promise:
    |---|---|
    | YARN, cluster mode | `--conf spark.yarn.appMasterEnv.INVARACT_PINNED_CONF=/etc/invaract/pins.properties` |
    | Kubernetes | `--conf spark.kubernetes.driverEnv.INVARACT_PINNED_CONF=/etc/invaract/pins.properties` |
-   | Standalone, client mode, local | `export INVARACT_PINNED_CONF=/etc/invaract/pins.properties` in `spark-env.sh` or the launching shell |
+   | Standalone (either mode), local | `export INVARACT_PINNED_CONF=/etc/invaract/pins.properties` in `spark-env.sh` or the launching shell |
    | A managed cluster (Databricks and similar) | the cluster's environment variables |
 
 </Steps>
@@ -103,3 +119,15 @@ and the file.
 `spark.invaract.job.metadata.*` and `spark.invaract.contract.metadata.*`, the labels
 [dry-run reporting](/guides/dry-run-mode/) attaches to its events, cannot be pinned: they are
 read from the job's configuration either way.
+
+## Check that it holds
+
+Launch a job with a setting that would loosen the check, such as
+`--conf spark.invaract.dryRun=true`, and a contract in the pinned file that names the wrong output
+location. The job must still fail, and the log must hold the warning above.
+
+## Next
+
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): put
+  `spark.invaract.orgPolicy` in the pinned file, so that every job is held to it
+- [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/)

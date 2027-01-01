@@ -54,9 +54,9 @@ class ReadLocationsEnforcementSpec extends ConnectorSpecBase {
        |  - { name: out, location: $out, schema: { fields: [ { name: id, type: long } ] } }
        |""".stripMargin
 
-  private val strict = VerificationOptions(rejectUndeclaredInputs = true)
+  private val strict = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
   private def write(df: DataFrame): Unit = df.select("id").write.mode("overwrite").parquet(out)
-  private def violations(yaml: String, options: VerificationOptions = VerificationOptions())(df: => DataFrame): List[String] =
+  private def violations(yaml: String, options: VerificationOptions = ConnectorSpecBase.lenient)(df: => DataFrame): List[String] =
     try { withContract(yaml, options)(write(df)); Nil }
     catch { case e: ContractViolationException => e.result.violations.map(_.violationType) }
 

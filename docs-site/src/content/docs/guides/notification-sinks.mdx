@@ -43,15 +43,15 @@ sink.property.path=/var/log/invaract/events.jsonl
 
 ## Attach it via `spark-submit --conf`
 
-If your job is installed with [`InvaractSparkSessionExtension`](/guides/installing-the-enforcement-rule/#attach-it-via-spark-submit---conf)
-(the zero-code path), a sink attaches the same way:
+Add `spark.invaract.notifyConfig` to a job that already
+[runs Invaract](/guides/installing-the-enforcement-rule/#attach-it-via-spark-submit---conf):
 
 ```bash
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn \
-  --jars invaract-spark-adapter-0.11.0.jar \
-  --conf spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension \
+  --jars invaract-spark-adapter-0.14.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.notifyConfig=/path/to/notify.properties \
   my-real-job.jar
@@ -67,11 +67,7 @@ A Python job (one that reads and writes through the [`invaract` package](/guides
 same file from its environment: `INVARACT_NOTIFY_CONFIG=/path/to/notify.properties`. It publishes every event type; see
 [Events from a Python job](#events-from-a-python-job).
 
-`InvaractSparkSessionExtension` builds the sink from `notify.properties` itself, passes it
-to `forContract` for `ContractValidationEvent`s, **and** registers a `SparkAdapterListener`
-on the same session for `WriteEvent`s — the two-call wiring Step 2/3 below do by hand,
-done automatically. Nothing in `MyRealJob`'s source needs to import
-`com.invaract.verification.notification` at all.
+Invaract sets up both kinds of event from this one file. The job's source doesn't change.
 
 ## Need something `spark.invaract.notifyConfig` can't express?
 
@@ -294,11 +290,13 @@ computes the same thing, not just whether it satisfies its contract. With
 [Read the manifest yourself](/guides/finding-what-changed/#read-the-manifest-yourself) walks
 through one. Keep these events: an earlier run can't be fingerprinted after the fact.
 
-`dataQuality` is `[]` unless you've opted into [static data-quality
-verification](/guides/verifying-static-data-quality/) with a contract that declares field
-`constraints` — populated the same way on both a PASSED and a FAILED check, since most
-verdicts (`Guaranteed`/`NotGuaranteed`/`NotStaticallyVerifiable`) never block the write on
-their own; only a `Violated` entry does, and only that one also shows up in `violations`.
+`dataQuality` has the verdict on each data-quality rule the output declares (its fields'
+`constraints` and `nullable: false`), on both a PASSED and a FAILED check: see [Verify Static
+Data Quality](/guides/verifying-static-data-quality/#read-the-results). It is `[]` when the output
+declares no `constraints` and `staticDataQuality` is off.
+
+`undeclaredRules` is `[]` unless `spark.invaract.guaranteedRules` is on: then it has the rules the job's code guarantees that the
+contract doesn't declare, [ready to copy into it](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared).
 
 `roleConformance` is `[]` unless you've opted into [role-consistency
 checking](/guides/declaring-input-and-output-types/) (`spark.invaract.roleConsistency=true`)
@@ -332,7 +330,7 @@ write's meaning).
 `WriteEvent`'s `durationMs` is always populated, straight from Spark's own listener
 callback. `rowCount`, `bytesWritten`, and `fileCount` come from Spark's internal
 `SQLMetric`s and are only populated for plain file-format writes (Parquet, CSV, JSON,
-ORC) via `DataFrameWriter.save`/`.parquet`/etc. **They are `null` for Delta Lake and
+ORC), whether through `DataFrameWriter.save`/`.parquet`/etc. or a SQL `INSERT`. **They are `null` for Delta Lake and
 Iceberg writes** — neither connector populates these particular metrics on the plan
 node Invaract observes, confirmed against a real local write of each. A sink
 implementation should treat these three fields as always-optional, not assume they're
@@ -493,8 +491,8 @@ The `JOB_SUMMARY` that ends the same run counts its two checks and two writes:
 ```
 
 A `CODE_SCAN` event says what a scan of the job's own code found ([Scan the job's code when it
-starts](/guides/using-invaract-with-python/#scan-the-jobs-code-when-it-starts)), or what strict mode saw the job do as it
-ran ([Watch what the job does as it runs](/guides/using-invaract-with-python/#watch-what-the-job-does-as-it-runs)):
+starts](/guides/python-unchecked-reads-and-writes/#scan-the-jobs-code-when-it-starts)), or what strict mode saw the job do as it
+ran ([Watch what the job does as it runs](/guides/python-unchecked-reads-and-writes/#watch-what-the-job-does-as-it-runs)):
 `status` (`FINDINGS` when a call reads or writes data outside the package and no marker explains it; else `NOT_SCANNED`
 when a file could not be read, or none was, or the watch itself failed; else `EXCEPTIONS` when markers keep calls, else
 `CLEAN`), `phase` (`START`, `FINISH` for code imported while the job ran, or `RUNTIME` for what was seen as it ran, which
@@ -502,7 +500,7 @@ scans no file), `mode` (`REPORT` or `ENFORCE`), whether it `refused` the run, th
 (`invaract-lint 0.1.0`, or `invaract strict 0.1.0` for `RUNTIME`), the `files` scanned, `counts` per category (`read`,
 `write`, `connect`, `sql`, `process`, `dynamic`) split into `findings` and `exceptions`, every finding (at most 1,000,
 those not explained first, with `findingsOmitted` counting the rest; each as [What a finding
-says](/guides/using-invaract-with-python/#what-a-finding-says) describes), the `errors` for files it could not parse, and
+says](/guides/python-unchecked-reads-and-writes/#what-a-finding-says) describes), the `errors` for files it could not parse, and
 `durationMs`. A `RUNTIME` finding's `target` is what was actually reached (the file written, the `host:port` connected
 to, the program started) and its `detail` starts `seen as the job ran:`. A `FailureOnlyNotificationSink` passes on every
 scan but a `CLEAN` one, and a fan-out target's `statuses` filter applies to its `status`. The schema's examples include
@@ -530,6 +528,9 @@ share a `writeKey`: the write's location, `#`, and a number. **Count writes by `
 event.** A second write to the same place gets a new key. `writeKey` is `null` on an event that
 is not a write's check (a refused `DROP TABLE`, an Iceberg `CALL`), and from the engines that
 check each write once.
+
+`WRITE` events need no such care: a write that completes sends one, however many times it was checked.
+(A stream sends one every minute or so, each with the rows written since the last.)
 
 ## Validate events and build an endpoint to receive them
 
@@ -651,7 +652,8 @@ Four ship in `spark-adapter` itself, all with no extra dependency:
   either. Requests are sent asynchronously, so a slow or unreachable endpoint doesn't
   block your job; a connection failure or non-2xx response is logged, not thrown. Dry-run
   reporting waits (up to ten seconds) for requests still in flight when the application
-  ends, so a short job doesn't lose its last events.
+  ends, so a short job doesn't lose its last events. So does every check of a Beam
+  pipeline, dry run or not, as it refuses the pipeline or ends.
 
   ```properties
   sink.enabled=true
@@ -975,6 +977,9 @@ Iceberg, Hive, Avro, and ClickHouse all being handled without spark-adapter itse
 depending on their client libraries — see
 [Connector Support](/reference/connector-support/)).
 
+It needs **Java 11 or newer** where the job runs, and Kafka brokers 2.1 or newer, because it uses Kafka's 4.x
+client. The rest of Invaract has no such requirement.
+
 To use it, build the module's own jar and add it alongside `spark-adapter`'s:
 
 ```bash
@@ -1034,7 +1039,9 @@ class MySink extends NotificationSink {
 ```
 
 Point `sink.class` at it (it needs a public no-arg constructor — configuration happens
-separately, via `configure`) and it's picked up the same way the built-in sinks are.
+separately, via `configure`) and it's picked up the same way the built-in sinks are. All the sessions
+of a job that are given the same sink configuration share one instance, so `publish` can be called
+from several threads at once.
 
 <Aside type="tip" title="A broken sink can't break your job">
 Every sink returned by `NotificationSinkFactory.create` is wrapped so that an exception

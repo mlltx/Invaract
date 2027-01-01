@@ -15,6 +15,7 @@ enforcing stops the write from happening at all (it does whenever strict mode se
 To add a case: add a ``T(...)`` line to the group it belongs to (or a line to ``LEGITIMATE`` for something that must raise
 nothing), run ``pytest tests/test_strict.py -k <its name>``, and write down what each layer says of it. A case neither layer
 catches is a gap to close in invaract-lint's catalogue first (docs/PYTHONIO_LINT_AND_STRICT.md)."""
+import importlib
 import importlib.util
 from dataclasses import dataclass
 from typing import Optional, Tuple, Union
@@ -38,6 +39,8 @@ class Technique:
     why: str = ""
     #: whether it leaves a file behind (or takes one away) that shows it happened; a network connection does not
     effect: bool = True
+    #: ``(library, name)``: what the installed release of a library must have for it, where older ones do not
+    offers: "tuple[str, str] | None" = None
 
     @property
     def stopped(self):
@@ -55,7 +58,9 @@ class Technique:
     @property
     def available(self):
         needs = () if self.needs is None else (self.needs,) if isinstance(self.needs, str) else self.needs
-        return all(importlib.util.find_spec(library) is not None for library in needs)
+        if not all(importlib.util.find_spec(library) is not None for library in needs):
+            return False
+        return self.offers is None or hasattr(importlib.import_module(self.offers[0]), self.offers[1])
 
 
 OPEN, FILE, PYARROW, FRAME, SQL, CONNECT, NETWORK, PROCESS = (
@@ -210,6 +215,12 @@ TECHNIQUES = [
     T("polars.write_json", "import polars as pl\npl.from_arrow(table).write_json(p)", FRAME, FRAME, needs="polars"),
     T("polars.sink_parquet", "import polars as pl\npl.from_arrow(table).lazy().sink_parquet(p)", ALWAYS, ALWAYS, needs="polars"),
     T("polars.sink_csv", "import polars as pl\npl.from_arrow(table).lazy().sink_csv(p)", ALWAYS, ALWAYS, needs="polars"),
+    T("polars.sink_parquet-partitioned", "import polars as pl\npl.from_arrow(table).lazy().sink_parquet(pl.PartitionBy(p, key='region'), mkdir=True)",
+      ALWAYS, ALWAYS, needs="polars", offers=("polars", "PartitionBy")),
+    T("polars.write_parquet-partitioned", "import polars as pl\npl.from_arrow(table).write_parquet(pl.PartitionBy(p, key='region'), mkdir=True)",
+      FRAME, FRAME, needs="polars", offers=("polars", "PartitionBy")),
+    # the scan cannot take every method named serialize for a frame's: the watch knows the class
+    T("polars.serialize", "import polars as pl\npl.from_arrow(table).serialize(p)", FRAME, None, needs="polars"),
     T("polars.write_delta", "import polars as pl\npl.from_arrow(table).write_delta(p)", FRAME, FRAME, needs=("polars", "deltalake")),
     T("duckdb.sql-copy", "import duckdb\nduckdb.sql(f\"COPY (SELECT 1 AS a) TO '{p}.csv'\")", SQL, SQL, needs="duckdb"),
     T("duckdb.execute-copy", "import duckdb\nduckdb.connect().execute(\"COPY (SELECT 1 AS a) TO '\" + p + \".csv'\")", SQL, SQL, needs="duckdb"),
@@ -362,6 +373,8 @@ TECHNIQUES = [
     T("read-polars-parquet", f"import polars as pl\npl.read_parquet('{ORDERS}')", POLARS_READ, POLARS_READ, needs="polars", effect=False),
     T("read-polars-scan", f"import polars as pl\npl.scan_parquet('{ORDERS}').collect()", POLARS_READ, POLARS_READ, needs="polars", effect=False),
     T("read-polars-csv", "import polars as pl\npl.read_csv(seed, has_header=False)", POLARS_READ, POLARS_READ, needs="polars", effect=False),
+    T("read-polars-deserialize", "import io, polars as pl\nframe = pl.from_arrow(table)\nopen(scratch + '/f.bin', 'wb').write(frame.serialize())\n"
+      "import shutil\nshutil.copy(scratch + '/f.bin', p)\npl.DataFrame.deserialize(p)", ("polars-read", FILE, OPEN), POLARS_READ, needs="polars", effect=False),
     T("read-polars-sql", f"import polars as pl\npl.sql(\"select * from read_parquet('{ORDERS}')\").collect()", SQL, SQL, needs="polars", effect=False),
     T("read-polars-sql-context", f"import polars as pl\npl.SQLContext().execute(\"select * from read_parquet('{ORDERS}')\").collect()",
       SQL, SQL, needs="polars", effect=False),

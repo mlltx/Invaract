@@ -3,12 +3,13 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyEvaluator, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator, PolicyViolation}
+import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator, ValidationIssue}
 import com.invaract.ir
 import com.invaract.verification.location.{
   ContractLocationResolution, HttpLocationResolver, LocationRef, LocationResolutionException, LocationResolver, StaticMapLocationResolver
 }
 import com.invaract.verification.notification.{JobInfo, NotificationSink}
+import org.slf4j.LoggerFactory
 
 /** Everything an engine adapter does once, at session/job start, to turn
   * configuration into the contract and `VerificationOptions` it will enforce -
@@ -33,6 +34,7 @@ import com.invaract.verification.notification.{JobInfo, NotificationSink}
   * thin caller of exactly these.
   */
 object VerificationSetup {
+  private val logger = LoggerFactory.getLogger(VerificationSetup.getClass)
 
   /** The steps `config` says the platform trusts (`InvaractConf.TrustedSteps`): what an adapter does not refuse as an
     * unverifiable step that ends the job. */
@@ -150,6 +152,9 @@ object VerificationSetup {
     val configuredKey = ConfigSource.secret(config, InvaractConf.FingerprintKeyEnv, config.environment, new IllegalArgumentException(_))(
       com.invaract.fingerprint.FingerprintKey(_))
     def flag(name: String): Boolean = ConfigSource.flag(config, name)
+    // For the checks that are on by default, so that a configuration can turn one off as well as on.
+    def strict(name: String, current: Boolean): Boolean =
+      ConfigSource.choice(config, name, List("true" -> true, "false" -> false)).getOrElse(current)
     // Either side turns the manifest on; where both choose a literal policy, the more restrictive holds, so a job's own
     // code cannot show more than its configuration - which a platform can pin - allows, nor the other way round. A value
     // that names no policy is refused, as a flag's is, rather than read as off.
@@ -158,12 +163,16 @@ object VerificationSetup {
     val configured = ConfigSource.choice(config, InvaractConf.FingerprintManifest, policies).flatten
     val manifest = (options.fingerprintManifest.toList ++ configured).reduceOption(LiteralPolicy.mostRestrictive)
     options.copy(
-      rejectUndeclaredInputs = options.rejectUndeclaredInputs || flag(InvaractConf.RejectUndeclaredInputs),
-      rejectUndeclaredFields = options.rejectUndeclaredFields || flag(InvaractConf.RejectUndeclaredFields),
+      rejectUndeclaredInputs = strict(InvaractConf.RejectUndeclaredInputs, options.rejectUndeclaredInputs),
+      rejectUndeclaredFields = strict(InvaractConf.RejectUndeclaredFields, options.rejectUndeclaredFields),
+      requireProvenConstraints = strict(InvaractConf.RequireProvenConstraints, options.requireProvenConstraints),
+      // `rejectUndeclaredFields=false` turns off the write half too, where an engine has it on by default
+      rejectUndeclaredOutputFields = strict(InvaractConf.RejectUndeclaredFields, options.rejectUndeclaredOutputFields),
       computeFingerprint = options.computeFingerprint || flag(InvaractConf.ComputeFingerprint),
       fingerprintManifest = manifest,
       fingerprintKey = configuredKey.orElse(options.fingerprintKey),
       staticDataQuality = options.staticDataQuality || flag(InvaractConf.StaticDataQuality),
+      guaranteedRules = options.guaranteedRules || flag(InvaractConf.GuaranteedRules),
       roleConsistency = options.roleConsistency || flag(InvaractConf.RoleConsistency),
       runtimeDataQuality = options.runtimeDataQuality || flag(InvaractConf.RuntimeDataQuality),
       requireEventDelivery = options.requireEventDelivery || flag(InvaractConf.RequireEventDelivery)
@@ -196,13 +205,28 @@ object VerificationSetup {
     }
   }
 
-  /** `resolveOrgPolicyLayers`, refusing layers that are not valid (`OrgPolicyValidator`). */
-  private[invaract] def validOrgPolicyLayers(config: ConfigSource): List[(String, OrgPolicy)] = {
+  /** The configured layers, and what is worth a warning in them: refused (`OrgPolicyParseException`) when they are invalid. */
+  private def validOrgPolicyLayers(config: ConfigSource): (List[(String, OrgPolicy)], List[ValidationIssue]) = {
     val layers = resolveOrgPolicyLayers(config)
     val validation = OrgPolicyValidator.validateLayers(layers)
-    if (!validation.isValid)
+    if (!validation.isValid) {
       throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${validation.errors.mkString("; ")}")
-    layers
+    }
+    (layers, validation.warnings)
+  }
+
+  /** The layers a data location policy is looked up in: the same refusals, with the warnings left to `checkedOrgPolicyLayers`,
+    * which reads them for the same job. */
+  private[verification] def dataLocationLayers(config: ConfigSource): List[OrgPolicy] = validOrgPolicyLayers(config)._1.map(_._2)
+
+  /** The configured layers, each known to be usable: refused (`OrgPolicyParseException`) when the layers are invalid or name a
+    * verification option this engine does not know. A rule that is not doing what it looks as if it does (a misplaced property,
+    * a type nothing evaluates) is logged where the job runs too, not only in the lint. */
+  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): OrgPolicyLayers = {
+    val (layers, warnings) = validOrgPolicyLayers(config)
+    warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
+    layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
+    OrgPolicyLayers(layers.map(_._2))
   }
 
   /** Applies the configured organizational policy layers to `contract` and
@@ -224,19 +248,14 @@ object VerificationSetup {
       runId: Option[String],
       job: Option[JobInfo] = None
   ): (Contract, VerificationOptions) =
-    validOrgPolicyLayers(config) match {
-      case Nil => (contract, options)
-      case layers =>
-        layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
+    checkedOrgPolicyLayers(config) match {
+      case OrgPolicyLayers(Nil) => (contract, options)
+      case policy =>
+        val governedContract = policy.govern(contract)
+        val (refused, warned) = policy.evaluate(governedContract)
 
-        val policies = layers.map(_._2)
-        val governedContract = OrgPolicyEvaluator.applyInjectedRulesFromLayers(contract, policies)
-        val governedOptions = policies.foldLeft(options)(applyMinVerificationOptions)
-        val evaluation = OrgPolicyEvaluator.evaluateLayers(governedContract, policies)
-
-        if (evaluation.hasBlockingViolations) {
-          val violations = evaluation.enforceViolations.map(toViolation(governedContract, _))
-          val result = VerificationResult.of(s"${governedContract.id}@${governedContract.version}", violations)
+        if (refused.nonEmpty) {
+          val result = VerificationResult.of(s"${governedContract.id}@${governedContract.version}", refused)
           VerificationPipeline.publishValidation(governedContract, result, sink, runId, job)
           // No parenthesized fragment here: PlanPrinter renders UnknownPlan as
           // "UnknownPlan(<description>)" verbatim - wrapping the description in
@@ -250,23 +269,20 @@ object VerificationSetup {
             result,
             VerificationPipeline.explain(governedContract, describedPlan, result, orgPolicyHeadline(governedContract))
           )
-        } else if (evaluation.warnViolations.nonEmpty) {
+        } else if (warned.nonEmpty) {
           // Built directly rather than via VerificationResult.of: that helper
           // infers FAILED from a non-empty violation list, which would
           // misrepresent a Warn-only result as a rejection that never happened.
-          val result = VerificationResult(
-            "PASSED",
-            s"${governedContract.id}@${governedContract.version}",
-            evaluation.warnViolations.map(toViolation(governedContract, _))
-          )
+          val result = VerificationResult("PASSED", s"${governedContract.id}@${governedContract.version}", warned)
           VerificationPipeline.publishValidation(governedContract, result, sink, runId, job)
         }
 
-        (governedContract, governedOptions)
+        (governedContract, policy.govern(options))
     }
 
   private val KnownMinVerificationOptionKeys =
-    Set("rejectUndeclaredInputs", "rejectUndeclaredFields", "computeFingerprint", "staticDataQuality", "roleConsistency", "runtimeDataQuality")
+    Set("rejectUndeclaredInputs", "rejectUndeclaredFields", "computeFingerprint", "staticDataQuality", "roleConsistency", "runtimeDataQuality",
+      "requireProvenConstraints")
 
   /** A policy's `inject.minVerificationOptions` naming an option this engine
     * doesn't know would otherwise be silently ignored - a typo'd floor that
@@ -295,13 +311,9 @@ object VerificationSetup {
       computeFingerprint = floor("computeFingerprint", options.computeFingerprint),
       staticDataQuality = floor("staticDataQuality", options.staticDataQuality),
       roleConsistency = floor("roleConsistency", options.roleConsistency),
-      runtimeDataQuality = floor("runtimeDataQuality", options.runtimeDataQuality)
+      runtimeDataQuality = floor("runtimeDataQuality", options.runtimeDataQuality),
+      requireProvenConstraints = floor("requireProvenConstraints", options.requireProvenConstraints)
     )
-  }
-
-  private[verification] def toViolation(contract: Contract, violation: PolicyViolation): Violation = {
-    val location = violation.dataset.flatMap(name => (contract.inputs ++ contract.outputs).find(_.name == name)).map(_.location)
-    Violations.orgPolicy(violation.message, violation.remediation, location, violation.policyId)
   }
 
   /** Splits a comma-separated configuration value into its trimmed, non-blank entries. */

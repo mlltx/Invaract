@@ -115,13 +115,50 @@ def module_engine(root: Path, module: str) -> str:
     raise ScanError(f"{module} is not in modules.json")
 
 
-def run_sbt_dump(module_dir: Path, sbt: str = "sbt") -> tuple[Path, Path]:
+# A module in modules.json with "spark4" is also built for the next Spark, whose libraries are others: scanned a second time, under
+# this name after the module's (`spark-adapter@spark4`), with a baseline and a report of its own.
+SPARK4 = "@spark4"
+
+
+class Target:
+    """What is scanned: a module, or a module's Spark 4 build."""
+
+    def __init__(self, root: Path, name: str):
+        self.name = name
+        self.spark4 = name.endswith(SPARK4)
+        self.module = name[: -len(SPARK4)] if self.spark4 else name
+        self.module_dir = root / self.module
+        suffix = "-spark4" if self.spark4 else ""
+        self.baseline = self.module_dir / f"foss-baseline{suffix}.txt"
+        self.out = self.module_dir / "target" / f"foss{suffix}"
+
+    def spark_version(self) -> str:
+        """The Spark version the Spark 4 build is built with."""
+        properties = self.module_dir / "src" / "main" / "resources" / "supported-versions.properties"
+        for line in properties.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "spark4.spark.primary":
+                return value.strip()
+        raise ScanError(f"{properties} has no spark4.spark.primary")
+
+    def sbt(self) -> tuple[dict, Path]:
+        """The environment that makes sbt build this, and where that build writes."""
+        if not self.spark4:
+            return {}, self.module_dir / "target"
+        version = self.spark_version()
+        line = ".".join(version.split(".")[:2])
+        return {"INVARACT_TEST_SPARK_VERSION": version}, self.module_dir / "target" / f"spark-{line}"
+
+
+def run_sbt_dump(target: Target, sbt: str = "sbt") -> tuple[Path, Path]:
     """Writes the main build's and the plugin build's dumps in one sbt run; returns their paths."""
+    module_dir = target.module_dir
+    env, built = target.sbt()
     cmd = [sbt, "-batch", DUMP_SETTING, DUMP_TASK, "reload plugins", DUMP_SETTING, DUMP_TASK]
-    result = subprocess.run(cmd, cwd=module_dir)
+    result = subprocess.run(cmd, cwd=module_dir, env={**os.environ, **env})
     if result.returncode != 0:
-        raise ScanError(f"sbt could not resolve {module_dir.name}'s dependencies (exit {result.returncode})")
-    main, meta = module_dir / "target" / DUMP_FILE, module_dir / "project" / "target" / DUMP_FILE
+        raise ScanError(f"sbt could not resolve {target.name}'s dependencies (exit {result.returncode})")
+    main, meta = built / DUMP_FILE, module_dir / "project" / "target" / DUMP_FILE
     for p in (main, meta):
         if not p.is_file():
             raise ScanError(f"sbt finished but wrote no {p}")
@@ -451,9 +488,12 @@ class Finding:
     advice: str = ""
     status: str = "new"  # new | known
     disposition: str = ""
+    manifest: str = ""  # package_scan.py: the package list it came from, a directory of the repository
 
     @property
     def where(self) -> str:
+        if self.manifest:
+            return f"from:{self.manifest}"
         return f"in:{self.container}" if self.container else "resolved"
 
     @property
@@ -637,7 +677,7 @@ class Action:
         return v + (f" ({plural(missing, 'advisory', 'advisories')} with no fix)" if missing else "")
 
     def describe(self) -> str:
-        name, _, version = self.subject.partition("@")
+        name, _, version = self.subject.rpartition("@")
         if self.needs:
             parts = [f"`{p}` to {self.need_text(p)}" for p in sorted(self.needs)]
             return f"Upgrade `{name}` (now {version}) to a release that bundles " + ", ".join(parts)
@@ -735,17 +775,19 @@ def modules_built_from(root: Path, module: str) -> list:
     return names[: names.index(module) + 1]
 
 
-def dependency_files_changed(root: Path, base: str, modules: list, module: str) -> list:
-    """Files, changed since `base`, that can change what the module resolves: the build definitions of it and of the
-    modules it is built from, and its baseline."""
+def dependency_files_changed(root: Path, base: str, target: Target) -> list:
+    """Files, changed since `base`, that can change what `target` resolves: the build definitions of its module and of the
+    modules that is built from, and its baseline."""
     paths = []
-    for m in modules:
+    for m in modules_built_from(root, target.module):
         paths += [f"{m}/build.sbt", f"{m}/project"]
-    paths.append(f"{module}/foss-baseline.txt")
+    paths.append(str(target.baseline.relative_to(root)))
+    if target.spark4:
+        paths.append(f"{target.module}/src/main/resources/supported-versions.properties")  # names the Spark version
     r = subprocess.run(["git", "diff", "--name-only", base, "HEAD", "--", *paths], cwd=root, capture_output=True, text=True)
     if r.returncode != 0:
         raise ScanError(f"git diff against {base} failed: {r.stderr.strip()}")
-    return [l for l in r.stdout.splitlines() if l.strip() and not l.strip().startswith(f"{module}/project/target")]
+    return [l for l in r.stdout.splitlines() if l.strip() and not l.strip().startswith(f"{target.module}/project/target")]
 
 
 # What changes how every module is scanned: the scan's own files and the shared steps it runs
@@ -753,11 +795,12 @@ TOOLING_PATHS = ["dev/foss-scan", ".github/scripts/foss_scan.py", ".github/workf
 
 
 def plan_modules(root: Path, base: Optional[str] = None) -> list:
-    """The modules to scan, in modules.json's order. With a base commit (a pull request's, or a push's previous head),
+    """The modules to scan, in modules.json's order, each with its Spark 4 build after it if it has one. With a base commit (a pull request's, or a push's previous head),
     only those whose resolved dependencies can have changed since it (dependency_files_changed), or all of them when the
     scan itself changed; without one (the daily run, a manual run), all of them. When the base cannot be diffed (a
     branch's first push has none), all of them: a scan too many is cheaper than one missed."""
-    names = [m["name"] for m in json.loads((root / "modules.json").read_text())["modules"]]
+    names = [name for m in json.loads((root / "modules.json").read_text())["modules"]
+             for name in [m["name"], *([m["name"] + SPARK4] if m.get("spark4") else [])]]
     if not base or set(base) == {"0"}:
         return names
     try:
@@ -767,7 +810,7 @@ def plan_modules(root: Path, base: Optional[str] = None) -> list:
             return names
         if r.stdout.strip():
             return names
-        return [m for m in names if dependency_files_changed(root, base, modules_built_from(root, m), m)]
+        return [name for name in names if dependency_files_changed(root, base, Target(root, name))]
     except ScanError:
         return names
 
@@ -1016,10 +1059,12 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
     cov = r["coverage"]
     out.append("## Coverage")
     out.append("")
-    out.append(f"- {cov['components']} open-source components resolved: " +
-               ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x][0].lower() + REACH_LABEL[x][1:]}" for x in REACHES) +
-               f" (every configuration, after overrides; the plugin build included).")
-    out.append(f"- {cov['jars']} jars opened; {cov['bundled']} libraries found bundled inside them.")
+    out += [f"- {line}" for line in cov.get("lines", [])]
+    if "jars" in cov:
+        out.append(f"- {cov['components']} open-source components resolved: " +
+                   ", ".join(f"{cov['byReach'].get(x, 0)} {REACH_LABEL[x][0].lower() + REACH_LABEL[x][1:]}" for x in REACHES) +
+                   f" (every configuration, after overrides; the plugin build included).")
+        out.append(f"- {cov['jars']} jars opened; {cov['bundled']} libraries found bundled inside them.")
     if cov.get("shippedJar"):
         out.append(f"- {cov['shippedJar']}")
     out.append(f"- Canary: {cov['canary']}.")
@@ -1086,7 +1131,7 @@ def render_markdown(r: dict, findings: list, stale: list, verdict: Verdict, deta
 
 # The pull request comment: the same result, laid out for a phone - the verdict first, then what this pull request
 # changed, each finding a collapsed section to tap open, then the top fixes and a link to the whole report. No wide
-# tables. CI posts it as one comment per module and updates it on every run (foss-scan.yml), finding it by the marker.
+# tables. In CI, scan_comment.py puts the part about what is new in the one comment every scan shares.
 
 COMMENT_MARKER = "<!-- invaract-foss-scan:{module} -->"
 COMMENT_LIMIT = 60_000  # GitHub takes 65,536 characters
@@ -1095,12 +1140,13 @@ REACH_SHORT = {SHIPPED: "shipped", PROVIDED: "from Spark", TEST: "tests only", B
 
 
 def short_name(name: str) -> str:
-    """group:artifact[@version] -> artifact: the part a reader recognises, on a narrow screen."""
-    return name.split("@", 1)[0].split(":")[-1]
+    """group:artifact[@version] -> artifact: the part a reader recognises, on a narrow screen. An npm scope
+    (@astrojs/mdx) is part of the name."""
+    return name[:1] + name[1:].split("@", 1)[0] if name.startswith("@") else name.split("@", 1)[0].split(":")[-1]
 
 
 def action_line(a: "Action") -> str:
-    name, _, version = a.subject.partition("@")
+    name, _, version = a.subject.rpartition("@")
     if a.needs:
         what = f"**{short_name(name)}** {version}: bundles {plural(len(a.needs), 'vulnerable library', 'vulnerable libraries')}"
     elif a.target:
@@ -1187,11 +1233,11 @@ def render_comment(r: dict, findings: list, stale: list, verdict: Verdict, run_u
         out.append(" and ".join(parts) + ".")
         out.append("")
         out.append(f"Fix them, or record them: `./dev/foss-scan {module} --update-baseline`, then give each new line "
-                   f"in `{module}/foss-baseline.txt` a reason.")
+                   f"in `{r.get('baseline', f'{module}/foss-baseline.txt')}` a reason.")
     elif verdict.reasons:
         out.append(f"## ⚠️ FOSS scan: {module}")
         out.append("")
-        out.append(f"Not caused by this pull request (it changes no build file), so not blocking: "
+        out.append(f"Not caused by this pull request (it changes no {r.get('declaredIn', 'build file')}), so not blocking: "
                    + "; ".join(verdict.reasons) + ". Advisories published since the baseline was last updated.")
     else:
         out.append(f"## ✅ FOSS scan: {module}")
@@ -1235,7 +1281,7 @@ def render_comment(r: dict, findings: list, stale: list, verdict: Verdict, run_u
             out += action_details(a)
     out.append("")
     cov = r["coverage"]
-    checks = f"{cov['components']} components, {cov['jars']} jars"
+    checks = f"{cov['components']} components" + (f", {cov['jars']} jars" if "jars" in cov else "")
     if cov.get("shippedJar"):
         checks += ", shipped jar fully scanned"
     checks += ", canary " + ("✓" if cov.get("canary", "").startswith("detected") else "✗")
@@ -1279,23 +1325,24 @@ def render_console(r: dict, findings: list, stale: list, verdict: Verdict) -> st
 
 def scan(args) -> int:
     root = Path(args.root).resolve()
-    module_dir = root / args.module
+    target = Target(root, args.module)
+    module_dir = target.module_dir
     if not (module_dir / "build.sbt").is_file():
         raise ScanError(f"{module_dir} has no build.sbt")
-    out_dir = Path(args.out or module_dir / "target" / "foss").resolve()
+    out_dir = Path(args.out or target.out).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     db = Path(args.db or out_dir / "osv-db").resolve()
 
     if args.dump and args.meta_dump:
         main_dump, meta_dump = Path(args.dump), Path(args.meta_dump)
     else:
-        main_dump, meta_dump = run_sbt_dump(module_dir, args.sbt)
+        main_dump, meta_dump = run_sbt_dump(target, args.sbt)
     comps = merge_components(parse_dump(main_dump.read_text()), parse_dump(meta_dump.read_text(), meta=True))
     components = open_source(comps)
     if not components:
         raise ScanError("sbt resolved no open-source components: nothing would be scanned")
     listed, listed_problems = unmanaged_jars(comps, root, module_dir)
-    set_engine(args.engine or module_engine(root, args.module))
+    set_engine(args.engine or module_engine(root, target.module))
     bundled_provided = mark_bundled(comps, Path(args.shipped_jar)) if args.shipped_jar else []
 
     problems = list(listed_problems)
@@ -1374,10 +1421,10 @@ def scan(args) -> int:
         if len(f.path) > 2 or f.container:
             tg, _, ta = (f.path[1] if len(f.path) > 1 else "").partition(":")
             top = next(iter(find_declarations(files, tg, ta)), None) if ta else None
-        f.advice = advise(f, decls, args.module, top)
+        f.advice = advise(f, decls, target.module, top)
 
     # baseline and gate
-    baseline_path = module_dir / "foss-baseline.txt"
+    baseline_path = target.baseline
     baseline = parse_baseline(baseline_path.read_text()) if baseline_path.is_file() else {}
     if args.update_baseline:
         baseline_path.write_text(render_baseline(args.module, findings, baseline))
@@ -1386,7 +1433,7 @@ def scan(args) -> int:
     stale = apply_baseline(findings, baseline)
     enforced = True
     if args.pr_base:
-        changed = dependency_files_changed(root, args.pr_base, modules_built_from(root, args.module), args.module)
+        changed = dependency_files_changed(root, args.pr_base, target)
         enforced = bool(changed)
     verdict = decide(findings, stale, enforced, problems)
 
@@ -1394,7 +1441,8 @@ def scan(args) -> int:
     for c in components:
         by_reach[c.reach] = by_reach.get(c.reach, 0) + 1
     report = {
-        "module": args.module,
+        "module": target.name,
+        "baseline": str(baseline_path.relative_to(root)),
         "scanned": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "scanner": args.scanner_version,
         "dbDate": db_date(db),
@@ -1420,6 +1468,11 @@ def scan(args) -> int:
     (out_dir / "comment.md").write_text(render_comment(report, findings, stale, verdict, args.run_url))
     print(render_console(report, findings, stale, verdict))
     print(f"Report: {(out_dir / 'report.md').relative_to(root) if out_dir.is_relative_to(root) else out_dir / 'report.md'}")
+    write_step_summary(report, findings, stale, verdict, md)
+    return 0 if verdict.passed else 1
+
+
+def write_step_summary(report: dict, findings: list, stale: list, verdict: Verdict, md: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         limit = 900_000  # GitHub's step summary takes at most 1 MiB
@@ -1428,7 +1481,6 @@ def scan(args) -> int:
             text = text[:limit] + "\n\n(cut: the whole report is in the job's artifact)\n"
         with open(summary, "a") as fh:
             fh.write(text + "\n")
-    return 0 if verdict.passed else 1
 
 
 def check_canary_problem(problems: list) -> bool:
@@ -1437,7 +1489,7 @@ def check_canary_problem(problems: list) -> bool:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("module", nargs="?", help="the sbt module to scan, a directory of the repository (spark-adapter)")
+    p.add_argument("module", nargs="?", help=f"the sbt module to scan, a directory of the repository (spark-adapter), or its Spark 4 build (spark-adapter{SPARK4})")
     p.add_argument("--plan", action="store_true",
                    help="print the modules to scan, as a JSON list, and stop (with --pr-base: those a change can affect)")
     p.add_argument("--osv-scanner", help="the OSV-Scanner binary")

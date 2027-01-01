@@ -77,8 +77,12 @@ case class Alias(name: String, expr: Expr) extends Expr {
   * a cast is a distinct, universally-recognized SQL operation with exactly
   * one operand and one piece of metadata (the target type) — not a named
   * function applied to arguments.
+  *
+  * @param sourceType the type `expr` has, in the same vocabulary, where the translator knows it: what tells a cast that
+  *   keeps every value (`int` to `bigint`) from one that can lose it or give null (`string` to `int`). It describes `expr`
+  *   and is no part of what the cast does, so the fingerprint and the printed plan leave it out.
   */
-case class Cast(expr: Expr, targetType: String) extends Expr {
+case class Cast(expr: Expr, targetType: String, sourceType: Option[String] = None) extends Expr {
   def references: Set[ColumnRef] = expr.references
 }
 

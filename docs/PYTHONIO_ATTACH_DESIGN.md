@@ -433,7 +433,8 @@ from a real run.
 ### Limits to state plainly
 
 - **L-1** Section 9.
-- **L-2** `python -S` skips the hook; a job that removes the variables and re-executes itself escapes it. As for strict
+- **L-2** `python -S` skips the hook; a job that removes the variables and re-executes itself escapes it (removing them
+  alone does nothing: section 16, "The settings"). As for strict
   mode: mistakes are caught, a determined author is not.
 - **L-3** A job installed as a package, or run by a framework's entry point, must be named (section 6) or annotated.
 - **L-4** If stage 1 itself fails, the process is not watched and, if it opens no run, nothing fails: the line on
@@ -500,4 +501,6 @@ departed from this design, the build is right and this section says so:
 | S-6 | "observing" | The contract named is enforced; observing without one is S-3 (the dry run). The user guide's table says so. |
 | Attributes (8.1) | `invaract.run` = `annotation` or `auto`, and `invaract.attach`, on every run's events | Only on runs Invaract opened (`auto`) and on the report of a job with no run (`none`); an annotated run's events are as before, so a platform tells them apart by the key's absence. |
 | The `.pth` | `invaract_attach.pth` | `00_invaract_attach.pth`, so it sorts before most other start-up files. |
+| The settings (section 4, "cannot opt out") | the settings are the environment's | The first stage keeps Invaract's variables as Python started, and a job process reads them from there (`_invaract_attach.settings`), so what its code does to `os.environ` changes nothing and is said (`_attach._say_what_is_ignored`). Only when the job was started with one of them: a job started with none is its own author's to configure. A process that is no job (a notebook, a test runner) reads its environment as it is. |
+| R-1, R-3 | an unrecognised value | A misspelt name too (`_invaract_attach.misspelt`: at most two edits from a setting's) attaches, and leaves the job not checked. A dry run says it and goes on. Any other unknown `INVARACT_*` name is left alone, since a platform chooses the names of its token variables. |
 | Settings errors | at a run's opening | Also when `invaract.read` or `invaract.write` meets one outside any run: the job ends not checked (2), not with an uncaught traceback's 1. |

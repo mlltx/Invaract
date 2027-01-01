@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 import java.util.Locale
 import com.invaract.ir
 
+import com.invaract.sparkadapter.SparkClasses.{MicroBatchRelation, StreamingRelation}
 import org.apache.spark.sql.SaveMode
 import org.apache.spark.sql.catalyst.expressions.{
   And,
@@ -76,7 +77,6 @@ import org.apache.spark.sql.catalyst.plans.logical.{
   MergeRows,
   Offset,
   Project,
-  PythonMapInArrow,
   RebalancePartitions,
   Repartition,
   RepartitionByExpression,
@@ -97,10 +97,8 @@ import org.apache.spark.sql.catalyst.streaming.StreamingRelationV2
 import org.apache.spark.sql.connector.catalog.{Table => V2Table}
 import org.apache.spark.sql.execution.columnar.InMemoryRelation
 import org.apache.spark.sql.execution.datasources.{FileFormat, HadoopFsRelation, LogicalRelation}
-import org.apache.spark.sql.execution.datasources.v2.StreamingDataSourceV2Relation
 import org.apache.spark.sql.execution.datasources.jdbc.JDBCOptions
 import org.apache.spark.sql.execution.datasources.v2.DataSourceV2Relation
-import org.apache.spark.sql.execution.streaming.StreamingRelation
 import org.apache.spark.sql.execution.LogicalRDD
 import org.apache.spark.sql.sources.{BaseRelation, DataSourceRegister}
 import org.apache.spark.sql.types._
@@ -234,7 +232,7 @@ private[sparkadapter] trait RelationLocations {
 
   /** Every location a micro-batch's DataSourceV2 source reads, when Invaract can name it: each topic of a Kafka source
     * (`KafkaSupport.microBatchLocations`). `None` for any other source, which stays opaque. */
-  private[sparkadapter] def microBatchLocationsOf(s: StreamingDataSourceV2Relation): Option[List[String]] =
+  private[sparkadapter] def microBatchLocationsOf(s: MicroBatchRelation): Option[List[String]] =
     KafkaSupport.microBatchLocations(s.stream)
 
   private[sparkadapter] def jdbcLocationOf(relation: BaseRelation): Option[String] =
@@ -379,7 +377,7 @@ private[sparkadapter] trait RelationLocations {
     case dsv2: DataSourceV2Relation   => tableLocationAndFormat(dsv2.table)._2
     case sr: StreamingRelation        => streamingSourceFormatOf(sr)
     case sr2: StreamingRelationV2     => tableLocationAndFormat(sr2.table)._2.orElse(Option(sr2.sourceName))
-    case s: StreamingDataSourceV2Relation if microBatchLocationsOf(s).isDefined => Some(KafkaSupport.Format)
+    case s: MicroBatchRelation if microBatchLocationsOf(s).isDefined => Some(KafkaSupport.Format)
     case _                            => None
   }
 
@@ -404,5 +402,13 @@ private[sparkadapter] trait RelationLocations {
     case SaveMode.Overwrite     => Some("overwrite")
     case SaveMode.ErrorIfExists => Some("error")
     case SaveMode.Ignore        => Some("ignore")
+  }
+}
+
+/** The files a `LogicalRelation` reads. Not Spark's own extractor: how many fields it has depends on the Spark version. */
+private[sparkadapter] object FilesOf {
+  def unapply(relation: LogicalRelation): Option[HadoopFsRelation] = relation.relation match {
+    case files: HadoopFsRelation => Some(files)
+    case _                       => None
   }
 }

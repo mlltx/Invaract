@@ -202,10 +202,10 @@ class LineageEdgeCasesSpec extends AnyFunSuite with BeforeAndAfterAll {
   private val python = org.apache.spark.sql.catalyst.expressions.Literal(true) // the Python function: not looked at
 
   test("mapInPandas and mapInArrow: each column an opaque computation of every column the function is given") {
-    import org.apache.spark.sql.catalyst.plans.logical.{MapInPandas, PythonMapInArrow}
+    import SparkTestClasses.{mapInArrow, mapInPandas}
     val input = orders.queryExecution.analyzed
-    assert(opaque(MapInPandas(python, Seq(attr("tripled")), input, isBarrier = false), "tripled") == ordersColumns.map("DIRECT/TRANSFORMATION" -> _))
-    assert(values(PythonMapInArrow(python, Seq(attr("id")), orders.select("id", "amount").queryExecution.analyzed, isBarrier = false), "id") ==
+    assert(opaque(mapInPandas(python, Seq(attr("tripled")), input), "tripled") == ordersColumns.map("DIRECT/TRANSFORMATION" -> _))
+    assert(values(mapInArrow(python, Seq(attr("id")), orders.select("id", "amount").queryExecution.analyzed), "id") ==
       Set("orders.id", "orders.amount"), "only the columns it is given")
   }
 

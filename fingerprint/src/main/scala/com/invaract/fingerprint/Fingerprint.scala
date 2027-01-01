@@ -39,8 +39,10 @@ object FingerprintHasher {
     * 6: spark-adapter names an alias Spark's analyzer generates (an aggregate `HAVING` or `ORDER BY` uses but the query
     * does not select, `max(status#431)`) without Spark's expression ids, which depend on what else the JVM analyzed:
     * such a job's fingerprint was not the same from run to run (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, §15.1).
+    * 7: the same for such an alias in a query that reads a table twice (a subquery, a self-join), where the analyzer had
+    * given the columns new ids since it made the name (§15.2).
     */
-  val CurrentVersion: Int = 6
+  val CurrentVersion: Int = 7
 
   val Algorithm: String = "SHA-256"
 

@@ -31,7 +31,7 @@ cd Invaract
 
 ```bash
 # Install JDK 21
-# Install sbt (via Coursier or native installer)
+# Install sbt (https://www.scala-sbt.org/download/)
 # Install Spark 3.5.1 to /opt/spark or set SPARK_HOME
 
 # Clone repository

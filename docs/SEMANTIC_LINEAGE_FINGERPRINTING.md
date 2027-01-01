@@ -1596,7 +1596,7 @@ These moved `overall` but not the column whose values they decide:
   of Invaract", since a translation change moved fingerprints under an unchanged version) could not be checked by the
   person comparing them.
 - That holds across Spark releases too: CI's `fingerprint-spark-matrix` runs the corpus on every Spark version
-  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
+  spark-adapter is tested against (3.5.6, 3.5.7, 3.5.9, 3.5.10; the primary one in `lineage-crosscheck`), with `CROSSCHECK_ONLY=fingerprints` (what openlineage-spark and
   Spline report on each release is no part of it), and holds every job's fingerprints to the same baseline. Measured on
   all three: every corpus job's fingerprints identical. A Spark upgrade whose plans translate differently fails there,
   rather than telling everyone comparing a job's fingerprints across the upgrade that its logic changed. The PySpark
@@ -1641,6 +1641,19 @@ CTE query (used once and twice) to the same fingerprint after other queries ran;
 naming rule. Only a job with such an alias fingerprints differently under version 6; nothing else about how a plan
 is canonicalised or hashed changed, and no lineage changed (the alias is never an output column).
 
+### 15.2 Version 7: the same names, in a query that reads a table twice
+
+Running every TPC-DS and TPC-H query (`BenchmarkQueriesSpec`, docs/SPARK_ADAPTER.md) on Spark 3.5 and 4.1 showed names version 6
+missed: TPC-H's query 18, whose subquery has `HAVING sum(l_quantity) > 300` over a table the query reads again outside it. The
+analyzer names the alias, `sum(l_quantity#116)`, and then gives the subquery's columns new ids, because two reads of one table may not
+share them: `sum(l_quantity#187) AS sum(l_quantity#116)`. The id in the name was no longer one the alias reads, so it was kept, and
+moved with whatever else the JVM had analyzed. An alias whose name is its expression's text, ids aside, is now the analyzer's too
+(`GeneratedAliasNames`). Only a job with such an alias fingerprints differently under version 7. Spark 4 writes no ids in these names.
+
+Spark 4.1's fingerprints are Spark 3.5's for all but the queries `BenchmarkQueriesSpec` and `Corpus.fingerprintsOnSpark4` list, each
+with why. The commonest reason: where a query uses a `WITH` table twice, Spark 4 gives the columns of each copy ids of their own, and
+Spark 3.5 leaves the two copies some in common, so a subquery's alias inside it is one name on 3.5 (`foo#1`) and two on 4.1.
+
 ---
 
 ## 16. Performance
@@ -1660,6 +1673,10 @@ the same write with no check installed (analysis, optimization, planning, and wr
 | `v = v + v`, 22 times | 1 | 91 | 0.5 | 1.2 | 0.4 | 715 | 1,621 | 0.1 |
 | union of 50 branches | 2 | 2,152 | 1.6 | 4.9 | 2.8 | 704 | 10,449 | 0.4 |
 | star join of 20 tables | 21 | 621 | 1.7 | 7.3 | 4.5 | 706 | 13,635 | 0.8 |
+
+On Spark 4.1.4 it costs the same. Both measured on one machine, one after the other, on 2026-12-28 (check with fingerprinting on, in ms, 3.5.9
+then 4.1.4): 5.4 and 4.3 for the first job, 25.8 and 17.3 at a hundred columns, 199 and 154 at a thousand, 22.5 and 16.3 for the 200
+steps, 8.2 and 6.9 for the union, 5.9 and 4.5 for the star join.
 
 **What it costs.** About 1% of Spark's own time for the write on an ordinary job (a few milliseconds), 3% at a hundred
 output columns, 10% at a thousand: the cost is linear in the plan, about 0.12 ms an output column, and most of it is now

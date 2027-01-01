@@ -71,8 +71,8 @@ object MergeConflict {
   *    do not depend on which write happened to read a dataset first, or on draft order beyond
   *    that tie-break.
   *  - **Outputs** are one per distinct normalized location, named the same way. Two drafts
-  *    writing one location are one output if they agree on its schema (`OutputSchemaConflict`
-  *    otherwise); its `derivedFrom` is the union of what the writes read, and `None` ("all
+  *    writing one location are one output if they agree on its columns and their types (`OutputSchemaConflict`
+  *    otherwise), with the `constraints` they share and nulls allowed where any allows them; its `derivedFrom` is the union of what the writes read, and `None` ("all
   *    inputs") if any of them said so.
   *  - Every output's `derivedFrom` is rewritten from its draft's own input names to the merged
   *    names.
@@ -95,7 +95,7 @@ object ContractDraftMerger {
 
   private def mergeWellFormed(drafts: List[Contract], id: String, version: ContractVersion): Either[List[MergeConflict], Contract] = {
     val inputGroups = groupByLocation(drafts.flatMap(_.inputs))
-    val outputGroups = groupByLocation(drafts.flatMap(_.outputs))
+    val outputGroups = groupByLocation(drafts.flatMap(_.outputs)).map { case (loc, ds) => loc -> agreed(ds) }
 
     val conflicts =
       inputGroups.collect { case (loc, ds) if distinctSchemas(ds).size > 1 => InputSchemaConflict(loc, distinctSchemas(ds)) } ++
@@ -114,6 +114,7 @@ object ContractDraftMerger {
       // Each draft's own input name -> the merged name of the location it stands for.
       val renamed: List[Map[String, String]] =
         drafts.map(draft => draft.inputs.map(input => input.name -> inputNames(normalize(input.location))).toMap)
+      val agreedOutputs = outputGroups.map { case (loc, ds) => loc -> ds.head.schema }.toMap
       val mergedOutputs = outputGroups.map { case (loc, _) =>
         val members = for {
           (draft, names) <- drafts.zip(renamed)
@@ -121,6 +122,7 @@ object ContractDraftMerger {
         } yield output -> names
         val derived = members.map { case (o, names) => o.derivedFrom.map(_.map(names)) }
         members.head._1.copy(
+          schema = agreedOutputs(loc),
           name = outputNames(loc),
           format = members.flatMap(_._1.format).headOption,
           saveMode = members.flatMap(_._1.saveMode).headOption,
@@ -164,6 +166,16 @@ object ContractDraftMerger {
   private def groupByLocation(datasets: List[Dataset]): List[(String, List[Dataset])] = {
     val locations = datasets.map(d => normalize(d.location)).distinct
     locations.map(loc => loc -> datasets.filter(d => normalize(d.location) == loc))
+  }
+
+  /** `outputs`, all written to one location, each with the fields' rules cut down to what holds of every write: a constraint they all
+    * declare, and `nullable: false` only when none allows a null. A merged contract is held to each of the writes. */
+  private def agreed(outputs: List[Dataset]): List[Dataset] = {
+    val declared = outputs.flatMap(_.schema.fields).groupBy(_.name)
+    outputs.map(o => o.copy(schema = o.schema.copy(fields = o.schema.fields.map { f =>
+      val same = declared(f.name)
+      f.copy(nullable = same.exists(_.nullable), constraints = f.constraints.filter(c => same.forall(_.constraints.contains(c))))
+    })))
   }
 
   private def distinctSchemas(datasets: List[Dataset]): List[Schema] = datasets.map(_.schema).distinct

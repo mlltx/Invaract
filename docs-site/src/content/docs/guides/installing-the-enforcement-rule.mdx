@@ -1,23 +1,21 @@
 ---
 title: Install the Enforcement Rule on Spark
-description: Wire Invaract's contract enforcement into your own Spark job.
+description: Every way to attach Invaract to a Spark job, where its files can live, what it refuses by default, and how to handle a refusal.
 sidebar:
   order: 3
 ---
 
-import { Aside, Steps } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
-This guide wires Invaract into a Spark job of your own. (For Apache Beam, see
-[Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/) or
-[Beam Python pipelines](/guides/using-invaract-with-beam-python/).) `ContractEnforcementRule` is a
-`SparkSessionExtensions` check rule: it runs on the analyzed logical plan of every query
-your session executes, and throws before Spark runs a query that violates the active
-contract.
+This page is the full detail on attaching Invaract to a Spark job. If this is your first time,
+follow [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) instead: it
+gets you there step by step. For other engines, see
+[Beam in Java](/guides/using-invaract-with-apache-beam/),
+[Beam in Python](/guides/using-invaract-with-beam-python/) and
+[Python jobs](/guides/using-invaract-with-python/).
 
-<Aside type="caution" title="Install it at session construction">
-`SparkSessionExtensions` are configured when a `SparkSession` is built and can't be
-changed afterward. Load your contract *before* building the session.
-</Aside>
+Once attached, Invaract checks each write while Spark analyzes the query, before it runs, and
+throws an exception if the write breaks the contract.
 
 ## Attach it via `spark-submit --conf`
 
@@ -27,16 +25,15 @@ changed afterward. Load your contract *before* building the session.
 spark-submit \
   --class com.example.MyRealJob \
   --master yarn --deploy-mode client \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my-real-job.jar
 ```
 
-`MyRealJob`'s source never imports anything from `com.invaract.contract`/
-`com.invaract.sparkadapter` — a platform team, an orchestration framework, or a CI
-pipeline can attach contract enforcement to a job whose source they don't own at all. The
-same works for a PySpark job (`my-job.py` in place of the jar).
+The job's source never mentions Invaract, so a platform team, a scheduler or a CI pipeline can
+attach it to a job it doesn't own. The same works for a PySpark job (`my-job.py` in place of the
+jar).
 
 The plugin installs `InvaractSparkSessionExtension`, the session extension that does the
 checking. You can also name that extension directly, the same way Delta Lake's
@@ -91,44 +88,54 @@ ship it with the job and name it by its file name:
 ```bash
 spark-submit \
   --master yarn --deploy-mode cluster \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --files /path/to/contract.yaml \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=contract.yaml \
   my-real-job.jar
 ```
 
-A job can still change Invaract's own settings through its Spark configuration (for
-example, turn on `spark.invaract.dryRun`). A platform that must stop that gives Invaract its
-settings in a file the job cannot change: see
+Shipping it works on YARN and Kubernetes. A Spark **standalone** cluster doesn't send `--files` to a
+driver in cluster mode, so name the contract by a URI there, and
+[check how the job ended](#a-refused-job-on-a-standalone-cluster).
+
+When the application is launched with a contract, a running job cannot change Invaract's
+settings: `spark.conf.set("spark.invaract.dryRun", "true")`, on the session or a
+`newSession()`, is ignored with a warning. A job that builds the application itself can
+still replace them with `SparkSession.builder.config(...)` before Spark starts. A platform
+that must stop that gives Invaract its settings in a file the job cannot change: see
 [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/).
 
 Every other `spark.invaract.*` setting works with this too — the location map, the stricter
 checks, a notification sink. [Configuration Settings](/reference/configuration/) lists them
 all.
 
-<Steps>
+### Dry run, without a contract
 
-1. ### Dry-run mode, without a contract at all
+Set `spark.invaract.dryRun=true` instead of `spark.invaract.contract` to run
+[dry-run mode](/guides/dry-run-mode/): nothing is blocked, and a draft contract is written to
+the driver's log.
 
-   Set `spark.invaract.dryRun=true` instead of `spark.invaract.contract` to run
-   [dry-run mode](/guides/dry-run-mode/) — no contract needed, nothing ever blocked. With
-   no job code to hand an inferred contract to, it's logged at `WARN` instead:
+### Publish what happened
 
-   ```bash
-   spark-submit \
-     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
-     --conf spark.invaract.dryRun=true \
-     ...
-   ```
+Add `spark.invaract.notifyConfig=<path>` to send an event for each check and each write
+somewhere your team looks: see
+[Configure a Notification Sink](/guides/notification-sinks/#attach-it-via-spark-submit---conf).
 
-2. ### Publishing notification events too
+## What Spark refuses by default
 
-   Add `spark.invaract.notifyConfig=<path>` — see
-   [Configure a Notification Sink](/guides/notification-sinks/#attach-it-via-spark-submit---conf)
-   for the full mechanism.
+A contract is enforced strictly without any setting:
 
-</Steps>
+| A job that | Is refused with | To allow it |
+|---|---|---|
+| reads a dataset the contract doesn't declare as an input | `UNDECLARED_INPUT` | `spark.invaract.rejectUndeclaredInputs=false` |
+| writes a column its output doesn't declare | `UNDECLARED_OUTPUT_COLUMN` | `spark.invaract.rejectUndeclaredFields=false` |
+| writes an output with `constraints` that nothing proves | `DATA_QUALITY_UNPROVEN` | `spark.invaract.requireProvenConstraints=false` |
+
+The first check also refuses a write of a DataFrame built from an RDD
+(`createDataFrame(rdd)`, or a `foreachBatch` batch Invaract cannot trace to its source):
+what it was computed from can't be seen. Columns of the data a job **reads** don't have to be
+declared; set `spark.invaract.rejectUndeclaredFields=true` to require that too.
 
 ## Need more control?
 
@@ -138,7 +145,7 @@ a custom `LocationResolver`, or any other programmatic control. See [Install and
 Invaract Explicitly in Code](/guides/calling-invaract-explicitly/#install-the-enforcement-rule).
 
 The demo job `./dev/test` runs installs its contract the same way, through `spark-submit
---conf` (["Your First Contract"](/getting-started/first-contract/) walks through it). It uses
+--conf` ([Demo: Block a Bad Write](/getting-started/first-contract/) walks through it). It uses
 code only to put a dry-run draft and a job summary into its own report, which no setting
 can do.
 
@@ -173,7 +180,7 @@ in the job imports Invaract:
 
 ```bash
 spark-submit \
-  --jars invaract-spark-adapter-0.11.0.jar \
+  --jars invaract-spark-adapter-0.14.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   my_job.py
@@ -261,6 +268,9 @@ why these are two separate mechanisms rather than one.
 
 ## Version compatibility warnings
 
+This is about releases of the Spark line the jar is for. A jar for another line, such as the Spark 3.5 jar on
+Spark 4, [stops the job](/reference/spark-version-support/#the-wrong-jar).
+
 Every time you build a `SparkSession` with `ContractEnforcementRule` installed (`forContract`
 or [dry-run mode](/guides/dry-run-mode/)), it also checks the running Spark version — and,
 if either is on the classpath, the running Delta Lake/Iceberg version — against this
@@ -269,7 +279,7 @@ unverified version doesn't block your job: verification proceeds normally, but a
 
 ```
 WARN VersionCompatibilityGuard: Invaract is running against Spark 3.5.1, which is not in
-this project's verified-version list (verified: 3.5.6, 3.5.7, 3.5.9). This is advisory
+this project's verified-version list (verified: 3.5.6, 3.5.7, 3.5.9, 3.5.10). This is advisory
 only - verification will continue normally - but Spark 3.5.1's compatibility with
 Invaract has not been checked by this project's own CI. See
 https://mlltx.github.io/Invaract/reference/spark-version-support/ for the current
@@ -286,7 +296,7 @@ A platform that would rather not enforce at all on a release nobody has verified
 unverified Spark, Delta Lake or Iceberg release, and the job's first query fails with:
 
 ```
-Invaract will not enforce on a release its CI has not verified, as 'spark.invaract.requireVerifiedVersions=true' asks: Spark 3.5.1 (verified: 3.5.6, 3.5.7, 3.5.9). Run the job on a verified release, or set it to false to enforce with a warning.
+Invaract will not enforce on a release its CI has not verified, as 'spark.invaract.requireVerifiedVersions=true' asks: Spark 3.5.1 (verified: 3.5.6, 3.5.7, 3.5.9, 3.5.10). Run the job on a verified release, or set it to false to enforce with a warning.
 ```
 
 Dry-run mode never stops a job, so there it still only warns.
@@ -299,6 +309,22 @@ Only a plan that translates to a recognized write is verified — everything els
 recognized today, and
 [Fail-Closed by Default](/concepts/fail-closed/) for what happens when your job
 writes via a shape Invaract doesn't recognize at all.
+
+## A refused job on a standalone cluster
+
+A refused write fails the job, and `spark-submit` normally exits with a failure status, so the
+scheduler running it sees that. There is one exception, in Spark itself: on a standalone cluster with
+`--deploy-mode cluster`, `spark-submit` exits with status 0 **whatever happened to the job**. The write is
+still blocked, but nothing downstream is told.
+
+Set `spark.standalone.submit.waitAppCompletion=true`, so that `spark-submit` waits for the job, and look for
+the state it prints:
+
+```
+State of driver driver-20261228132501-0000 is FAILED, exiting spark-submit JVM.
+```
+
+Or submit with `--deploy-mode client`, where the exit status is right.
 
 ## Every declared output must be written
 
@@ -321,8 +347,9 @@ spark-submit \
   ...
 ```
 
-The driver then exits with status 1 after Spark has shut down. Two things to know: in YARN
-cluster mode a failed attempt may be retried (`spark.yarn.maxAppAttempts`), which runs the job
-again; and a write Invaract cannot see (an RDD `saveAsTextFile`) counts as not written. An engine
+The driver then exits with status 1 after Spark has shut down. In YARN cluster mode, YARN reports
+the application as failed, with Invaract's message, and does not run it again, because its other
+writes would be done twice. A write Invaract cannot see (an RDD `saveAsTextFile`) counts as not
+written. An engine
 that sees the whole job before it runs, such as Beam, refuses such a job before it starts instead
 (see [Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/)).

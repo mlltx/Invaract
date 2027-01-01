@@ -95,7 +95,7 @@ backing is not allowed.
 | `config.zeroCodeInstall` | partial | BeamAttachSpec "zero-code install: ..." (also records the two ways a job escapes it) |
 | `config.locationRefs` | supported | `locations-from-map`, `locations-from-map-enforced`, `locations-from-service`, `location-not-in-service` (the pipeline launched with `--invaract*` flags alone); BeamAttachSpec "location refs: ..." |
 | `config.contractRegistry` | supported | `contract-from-registry`, `contract-from-registry-enforced`, `contract-not-in-registry` (the user adds the registry client to the launcher's classpath); BeamAttachSpec "contract registry: ..." |
-| `reporting.notifications` | supported | the PASSED/FAILED events every scenario checks; BeamCheckSpec for the engine, version and job they name |
+| `reporting.notifications` | supported | the PASSED/FAILED events every scenario checks; BeamCheckSpec for the engine, version and job they name, and for the wait (10 s at most) for a sink still sending as a check refuses or ends |
 | `reporting.dryRunInference` | partial | BeamAttachSpec "dry-run inference: ..." and BeamCheckSpec (per-write drafts, each self-checked by `DryRunSelfCheck`, then the job summary `DryRunSummary` builds; both shared with Spark) |
 | `reporting.openLineage` | supported | the kit's `openlineage-run`, `openlineage-refused` and `openlineage-unreachable` scenarios (BeamConformanceSpec, through `--runner=Invaract`); the run ends in `InvaractRunner.run` (docs/OPENLINEAGE.md) |
 | `failClosed.unverifiableWrites` | partial | `untranslatable-write-fails-closed`; BeamTranslatorSpec and BeamCheckSpec for the other shapes it refuses |
@@ -311,6 +311,14 @@ place, and the ones marked **decision needed** are for a reviewer to confirm or 
   (`BeamCheck.unstatedPartitioningOf`), and so is a declared `partitionOverwriteMode` on a write with no save mode (a file
   write: what an overwrite replaces is not stated); the kit accepts that refusal from a partial adapter
   (`Scenarios.partialRefusals`). Not a reader-side layout: unlike Spark's, the files keep the key columns. `BeamPartitioningSpec`.
+
+### How long a check takes
+
+A check walks each step once and draws at most 50 levels of the plan (`PlanPrinter.MaxDepth`), so its cost grows with the steps and
+the outputs. `LargePipelineSpec` holds that: 2,000 steps in a row, 200 outputs, 200 splits that rejoin, and 2,000 steps of a Python
+pipeline, each checked and refused within a limit a slow CI machine clears easily. The check runs on a thread with a 64 MB stack
+(`DeepPlans`, shared with the Spark adapter), since the walks recurse along the pipeline. The user page "Beam Check Time" is written from
+`python beam-adapter/native/measure.py`; run it again when the translation or the checker's build changes, and update the page.
 
 ## Friction log
 

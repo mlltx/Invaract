@@ -62,20 +62,21 @@ CI/CD pipeline tests all supported JDK versions:
 | Scala | Status | Spark Support | Binaries |
 |-------|--------|---------------|----------|
 | 2.12.18 | ✓ Primary | Spark 3.5.x | Included |
-| 2.13.x | ◐ Planned (Phase 1) | Spark 3.5.x, 3.6.x | Future |
+| 2.13.17 | ◐ Beta | Spark 4.1 | `invaract-spark-adapter-4.1_2.13` ([below](#scala-213-for-spark-4)) |
 
 ### Current Release (0.1.0)
 
 - **Scala 2.12.18** (standard binary for Spark 3.5.7)
 - Binary compiled once, works across Java 11+
-- No cross-compilation needed for Phase 0
 
-### Future Plans
+### Scala 2.13, for Spark 4
 
-- **0.2.0+**: Add Scala 2.13.x support via cross-compilation
-- Build system will produce both 2.12 and 2.13 binaries
-- CI tests on both versions
-- Recommend Scala 2.13 for new projects (safer defaults)
+Spark 4 exists for Scala 2.13 only. `spark-adapter` and the modules it is built from (`contract`, `ir`, `fingerprint`,
+`verification-core` and `adapter-testkit`) build on both versions, with the same source and the same Spark 3.5:
+`sbt <task>` uses 2.12, `sbt "++2.13.x" <task>` uses 2.13, and CI's `scala-213` job runs their tests on 2.13.
+`modules.json` marks them `scala213`. The one 2.13 jar published is `spark-adapter`'s for Spark 4.1
+(`INVARACT_TEST_SPARK_VERSION=4.1.4 sbt assembly`), a beta; there is none for Spark 3.5 on Scala 2.13. What is left is in
+[SPARK_4_STUDY.md](SPARK_4_STUDY.md).
 
 ## Apache Spark Compatibility
 
@@ -83,7 +84,8 @@ CI/CD pipeline tests all supported JDK versions:
 
 This is now a real, CI-enforced matrix, not a projection — CI's `spark-version-matrix` job
 (`.github/workflows/test.yml`) runs `spark-adapter`'s full test suite against every row
-marked "Verified" on every push, not a one-time spot check. See
+marked "Verified" (the primary version's in the `test` job, which every other job shares) whenever
+engine code changes, not a one-time spot check. See
 `docs/SPARK_ADAPTER.md`'s "Spark version compatibility" section for how the job works, and
 `docs-site`'s [Spark Version Support](https://github.com/mlltx/invaract/blob/main/docs-site/src/content/docs/reference/spark-version-support.mdx) page for the user-facing version.
 
@@ -92,10 +94,12 @@ marked "Verified" on every push, not a one-time spot check. See
 | < 3.5.6 (incl. 3.5.1) | Not supported | Fails for real, confirmed by CI, not assumed: `delta-spark` 3.3.3 (this module's pinned Delta version) needs a class (`SupportsNonDeterministicExpression`) that doesn't exist before Spark 3.5.6, so any spec building a Delta-extended session aborts with `ClassNotFoundException`. |
 | 3.5.6 | <!-- generate-version-docs:BEGIN spark 3.5.6 -->✓ Verified<!-- generate-version-docs:END --> | Floor of the supported range — the actual, CI-confirmed floor, not 3.5.1. |
 | 3.5.7 | <!-- generate-version-docs:BEGIN spark 3.5.7 -->✓ Verified<!-- generate-version-docs:END --> | Verified patch. No longer the default — superseded by 3.5.9 below after CVE-2026-32773 (GHSA-9437-39hj-3c93, Spark History Server stored XSS) showed 3.5.7 was still affected. |
-| 3.5.9 | <!-- generate-version-docs:BEGIN spark 3.5.9 -->✓ Verified, Primary<!-- generate-version-docs:END --> | Newest verified patch, and the current default (`spark-adapter/build.sbt`'s `sparkVersion`); what a real `./dev/test` run installs. |
-| Other 3.5.x ≥ 3.5.6 | Expected, unverified | Spark's own patch releases don't change Catalyst's plan shapes, but only the three rows above are actually CI-checked. |
+| 3.5.9 | <!-- generate-version-docs:BEGIN spark 3.5.9 -->✓ Verified, Primary<!-- generate-version-docs:END --> | The current default (`spark-adapter/build.sbt`'s `sparkVersion`); what a real `./dev/test` run installs. |
+| 3.5.10 | <!-- generate-version-docs:BEGIN spark 3.5.10 -->✓ Verified<!-- generate-version-docs:END --> | Newest verified patch. Not the default: the full suite and the fingerprint baselines pass on it unchanged, and nothing in it calls for moving every build off 3.5.9. |
+| Other 3.5.x ≥ 3.5.6 | Expected, unverified | Spark's own patch releases don't change Catalyst's plan shapes, but only the verified rows above are actually CI-checked. |
 | 3.4.x | Not supported | Never verified; not a claim this repo makes. |
-| 4.x | Not supported | Requires Scala 2.13 (Spark 4.0 dropped 2.12); this repo has no Scala cross-build. A real project, not a CI-leg addition — see `docs/SPARK_ADAPTER.md`'s "Deferred: Spark 4.x" note. |
+| 4.1 | Beta, verified on 4.1.4 | A jar of its own, held to the checks 3.5 is held to; not yet run on Kubernetes or a managed platform: [SPARK_4_STUDY.md](SPARK_4_STUDY.md). |
+| 4.0, 4.2, 4.3 | Not supported | The 4.1 jar stops a job there. 4.2 and later wait for Iceberg. |
 
 ### Why Spark 3.5.x
 
@@ -109,14 +113,14 @@ marked "Verified" on every push, not a one-time spot check. See
 ```bash
 # Current test environment
 spark-submit --version
-# Apache Spark 3.5.7
+# Apache Spark 3.5.9
 ```
 
 ### Using a different Spark 3.5.x patch
 
 `spark-adapter/build.sbt`'s `sparkVersion` reads an `INVARACT_TEST_SPARK_VERSION`
-environment variable (falling back to `3.5.7` when unset), so testing against any 3.5.x
-patch **at or above 3.5.6** — including ones outside the three CI-verified rows above —
+environment variable (falling back to `3.5.9` when unset), so testing against any 3.5.x
+patch **at or above 3.5.6** — including ones outside the CI-verified rows above —
 doesn't require editing `build.sbt`:
 
 ```bash
@@ -132,11 +136,8 @@ Report any issues on a patch outside the verified set:
 
 ### Spark 3.4.x and 4.x
 
-Neither is supported today. 3.4.x has simply never been verified — there's no known
-incompatibility, just no evidence either way. 4.x is a real gap: this repo compiles for
-Scala 2.12 only, and Spark 4.0 requires Scala 2.13. Supporting it means a genuine
-cross-compilation project (see `docs/SPARK_ADAPTER.md`), not an addition to the CI matrix
-above.
+3.4.x has simply never been verified — there's no known incompatibility, just no evidence
+either way. For 4.x, see [Scala 2.13, for Spark 4](#scala-213-for-spark-4).
 
 ## Connector Library Compatibility
 
@@ -327,7 +328,7 @@ sbt update
 
 ### Planned Additions
 
-- **Scala 2.13** support (Phase 1)
+- **Spark 4.1** out of beta, and 4.2 once Iceberg releases for it ([SPARK_4_STUDY.md](SPARK_4_STUDY.md))
 - **Spark 3.6.x** support (Phase 2)
 - **Spark 3.7.x** support (Phase 2+)
 

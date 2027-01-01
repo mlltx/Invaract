@@ -18,7 +18,7 @@ export default defineConfig({
 		starlight({
 			title: 'Invaract',
 			description:
-				'Verify Spark and Apache Beam data transformations against machine-readable data contracts — and stop the write before a violation ever lands.',
+				'Check Spark, Apache Beam and Python jobs against data contracts, and stop a bad write before it happens.',
 			logo: {
 				light: './src/assets/invaract-mark-light.svg',
 				dark: './src/assets/invaract-mark-dark.svg',
@@ -39,14 +39,19 @@ export default defineConfig({
 					items: [
 						{ label: 'What is Invaract?', slug: 'introduction/what-is-this' },
 						{ label: 'Why use it?', slug: 'introduction/why-use-it' },
+						{ label: 'How It Compares', slug: 'introduction/how-it-compares' },
 					],
 				},
 				{
 					label: 'Getting Started',
 					items: [
-						{ label: 'Installation', slug: 'getting-started/installation' },
-						{ label: 'Quick Start', slug: 'getting-started/quick-start' },
-						{ label: 'Your First Contract', slug: 'getting-started/first-contract' },
+						{ label: 'Run on Your Spark Platform', slug: 'getting-started/run-on-your-platform' },
+						{ label: 'Run on Your Beam Pipelines', slug: 'getting-started/run-on-beam' },
+						{ label: 'Roll Out Across Your Platform', slug: 'getting-started/roll-out-across-your-platform' },
+						{ label: 'Quick Start for Python', slug: 'getting-started/python-quick-start' },
+						{ label: 'Build from Source', slug: 'getting-started/installation' },
+						{ label: 'Try the Demo', slug: 'getting-started/quick-start' },
+						{ label: 'Demo: Block a Bad Write', slug: 'getting-started/first-contract' },
 					],
 				},
 				{
@@ -56,12 +61,23 @@ export default defineConfig({
 							label: 'Install',
 							items: [
 								{ label: 'Install on Spark', slug: 'guides/installing-the-enforcement-rule' },
-								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
-								{ label: 'Use Prebuilt Jars Without sbt', slug: 'guides/using-prebuilt-jars-without-sbt' },
+								{ label: 'Use with Spark 4 (Beta)', slug: 'guides/using-invaract-with-spark-4' },
 								{ label: 'Install and Configure in Code', slug: 'guides/calling-invaract-explicitly' },
+								{ label: 'Use the Jar from Maven or Gradle', slug: 'guides/using-prebuilt-jars-without-sbt' },
 								{ label: 'Use with Apache Beam (Java)', slug: 'guides/using-invaract-with-apache-beam' },
 								{ label: 'Use with Beam Python Pipelines', slug: 'guides/using-invaract-with-beam-python' },
-								{ label: 'Use with Python Jobs', slug: 'guides/using-invaract-with-python' },
+							],
+						},
+						{
+							label: 'Python Jobs',
+							items: [
+								{ label: 'Move a Python Job to Invaract', slug: 'guides/using-invaract-with-python' },
+								{ label: 'Write pandas Frames', slug: 'guides/python-pandas-frames' },
+								{ label: 'Use Polars Frames', slug: 'guides/python-polars-frames' },
+								{ label: 'Check Data Values at Run Time', slug: 'guides/checking-data-values-at-run-time' },
+								{ label: 'Catch Reads and Writes Around Invaract', slug: 'guides/python-unchecked-reads-and-writes' },
+								{ label: 'Set Up a Python Platform', slug: 'guides/python-platform-setup' },
+								{ label: "Attach to Jobs You Don't Own", slug: 'guides/attaching-invaract-to-python-jobs' },
 							],
 						},
 						{
@@ -69,22 +85,31 @@ export default defineConfig({
 							items: [
 								{ label: 'Infer a Starting Contract (Dry Run)', slug: 'guides/dry-run-mode' },
 								{ label: 'Write a Contract', slug: 'guides/writing-a-contract' },
+								{ label: 'Bring Contracts from Other Tools', slug: 'guides/bring-existing-contracts' },
 								{ label: 'Declare Input and Output Types', slug: 'guides/declaring-input-and-output-types' },
 								{ label: 'Map Outputs to Their Inputs', slug: 'guides/mapping-outputs-to-inputs' },
 								{ label: 'Enforce Transformation Shape Rules', slug: 'guides/enforcing-transformation-rules' },
 								{ label: 'Enforce Row-Level DML Rules', slug: 'guides/enforcing-dml-rules' },
 								{ label: 'Verify Static Data Quality', slug: 'guides/verifying-static-data-quality' },
+								{ label: 'Data Quality Rule Examples', slug: 'guides/data-quality-rule-examples' },
 								{ label: 'Require Catalog Registration', slug: 'guides/requiring-catalog-registration' },
 								{ label: 'Check Contract Compatibility', slug: 'guides/checking-contract-compatibility' },
 							],
 						},
 						{
-							label: 'Run at Scale',
+							label: 'Run a Platform',
 							items: [
-								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
-								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
+								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
 								{ label: 'Restrict Where a Job Runs', slug: 'guides/restricting-where-a-job-runs' },
+								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
+								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
+								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
+							],
+						},
+						{
+							label: 'Report and Trace',
+							items: [
 								{ label: 'Configure a Notification Sink', slug: 'guides/notification-sinks' },
 								{ label: 'Publish Lineage to OpenLineage', slug: 'guides/openlineage' },
 								{ label: 'Move from openlineage-spark or Spline', slug: 'guides/move-from-openlineage-spark-or-spline' },
@@ -122,10 +147,12 @@ export default defineConfig({
 						{ label: 'Contract Format', slug: 'reference/contract-format' },
 						{ label: 'Configuration Settings', slug: 'reference/configuration' },
 						{ label: 'Python Package API', slug: 'reference/python-api' },
+						{ label: 'Python Formats and Storage', slug: 'reference/python-storage' },
 						{ label: 'Connector Support', slug: 'reference/connector-support' },
 						{ label: 'Spark Column Lineage Coverage', slug: 'reference/spark-column-lineage' },
 						{ label: 'PySpark Column Lineage Coverage', slug: 'reference/pyspark-column-lineage' },
 						{ label: 'Driver Memory', slug: 'reference/driver-memory' },
+						{ label: 'Beam Check Time', slug: 'reference/beam-check-time' },
 						{ label: 'Engine Version Support', slug: 'reference/spark-version-support' },
 						{ label: 'Engine Capabilities', slug: 'reference/engine-capabilities' },
 						{ label: 'Violation Types', slug: 'reference/violation-types' },

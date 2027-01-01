@@ -33,9 +33,17 @@ def supported(key: String): String = {
 // INVARACT_TEST_SPARK_VERSION runs the corpus on another Spark spark-adapter is tested against (as spark-adapter's own
 // build takes it): CI's fingerprint-spark-matrix holds the fingerprints to their baseline on each.
 val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", supported("spark.primary"))
-val deltaVersion = supported("delta.primary")
+// On Spark 4 (docs/SPARK_4_STUDY.md) with the jar for it, on Scala 2.13, in a directory of its own under target, and without Spline,
+// whose agent has no release for either.
+val onSpark4 = sparkVersion.startsWith("4.")
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+val versionKeys = if (onSpark4) "spark4." else ""
+scalaVersion := (if (onSpark4) "2.13.17" else scalaVersion.value)
+target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
+Test / unmanagedSourceDirectories ++= (if (onSpark4) Nil else Seq((Test / sourceDirectory).value / "scala-spark-3"))
+val deltaVersion = supported(versionKeys + "delta.primary")
 val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
-val icebergVersion = supported("iceberg.primary")
+val icebergVersion = supported(versionKeys + "iceberg.primary")
 
 // openlineage-spark 1.55.0 is the release whose spec (2-0-2) verification-core's schema tests vendor; Spline's
 // agent bundle 2.4.0 is the newest release for Spark 3.5. DataHub's agent 1.9.0 is the newest release, and the one built
@@ -44,8 +52,8 @@ val icebergVersion = supported("iceberg.primary")
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql" % sparkVersion % "test",
   "org.apache.spark" %% "spark-hive" % sparkVersion % "test",
-  "io.delta" %% "delta-spark" % deltaVersion % "test",
-  "org.apache.iceberg" % "iceberg-spark-runtime-3.5_2.12" % icebergVersion % "test",
+  "io.delta" %% (if (onSpark4) s"delta-spark_$sparkLine" else "delta-spark") % deltaVersion % "test",
+  "org.apache.iceberg" % (if (onSpark4) s"iceberg-spark-runtime-${sparkLine}_2.13" else "iceberg-spark-runtime-3.5_2.12") % icebergVersion % "test",
   "com.h2database" % "h2" % "2.2.224" % "test",
   // Kafka jobs: Spark's connector and a broker in the test JVM (KafkaTestBroker, in this module's test sources, on the
   // Kafka server below), so a Kafka job runs on any machine without Docker. 3.5.9's connector is not on Maven Central:
@@ -53,15 +61,20 @@ libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
   // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and the ZooKeeper mode KafkaTestBroker
   // runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over spark-sql-kafka's 3.4.1,
-  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and beam-adapter already use). The
+  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version beam-adapter already uses). The
   // connector's own test broker (KafkaTestUtils, its "tests" jar) cannot run on 3.9, so KafkaTestBroker replaces it, as
   // in spark-adapter. The corpus's four Kafka jobs run against this broker and client.
   "org.apache.kafka" %% "kafka" % "3.9.2" % "test",
-  "com.invaract" %% "invaract-spark-adapter" % "0.11.0" % "test",
+  "com.invaract" %% (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.14.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
-  "za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test",
   "io.acryl" %% "acryl-spark-lineage" % "1.9.0" % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
+  // The TPC-DS and TPC-H queries (BenchmarkQueries), which Spark keeps in its tests, and the data for them. Trino's generators
+  // want only Guava, which is here (the rest of what they ask for is their command line's); these are their last releases for Java 8.
+  ("org.apache.spark" %% "spark-sql" % sparkVersion % "test" classifier "tests").intransitive(),
+  ("org.apache.spark" %% "spark-catalyst" % sparkVersion % "test" classifier "tests").intransitive(),
+  ("io.trino.tpcds" % "tpcds" % "1.4" % "test").intransitive(),
+  ("io.trino.tpch" % "tpch" % "1.1" % "test").intransitive(),
   // The maintained fork of the archived org.lz4:lz4-java (excluded below), as spark-adapter, notification-kafka and
   // beam-adapter pin it: same net.jpountz classes, which Spark's shuffle compression and Kafka's LZ4 codec use.
   "at.yawk.lz4" % "lz4-java" % "1.11.4" % "test"
@@ -82,6 +95,8 @@ dependencyOverrides ++= Seq(
   "com.fasterxml.jackson.core" % "jackson-databind" % "2.18.11",
   "com.fasterxml.jackson.core" % "jackson-annotations" % "2.18.11",
   "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.18.11",
+  // GHSA-j482-hm6j-v5jj, a path traversal in Ivy's PackagerResolver
+  "org.apache.ivy" % "ivy" % "2.6.0",
   // Spark/Hive (curator) and Kafka's broker: 3.6.4 and 3.8.4 -> 3.9.7, the newest 3.9.x (not 3.10.0: Java 17 only)
   "org.apache.zookeeper" % "zookeeper" % "3.9.7",
   // Every io.netty artifact moves together, never partially
@@ -212,3 +227,9 @@ dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1
 // parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
 // `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
 dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+libraryDependencies ++= (if (onSpark4) Seq.empty else Seq("za.co.absa.spline.agent.spark" %% "spark-3.5-spline-agent-bundle" % "2.4.0" % "test"))
+
+// The pins above are for what Spark 3.5 brings, and would lower much of what Spark 4 does (spark-adapter's build.sbt has the ones for it).
+// Last in this file, so that it covers every pin.
+dependencyOverrides := (if (onSpark4) Seq.empty else dependencyOverrides.value)

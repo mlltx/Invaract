@@ -51,7 +51,7 @@ Invaract builds on ideas and tools from the broader data engineering ecosystem:
 
 - [Apache Spark](https://spark.apache.org/) – Distributed data processing engine
 - [Scala](https://www.scala-lang.org/) – Functional programming language
-- [ODCS](https://github.com/opendatadiscovery/open-data-contracts-standard) – Open Data Contract Standard
+- [ODCS](https://github.com/bitol-io/open-data-contract-standard) – Open Data Contract Standard
 - [OpenLineage](https://openlineage.io/) – Data lineage standard
 - [sbt](https://www.scala-sbt.org/) – Scala build tool
 - GitHub – Platform for open-source collaboration

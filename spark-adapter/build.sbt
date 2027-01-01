@@ -73,8 +73,20 @@ name := "invaract-spark-adapter"
 // classes, so every moved class is a deliberate MissingClassProblem (see
 // `mimaBinaryIssueFilters` below). Bumped for that, and for the Ivy-cache
 // coordinate-collision reason contract/build.sbt documents.
-ThisBuild / version := "0.11.0"
+// 0.11.0 -> 0.12.0: the first versioned release of this jar (the `spark-v0.12.0` GitHub release). Enforcement became
+// strict by default (unproven value constraints, undeclared reads and written columns), the jar no longer bundles
+// Scala's library, and its SnakeYAML is renamed, so jobs and classpaths that worked with 0.11.0 may not. What changed
+// is in docs/releases/spark-0.12.0.md; the release job takes its notes from there and fails without them.
+// 0.12.0 -> 0.12.1: fixes only (docs/releases/spark-0.12.1.md); no public API changed.
+// 0.12.1 -> 0.13.0 (0.12.2 was never released): a jar for Spark 4.1 (beta), a job with the jar for another Spark stops, dry run
+// checks the organizational policy, WHERE 1 = 1 counts as no predicate (docs/releases/spark-0.13.0.md); no public API removed.
+// 0.13.0 -> 0.14.0: a data-quality verdict says why and whose guarantee it is, `guaranteedRules`, and a filter meets `nullable: false`
+// (docs/releases/spark-0.14.0.md).
+ThisBuild / version := "0.14.0"
 scalaVersion := "2.12.18"
+// Scala 2.13 is for Spark 4 (docs/SPARK_4_STUDY.md). A plain `sbt <task>` still builds only 2.12;
+// `sbt "++2.13.x" <task>` builds 2.13, on the same Spark 3.5.
+crossScalaVersions := Seq("2.12.18", "2.13.17")
 organization := "com.invaract"
 
 // --- Maven Central publishing (Central Portal) ---
@@ -191,7 +203,7 @@ def primaryVersion(key: String): String = {
 // Overridable via INVARACT_TEST_SPARK_VERSION for the spark-version-matrix
 // CI job (.github/workflows/test.yml), which runs this module's full suite
 // against every Spark 3.5.x patch this repo claims to support (currently
-// 3.5.6/3.5.7/3.5.9 - see docs/SPARK_ADAPTER.md's "Spark version
+// 3.5.6/3.5.7/3.5.9/3.5.10 - see docs/SPARK_ADAPTER.md's "Spark version
 // compatibility" section), without editing this file per matrix leg. A
 // plain local `sbt test` is unaffected - the env var is unset, so this
 // still resolves to 3.5.9, today's real pin (read from
@@ -203,6 +215,38 @@ def primaryVersion(key: String): String = {
 // patches), and their own artifacts are already confirmed compatible
 // across this same 3.5.x line.
 val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersion("spark.primary"))
+
+// Spark 4 (docs/SPARK_4_STUDY.md) has a jar of its own: INVARACT_TEST_SPARK_VERSION=4.1.4 builds this module for it. The Spark version
+// chooses everything else here, the Scala version included, so that no build mixes two. What it builds goes in a directory of
+// its own under target.
+val sparkLine = sparkVersion.split('.').take(2).mkString(".")
+val sparkMajor = sparkVersion.takeWhile(_ != '.')
+val onSpark4 = sparkMajor == "4"
+val versionKeys = if (onSpark4) "spark4." else ""
+crossScalaVersions := (if (onSpark4) crossScalaVersions.value.takeRight(1) else crossScalaVersions.value)
+scalaVersion := (if (onSpark4) crossScalaVersions.value.last else scalaVersion.value)
+// As Delta's and Iceberg's artifacts from Spark 4 on: invaract-spark-adapter-4.1_2.13
+moduleName := (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else moduleName.value)
+target := (if (onSpark4) target.value / s"spark-$sparkLine" else target.value)
+Compile / unmanagedSourceDirectories += (Compile / sourceDirectory).value / s"scala-spark-$sparkMajor"
+Test / unmanagedSourceDirectories += (Test / sourceDirectory).value / s"scala-spark-$sparkMajor"
+// What this jar is for, which SparkRelease compares with what it runs on
+Compile / sourceGenerators += Def.task {
+  val file = (Compile / sourceManaged).value / "com" / "invaract" / "sparkadapter" / "BuiltFor.java"
+  IO.write(file,
+    s"""package com.invaract.sparkadapter;
+       |
+       |/** Written by build.sbt: the start of this jar's keys in supported-versions.properties, and the Spark and Scala versions it is for. */
+       |final class BuiltFor {
+       |  static final String KEYS = "$versionKeys";
+       |  static final String SPARK = "${primaryVersion(versionKeys + "spark.primary")}";
+       |  static final String SCALA = "${scalaBinaryVersion.value}";
+       |
+       |  private BuiltFor() {}
+       |}
+       |""".stripMargin)
+  Seq(file)
+}.taskValue
 
 // Test-scope only, not provided: empirical investigation (see
 // docs/SPARK_ADAPTER.md's "Delta Lake support" section) found that Delta
@@ -264,7 +308,7 @@ val sparkVersion = sys.env.getOrElse("INVARACT_TEST_SPARK_VERSION", primaryVersi
 // docs/connectors/delta.md's "Version compatibility" section for the full
 // citation trail. A plain local `sbt test` is unaffected - the env var is
 // unset, so this still resolves to 3.3.3.
-val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion("delta.primary"))
+val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersion(s"${versionKeys}delta.primary"))
 
 // Same test-scope-only reasoning as Delta above - the shaded "runtime" jar
 // for exactly this Spark/Scala combination (3.5_2.12), needed only to spin
@@ -294,7 +338,7 @@ val deltaVersion = sys.env.getOrElse("INVARACT_TEST_DELTA_VERSION", primaryVersi
 // leg, but the extra CI complexity of an expected-failure leg was traded
 // away for a simpler job). A plain local `sbt test` is unaffected - the
 // env var is unset, so this still resolves to iceberg.primary (1.12.0).
-val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion("iceberg.primary"))
+val icebergVersion = sys.env.getOrElse("INVARACT_TEST_ICEBERG_VERSION", primaryVersion(s"${versionKeys}iceberg.primary"))
 
 // Hive support, unlike Delta/Iceberg above, is not an external connector
 // library - it's Spark's own first-party integration module, split out of
@@ -356,7 +400,8 @@ val sparkKafkaVersion = if (sparkVersion == "3.5.9") "3.5.8" else sparkVersion
 libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-core" % sparkVersion % "provided",
   "org.apache.spark" %% "spark-sql" % sparkVersion % "provided",
-  "io.delta" %% "delta-spark" % deltaVersion % "test",
+  // Delta names the Spark release in its artifact from Spark 4 on
+  "io.delta" %% (if (onSpark4) s"delta-spark_$sparkLine" else "delta-spark") % deltaVersion % "test",
   "org.apache.spark" %% "spark-hive" % sparkHiveVersion % "test",
   "org.apache.spark" %% "spark-avro" % sparkAvroVersion % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",
@@ -374,7 +419,7 @@ libraryDependencies ++= Seq(
   "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkKafkaVersion % "test",
   // 3.4.1 -> 3.9.2, the last release for Scala 2.12 (Kafka 4 drops both 2.12 and the ZooKeeper mode KafkaTestBroker
   // runs in). Fixes the kafka_2.12 advisories (fixed 3.9.1) and, since it wins eviction over spark-sql-kafka's 3.4.1,
-  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version notification-kafka and beam-adapter already use).
+  // kafka-clients' too (CVE-2026-33558, fixed 3.9.2: the version beam-adapter already uses).
   // The connector's own test broker (KafkaTestUtils, its "tests" jar) cannot run on 3.9 - it calls `new SystemTime()`,
   // package-private since Kafka 3.9 - so KafkaTestBroker replaces it and that jar is no longer a dependency
   // (docs/CVE_REMEDIATION.md 7ae).
@@ -448,7 +493,7 @@ libraryDependencies ++= Seq(
 libraryDependencies ++= {
   if (scala.util.Properties.isJavaAtLeast("17"))
     Seq(
-      "org.apache.iceberg" % "iceberg-spark-runtime-3.5_2.12" % icebergVersion % "test",
+      "org.apache.iceberg" %% s"iceberg-spark-runtime-$sparkLine" % icebergVersion % "test",
       // Confirmed empirically, not assumed: iceberg-spark-runtime-3.5_2.12's
       // SQL extensions parser (IcebergSparkSqlExtensionsParser.isIcebergProcedure,
       // exercised specifically by `CALL <catalog>.system.<proc>(...)` syntax -
@@ -480,7 +525,7 @@ libraryDependencies ++= {
 // precedent.
 libraryDependencies ++= {
   if (scala.util.Properties.isWin) Seq.empty
-  else Seq("com.clickhouse.spark" %% "clickhouse-spark-runtime-3.5" % clickhouseVersion % "test")
+  else Seq("com.clickhouse.spark" %% s"clickhouse-spark-runtime-$sparkLine" % clickhouseVersion % "test")
 }
 
 // The ClickHouse connector's .writeTo(...) path serializes batches via
@@ -698,7 +743,8 @@ dependencyOverrides ++= Seq(
   // own config/Ivy files/Maven POMs allowed external DTD expansion),
   // fixed in 2.5.2. Confirmed via `sbt Test/dependencyTree` that 2.5.1 is
   // this module's actual resolved winner (2.4.0 already evicted by it).
-  "org.apache.ivy" % "ivy" % "2.5.2",
+  // 2.6.0: GHSA-j482-hm6j-v5jj, a path traversal in Ivy's PackagerResolver, which nothing here uses.
+  "org.apache.ivy" % "ivy" % "2.6.0",
   // libthrift 0.13.0 -> 0.24.0. Pulled in transitively by spark-hive's Hive
   // 2.3.9 dependency tree (the only module libthrift appears in, test scope;
   // confirmed via each module's Test/fullClasspath). 0.24.0 is the first
@@ -1086,7 +1132,25 @@ libraryDependencies ++= Seq(
   "com.invaract" %% "invaract-verification-core" % "0.4.0"
 )
 
-assembly / assemblyJarName := "invaract-spark-adapter-0.11.0.jar"
+assembly / assemblyJarName := {
+  if (onSpark4) s"${moduleName.value}_${scalaBinaryVersion.value}-${version.value}.jar"
+  else "invaract-spark-adapter-0.14.0.jar"
+}
+// On Spark 4 that is also the name sbt's `package` gives the library jar, without what it is built from: a directory of its own,
+// so that neither replaces the other.
+assembly / assemblyOutputPath := {
+  if (onSpark4) target.value / "assembly" / (assembly / assemblyJarName).value else (assembly / assemblyOutputPath).value
+}
+
+// The jar is put beside Spark's own classes (`--jars`), so it must not carry a second copy of what Spark already has.
+// Scala's library comes with every Spark distribution (a managed platform's may be patched), and Spark ships its own,
+// older SnakeYAML: ours is renamed, so Invaract always runs the version it was built and tested with, whatever the
+// cluster puts first (`spark.driver.userClassPathFirst` included). `.github/scripts/check_spark_jar.py` holds the
+// built jar to this.
+assembly / assemblyOption ~= { _.withIncludeScala(false) }
+assembly / assemblyShadeRules := Seq(
+  ShadeRule.rename("org.yaml.snakeyaml.**" -> "com.invaract.shaded.snakeyaml.@1").inAll
+)
 // Same fix as runner/build.sbt's assembly merge strategy, and for the
 // identical reason: a blanket META-INF discard drops log4j-core's own
 // META-INF/services/org.apache.logging.log4j.spi.Provider registration,
@@ -1104,8 +1168,6 @@ assembly / assemblyMergeStrategy := {
   case PathList("META-INF", xs @ _*) => MergeStrategy.discard
   case x => MergeStrategy.first
 }
-
-Test / parallelExecution := false
 
 // iceberg-spark-runtime-3.5_2.12:1.11.0's own classes are compiled to
 // class file version 61 (Java 17) - confirmed via CI, not assumed:
@@ -1143,11 +1205,11 @@ Test / unmanagedSources / excludeFilter := {
       (Test / unmanagedSources / excludeFilter).value || "IcebergConnectorSpec.scala" || "SparkAdapterListenerIcebergSpec.scala" || "MultiCatalogQualifierSpec.scala"
   // ClickHouse has no supported native Windows server build (a hard
   // platform constraint, unlike Iceberg's JDK-version one above) -
-  // ClickHouseTestServer/ClickHouseConnectorSpec.scala are excluded on
+  // ClickHouseTestServer, its spec and ClickHouseConnectorSpec.scala are excluded on
   // Windows only. Every other test file is dependency-free of ClickHouse
-  // (only these two reference it), so nothing else needs excluding.
+  // (only these reference it), so nothing else needs excluding.
   if (scala.util.Properties.isWin)
-    icebergExcluded || "ClickHouseTestServer.scala" || "ClickHouseConnectorSpec.scala" || "ClickHouseConnectorProbeSpec.scala"
+    icebergExcluded || "ClickHouseTestServer.scala" || "ClickHouseTestServerSpec.scala" || "ClickHouseConnectorSpec.scala" || "ClickHouseConnectorProbeSpec.scala"
   else icebergExcluded
 }
 
@@ -1170,10 +1232,63 @@ val testTmpDir = settingKey[File]("Where the forked test JVM writes its temporar
 testTmpDir := { val dir = target.value / "test-tmp"; IO.createDirectory(dir); dir }
 Test / javaOptions += s"-Djava.io.tmpdir=${testTmpDir.value.getAbsolutePath}"
 Test / envVars += "TMPDIR" -> testTmpDir.value.getAbsolutePath
+
+// The suites run in several JVMs at once, one per core and at most four; docs/SPARK_ADAPTER.md, "Mutation testing", has the
+// measurements. The suites of one JVM share its one SparkContext, so inside a JVM they run one at a time.
+val cores = java.lang.Runtime.getRuntime.availableProcessors()
+val testJvms = math.min(4, cores)
+Test / parallelExecution := true // the JVMs: `false` runs them one after another too
+Test / testForkedParallel := false // the suites inside one
+Global / concurrentRestrictions := Seq(
+  Tags.limitAll(cores),
+  Tags.limit(Tags.ForkedTestGroup, testJvms), // sbt's default is 1
+  Tags.exclusiveGroup(Tags.Clean)
+)
+
+// Seconds of the slowest suites, measured in one JVM; any other counts as 3. Only to share the suites out evenly: a wrong or
+// missing figure makes the run a little longer, nothing else.
+val slowSuites = Map(
+  "ContractEnforcementRuleSpec" -> 120, "HiveConnectorSpec" -> 51, "SparkOpenLineageSpec" -> 44, "DeclaredOutputsSpec" -> 37,
+  "SparkConformanceSpec" -> 28, "InvaractSparkPluginJobSpec" -> 26, "CheckpointVerificationAuditSpec" -> 22,
+  "IcebergConnectorSpec" -> 21, "ContractEnforcementRuleCustomRuleTypesSpec" -> 15, "KafkaConnectorSpec" -> 14,
+  "CheckpointRegistrySpec" -> 13, "StreamingProgressReporterSpec" -> 13, "SparkPartitioningSpec" -> 13,
+  "SparkAdapterListenerIcebergSpec" -> 12, "EquivalentFingerprintSparkSpec" -> 11
+)
+
+// sbt runs these before and after each JVM: the first to start and the last to end empty the directory for all of them
+val testJvmsRunning = new java.util.concurrent.atomic.AtomicInteger(0)
 Test / testOptions ++= {
   val dir = testTmpDir.value
-  def empty(): Unit = { IO.delete(dir); IO.createDirectory(dir) }
-  Seq(Tests.Setup(() => empty()), Tests.Cleanup(() => empty()))
+  def empty(): Unit = { IO.delete(dir); (0 until testJvms).foreach(i => IO.createDirectory(dir / s"jvm-$i")) }
+  def emptyIfFirst(): Unit = testJvmsRunning.synchronized { if (testJvmsRunning.getAndIncrement() == 0) empty() }
+  def emptyIfLast(): Unit = testJvmsRunning.synchronized { if (testJvmsRunning.decrementAndGet() == 0) empty() }
+  Seq(Tests.Setup(() => emptyIfFirst()), Tests.Cleanup(() => emptyIfLast()))
+}
+
+Test / testGrouping := {
+  testJvmsRunning.set(0) // a run interrupted in an sbt shell never counted its JVMs down
+  val suites = (Test / definedTests).value
+  val options = (Test / forkOptions).value
+  val dir = testTmpDir.value
+  def seconds(suite: TestDefinition) = slowSuites.getOrElse(suite.name.split('.').last, 3)
+  // Stryker4s starts test JVMs of its own, runs every group in each, and is done with a mutant at the first suite that
+  // fails: groups would only change the order of its suites, and so how long it takes
+  val mutating = state.value.currentCommand.exists(_.commandLine.trim.startsWith("stryker"))
+  val shares: Seq[Seq[TestDefinition]] =
+    if (mutating) Seq(suites)
+    // the slowest suite first, each to the JVM with the least to do
+    else suites.sortBy(s => (-seconds(s), s.name)).foldLeft(Vector.fill(testJvms)(Vector.empty[TestDefinition])) { (jvms, suite) =>
+      val least = jvms.indices.minBy(i => jvms(i).map(seconds).sum)
+      jvms.updated(least, jvms(least) :+ suite)
+    }
+  shares.zipWithIndex.map { case (tests, i) =>
+    val own = (dir / s"jvm-$i").getAbsolutePath
+    // after `Test / javaOptions`, so this java.io.tmpdir is the one that counts
+    val forked = options
+      .withRunJVMOptions(options.runJVMOptions :+ s"-Djava.io.tmpdir=$own")
+      .withEnvVars(options.envVars + ("TMPDIR" -> own))
+    Tests.Group(s"jvm-$i", tests, Tests.SubProcess(forked))
+  }
 }
 Test / javaOptions ++= Seq(
   // Bound the test JVM's memory (see the comment above `Test / javaOptions`'s add-opens
@@ -1189,6 +1304,11 @@ Test / javaOptions ++= Seq(
   // worker threads a single small test JVM has no use for.
   "-Xmx1g",
   "-XX:+UseSerialGC",
+  // Delta keeps the log of every table it has opened for an hour after its last use, up to 10,000 of them, in a cache as
+  // old as the JVM: after one pass of this suite, 164 logs and the finished sessions they belong to, a quarter of the heap
+  // above. The mutation tool runs the suite many times in one JVM, and its second pass then spent most of its time in
+  // garbage collection. No test needs more than a few tables open at once.
+  "-Dspark.databricks.delta.delta.log.cacheSize=10",
   "--add-opens=java.base/java.lang=ALL-UNNAMED",
   "--add-opens=java.base/java.lang.invoke=ALL-UNNAMED",
   "--add-opens=java.base/java.lang.reflect=ALL-UNNAMED",
@@ -1212,6 +1332,8 @@ Test / javaOptions ++= Seq(
   "--add-opens=jdk.unsupported/sun.misc=ALL-UNNAMED"
 )
 
+// SparkRelease and the generated BuiltFor, the only Java here: for the same Java 8 as the Scala below
+javacOptions ++= Seq("--release", "8", "-Xlint:-options")
 scalacOptions ++= Seq(
   "-target:jvm-1.8",
   "-deprecation",
@@ -1622,6 +1744,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.CheckpointRegistry#Entry.apply")
 )
 
+// `DeepPlans` moved to verification-core, where beam-adapter uses it too. It was `private[sparkadapter]`, so no caller outside
+// this module could reach it, though MiMa still sees it.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[MissingClassProblem]("com.invaract.sparkadapter.DeepPlans"),
+  ProblemFilters.exclude[MissingClassProblem]("com.invaract.sparkadapter.DeepPlans$")
+)
+
 // Hadoop's unshaded client in place of the shaded ones Spark 3.5 brings (hadoop-client-api/-runtime 3.3.4), for this module's own
 // compile and test classpath only. The shaded jars carry private copies of some twenty libraries that no version override reaches,
 // and they were most of what dev/foss-scan reported here; with the unshaded client each library is an ordinary dependency, pinned
@@ -1653,3 +1782,35 @@ dependencyOverrides ++= Seq("kerb-core", "kerb-crypto", "kerb-util", "kerby-asn1
 // parquet-jackson: Spark 3.5's 1.13.1 shades Jackson 2.13.4.2, and 1.18.2 (Java 8 class files, the same
 // `shaded.parquet.com.fasterxml.jackson` package) shades 2.22.4. Parquet uses it only to read and write its own metadata as JSON.
 dependencyOverrides += "org.apache.parquet" % "parquet-jackson" % "1.18.2"
+
+// StreamingProgressReporter's bookkeeping for one query, a private class inside a private[sparkadapter] one: its constructor
+// takes the query instead of where the query writes. Nothing outside the reporter can name it; MiMa sees its bytecode.
+mimaBinaryIssueFilters ++= Seq(
+  ProblemFilters.exclude[IncompatibleMethTypeProblem]("com.invaract.sparkadapter.StreamingProgressReporter#Progress.this")
+)
+
+// The pins on Spark 4 (docs/CVE_REMEDIATION.md, section 7ao). Last in this file, so that it covers every pin above.
+// A pin above that raises what Spark 4.1 brings applies there too. These would lower it (Spark 4.1 brings Netty 4.2, Jackson 2.21,
+// Arrow 18, Avro 1.12, ...), so they are for Spark 3.5 only:
+val spark35PinsByGroup = Set("com.fasterxml.jackson.core", "com.fasterxml.jackson.module", "io.netty", "org.apache.arrow")
+val spark35Pins = Set("avro", "commons-lang3", "jakarta.annotation-api", "jakarta.servlet-api", "protobuf-java", "zstd-jni")
+// Netty and Jackson are each one family and have to move together: every Netty module that spark-core 4.1's netty-all brings, and
+// the Jackson modules at Spark's own version (jackson-annotations has no patch releases since 2.20).
+val spark4Pins = Seq(
+  "all", "buffer", "codec", "codec-base", "codec-classes-quic", "codec-compression", "codec-dns", "codec-haproxy", "codec-http",
+  "codec-http2", "codec-http3", "codec-marshalling", "codec-memcache", "codec-mqtt", "codec-native-quic", "codec-protobuf",
+  "codec-redis", "codec-smtp", "codec-socks", "codec-stomp", "codec-xml", "common", "handler", "handler-proxy", "handler-ssl-ocsp",
+  "resolver", "resolver-dns", "resolver-dns-classes-macos", "resolver-dns-native-macos", "transport", "transport-classes-epoll",
+  "transport-classes-io_uring", "transport-classes-kqueue", "transport-native-epoll", "transport-native-io_uring",
+  "transport-native-kqueue", "transport-native-unix-common", "transport-rxtx", "transport-sctp", "transport-udt"
+).map(module => "io.netty" % s"netty-$module" % "4.2.22.Final") ++ Seq(
+  "com.fasterxml.jackson.core" % "jackson-core" % "2.21.10",
+  "com.fasterxml.jackson.core" % "jackson-databind" % "2.21.10",
+  "com.fasterxml.jackson.datatype" % "jackson-datatype-jsr310" % "2.21.10",
+  "com.fasterxml.jackson.module" %% "jackson-module-scala" % "2.21.10",
+  "org.apache.logging.log4j" % "log4j-layout-template-json" % "2.25.5" // with the other Log4j modules, pinned above
+)
+dependencyOverrides := (
+  if (onSpark4) dependencyOverrides.value.filterNot(m => spark35PinsByGroup(m.organization) || spark35Pins(m.name)) ++ spark4Pins
+  else dependencyOverrides.value
+)

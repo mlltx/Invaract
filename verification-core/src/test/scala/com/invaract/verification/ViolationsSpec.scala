@@ -62,6 +62,7 @@ class ViolationsSpec extends AnyFunSuite {
     Violations.requiredJoinColumnsRule(List("k"), planHasAnyJoin = true) -> "E",
     Violations.requiredFilterColumnsRule(List("k"), List("k"), Set.empty) -> "EA",
     Violations.dataQuality("amount", "range", Some("gold/out")) -> "LCE",
+    Violations.dataQualityUnproven("amount", "<= 5", Some("gold/out")) -> "LCE",
     Violations.runtimeDataQuality("amount", "range gte 0", 2, List("-1"), Some("gold/out")) -> "LCEA",
     Violations.outputPartitioningMismatch("region, day", "none", "gold/out") -> "LEA",
     Violations.outputPartitionOverwriteMismatch("static", "dynamic", "gold/out") -> "LEA",
@@ -258,11 +259,11 @@ class ViolationsSpec extends AnyFunSuite {
     assert(undocumented.isEmpty, s"ViolationTypes missing from violation-types.md: $undocumented")
   }
 
-  test("a nullability mismatch says how to make an output column non-null, which on Spark filtering does not; an input's says to relax the contract") {
+  test("a nullability mismatch says how to make an output column non-null, which on Spark filtering does too; an input's says to relax the contract") {
     assert(
       Violations.fieldNullabilityMismatch(Side.Output, "gold/out", "id").remediation ==
         "Give 'id' a value that cannot be null, for example coalesce(id, <default>), or set nullable: true in the contract if " +
-        "nulls are expected. On Spark, filtering nulls out is not enough: the column still allows nulls when it is checked."
+        "nulls are expected. On Spark, filtering nulls out (WHERE id IS NOT NULL) or an inner join on it does it too."
     )
     assert(
       Violations.fieldNullabilityMismatch(Side.Input, "bronze/in", "id").remediation ==

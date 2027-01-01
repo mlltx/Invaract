@@ -3,32 +3,16 @@
 
 package com.invaract.pythonioadapter
 
-import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
-
-import scala.collection.JavaConverters._
-
 import org.scalatest.funsuite.AnyFunSuite
 
 /** A dry run's draft contract declares the CSV options each read and write reported (`check.csvOptions`), and only the
   * latest read of a location counts. */
 class PythonIoCsvOptionsSpec extends AnyFunSuite {
 
-  private def dryRun(requests: String*): String = {
-    val dir = Files.createTempDirectory("invaract-csv-options")
-    val events = dir.resolve("events.jsonl")
-    val notify = dir.resolve("notify.properties")
-    Files.write(notify, List("sink.enabled=true", "sink.class=com.invaract.verification.notification.FileNotificationSink",
-      s"sink.property.path=$events").asJava, StandardCharsets.UTF_8)
-    val run = new Run
-    val open = s"""{"op": "open", "settings": {"dryRun": "true", "notifyConfig": "${notify.toString.replace("\\", "\\\\")}"}, "job": {"name": "csv.main", "runId": "run-1"}}"""
-    val replies = (open +: requests :+ """{"op": "finish", "completed": true}""").map(run.answer)
-    assert(replies.forall(_("ok") == true), replies.mkString("\n"))
-    summary(events)
-  }
+  private def dryRun(requests: String*): String = summary(PythonIoDryRunEvents.of(Map.empty, requests: _*))
 
-  private def summary(events: Path): String = {
-    val line = Files.readAllLines(events, StandardCharsets.UTF_8).asScala.filter(_.contains("mergedContractYaml")).last
+  private def summary(events: List[String]): String = {
+    val line = events.filter(_.contains("mergedContractYaml")).last
     // the YAML is a JSON string: its line breaks are written \n
     "\"mergedContractYaml\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"".r.findFirstMatchIn(line).get.group(1).replace("\\n", "\n").replace("\\\"", "\"")
   }

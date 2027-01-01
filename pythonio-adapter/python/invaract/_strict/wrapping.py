@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from ..errors import CheckNotRun, ContractViolation
-from . import _state, events, judges
+from . import _state, events, judges, placing
 from ._state import Seen
 
 #: What the catalogue names that could not be wrapped, each with why.
@@ -40,6 +40,11 @@ _installing = threading.Lock()
 _replaced = {}
 #: The wrappers' own references to their originals (their closure cells): never rebound.
 _own = set()
+#: Each module looked into for something to wrap, as it was then (``_size``).
+_looked_at = {}
+#: Each module searched for wrapped functions it holds (``_rebind_modules``), as it was then, and how many functions were
+#: wrapped by then.
+_searched, _searched_for = {}, 0
 #: Every place something was wrapped, and what was there: ``(owner, attribute, original, call)``.
 _places = []
 #: What a finding calls each wrapper's function, by the wrapper's identity: a one-item list, so that a shorter name found
@@ -91,10 +96,10 @@ def install(lint):
 
 def _audit(event, args):
     watcher = _state.watcher
-    if watcher is None or event not in events.EVENTS or _state.quiet():
+    if watcher is None or event not in events.EVENTS or _state.is_working():
         return
     seen = events.describe(event, args)
-    if seen is not None:
+    if seen is not None and not placing.quiet():  # asked last: most events are nothing to report, and this walks the stack
         watcher.saw(seen)
 
 
@@ -107,14 +112,21 @@ def _in_child():
 
 # what to wrap
 
-def wrap_loaded():
-    """Wraps what is loaded now."""
+def wrap_loaded(every=True):
+    """Wraps what is loaded now. Unless ``every``, a module looked into before is looked into again only if it has gained or
+    lost names since."""
     if _state.lint is None:
         return
     for name, module in list(sys.modules.items()):
-        if module is not None and _holds_something_to_wrap(name):
+        if module is not None and _holds_something_to_wrap(name) and (every or _looked_at.get(name) != _size(module)):
             wrap_module(module)
-    _rebind_modules()
+            _looked_at[name] = _size(module)
+    _rebind_modules(every)
+
+
+def _size(module):
+    """Which module it is, and how many names it holds."""
+    return id(module), len(getattr(module, "__dict__", None) or ())
 
 
 def _holds_something_to_wrap(name):
@@ -148,7 +160,7 @@ def plan(module):
         yield module, attribute, Watch(f"{name}.{attribute}", catalogue.WRITE, "open-write-mode", judges.opener(position, keyword, letters, reads))
     for cls in _classes(namespace, catalogue.FRAME_CLASSES.get(name, ())):
         for attribute in catalogue.frame_writer_names(dir(cls)):
-            rule = "frame-write" if attribute in catalogue.FRAME_WRITES else "always-writes"
+            rule = "always-writes" if attribute.startswith(catalogue.SINK_PREFIX) else "frame-write"
             yield cls, attribute, Watch(f"{name}.{cls.__name__}.{attribute}", catalogue.WRITE, rule, judges.destination, method=True)
     for cls in _classes(namespace, catalogue.READER_CLASSES.get(name, ())):
         for attribute in sorted(catalogue.READ_METHODS & set(dir(cls))):
@@ -220,13 +232,16 @@ def _apply(owner, attribute, watch):
     original = getattr(owner, attribute, None) if original is None else original
     if original is None or isinstance(original, types.ModuleType):
         return  # nothing there, or a module that happens to be named like a reader
-    if getattr(original, WATCHED, False):
+    if getattr(original.__func__ if isinstance(original, classmethod) else original, WATCHED, False):
         _call_it_by_the_shorter(original, watch.call)  # wrapped already, where another module holds it
         return
     try:
         if isinstance(original, type):
             _watch_class(owner, attribute, original, watch)
-        elif isinstance(original, (staticmethod, classmethod)) or not callable(original):
+        elif isinstance(original, classmethod):
+            setattr(owner, attribute, classmethod(watched(original.__func__, _as_method(watch))))
+            _places.append((owner, attribute, original, watch.call))
+        elif isinstance(original, staticmethod) or not callable(original):
             UNWATCHED[watch.call] = "not a plain function"
         else:
             known = _replaced.get(id(original))
@@ -279,13 +294,13 @@ def watched(original, watch):
 
     def wrapper(*args, **kwargs):
         watcher, accounted = _state.watcher, False
-        if watcher is not None and not _state.quiet():
+        if watcher is not None and not placing.quiet():
             reached = watch.judge(args[1:] if watch.method else args, kwargs, parameters)
             accounted = reached is not None and watcher.saw(Seen(reached.code or watch.code, reached.rule or watch.rule, shown[0],
                                                                 reached.did, reached.target, reached.paths, watch.direct))
         if accounted:
-            # what it opens on the way is the same read or write
-            with _state.inside():
+            # what it opens on the way is the same read or write; what the job's functions it runs do is not (placing.quiet)
+            with _state.inside(sys._getframe()):
                 result = call(args, kwargs)
         else:
             result = call(args, kwargs)
@@ -344,7 +359,7 @@ def _watch_class(module, attribute, cls, watch):
 
     def __new__(new_cls, *args, **kwargs):
         watcher = _state.watcher
-        if watcher is not None and not _state.quiet():
+        if watcher is not None and not placing.quiet():
             reached = watch.judge(args, kwargs, parameters)
             if reached is not None:
                 watcher.saw(Seen(reached.code or watch.code, reached.rule or watch.rule, watch.call, reached.did, reached.target, reached.paths))
@@ -459,19 +474,27 @@ def _attached(action, first, second, database, source):
 
 # giving the wrapper to whoever holds the original
 
-def _rebind_modules():
+def _rebind_modules(every=True):
     """Gives every module that holds a wrapped function under a name of its own (``from pyarrow.parquet import
-    write_table``, a library's own re-export) the wrapper in its place."""
+    write_table``, a library's own re-export) the wrapper in its place. Unless ``every``, a module searched before is
+    searched again only if something has been wrapped since or it has gained or lost names: once a function is wrapped,
+    whoever imports it gets the wrapper."""
+    global _searched_for
     if not _replaced:
         return
-    for module in list(sys.modules.values()):
+    every = every or _searched_for != len(_replaced)
+    _searched_for = len(_replaced)
+    for name, module in list(sys.modules.items()):
         namespace = getattr(module, "__dict__", None)
-        if isinstance(namespace, dict) and namespace is not globals():
+        if isinstance(namespace, dict) and namespace is not globals() and (every or _searched.get(name) != _size(module)):
             _swap_in(namespace)
+            _searched[name] = _size(module)
 
 
 def _swap_in(holder):
     """Replaces, in a dict or a list, every wrapped original by its wrapper."""
+    if _replaced.keys().isdisjoint(map(id, list(holder.values()) if isinstance(holder, dict) else holder)):
+        return  # nearly always, and this is asked of every module over and over as a library is imported
     for key, value in list(holder.items()) if isinstance(holder, dict) else list(enumerate(holder)):
         replaced = _replaced.get(id(value))
         if replaced is not None and replaced[0] is value:
@@ -540,17 +563,41 @@ class WrapAfterLoad(importlib.abc.Loader):
         return self._loader.create_module(spec)
 
     def exec_module(self, module):
-        self._loader.exec_module(module)
-        # the module is left as any other import leaves it: found and loaded by its own loader
-        spec = getattr(module, "__spec__", None)
-        if spec is not None and spec.loader is self:
-            spec.loader = self._loader
-        if getattr(module, "__loader__", None) is self:
-            module.__loader__ = self._loader
+        """Runs the module, then wraps it. One import of a library loads hundreds of its modules, each inside the last, and no
+        code of the job's runs until the first of them returns: so each module wraps only itself, and what they did to each
+        other is seen to once, by the outermost."""
+        outermost = not getattr(_importing, "library", False)
+        _importing.library = True
         try:
-            wrap_loaded()
-        except Exception as e:  # noqa: BLE001 - an import must not fail on the watch: the gap is listed instead
-            UNWATCHED[getattr(module, "__name__", "?")] = f"{type(e).__name__}: {e}"
+            self._loader.exec_module(module)
+            # the module is left as any other import leaves it: found and loaded by its own loader
+            spec = getattr(module, "__spec__", None)
+            if spec is not None and spec.loader is self:
+                spec.loader = self._loader
+            if getattr(module, "__loader__", None) is self:
+                module.__loader__ = self._loader
+            _noting_a_failure(module, _wrap_loading)
+        finally:
+            if outermost:
+                _importing.library = False
+                _noting_a_failure(module, lambda module: wrap_loaded(every=False))
 
     def __getattr__(self, name):
         return getattr(self._loader, name)
+
+
+#: Whether this thread is importing a watched library (``WrapAfterLoad.exec_module``).
+_importing = threading.local()
+
+
+def _wrap_loading(module):
+    wrap_module(module)
+    _looked_at[module.__name__] = _size(module)
+
+
+def _noting_a_failure(module, wrap):
+    """An import must not fail on the watch: the gap is listed instead."""
+    try:
+        wrap(module)
+    except Exception as e:  # noqa: BLE001
+        UNWATCHED[getattr(module, "__name__", "?")] = f"{type(e).__name__}: {e}"

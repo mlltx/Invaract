@@ -13,6 +13,7 @@ import re
 
 from _invaract_attach import ATTACH, AUTO_RUN, FAILED, REQUIRE_RUN  # noqa: F401 - the package's own variables
 from _invaract_attach import _value as value
+from _invaract_attach import settings as current  # where the settings are read from: as the job was started, not as it left them
 
 # The engine-neutral settings, by their neutral names, each with its help text.
 SETTINGS = {
@@ -32,7 +33,9 @@ SETTINGS = {
     "fingerprintManifest": "numeric, all or hidden: publish the fingerprint's manifest (not computed for Python jobs: a warning is logged, the run goes on).",
     "fingerprintSigningKeyEnv": "Name of the environment variable holding the PEM private key published fingerprints are signed with (the name, never the key; not computed for Python jobs).",
     "fingerprintKeyEnv": "Name of the environment variable holding the key fingerprint hashes are keyed with (the name, never the key; not computed for Python jobs).",
+    "requireProvenConstraints": "false: write output constraints that nothing checks (refused by default; runtimeDataQuality checks them).",
     "staticDataQuality": "true: prove the contract's value constraints (unsupported for Python jobs, so a run with it is refused).",
+    "guaranteedRules": "true: list the value rules the job's code guarantees and the contract does not declare (a Python job's code is not analysed, so none are listed and a warning says so).",
     "roleConsistency": "true: check each input's declared role (unsupported for Python jobs, so a run with it is refused).",
     "requireEventDelivery": "true: refuse a write whose validation event the notification sink cannot deliver, or a run with no sink, rather than let it go unrecorded.",
     "runtimeDataQuality": "true: check every row a job writes against its outputs' declared constraints before publishing.",
@@ -101,7 +104,7 @@ def variable(name):
 
 def from_environment(contract=None, environ=None):
     """The settings the environment gives, by neutral name; ``contract`` is used when ``INVARACT_CONTRACT`` is not set."""
-    environ = os.environ if environ is None else environ
+    environ = current() if environ is None else environ
     settings = {name: environ[variable(name)] for name in SETTINGS if environ.get(variable(name))}
     if contract is not None and "contract" not in settings:
         settings["contract"] = os.fspath(contract)

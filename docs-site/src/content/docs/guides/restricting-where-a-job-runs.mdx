@@ -49,7 +49,7 @@ repository comes with a UK-only contract and two pretend clusters, so you can as
 without starting Spark. First, London:
 
 ```bash
-java -cp spark-adapter/target/scala-2.12/invaract-spark-adapter-0.11.0.jar \
+java -cp spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar \
   com.invaract.verification.DataLocationCommand \
   --contract demo/contracts/invaract_output_uk_cloud.yaml \
   --org-policy demo/data-location/org-policy.yaml \
@@ -139,7 +139,7 @@ short settings file from you and one line in its contract.
    ```bash
    export INVARACT_PINNED_CONF=/etc/invaract/customer-orders-report.properties
    spark-submit \
-     --jars invaract-spark-adapter-0.11.0.jar \
+     --jars invaract-spark-adapter-0.14.0.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -179,7 +179,7 @@ Go through them in that order. To see who would be affected before you turn it o
 folder of contracts against the policy file:
 
 ```bash
-java -cp invaract-spark-adapter-0.11.0.jar \
+java -cp invaract-spark-adapter-0.14.0.jar \
   com.invaract.contract.cli.OrgPolicyLintCli /policies/org.yaml /contracts
 ```
 
@@ -192,7 +192,7 @@ Here it is on two of Invaract's demo contracts, one without a policy and one wit
 ```
 
 If one pipeline needs more time, give it an
-[exemption](/guides/enforcing-organizational-policy/#grant-exemptions-without-weakening-the-policy)
+[exemption](/guides/enforcing-organizational-policy/#grant-an-exemption)
 with an end date, and leave the rule on for everyone else.
 
 <Aside type="caution" title="Do Beam or Python jobs share this policy file?">
@@ -200,7 +200,7 @@ Only Spark can check where a job runs today. Beam and Python jobs refuse to writ
 contract that names a policy, because they can't check it. So if the rule also reaches them,
 they're refused either way. Put the rule in a separate file and give it only to your Spark
 jobs, with `spark.invaract.orgPolicyOverlays`
-([Layer policies](/guides/enforcing-organizational-policy/#layer-a-stricter-policy-on-top-of-an-org-wide-baseline)).
+([Layer policies](/guides/enforcing-organizational-policy/#add-stricter-rules-for-one-business-unit)).
 </Aside>
 
 ### Change a policy later

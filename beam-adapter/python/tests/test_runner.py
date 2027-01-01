@@ -5,6 +5,8 @@
 What the checker itself decides is tested on the Java side (beam-adapter's PortableCheckSpec, and the conformance kit's
 scenarios run as real Python pipelines in BeamPythonConformanceSpec)."""
 import os
+import subprocess
+import sys
 
 import apache_beam as beam
 import pytest
@@ -14,6 +16,7 @@ from apache_beam.portability.api import beam_runner_api_pb2
 import invaract_beam
 from invaract_beam import CheckedOnly, CheckNotRun, ContractViolation, InvaractOptions, InvaractRunner
 from invaract_beam.options import SETTINGS
+from invaract_beam import runner
 from invaract_beam.runner import CHECKER_JAR_ENV, CHECKER_MAIN, checker_command
 from fakes import RecordingRunner, fake_java, recorded
 
@@ -21,6 +24,9 @@ from fakes import RecordingRunner, fake_java, recorded
 @pytest.fixture(autouse=True)
 def no_ambient_checker(monkeypatch):
     monkeypatch.delenv(CHECKER_JAR_ENV, raising=False)
+    # a checkout a checker was built into (CI's native checker job) is tested as one that carries none
+    monkeypatch.setattr(runner, "BUNDLED", os.path.join("nowhere", "invaract-beam-checker"))
+    monkeypatch.setattr(runner, "BUNDLED_JAR", os.path.join("nowhere", "invaract-beam-checker.jar"))
     RecordingRunner.handed.clear()
 
 
@@ -161,6 +167,50 @@ def test_the_checker_command(monkeypatch):
     assert checker_command(settings("--invaract_java=java", "--invaract_checker_jar=mine.jar"))[-1] == "mine.jar", "the flag wins"
 
 
+def test_what_the_package_carries_is_run_when_nothing_else_is_named(tmp_path, monkeypatch):
+    native, jar = tmp_path / "invaract-beam-checker", tmp_path / "invaract-beam-checker.jar"
+    monkeypatch.setattr(runner, "BUNDLED", str(native))
+    monkeypatch.setattr(runner, "BUNDLED_JAR", str(jar))
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    jar.write_text("")
+    assert checker_command(settings()) == ["java", "-jar", str(jar)], "no native checker for this platform: the jar, with Java"
+    assert checker_command(settings("--invaract_java_options=-Xmx1g")) == ["java", "-Xmx1g", "-jar", str(jar)]
+    native.write_text("")
+    native.chmod(0o755)
+    assert checker_command(settings()) == [str(native)], "the native checker, which needs no Java"
+    assert checker_command(settings("--invaract_java_options=-Xmx1g")) == [str(native)], "JVM options are for a checker that runs in one"
+    # what the job names is run instead: a jar, or a classpath holding classes a native program cannot load
+    assert checker_command(settings("--invaract_checker_jar=mine.jar"))[-1] == "mine.jar"
+    for classpath in ("-cp a:b", "-classpath a:b", "--class-path a:b", "--class-path=a:b", "@cp.args"):
+        assert checker_command(settings(f"--invaract_java_options={classpath}")) == ["java", *classpath.split(), CHECKER_MAIN]
+
+
+def test_the_native_checker_is_run_like_the_jar(tmp_path, monkeypatch):
+    native, record = fake_java(str(tmp_path), 1, "[OUTPUT_LOCATION_MISMATCH] data/out")
+    monkeypatch.setattr(runner, "BUNDLED", native)
+    with pytest.raises(ContractViolation, match="OUTPUT_LOCATION_MISMATCH"):
+        pipeline("--invaract_contract=contract.yaml").run()
+    assert recorded(record)[0].startswith("--pipeline=") and "--invaract_contract=contract.yaml" in recorded(record)
+
+
+def test_a_native_checker_that_does_not_start_is_not_checked_and_does_not_blame_java(tmp_path, monkeypatch):
+    broken = tmp_path / "invaract-beam-checker"
+    broken.write_bytes(b"\x7fELF not a program")
+    broken.chmod(0o755)
+    monkeypatch.setattr(runner, "BUNDLED", str(broken))
+    with pytest.raises(CheckNotRun, match="could not start its checker") as stopped:
+        pipeline().run()
+    assert "Java" not in str(stopped.value)
+    assert RecordingRunner.handed == []
+
+
+def test_exit_status_1_with_no_reason_is_java_failing_not_a_refusal(tmp_path):
+    p, _ = run_with(tmp_path, 1, "")
+    with pytest.raises(CheckNotRun, match="exit status 1"):
+        p.run()
+    assert RecordingRunner.handed == []
+
+
 def test_java_comes_from_java_home_else_the_path(monkeypatch):
     monkeypatch.setenv("JAVA_HOME", "/opt/jdk")
     assert checker_command(settings("--invaract_checker_jar=c.jar"))[0] == os.path.join("/opt/jdk", "bin", "java")
@@ -174,3 +224,27 @@ def test_the_delegate_defaults_to_the_direct_runner():
 
 def test_the_package_names_what_a_job_uses():
     assert invaract_beam.__all__ == ["InvaractRunner", "InvaractOptions", "ContractViolation", "CheckNotRun", "CheckedOnly"]
+
+
+#: A machine with Beam but not pandas, as `pip install apache-beam` leaves it: importing pandas fails.
+WITHOUT_PANDAS = """
+import sys
+sys.modules["pandas"] = None
+import apache_beam as beam
+from apache_beam.options.pipeline_options import PipelineOptions
+from invaract_beam import InvaractRunner
+p = beam.Pipeline(runner=InvaractRunner(), options=PipelineOptions(sys.argv[1:]))
+_ = p | "Make" >> beam.Create([1, 2]) | "Write" >> beam.io.WriteToText("out/numbers")
+assert p.run() == "ran"
+"""
+
+
+def test_a_pipeline_is_checked_where_pandas_is_not_installed(tmp_path):
+    java, record = fake_java(str(tmp_path), 0)
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.pathsep.join([here, os.path.dirname(here), os.environ.get("PYTHONPATH", "")])
+    done = subprocess.run(
+        [sys.executable, "-c", WITHOUT_PANDAS, "--invaract_delegate=fakes.RecordingRunner", f"--invaract_java={java}", "--invaract_checker_jar=checker.jar"],
+        env={**os.environ, "PYTHONPATH": path}, stderr=subprocess.PIPE, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert "checker.jar" in recorded(record)

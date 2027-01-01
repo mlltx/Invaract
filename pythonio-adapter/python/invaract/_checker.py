@@ -8,7 +8,7 @@ import shlex
 import shutil
 import subprocess
 
-from ._settings import CHECKER
+from ._settings import CHECKER, current
 from .errors import CheckNotRun
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,7 +21,7 @@ BUNDLED_JAR = os.path.join(_HERE, "lib", "invaract-pythonio-checker.jar")
 def command(environ=None):
     """The checker's command line: ``INVARACT_CHECKER`` if set, else the native checker this package carries, else the jar it
     carries run with Java (``JAVA_HOME``'s, else the one on ``PATH``). A source checkout carries neither."""
-    environ = os.environ if environ is None else environ
+    environ = current() if environ is None else environ
     if environ.get(CHECKER):
         return shlex.split(environ[CHECKER])
     if os.access(BUNDLED, os.X_OK):

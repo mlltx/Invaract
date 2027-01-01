@@ -19,14 +19,34 @@ The functions here are the whole public interface; every module whose name start
 from __future__ import annotations
 
 import functools
+import importlib
 import os
-from typing import Any, Callable, Literal, Mapping, Optional, Sequence, TypeVar, Union
+from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping, Optional, Sequence, TypeVar, Union
 
-from . import _attach, _run
-from ._run import Run, job
+from . import _attach
 from .errors import CheckNotRun, ContractViolation
 
+if TYPE_CHECKING:
+    from ._run import Run, job
+
 __version__ = "0.1.0"
+
+#: Loaded when first used, with pyarrow and everything a run needs: a platform attaches this package to every Python job
+#: it starts, and one that never reads or writes through it must not pay for them.
+_LOADED_WHEN_USED = ("Run", "job", "_run")
+
+
+def __getattr__(name: str) -> Any:
+    if name not in _LOADED_WHEN_USED:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    runs = importlib.import_module("invaract._run")
+    value = runs if name == "_run" else getattr(runs, name)
+    globals()[name] = value
+    return value
+
+
+def __dir__():
+    return sorted({*globals(), *_LOADED_WHEN_USED})
 
 # with INVARACT_STRICT on, the libraries the job imports after this package are wrapped as they load; a job process the
 # platform asked more of is settled when it ends (docs/PYTHONIO_ATTACH_DESIGN.md)
@@ -47,6 +67,8 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 
 def run(contract: Optional[Contract] = None, *, name: Optional[str] = None) -> Run:
     """A run, for a script with no entry-point function: ``with invaract.run():``."""
+    from ._run import Run
+
     return Run(contract, name)
 
 
@@ -83,6 +105,8 @@ def read(
     Returns the frame (or, with ``chunksize``, an iterator of frames). Raises ``ContractViolation`` when the contract
     refuses the read, and ``CheckNotRun`` when it could not be checked.
     """
+    from . import _run
+
     return _run.current("read").read(name, as_, location, format, dtype_backend, chunksize, csv)
 
 
@@ -121,6 +145,8 @@ def write(
     Raises ``ContractViolation`` when the contract refuses the write, and ``CheckNotRun`` when it could not be checked;
     either way nothing the run wrote is published.
     """
+    from . import _run
+
     _run.current("write").write(frame, name, location, format, save_mode, partition_by, partition_overwrite, csv)
 
 
@@ -132,6 +158,8 @@ def check(frame: Any, name: str, *, contract: Optional[Contract] = None, csv: Op
     It works with or without a run in progress, and does not count as one of the run's writes. ``contract`` names the
     contract when ``INVARACT_CONTRACT`` does not. A check publishes no events.
     """
+    from . import _run
+
     _run.check(frame, name, contract, csv)
 
 

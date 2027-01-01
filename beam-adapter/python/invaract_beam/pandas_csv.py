@@ -14,11 +14,13 @@ pandas states without guessing is given: a delimiter pandas sniffs (``sep=None``
 delimiter, a read's missing-value text is given only when the job turned pandas' list of them off for one of its own, and a
 date or timestamp pattern (strftime, not the contract's Java pattern) is never given. An option not given is one the checker
 refuses to pass unchecked.
+
+This module never imports ``apache_beam.dataframe``: it needs pandas, which a plain ``apache-beam`` install does not have.
 """
 import csv
 import json
+import sys
 
-from apache_beam.dataframe import io as dataframe_io
 from apache_beam.pipeline import PipelineVisitor
 from apache_beam.portability.api import beam_runner_api_pb2
 
@@ -59,6 +61,10 @@ def csv_steps(pipeline):
 
 def describe(transform):
     """``(namespace, path, options)`` when ``transform`` is a pandas CSV read or write, else ``None``."""
+    # The classes of both live in this module, so a job that has made one has loaded it; if it is not loaded, there is none.
+    dataframe_io = sys.modules.get("apache_beam.dataframe.io")
+    if dataframe_io is None:
+        return None
     if isinstance(transform, dataframe_io.ReadViaPandas):
         reader = getattr(transform, "_reader", None)
         if getattr(reader, "reader", None) is not None and getattr(reader.reader, "__name__", "") == "read_csv":

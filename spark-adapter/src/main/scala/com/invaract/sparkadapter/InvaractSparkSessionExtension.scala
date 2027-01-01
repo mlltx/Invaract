@@ -4,13 +4,15 @@
 package com.invaract.sparkadapter
 
 
-import com.invaract.verification.{AttachPlan, AttachSetup, ConfigSource, InvaractConf, VerificationOptions}
+import com.invaract.verification.{AttachPlan, AttachSetup, ConfigSource, DryRunPolicy, DryRunReporting, DryRunSelfCheck, InvaractConf, OrgPolicyLayers, VerificationOptions}
 import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.verification.notification.NotificationSink
 
 import org.apache.spark.sql.{SparkSession, SparkSessionExtensions}
 import org.apache.spark.sql.catalyst.plans.logical.LogicalPlan
 import org.slf4j.LoggerFactory
+
+import scala.util.control.NonFatal
 
 /** Installs Invaract with **no code at all** in the job it's attached to —
   * only `spark-submit --conf`:
@@ -52,8 +54,10 @@ import org.slf4j.LoggerFactory
 class InvaractSparkSessionExtension extends (SparkSessionExtensions => Unit) {
   // Listed twice (by a platform and by the job, or by `InvaractSparkPlugin` and a user), Spark calls this twice with the
   // same extensions: the check rule is injected once, so every check runs once.
-  override def apply(extensions: SparkSessionExtensions): Unit =
-    if (InvaractSparkSessionExtension.firstTime(extensions)) extensions.injectCheckRule(InvaractSparkSessionExtension.checkRuleFor)
+  override def apply(extensions: SparkSessionExtensions): Unit = {
+    SparkRelease.check() // before any other class of Invaract's: on another Scala version they do not load
+    if (InvaractSparkSessionExtension.firstTime(extensions)) ContractEnforcementRule.install(extensions, InvaractSparkSessionExtension.checkRuleFor)
+  }
 }
 
 object InvaractSparkSessionExtension {
@@ -121,17 +125,17 @@ object InvaractSparkSessionExtension {
         case AttachPlan.DryRun(Some(sink)) =>
           // A configured sink turns dry-run into reporting mode (DryRunReporter): every write-shaped plan,
           // inferred or not, is published, plus one summary at application end.
-          val reporter = DryRunReporter.installFor(session, sink)
-          StreamingProgressReporter.installFor(session, sink, None)
-          (plan: LogicalPlan) => reporter.check(plan)
+          StreamingProgressReporter.onFirstStream(session, sink, None)(DryRunReporter.installFor(session, sink))
         case AttachPlan.DryRun(None) =>
-          // With no sink it stays the log-only behavior it always was.
-          ContractEnforcementRule.dryRun(logInferredContract)(session)
+          // With no sink each draft is logged, tagged as a sink's drafts are, with what the organizational policy finds in it.
+          val metadata = DryRunReporter.contractMetadataOf(session)
+          val policy = DryRunPolicy.of(SparkConfigSource(session)).policy
+          ContractEnforcementRule.dryRun(draft => logInferredContract(DryRunReporting.tagged(draft, metadata), policy))(session)
         case AttachPlan.Enforce(contract, Some(sink)) =>
           session.listenerManager.register(new SparkAdapterListener(Some(sink), Some(contract)))
           // a stream's writes as it runs, each micro-batch's rows counted (StreamingProgressReporter)
-          StreamingProgressReporter.installFor(session, sink, Some(s"${contract.id}@${contract.version}"))
-          ContractEnforcementRule.forContract(contract, VerificationOptions(), sink)(session)
+          StreamingProgressReporter.onFirstStream(session, sink, Some(s"${contract.id}@${contract.version}"))(
+            ContractEnforcementRule.forContract(contract, ContractEnforcementRule.DefaultOptions, sink)(session))
         case AttachPlan.Enforce(contract, None) =>
           ContractEnforcementRule.forContract(contract)(session)
       }
@@ -153,12 +157,24 @@ object InvaractSparkSessionExtension {
     * it at `WARN` (loud enough that it won't be missed alongside real
     * enforcement's own warnings, e.g. `VersionCompatibilityGuard`'s), the
     * same information `DemoJobHarness`'s own console output prints when
-    * `--dry-run` is run by hand.
+    * `--dry-run` is run by hand. What the organizational policy would say of
+    * the draft itself follows it; the rules and options it adds are checked
+    * against the write only by a sink's self-check. Never throws: a policy check that does (a custom
+    * policy type's own code) is said in the log like everything else.
     */
-  private def logInferredContract(contract: Contract): Unit =
-    logger.warn(
-      "Invaract dry-run mode (spark.invaract.dryRun=true): inferred contract from this " +
-        "session's real inputs/outputs - copy it into a file, review it, and set " +
-        s"$ContractConfKey to it to switch to enforced mode:\n${ContractParser.write(contract)}"
-    )
+  private def logInferredContract(contract: Contract, policy: OrgPolicyLayers): Unit =
+    logger.warn(inferredContractText(contract, policy))
+
+  private[sparkadapter] def inferredContractText(contract: Contract, policy: OrgPolicyLayers): String = {
+    val (refused, notes) =
+      try {
+        val (enforced, warned) = policy.evaluate(policy.govern(contract))
+        (enforced, DryRunSelfCheck.policyWarnings(warned))
+      } catch { case NonFatal(e) => (Nil, List(s"the organizational policy could not be checked: $e")) }
+
+    "Invaract dry-run mode (spark.invaract.dryRun=true): inferred contract from this " +
+      "session's real inputs/outputs - copy it into a file, review it, and set " +
+      s"$ContractConfKey to it to switch to enforced mode:\n${ContractParser.write(contract)}" +
+      DryRunReporting.findingsText("What the organizational policy says of this contract:", refused, notes)
+  }
 }

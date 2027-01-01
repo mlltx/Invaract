@@ -22,7 +22,7 @@ import scala.collection.JavaConverters._
   */
 class BeamPythonAttachSpec extends AnyFunSuite {
   import BeamPythonAttachSpec._
-  import BeamPythonConformanceAdapter.{Python, environment, javaCommand, checkerClasspath, python, slashes}
+  import BeamPythonConformanceAdapter.{Python, environment, checkerFlags, python, slashes}
   import PortableCheckSpec.{check, file, recording}
 
   private def needsPython(): Unit = environment.left.foreach { why =>
@@ -43,10 +43,8 @@ class BeamPythonAttachSpec extends AnyFunSuite {
 
   private def platform(root: Path, contract: Path): List[String] = List(
     "--runner=invaract_beam.InvaractRunner",
-    s"--invaract_java=$javaCommand",
-    s"--invaract_java_options=@${slashes(checkerClasspath)}",
     s"--invaract_contract=${slashes(contract)}"
-  )
+  ) ++ checkerFlags
 
   // --- zero-code install ---
 

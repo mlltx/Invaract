@@ -77,8 +77,8 @@ final case class OutColumn(name: String, source: ColumnSource)
 final case class JoinOn(leftColumn: String, rightColumn: String)
 
 /** A row-level operation on the output dataset in place - not a read-transform-write. Only the
-  * shapes the scenarios need: a delete that touches every row, and one that touches the rows
-  * matching a predicate (`id > 0`).
+  * shapes the scenarios need: a delete that touches every row, one whose
+  * predicate is true of every row, and one that touches the rows matching a predicate (`id > 0`).
   */
 sealed trait RowChange
 
@@ -86,6 +86,9 @@ object RowChange {
 
   /** `DELETE FROM output` with no `WHERE`. */
   case object UnconditionalDelete extends RowChange
+
+  /** `DELETE FROM output WHERE 1 = 1`: a predicate that filters nothing. */
+  case object AlwaysTrueDelete extends RowChange
 
   /** `DELETE FROM output WHERE id > 0`. */
   case object FilteredDelete extends RowChange

@@ -37,7 +37,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       plan: com.invaract.ir.Plan,
       inputSchemas: List[(String, com.invaract.contract.LogicalSchema)],
       outputSchema: com.invaract.contract.LogicalSchema,
-      options: VerificationOptions = VerificationOptions(),
+      options: VerificationOptions = ConnectorSpecBase.lenient,
       caseSensitive: Boolean = false
   ): VerificationResult =
     StructuralVerifier.verify(contract, plan, inputSchemas, outputSchema, options, caseSensitive, CheckpointRegistry.BoundarySourceTypes)
@@ -225,7 +225,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       plan,
       inputSchemas = Nil,
       outputSchema = inputDf.schema,
-      options = VerificationOptions(rejectUndeclaredInputs = true)
+      options = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
     )
     assert(strict.violations.exists(v => v.violationType == ViolationType.UndeclaredInput && v.location.contains("demo/input/extra_lookup.csv")))
   }
@@ -470,7 +470,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       plan,
       inputSchemas = Nil,
       outputSchema = actualOutputSchema,
-      options = VerificationOptions(rejectUndeclaredFields = true)
+      options = ConnectorSpecBase.lenient.copy(rejectUndeclaredFields = true)
     )
 
     assert(result.status == "FAILED")
@@ -1327,7 +1327,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       plan,
       inputSchemas = Nil,
       outputSchema = new StructType().add("id", IntegerType),
-      options = VerificationOptions(rejectUndeclaredInputs = true)
+      options = ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true)
     )
 
     assert(
@@ -1488,7 +1488,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
   private def verifyLineage(
     contract: com.invaract.contract.Contract,
     plan: com.invaract.ir.Write,
-    options: VerificationOptions = VerificationOptions()
+    options: VerificationOptions = ConnectorSpecBase.lenient
   ) = verifyOnSpark(contract, plan, Nil, idOnly, options)
 
   test("derivedFrom: read 3 inputs, out1 uses two and out2 uses one - each write passes without reading the inputs it isn't derived from") {
@@ -1557,7 +1557,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       com.invaract.ir.UnknownPlan("literal rows", "LocalRelation"), Nil))
     assert(!verifyLineage(contract, noReads).violations.exists(_.violationType == ViolationType.MissingInput))
 
-    val reads = verifyLineage(contract, writeReading("out1", "a"), VerificationOptions(rejectUndeclaredInputs = true))
+    val reads = verifyLineage(contract, writeReading("out1", "a"), ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))
     val undeclared = reads.violations.filter(_.violationType == ViolationType.UndeclaredInput)
     assert(undeclared.size == 1)
     assert(undeclared.head.message.contains("input 'a'"))
@@ -1568,7 +1568,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
   test("derivedFrom: under rejectUndeclaredInputs, reading a declared input outside the output's derivedFrom is UNDECLARED_INPUT naming both") {
     val contract = lineageContract(Some(List("a", "b")), Some(List("c")))
 
-    val result = verifyLineage(contract, writeReading("out2", "c", "a"), VerificationOptions(rejectUndeclaredInputs = true))
+    val result = verifyLineage(contract, writeReading("out2", "c", "a"), ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))
 
     val undeclared = result.violations.filter(_.violationType == ViolationType.UndeclaredInput)
     assert(undeclared.size == 1, result.violations.toString)
@@ -1591,7 +1591,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
       DatasetRef("gold/out2.parquet"),
       com.invaract.ir.Join(readOf("c"), Read(DatasetRef("bronze/stranger.parquet")), com.invaract.ir.JoinType.Inner)
     )
-    val result = verifyLineage(contract, plan, VerificationOptions(rejectUndeclaredInputs = true))
+    val result = verifyLineage(contract, plan, ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))
     val undeclared = result.violations.filter(_.violationType == ViolationType.UndeclaredInput)
     assert(undeclared.map(_.message) == List("plan reads 'bronze/stranger.parquet' which is not declared as a contract input"))
     assert(undeclared.head.remediation.startsWith("Declare 'bronze/stranger.parquet' as an input"))
@@ -1599,7 +1599,7 @@ class StructuralVerifierSpec extends AnyFunSuite with BeforeAndAfterAll with Spa
 
   test("derivedFrom: without a mapping, every declared input read is fine under rejectUndeclaredInputs - unchanged behavior") {
     val contract = lineageContract(None, None)
-    val result = verifyLineage(contract, writeReading("out1", "a", "b", "c"), VerificationOptions(rejectUndeclaredInputs = true))
+    val result = verifyLineage(contract, writeReading("out1", "a", "b", "c"), ConnectorSpecBase.lenient.copy(rejectUndeclaredInputs = true))
     assert(result.passed, result.violations.toString)
   }
 

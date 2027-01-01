@@ -38,12 +38,14 @@
 #                            — not plugin)
 #   beam-adapter           (needs contract, ir, verification-core published and
 #                            adapter-testkit (tests); independent of spark-adapter,
-#                            so it is built alongside it)
+#                            so it is built alongside it; and registry-client, which
+#                            its Python checker carries)
 #   runner                 (needs contract, ir, spark-adapter published
 #                            locally, plus plugin's jar directly)
 #
-# registry-client (docs/CONTRACT_REGISTRY.md) is deliberately NOT part of
-# this default sequence — opt-in engine infrastructure, the same as
+# registry-client (docs/CONTRACT_REGISTRY.md) is published locally here only
+# because beam-adapter's checker carries it; its tests are its own CI job's.
+# It stays opt-in engine infrastructure for Spark, the same as
 # plugin/runner/notification-kafka's own relationship to the rest of the
 # build: spark-adapter never depends on it at compile time, only
 # reflectively, at runtime, only for a job that actually configures a
@@ -60,6 +62,12 @@
 # next to spark-adapter's own build time. spark-adapter starts only once
 # fingerprint is ready too (a new dependency this module didn't have
 # before), without waiting on plugin.
+#
+# SKIP_TESTS=1 ./dev/build builds the same jars without running the unit tests, for a caller whose commit is tested elsewhere
+# (CI's Docker image and SBOM job). Everything a person runs leaves it unset.
+#
+# INVARACT_TEST_SPARK_VERSION=4.1.4 ./dev/build builds the Spark adapter, what it is built from and the demo job for Spark 4 instead
+# (docs/SPARK_4_STUDY.md), each beside its Spark 3.5 build; the same setting then makes ./dev/regression run them.
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -78,6 +86,30 @@ NC='\033[0m'
 MODULE_NAMES=()
 MODULE_PIDS=()
 MODULE_LOGS=()
+
+TESTS="test"
+if [ "${SKIP_TESTS:-}" = "1" ]; then
+  TESTS=""
+  echo "SKIP_TESTS=1 set, building without the unit tests."
+fi
+
+case "${INVARACT_TEST_SPARK_VERSION:-}" in
+  4.*)
+    # One at a time and without `clean`, which would delete these modules' Scala 2.12 jars too.
+    build_for_spark4() {
+      echo -e "${YELLOW}Building $1 for Spark $INVARACT_TEST_SPARK_VERSION (${*:2})...${NC}"
+      (cd "$1" && sbt -batch "${@:2}") || { echo -e "${RED}✗ $1 failed${NC}"; exit 1; }
+    }
+    for module in contract ir fingerprint verification-core adapter-testkit; do
+      build_for_spark4 "$module" "++2.13.x" $TESTS publishLocal
+    done
+    build_for_spark4 plugin $TESTS assembly
+    build_for_spark4 spark-adapter $TESTS assembly publishLocal
+    build_for_spark4 runner assembly
+    echo -e "${GREEN}✓ Built for Spark $INVARACT_TEST_SPARK_VERSION${NC}"
+    exit 0
+    ;;
+esac
 
 # start_module MODULE SBT_COMMAND — launches the build in the background
 # and records its PID/log file; does not wait for it.
@@ -133,36 +165,41 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
   # running them in parallel failed plugin's dependency resolution with
   # "not found: ...\Coursier\Cache\v1\.structure.lock (The process cannot
   # access the file because it is being used by another process)".
-  start_module contract "compile test assembly publishLocal"
+  start_module contract "compile $TESTS assembly publishLocal"
   wait_module contract
-  start_module ir "compile test assembly publishLocal"
+  start_module ir "compile $TESTS assembly publishLocal"
   wait_module ir
-  start_module plugin "compile test assembly"
+  start_module plugin "compile $TESTS assembly"
   wait_module plugin
 else
-  start_module contract "compile test assembly publishLocal"
-  start_module ir       "compile test assembly publishLocal"
-  start_module plugin   "compile test assembly"
+  start_module contract "compile $TESTS assembly publishLocal"
+  start_module ir       "compile $TESTS assembly publishLocal"
+  start_module plugin   "compile $TESTS assembly"
   wait_module contract
   wait_module ir
   wait_module plugin
 fi
 
 echo ""
-start_module fingerprint "compile test assembly publishLocal"
+start_module fingerprint "compile $TESTS assembly publishLocal"
 wait_module fingerprint
 
 echo ""
-start_module verification-core "compile test assembly publishLocal"
+start_module verification-core "compile $TESTS assembly publishLocal"
 wait_module verification-core
 
 echo ""
-start_module adapter-testkit "compile test publishLocal"
+start_module adapter-testkit "compile $TESTS publishLocal"
 wait_module adapter-testkit
 
 echo ""
-start_module spark-adapter "compile test assembly publishLocal"
-start_module beam-adapter "compile test publishLocal"
+# not a module this script builds (modules.json): only the dependency beam-adapter resolves
+echo -e "${YELLOW}Publishing registry-client locally...${NC}"
+(cd registry-client && sbt -batch publishLocal)
+
+echo ""
+start_module spark-adapter "compile $TESTS assembly publishLocal"
+start_module beam-adapter "compile $TESTS publishLocal"
 wait_module spark-adapter
 wait_module beam-adapter
 

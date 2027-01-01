@@ -51,20 +51,33 @@ object FingerprintBaseline {
 
   /** Fails when a fingerprint in `results` differs from `file`'s under the same fingerprint version, or when `file` is
     * not this run's; rewrites `file` instead when `update`. */
-  def check(file: Path, results: List[Outcome], update: Boolean, source: String): Unit = {
+  def check(file: Path, results: List[Outcome], update: Boolean, source: String): Unit =
+    check(file, Report.fingerprints(results, com.invaract.fingerprint.FingerprintHasher.CurrentVersion, source), update, Corpus.fingerprintsOnSpark4.keySet)
+
+  /** The same for a baseline as `current` has it, whose jobs `movesOnSpark4` have other fingerprints on Spark 4. */
+  def check(file: Path, current: String, update: Boolean, movesOnSpark4: Set[String]): Unit = {
     val version = com.invaract.fingerprint.FingerprintHasher.CurrentVersion
-    val current = Report.fingerprints(results, version, source)
     val was = if (Files.exists(file)) new String(Files.readAllBytes(file), StandardCharsets.UTF_8) else ""
     val wasVersion = was.split("\n").find(_.startsWith("version ")).map(_.stripPrefix("version ").trim.toInt)
     val (before, now) = (entries(was), entries(current))
-    val moved = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
+    val differ = (before.keySet intersect now.keySet).toList.sorted.filter(k => before(k) != now(k))
+    // Spark 4 plans these another way (where they are listed says how); one that is as on Spark 3.5 again has to come off the list
+    def knownToMove(k: String) = Harness.onSpark4 && movesOnSpark4.exists(id => k.startsWith(s"[$id write "))
+    if (Harness.onSpark4) for (id <- movesOnSpark4 if before.keys.exists(_.startsWith(s"[$id write ")))
+      assert(differ.exists(_.startsWith(s"[$id write ")), s"$id has Spark 3.5's fingerprints on Spark 4 now: take it off the list")
+    val moved = differ.filterNot(knownToMove)
     // a fingerprint of a job whose code did not change moved: the version must say so, or two runs of the same job on
     // either side of the change would be compared as if they were the same ruleset
     assert(moved.isEmpty || !wasVersion.contains(version),
       s"fingerprints moved with FingerprintHasher.CurrentVersion still $version (Spark ${org.apache.spark.SPARK_VERSION}): " +
         "bump it (and say why in its doc), then run CROSSCHECK_UPDATE=true sbt test. Moved:\n  " +
         moved.map(k => s"$k: ${before(k)} -> ${now(k)}").mkString("\n  "))
-    if (update) Files.write(file, current.getBytes(StandardCharsets.UTF_8))
+    // the baseline is Spark 3.5's run
+    if (Harness.onSpark4) {
+      val (missing, extra) = ((before.keySet -- now.keySet).filterNot(knownToMove), (now.keySet -- before.keySet).filterNot(knownToMove))
+      assert(missing.isEmpty && extra.isEmpty, s"not each write of the baseline, and no other, was fingerprinted: missing $missing, more $extra")
+    }
+    else if (update) Files.write(file, current.getBytes(StandardCharsets.UTF_8))
     else assert(was == current, s"$file is out of date (version ${wasVersion.getOrElse("none")}, now $version): run CROSSCHECK_UPDATE=true sbt test")
   }
 
@@ -83,6 +96,20 @@ object FingerprintBaseline {
   * capturing it,
   * each attached the way a platform would attach it (configuration only), and reads back what each reported. */
 object Harness {
+  val onSpark4: Boolean = org.apache.spark.SPARK_VERSION.startsWith("4.")
+
+  /** `SplineCapture`, which is compiled for Spark 3 only (src/test/scala-spark-3), as Spline is. */
+  val SplineCaptureClass = "com.invaract.crosscheck.SplineCapture"
+
+  /** Spline's agent attached, writing to `file`: nothing on Spark 4, which it does not support. */
+  def splineSettings(file: Path): Map[String, String] =
+    if (onSpark4) Map.empty
+    else Map(
+      "spark.sql.queryExecutionListeners" -> "za.co.absa.spline.harvester.listener.SplineQueryExecutionListener",
+      "spark.spline.lineageDispatcher" -> "capture",
+      "spark.spline.lineageDispatcher.capture.className" -> SplineCaptureClass,
+      "spark.spline.lineageDispatcher.capture.path" -> file.toString
+    )
 
   /** `perColumnIndirect`: Invaract and openlineage-spark (and so DataHub's agent, which reads the same key) give the
     * sources that shape the whole output to every output column (`columnLineage.datasetLineageEnabled=false`, each tool's
@@ -102,9 +129,14 @@ object Harness {
       .config("spark.sql.shuffle.partitions", "1")
       // fixed, so the settings a job depends on (its configuration fingerprint) are the same on every machine
       .config("spark.sql.session.timeZone", "UTC")
+      // Spark 4 turns it on by default, which a configuration fingerprint reports: off, so that a job's fingerprints are held to
+      // one baseline on every Spark
+      .config("spark.sql.ansi.enabled", "false")
       .config("spark.sql.warehouse.dir", out.warehouse)
       .config("spark.sql.extensions", ("com.invaract.sparkadapter.InvaractSparkSessionExtension" :: job.extensions).mkString(","))
       .config("spark.invaract.contract", contract.toString)
+      // the contract names only the output (contractFor)
+      .config("spark.invaract.rejectUndeclaredInputs", "false")
       .config("spark.invaract.openLineageConfig", olConfig.toString)
       .config("spark.invaract.computeFingerprint", "true")
       .config("spark.invaract.notifyConfig", notify.toString)
@@ -113,11 +145,7 @@ object Harness {
       .config("spark.openlineage.transport.location", dir.resolve("openlineage-spark.jsonl").toString)
       .config("spark.openlineage.namespace", "crosscheck")
       .config("spark.openlineage.columnLineage.datasetLineageEnabled", (!perColumnIndirect).toString)
-      .config("spark.sql.queryExecutionListeners", "za.co.absa.spline.harvester.listener.SplineQueryExecutionListener")
-      .config("spark.spline.lineageDispatcher", "capture")
-      .config("spark.spline.lineageDispatcher.capture.className", classOf[SplineCapture].getName)
-      .config("spark.spline.lineageDispatcher.capture.path", dir.resolve("spline.jsonl").toString)
-    val withDataHub = DataHub.settings(dir.resolve("datahub.json")).foldLeft(builder) { case (b, (k, v)) => b.config(k, v) }
+    val withDataHub = (splineSettings(dir.resolve("spline.jsonl")) ++ DataHub.settings(dir.resolve("datahub.json"))).foldLeft(builder) { case (b, (k, v)) => b.config(k, v) }
     val withConf = job.conf(out).foldLeft(withDataHub) { case (b, (k, v)) => b.config(k, v) }
     DataHub.reset()
     val spark = withConf.getOrCreate()

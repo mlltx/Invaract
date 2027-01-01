@@ -3,43 +3,52 @@
 
 package com.invaract.ir
 
-import java.util.Locale
 import scala.util.control.TailCalls._
 
-/** Traces which statically-provable value-domain facts (`ColumnPropertyState`
-  * — not null, equals/one-of a constant, a numeric bound) hold for each
-  * column a `Write` ultimately produces, given a set of trusted axioms
-  * seeded at the plan's `Read` nodes — the `PropertyAnalysis` counterpart to
-  * `Lineage.trace`. See docs/STATIC_DATA_QUALITY_VERIFICATION.md for the
-  * full design; §1 explains why this is its own traversal rather than a
-  * consumer of `Lineage`'s `DerivationKind` (too coarse — two `Computed`
-  * columns built from different operations can have completely different
-  * provable properties).
+/** Works out what must be true of the values in each column a plan produces (`ColumnPropertyState`: not null, one of a set of
+  * constants, within a range), from the plan's own logic and from the `axioms` trusted of the columns it reads. The counterpart
+  * for values of what `Lineage.trace` works out for sources; docs/STATIC_DATA_QUALITY_VERIFICATION.md is the design.
   *
-  * Resolution is purely structural, mirroring `Lineage`'s own approach
-  * exactly (no symbol table, no exprIds, the same pass-through-node
-  * fall-through, the same `Join`/`Union` ambiguous-name handling) — and,
-  * for the same reason `Lineage` documents (a real generated pipeline's
-  * chain of nested `Project`s from repeated `.withColumn()` calls has
-  * already been measured to overflow a plain-recursive walk of this shape),
-  * every genuinely recursive traversal here is trampolined via
-  * `scala.util.control.TailCalls`.
+  * A fact is only claimed when it holds for every row the plan can produce. What has no rule here gives none: a function not listed
+  * in `functionState` may be null whatever it is given. Two things are assumed of the engine, and said so in the user guide:
+  * arithmetic does not overflow, and numbers are exact (a double's rounding is ignored).
   *
-  * This module knows nothing about `Contract` — `axioms` is supplied by the
-  * caller (`spark-adapter`'s `StaticDataQualityVerifier`, which is where a
-  * type needing both `ir` and `contract` concepts belongs — see
-  * `SensitivityLineage`'s identical division of labor for the equivalent
-  * `Lineage`-consuming case).
+  * Resolution is structural, as `Lineage`'s is (no symbol table): a reference is looked for by name in the node below, and where a
+  * name is not enough to tell two columns apart by the read or the identity (`ColumnRef.id`) it carries; still undecided, only what
+  * is true of all of them is claimed. Every recursive walk is trampolined (`TailCalls`), as a generated pipeline's thousands of nested
+  * projections overflow the stack otherwise.
+  *
+  * This module knows nothing of `Contract`: `StaticDataQualityVerifier` turns a contract's inputs into `axioms`.
   */
 object PropertyAnalysis {
 
   case class ColumnPropertyResult(output: ColumnRef, state: ColumnPropertyState)
 
+  /** The state of each column `plan` declares, in order. A plan that ends in a read, with no projection above it, declares none
+    * (`Read` has no column list): ask for those by name, with `analyzeColumn`. */
   def analyze(plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): List[ColumnPropertyResult] =
-    (plan match {
-      case Write(_, input, _, _, _) => new Run().outputsOfT(input, axioms)
-      case other                    => new Run().outputsOfT(other, axioms)
-    }).result
+    new Run(axioms).outputsOfT(plan).result
+
+  /** The state of the column `plan` produces as `name`, whether the plan declares it or only passes it on from a read. */
+  def analyzeColumn(plan: Plan, name: String, axioms: Map[ColumnRef, ColumnPropertyState]): ColumnPropertyState =
+    analyzeColumns(plan, List(name), axioms).head
+
+  /** `analyzeColumn` for each of `names`, the plan being walked once. */
+  def analyzeColumns(plan: Plan, names: List[String], axioms: Map[ColumnRef, ColumnPropertyState]): List[ColumnPropertyState] = {
+    val run = new Run(axioms)
+    val outputs = new ByName[ColumnPropertyResult](run.outputsOfT(plan).result, _.output.name)
+    names.map { name =>
+      outputs(name) match {
+        case Nil     => run.resolveInScopeT(ColumnRef(name), plan).result.getOrElse(ColumnPropertyState.Unknown)
+        case columns => ColumnPropertyState.union(columns.map(_.state))
+      }
+    }
+  }
+
+  /** Whether `plan`'s own conditions make its column `left` at least its column `right` in every row where neither is null
+    * (`strictly`: more than it): both come unchanged from columns a filter or an inner join compares (`WHERE end_date >= start_date`). */
+  def provesOrder(plan: Plan, left: String, right: String, strictly: Boolean): Boolean =
+    ColumnOrder.proves(plan, ColumnRef(left), ColumnRef(right), strictly)
 
   /** The raw `Expr` that defines the named column immediately produced by
     * `plan` (walking through the same rename-preserving pass-through nodes
@@ -72,7 +81,7 @@ object PropertyAnalysis {
 
   private def definingExprT(ref: ColumnRef, plan: Plan): TailRec[Option[(Expr, Plan)]] = plan match {
     case Project(input, columns) =>
-      columns.find(_.name == ref.name) match {
+      new ByName[NamedExpr](columns, _.name)(ref.name).headOption match {
         case Some(NamedExpr(_, ColumnReference(innerRef))) => tailcall(definingExprT(innerRef, input))
         case Some(NamedExpr(_, expr))                       => done(Some((expr, input)))
         case None                                            => done(None)
@@ -92,7 +101,7 @@ object PropertyAnalysis {
     * further access) rather than a whole `Plan` to analyze from scratch.
     */
   def analyzeExpr(expr: Expr, input: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): ColumnPropertyState =
-    new Run().resolveExprT(expr, input, axioms).result
+    new Run(axioms).resolveExprT(expr, Scope(input)).result
 
   private def traverseT[A, B](xs: List[A])(f: A => TailRec[B]): TailRec[List[B]] = {
     // each element's result onto an accumulator, the continuation in tail position: recursing first and prepending
@@ -106,216 +115,142 @@ object PropertyAnalysis {
     go(xs, Nil)
   }
 
+  /** What an expression's columns are resolved against: the plan below it, whether an aggregate in it is one of a group (which has a
+    * row, where the whole of an empty input has none), and what the `CASE` branch it is in lets it know of them. */
+  private final case class Scope(input: Plan, grouped: Boolean = false, facts: Map[ColumnRef, ColumnPropertyState] = Map.empty)
+
   /** One analysis: the walk below, with what it has already worked out for each node, as `Lineage`'s own trace does
-    * (and for the same reason: a shared node, or a column several expressions refer to, is resolved once). `axioms`
-    * stay the same for the whole of one analysis.
+    * (and for the same reason: a shared node, or a column several expressions refer to, is resolved once).
     */
-  private final class Run {
-    private val indexes = new IdentityMemo[List[NamedExpr], NameIndex[NamedExpr]]
-
-    /** The first of `columns` named exactly `name`, through an index built once per node (a scan per reference made a
-      * wide projection quadratic: docs/SEMANTIC_LINEAGE_FINGERPRINTING.md, "Performance"). */
-    private def named(name: String, columns: List[NamedExpr]): Option[NamedExpr] =
-      indexes.getOrElseUpdate(columns, NameIndex.of(columns)).exactly(name)
-
+  private final class Run(axioms: Map[ColumnRef, ColumnPropertyState]) {
     private val outputs = new IdentityMemo[Plan, List[ColumnPropertyResult]]
     private val scopes = new IdentityMemo[Plan, scala.collection.mutable.HashMap[ColumnRef, Option[ColumnPropertyState]]]
+    private val factsOf = new IdentityMemo[Expr, Map[ColumnRef, ColumnPropertyState]]
+    private val indexes = new IdentityMemo[List[NamedExpr], ByName[NamedExpr]]
+    private val axiomsByScope: Map[Option[String], ByName[(ColumnRef, ColumnPropertyState)]] =
+      axioms.toList.groupBy(_._1.qualifier).map { case (scope, columns) => scope -> new ByName[(ColumnRef, ColumnPropertyState)](columns, _._1.name) }
 
-    def outputsOfT(plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): TailRec[List[ColumnPropertyResult]] =
-      outputs.getOrElseUpdateT(plan)(outputsOfUncachedT(plan, axioms))
+    private def factsWhere(condition: Expr): Map[ColumnRef, ColumnPropertyState] =
+      factsOf.getOrElseUpdate(condition, PredicateFacts.requiredFacts(condition))
 
-    private def outputsOfUncachedT(plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): TailRec[List[ColumnPropertyResult]] = plan match {
-      case Project(input, columns) =>
-        traverseT(columns) { case NamedExpr(name, expr) =>
-          tailcall(resolveExprT(expr, input, axioms)).map(s => ColumnPropertyResult(ColumnRef(name), s))
-        }
-
-      case Aggregate(input, groupBy, aggregates) =>
-        val groupByNames: Set[String] = groupBy.collect { case ColumnReference(ref) => ref.name }.toSet
-        traverseT(aggregates) { nc => tailcall(resolveAggregationColumn(nc, groupByNames, input, axioms)) }
-
-      case Window(input, windowExprs, _, _) =>
-        for {
-          base <- tailcall(outputsOfT(input, axioms))
-          windowOnes <- traverseT(windowExprs) { case NamedExpr(name, _) =>
-            // MVP: every windowed output is Unknown-with-unsupported — see
-            // the design doc's §3.2/§9: a sound per-window-function rule
-            // (does RANK ever produce null? does a partitioned SUM over an
-            // empty partition?) is real, function-specific work deferred the
-            // same way Aggregate's own per-function rules are.
-            done(ColumnPropertyResult(ColumnRef(name), ColumnPropertyState.Unknown.copy(unsupported = true)))
+    /** The columns of `columns` that `ref` can be: by name, and where several have it, the one passing on the very column `ref` is. */
+    private def named(ref: ColumnRef, columns: List[NamedExpr]): List[NamedExpr] =
+      indexes.getOrElseUpdate(columns, new ByName[NamedExpr](columns, _.name))(ref.name) match {
+        case several @ _ :: _ :: _ =>
+          several.filter { case NamedExpr(_, ColumnReference(passed)) => ColumnIdentity.same(passed, ref); case _ => false } match {
+            case Nil  => several
+            case same => same.take(1)
           }
-        } yield base ++ windowOnes
+        case oneOrNone => oneOrNone
+      }
 
-      case Filter(input, _)   => tailcall(outputsOfT(input, axioms))
-      case Sort(input, _)     => tailcall(outputsOfT(input, axioms))
-      case Limit(input, _, _) => tailcall(outputsOfT(input, axioms))
+    private def anyOfT(columns: List[NamedExpr], scope: Scope): TailRec[Option[ColumnPropertyState]] =
+      if (columns.isEmpty) done(None)
+      else traverseT(columns)(c => tailcall(resolveExprT(c.expr, scope))).map(states => Some(ColumnPropertyState.union(states)))
 
-      case Union(inputs) =>
-        traverseT(inputs)(outputsOfT(_, axioms)).map { branchResults =>
-          // Output names follow the first branch (Union's own doc); align
-          // every branch by position, not name, the same convention.
-          branchResults.map(_.size) match {
-            case Nil => Nil
-            case sizes =>
-              val width = sizes.min
-              (0 until width).toList.map { i =>
-                ColumnPropertyResult(branchResults.head(i).output, ColumnPropertyState.union(branchResults.map(_(i).state)))
-              }
+    private def eachT(columns: List[NamedExpr], scope: Scope): TailRec[List[ColumnPropertyResult]] =
+      traverseT(columns) { case NamedExpr(name, expr) => tailcall(resolveExprT(expr, scope)).map(ColumnPropertyResult(ColumnRef(name), _)) }
+
+    def outputsOfT(plan: Plan): TailRec[List[ColumnPropertyResult]] = outputs.getOrElseUpdateT(plan)(outputsOfUncachedT(plan))
+
+    private def outputsOfUncachedT(plan: Plan): TailRec[List[ColumnPropertyResult]] = {
+      def each(input: Plan)(f: ColumnPropertyResult => ColumnPropertyState) =
+        tailcall(outputsOfT(input)).map(_.map(r => ColumnPropertyResult(r.output, f(r))))
+      plan match {
+        case Project(input, columns)              => eachT(columns, Scope(input))
+        case Aggregate(input, groupBy, columns)   => eachT(columns, Scope(input, grouped = groupBy.nonEmpty))
+        case Window(input, columns, _, _)         => for (base <- tailcall(outputsOfT(input)); own <- eachT(columns, Scope(input))) yield base ++ own
+        case Filter(input, condition)             =>
+          each(input)(r => r.state.ofSomeRows.tightenWith(about(r.output, factsWhere(condition), input)))
+        case Sort(input, _)                       => tailcall(outputsOfT(input))
+        case Limit(input, _, _)                   => each(input)(_.state.ofSomeRows)
+        case Write(_, input, _, _, _)             => tailcall(outputsOfT(input))
+        case Union(inputs)                        =>
+          traverseT(inputs)(i => tailcall(outputsOfT(i))).map { branches =>
+            // named by the first input, and matched by position (Union's own doc)
+            val width = if (branches.isEmpty) 0 else branches.map(_.size).min
+            (0 until width).toList.map(i => ColumnPropertyResult(branches.head(i).output, ColumnPropertyState.union(branches.map(_(i).state))))
           }
-        }
-
-      case Join(left, right, joinType, _) =>
-        for {
-          l <- tailcall(outputsOfT(left, axioms))
-          r <- tailcall(outputsOfT(right, axioms))
-        } yield demoteForJoin(l, joinType, keepsThisSide = preservesLeft(joinType)) ++
-          demoteForJoin(r, joinType, keepsThisSide = preservesRight(joinType))
-
-      case Write(_, input, _, _, _) => tailcall(outputsOfT(input, axioms))
-
-      // A bare Read declares no output list of its own — nothing to trace
-      // until something downstream projects it (mirrors Lineage exactly).
-      case Read(_, _, _)        => done(Nil)
-      // A generator or an expansion changes the rows: nothing proven of the input's columns is kept (as for an
-      // untranslated node), until an analysis of what each keeps is worth having.
-      case Generate(_, _, _, _) | Expand(_, _, _) => done(Nil)
-      case UnknownPlan(_, _, _) => done(Nil)
+        case Join(left, right, joinType, condition) =>
+          for (l <- tailcall(outputsOfT(left)); r <- tailcall(outputsOfT(right))) yield {
+            val facts = condition.fold(NoFacts)(factsWhere)
+            def joined(results: List[ColumnPropertyResult], onLeft: Boolean) =
+              results.map(c => ColumnPropertyResult(c.output, afterJoin(c.state, about(c.output, facts, plan), joinType, onLeft)))
+            joined(l, onLeft = true) ++ (if (isHalf(joinType)) Nil else joined(r, onLeft = false))
+          }
+        case Generate(input, _, names, outer)     =>
+          each(input)(r => if (outer) r.state else r.state.ofSomeRows).map(_ ++ names.map(n => ColumnPropertyResult(ColumnRef(n), ColumnPropertyState.Unsupported)))
+        case Expand(input, projections, names)    =>
+          traverseT(names.indices.toList)(i => tailcall(expandedT(i, projections, input))).map(names.map(ColumnRef(_)).zip(_).map { case (c, s) => ColumnPropertyResult(c, s) })
+        // neither declares a column list
+        case Read(_, _, _) | UnknownPlan(_, _, _) => done(Nil)
+      }
     }
 
-    /** Whether a `JoinType` preserves the left/right side's own proven facts
-      * for a column sourced from it, or can synthetically null-fill that
-      * whole side for an unmatched row — see
-      * docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.5's table (Example 6).
-      */
-    private def preservesLeft(joinType: JoinType): Boolean = joinType match {
-      case JoinType.RightOuter | JoinType.FullOuter => false
-      case _                                         => true
-    }
-    private def preservesRight(joinType: JoinType): Boolean = joinType match {
-      case JoinType.LeftOuter | JoinType.FullOuter => false
-      case JoinType.LeftSemi | JoinType.LeftAnti   => true // moot: these project no right-side columns at all
-      case _                                        => true
-    }
+    /** Each row of an expansion takes column `i` from one of its projections. */
+    private def expandedT(i: Int, projections: List[List[Expr]], input: Plan): TailRec[ColumnPropertyState] =
+      traverseT(projections.flatMap(_.lift(i)))(e => tailcall(resolveExprT(e, Scope(input)))).map(ColumnPropertyState.union(_))
 
-    private def demoteForJoin(results: List[ColumnPropertyResult], joinType: JoinType, keepsThisSide: Boolean): List[ColumnPropertyResult] =
-      if (keepsThisSide) results
-      else results.map(r => ColumnPropertyResult(r.output, ColumnPropertyState.Unknown.copy(unsupported = r.state.unsupported)))
+    private val NoFacts = Map.empty[ColumnRef, ColumnPropertyState]
 
-    /** Shared by `outputsOfT`'s `Aggregate` case and `resolveInScopeT`'s —
-      * a bare `groupBy` passthrough column keeps its own upstream state
-      * (grouping doesn't alter a key column's own value domain); every other
-      * aggregate output is `Unknown`-with-`unsupported` in MVP (see the
-      * design doc's §3.2/§9 — a wrong per-aggregate-function rule is a false
-      * guarantee, the one outcome this whole design exists to prevent).
-      */
-    private def resolveAggregationColumn(
-      nc: NamedExpr,
-      groupByNames: Set[String],
-      input: Plan,
-      axioms: Map[ColumnRef, ColumnPropertyState]
-    ): TailRec[ColumnPropertyResult] = nc match {
-      case NamedExpr(name, ColumnReference(ref)) if groupByNames.contains(ref.name) =>
-        tailcall(resolveExprT(ColumnReference(ref), input, axioms)).map(s => ColumnPropertyResult(ColumnRef(name), s))
-      case NamedExpr(name, _) =>
-        done(ColumnPropertyResult(ColumnRef(name), ColumnPropertyState.Unknown.copy(unsupported = true)))
+    /** What `facts` say of `ref`, a column of `plan`: those about the same column, or about the only column of that name. */
+    private def about(ref: ColumnRef, facts: Map[ColumnRef, ColumnPropertyState], plan: Plan): ColumnPropertyState = {
+      val ofThatName = facts.filter { case (c, _) => c.name.equalsIgnoreCase(ref.name) }
+      if (ofThatName.isEmpty) ColumnPropertyState.Unknown
+      else if (ColumnIdentity.isOnly(ref.name, plan)) ColumnPropertyState.merge(ofThatName.values)
+      else ColumnPropertyState.merge(ofThatName.collect { case (c, state) if ColumnIdentity.same(c, ref) => state })
     }
 
-    def resolveExprT(expr: Expr, input: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): TailRec[ColumnPropertyState] = expr match {
-      case ColumnReference(ref) =>
-        tailcall(resolveInScopeT(ref, input, axioms)).map(_.getOrElse(ColumnPropertyState.Unknown))
+    /** Whether a join gives its left input's columns only. */
+    private def isHalf(joinType: JoinType): Boolean = joinType == JoinType.LeftSemi || joinType == JoinType.LeftAnti
 
-      case Literal(v, t) => done(literalState(v, t))
+    /** What is left of a column's state on one side of a join: `facts` of the condition where a row of that side only appears with a match,
+      * and no `notNull` where the side can be filled with nulls. A semi join's right side is a subquery's: with no row, its value is null. */
+    private def afterJoin(state: ColumnPropertyState, facts: ColumnPropertyState, joinType: JoinType, onLeft: Boolean): ColumnPropertyState = {
+      val (keepingItsRows, fillingIt) = if (onLeft) (JoinType.LeftOuter, JoinType.RightOuter) else (JoinType.RightOuter, JoinType.LeftOuter)
+      val subquery = isHalf(joinType) && !onLeft
+      val keepsRows = joinType == JoinType.FullOuter || joinType == keepingItsRows
+      val filled = joinType == JoinType.FullOuter || joinType == fillingIt || subquery
+      val matched = !keepsRows && !subquery && joinType != JoinType.LeftAnti
+      val rows = if (keepsRows) state else state.ofSomeRows
+      val held = if (matched) rows.tightenWith(facts) else rows
+      if (filled) held.orNull else held
+    }
 
-      case Alias(_, inner) => tailcall(resolveExprT(inner, input, axioms))
-
-      case Cast(inner, _) =>
-        // MVP: only NotNull survives a Cast — see the design doc's §3.3/§9
-        // for why EqualsConstant/OneOf/Range don't (type-dependent, and a
-        // wrong preservation rule risks a false Guaranteed).
-        tailcall(resolveExprT(inner, input, axioms)).map(s => ColumnPropertyState(notNull = s.notNull, unsupported = s.unsupported))
-
-      case Arithmetic(op, operands) =>
-        traverseT(operands)(o => tailcall(resolveExprT(o, input, axioms)).map(s => (o, s))).map(pairs => arithmeticState(op, pairs))
-
-      case Comparison(_, left, right) =>
-        for {
-          l <- tailcall(resolveExprT(left, input, axioms))
-          r <- tailcall(resolveExprT(right, input, axioms))
-        } yield ColumnPropertyState(notNull = combineNotNullAll(List(l, r)), unsupported = l.unsupported || r.unsupported)
-
-      case BooleanExpr(_, operands) =>
-        traverseT(operands)(o => tailcall(resolveExprT(o, input, axioms)))
-          .map(states => ColumnPropertyState(notNull = combineNotNullAll(states), unsupported = states.exists(_.unsupported)))
-
-      case Conditional(branches, elseValue) =>
-        tailcall(resolveConditionalT(branches, elseValue, input, axioms))
-
-      case Function(name, args) =>
-        traverseT(args)(a => tailcall(resolveExprT(a, input, axioms)).map(s => (a, s))).map(pairs => functionState(name, pairs))
-
-      case UDF(_, args, _, _) =>
-        // Opaque unconditionally, regardless of what its arguments resolve
-        // to — a UDF's body is opaque to this IR by design (see UDF's own
-        // doc in Expr.scala), and per the design brief's own instruction,
-        // never assumed to preserve anything without an explicit, trusted
-        // semantic definition, which a UDF by construction doesn't have.
-        traverseT(args)(a => tailcall(resolveExprT(a, input, axioms))).map(_ => ColumnPropertyState.Unknown.copy(unsupported = true))
-
-      case AggregateCall(_, arg, _) =>
-        // Only reachable when resolving an Aggregate/Window output directly
-        // through resolveInScopeT's own dedicated handling; not separately
-        // useful here, but resolved (and discarded) so a malformed hand-built
-        // plan that reaches this node some other way still terminates safely
-        // rather than crashing.
-        tailcall(resolveExprT(arg, input, axioms)).map(_ => ColumnPropertyState.Unknown.copy(unsupported = true))
-
-      case UnknownExpression(_, _, children) =>
-        traverseT(children)(c => tailcall(resolveExprT(c, input, axioms))).map(_ => ColumnPropertyState.Unknown.copy(unsupported = true))
-
-      case StructField(struct, fieldName) =>
-        // The one shape this analysis can actually trace through: `struct`
-        // itself statically *reduces* to a StructConstruct (see
-        // `reduceToStructConstruct` — it's a StructConstruct directly, or a
-        // StructField chain extracting a field that was itself built as a
-        // StructConstruct, to any depth: `struct(struct(...)).field1.field2`
-        // reduces just as readily as a single-level `struct(...).field1`
-        // does) - resolve straight through to that field's own value
-        // expression, the same as any other nested expression. This is
-        // deliberately narrow: it proves exactly the "construct, then
-        // extract, in the same plan" pattern (Example 3's own oneOf/CASE WHEN
-        // shape, now for a struct field instead of a flat column), at
-        // whatever nesting depth the construction itself reaches — see
-        // docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.8/§9 for why the harder
-        // case (an axiom for a nested field on an *input* struct column,
-        // propagated through arbitrary plan shapes) stays out of scope here.
-        reduceToStructConstruct(struct) match {
-          case Some(StructConstruct(fields)) =>
-            fields.find(_._1 == fieldName) match {
-              case Some((_, value)) => tailcall(resolveExprT(value, input, axioms))
-              case None              => done(ColumnPropertyState.Unknown.copy(unsupported = true))
-            }
-          case None =>
-            // Any other struct-valued expression (a column reference to an
-            // existing struct - e.g. one read from the input - the result of
-            // a UDF, ...): this analysis has no axiom representation for a
-            // struct's own internal fields (axioms are seeded per flat
-            // Read-scoped column only), so nothing here can be proven or
-            // refuted about a field reached through it. Still resolves (and
-            // discards) the struct expression itself so a well-formed plan
-            // terminates safely rather than short-circuiting.
-            tailcall(resolveExprT(struct, input, axioms)).map(_ => ColumnPropertyState.Unknown.copy(unsupported = true))
-        }
-
-      case StructConstruct(fields) =>
-        // A struct literal is itself never SQL NULL, even when one of its
-        // own fields is - constructing the struct is what StructField above
-        // actually reaches into; this case only handles a StructConstruct
-        // resolved as a column's own top-level value (e.g. a `nullable:
-        // false` check directly on a struct-typed output column), where
-        // Proven is a real, sound fact, not a guess.
-        traverseT(fields.map(_._2))(v => tailcall(resolveExprT(v, input, axioms)))
-          .map(_ => ColumnPropertyState(notNull = NullabilityFact.Proven))
+    def resolveExprT(expr: Expr, scope: Scope): TailRec[ColumnPropertyState] = {
+      def allT(exprs: List[Expr]): TailRec[List[ColumnPropertyState]] = traverseT(exprs)(e => tailcall(resolveExprT(e, scope)))
+      expr match {
+        case ColumnReference(ref) =>
+          tailcall(resolveInScopeT(ref, scope.input)).map { found =>
+            val state = found.getOrElse(ColumnPropertyState.Unknown)
+            if (scope.facts.isEmpty) state else state.tightenWith(about(ref, scope.facts, scope.input))
+          }
+        case Literal(v, t)               => done(literalState(v, t))
+        case Alias(_, inner)             => tailcall(resolveExprT(inner, scope))
+        case Cast(inner, target, source) => tailcall(resolveExprT(inner, scope)).map(ValueCasts.cast(_, source, target))
+        case Arithmetic(op, operands)    => allT(operands).map(arithmeticState(op, operands, _))
+        // null-safe: true or false whatever it compares
+        case Comparison("<=>", left, right) => allT(List(left, right)).map(states => allNotNull(Nil).copy(unsupported = states.exists(_.unsupported)))
+        case Comparison(_, left, right)     => allT(List(left, right)).map(allNotNull)
+        case BooleanExpr(_, operands)       => allT(operands).map(allNotNull)
+        case Conditional(branches, elseValue) => tailcall(conditionalT(branches, elseValue.getOrElse(Literal(null, "void")), scope))
+        case Function(name, args) =>
+          // a `parameter` is how the function is written, not a value it is given (docs/SEMANTIC_LINEAGE_FINGERPRINTING.md)
+          val values = args.filter { case Literal(_, "parameter") => false; case _ => true }
+          allT(values).map(FunctionStates.of(name, values, _))
+        case AggregateCall(function, arg, _) => tailcall(resolveExprT(arg, scope)).map(FunctionStates.aggregate(function, _, scope.grouped))
+        // opaque by design: never assumed to keep anything
+        case UDF(_, _, _, _) | UnknownExpression(_, _, _) => done(ColumnPropertyState.Unsupported)
+        case StructField(struct, fieldName) =>
+          // A field of a struct built in the same expression is the value it was built with. Nothing is known of the fields of any other
+          // (docs/STATIC_DATA_QUALITY_VERIFICATION.md §3.8).
+          reduceToStructConstruct(struct).flatMap(_.fields.find(_._1 == fieldName)) match {
+            case Some((_, value)) => tailcall(resolveExprT(value, scope))
+            case None             => done(ColumnPropertyState.Unsupported)
+          }
+        // a struct is not null, whatever its fields are
+        case StructConstruct(_) => done(ColumnPropertyState(notNull = NullabilityFact.Proven))
+      }
     }
 
     /** Statically reduces a struct-valued `Expr` to its own `StructConstruct`
@@ -340,232 +275,144 @@ object PropertyAnalysis {
       case _ => None
     }
 
-    /** A `CASE WHEN ... END` with no `ELSE` produces SQL `NULL` for a
-      * non-matching row — always `Unknown` in MVP (proving branch
-      * exhaustiveness is out of scope; see the design doc's §3.3). With an
-      * `ELSE`, each branch's value is resolved *narrowed* by that branch's
-      * own condition, conjoined with every earlier branch's condition
-      * negated (this is what makes Example 4's clamp provable: `ELSE amount`
-      * is resolved knowing `NOT(amount < 0)`, i.e. `amount >= 0`, holds) —
-      * but, as a deliberate MVP simplification the design doc's own
-      * implementation notes should record, narrowing only applies when a
-      * branch's *value* is itself a bare `ColumnReference` naming the
-      * narrowed column directly, not an arbitrary expression that merely
-      * *uses* it. The overall result is the union (§4.5) of every branch's
-      * (narrowed) value state, `elseValue`'s included.
-      */
-    private def resolveConditionalT(
-      branches: List[(Expr, Expr)],
-      elseValue: Option[Expr],
-      input: Plan,
-      axioms: Map[ColumnRef, ColumnPropertyState]
-    ): TailRec[ColumnPropertyState] = elseValue match {
-      case None => done(ColumnPropertyState.Unknown)
-      case Some(elseExpr) =>
-        def resolveNarrowed(valueExpr: Expr, extraFacts: Map[ColumnRef, ColumnPropertyState]): TailRec[ColumnPropertyState] =
-          valueExpr match {
-            case ColumnReference(ref) if extraFacts.contains(ref) =>
-              tailcall(resolveExprT(valueExpr, input, axioms)).map(_.tightenWith(extraFacts(ref)))
-            case _ =>
-              tailcall(resolveExprT(valueExpr, input, axioms))
-          }
-
-        def go(remaining: List[(Expr, Expr)], negatedSoFar: Map[ColumnRef, ColumnPropertyState]): TailRec[List[ColumnPropertyState]] =
-          remaining match {
-            case Nil => done(Nil)
-            case (cond, value) :: rest =>
-              val thisTrueFacts = PredicateFacts.merge(negatedSoFar, PredicateFacts.requiredFacts(cond, negated = false))
-              val restNegated = PredicateFacts.merge(negatedSoFar, PredicateFacts.requiredFacts(cond, negated = true))
-              for {
-                v  <- tailcall(resolveNarrowed(value, thisTrueFacts))
-                rs <- tailcall(go(rest, restNegated))
-              } yield v :: rs
-          }
-
-        val elseFacts = branches.foldLeft(Map.empty[ColumnRef, ColumnPropertyState]) { (acc, branch) =>
-          PredicateFacts.merge(acc, PredicateFacts.requiredFacts(branch._1, negated = true))
+    /** A `CASE`: its value is one of its branches', each worked out knowing that its condition was true and every earlier one was not
+      * (`CASE WHEN amount < 0 THEN 0 ELSE amount END` is never negative). A branch no row can reach is left out, so that a `CASE` that
+      * covers every value its column has needs no `ELSE`; without one, the rows no branch takes are null. */
+    private def conditionalT(branches: List[(Expr, Expr)], elseValue: Expr, scope: Scope): TailRec[ColumnPropertyState] = {
+      def branchT(facts: Map[ColumnRef, ColumnPropertyState], value: Expr): TailRec[Option[ColumnPropertyState]] =
+        tailcall(reachableT(facts, scope)).flatMap { reachable =>
+          if (reachable) tailcall(resolveExprT(value, scope.copy(facts = PredicateFacts.merge(scope.facts, facts)))).map(Some(_)) else done(None)
         }
-        for {
-          branchStates <- tailcall(go(branches, Map.empty))
-          elseState    <- tailcall(resolveNarrowed(elseExpr, elseFacts))
-        } yield ColumnPropertyState.union(branchStates :+ elseState)
+      def go(rest: List[(Expr, Expr)], notTaken: Map[ColumnRef, ColumnPropertyState], acc: List[ColumnPropertyState]): TailRec[List[ColumnPropertyState]] =
+        rest match {
+          case Nil => branchT(notTaken, elseValue).map(_.toList ++ acc)
+          case (condition, value) :: later =>
+            branchT(PredicateFacts.merge(notTaken, factsWhere(condition)), value).flatMap { state =>
+              tailcall(go(later, PredicateFacts.merge(notTaken, PredicateFacts.requiredFacts(condition, negated = true)), state.toList ++ acc))
+            }
+        }
+      go(branches, NoFacts, Nil).map(ColumnPropertyState.union(_))
     }
 
-    private def resolveInScopeT(ref: ColumnRef, plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): TailRec[Option[ColumnPropertyState]] = {
+    /** Whether some row can have what `facts` say, as far as is known of its columns. */
+    private def reachableT(facts: Map[ColumnRef, ColumnPropertyState], scope: Scope): TailRec[Boolean] =
+      traverseT(facts.toList) { case (ref, fact) =>
+        tailcall(resolveExprT(ColumnReference(ref), scope)).map { state =>
+          val needs = Set(state.notNull, fact.notNull)
+          !(needs(NullabilityFact.Proven) && needs(NullabilityFact.Refuted)) && !state.tightenWith(fact).isImpossible
+        }
+      }.map(_.forall(identity))
+
+    /** The state of the column `ref` names, `None` when `plan` has none of that name. */
+    def resolveInScopeT(ref: ColumnRef, plan: Plan): TailRec[Option[ColumnPropertyState]] = {
       val byRef = scopes.getOrElseUpdate(plan, scala.collection.mutable.HashMap.empty)
       byRef.get(ref) match {
         case Some(resolved) => done(resolved)
-        case None           => resolveInScopeUncachedT(ref, plan, axioms).map { resolved => byRef(ref) = resolved; resolved }
+        case None           => resolveInScopeUncachedT(ref, plan).map { resolved => byRef(ref) = resolved; resolved }
       }
     }
 
-    private def resolveInScopeUncachedT(ref: ColumnRef, plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]): TailRec[Option[ColumnPropertyState]] = plan match {
+    private def resolveInScopeUncachedT(ref: ColumnRef, plan: Plan): TailRec[Option[ColumnPropertyState]] = plan match {
       case Read(dataset, alias, _) =>
-        val scope = alias.getOrElse(dataset.location)
+        val scope = Some(alias.getOrElse(dataset.location))
         done(
-          if (ref.qualifier.forall(_ == scope))
-            Some(axioms.getOrElse(ColumnRef(ref.name, Some(scope)), ColumnPropertyState.Unknown))
-          else
-            None
+          if (ref.qualifier.isEmpty || ref.qualifier == scope)
+            Some(ColumnPropertyState.merge(axiomsByScope.get(scope).toList.flatMap(_(ref.name)).map(_._2)))
+          else None
         )
 
-      case Project(input, columns) =>
-        named(ref.name, columns) match {
-          case Some(nc) => tailcall(resolveExprT(nc.expr, input, axioms)).map(Some(_))
-          case None     => done(None)
-        }
-
-      case Aggregate(input, groupBy, aggregates) =>
-        val groupByNames: Set[String] = groupBy.collect { case ColumnReference(gref) => gref.name }.toSet
-        named(ref.name, aggregates) match {
-          case Some(nc) => tailcall(resolveAggregationColumn(nc, groupByNames, input, axioms)).map(r => Some(r.state))
-          case None     => done(None)
-        }
-
-      case Window(input, windowExprs, _, _) =>
-        named(ref.name, windowExprs) match {
-          case Some(_) => done(Some(ColumnPropertyState.Unknown.copy(unsupported = true)))
-          case None    => tailcall(resolveInScopeT(ref, input, axioms))
+      case Project(input, columns)            => tailcall(anyOfT(named(ref, columns), Scope(input)))
+      case Aggregate(input, groupBy, columns) => tailcall(anyOfT(named(ref, columns), Scope(input, grouped = groupBy.nonEmpty)))
+      case Window(input, columns, _, _)       =>
+        named(ref, columns) match {
+          case Nil => tailcall(resolveInScopeT(ref, input))
+          case own => tailcall(anyOfT(own, Scope(input)))
         }
 
       case Filter(input, condition) =>
-        tailcall(resolveInScopeT(ref, input, axioms)).map { base =>
-          val facts = PredicateFacts.requiredFacts(condition)
-          (base, facts.get(ref)) match {
-            case (Some(b), Some(f)) => Some(b.tightenWith(f))
-            case (Some(b), None)    => Some(b)
-            case (None, _)          => None
+        tailcall(resolveInScopeT(ref, input)).map(_.map(_.ofSomeRows.tightenWith(about(ref, factsWhere(condition), input))))
+      case Sort(input, _)           => tailcall(resolveInScopeT(ref, input))
+      case Limit(input, _, _)       => tailcall(resolveInScopeT(ref, input)).map(_.map(_.ofSomeRows))
+      case Write(_, input, _, _, _) => tailcall(resolveInScopeT(ref, input))
+
+      // A union's column i is each input's column i, whatever they call it. An input that declares no columns (a read) is asked for the name.
+      case Union(inputs) =>
+        traverseT(inputs)(i => tailcall(outputsOfT(i))).flatMap { branches =>
+          val names = branches.headOption.toList.flatten.map(_.output.name).zipWithIndex
+          new ByName[(String, Int)](names, _._1)(ref.name).map(_._2) match {
+            case Nil if names.nonEmpty => done(None)
+            case positions =>
+              traverseT(inputs.zip(branches)) { case (input, columns) =>
+                positions.flatMap(columns.lift(_)).map(_.state) match {
+                  case Nil    => tailcall(resolveInScopeT(ColumnRef(ref.name), input)).map(_.getOrElse(ColumnPropertyState.Unknown))
+                  case states => done(ColumnPropertyState.union(states))
+                }
+              }.map(states => Some(ColumnPropertyState.union(states)))
           }
         }
 
-      case Sort(input, _)     => tailcall(resolveInScopeT(ref, input, axioms))
-      case Limit(input, _, _) => tailcall(resolveInScopeT(ref, input, axioms))
-
-      case Union(inputs) =>
-        traverseT(inputs)(resolveInScopeT(ref, _, axioms)).map { results =>
-          val found = results.flatten
-          if (found.isEmpty) None else Some(ColumnPropertyState.union(found))
-        }
-
-      case Join(left, right, joinType, _) =>
+      // a name both sides have is the side's whose column it is; when that cannot be told, only what is true of both is claimed
+      case Join(left, right, joinType, condition) =>
+        val facts = about(ref, condition.fold(NoFacts)(factsWhere), plan)
         for {
-          l <- tailcall(resolveInScopeT(ref, left, axioms)).map(_.map(s => if (preservesLeft(joinType)) s else ColumnPropertyState.Unknown.copy(unsupported = s.unsupported)))
-          r <- tailcall(resolveInScopeT(ref, right, axioms)).map(_.map(s => if (preservesRight(joinType)) s else ColumnPropertyState.Unknown.copy(unsupported = s.unsupported)))
+          l <- tailcall(resolveInScopeT(ref, left)).map(_.map(afterJoin(_, facts, joinType, onLeft = true)))
+          r <- tailcall(resolveInScopeT(ref, right)).map(_.map(afterJoin(_, facts, joinType, onLeft = false)))
         } yield (l, r) match {
-          case (Some(lv), None)     => Some(lv)
-          case (None, Some(rv))     => Some(rv)
-          case (Some(lv), Some(rv)) => Some(ColumnPropertyState.union(List(lv, rv)))
-          case (None, None)         => None
+          case (Some(lv), Some(rv)) =>
+            val onLeft = ColumnIdentity.has(ref, left)
+            if (onLeft == ColumnIdentity.has(ref, right)) Some(ColumnPropertyState.union(List(lv, rv)))
+            else Some(if (onLeft) lv else rv)
+          case _ => l.orElse(r)
         }
 
-      case Write(_, input, _, _, _) => tailcall(resolveInScopeT(ref, input, axioms))
+      case Generate(input, _, names, outer) =>
+        if (names.exists(_.equalsIgnoreCase(ref.name)) && !ColumnIdentity.has(ref, input)) done(Some(ColumnPropertyState.Unsupported))
+        else tailcall(resolveInScopeT(ref, input)).map(_.map(s => if (outer) s else s.ofSomeRows))
 
-      case Generate(_, _, _, _) | Expand(_, _, _) | UnknownPlan(_, _, _) => done(None)
+      case Expand(input, projections, names) =>
+        // a grouping key can be there twice, as it was and with the nulls of its subtotals: either may be meant
+        names.indices.toList.filter(i => names(i).equalsIgnoreCase(ref.name)) match {
+          case Nil     => done(None)
+          case columns => traverseT(columns)(i => tailcall(expandedT(i, projections, input))).map(states => Some(ColumnPropertyState.union(states)))
+        }
+
+      // it may have the column, and nothing is known of it
+      case UnknownPlan(_, _, _) => done(Some(ColumnPropertyState.Unsupported))
     }
 
-    private def combineNotNullAll(states: List[ColumnPropertyState]): NullabilityFact =
-      if (states.forall(_.notNull == NullabilityFact.Proven)) NullabilityFact.Proven else NullabilityFact.Unknown
+    private def allNotNull(states: List[ColumnPropertyState]): ColumnPropertyState = FunctionStates.strict(states)
 
     private def literalState(v: Any, t: String): ColumnPropertyState =
       if (v == null) ColumnPropertyState(notNull = NullabilityFact.Refuted)
-      else {
-        val range =
-          if (NumericLiterals.isNumeric(t)) NumericLiterals.toBigDecimal(v).map(bd => Property.Range(gte = Some(bd), lte = Some(bd))) else None
-        val length = v match {
-          case s: String if t.toLowerCase(Locale.ROOT) == "string" => Some(Property.Length(exact = Some(s.length)))
-          case _                                        => None
-        }
-        ColumnPropertyState(notNull = NullabilityFact.Proven, equalsConstant = Some(Property.EqualsConstant(v, t)), range = range, length = length)
+      else ConstantValues.ofLiteral(v, t) match {
+        case Some(value) =>
+          val constant = Property.EqualsConstant(value, t)
+          ColumnPropertyState(notNull = NullabilityFact.Proven, equalsConstant = Some(constant), written = Set(value)).withBoundsOfValues
+        case None => ColumnPropertyState(notNull = NullabilityFact.Proven)
       }
 
-    private def functionState(name: String, argPairs: List[(Expr, ColumnPropertyState)]): ColumnPropertyState = {
-      val argStates = argPairs.map(_._2)
-      val baseNotNull = combineNotNullAll(argStates)
-      val unsupported = argStates.exists(_.unsupported)
-      name match {
-        case "ABS" =>
-          // Established regardless of the argument's own range - the
-          // narrowest sound statement about ABS's result is always >= 0.
-          ColumnPropertyState(notNull = baseNotNull, range = Some(Property.Range(gte = Some(0))), unsupported = unsupported)
-        case "COALESCE" =>
-          val hasNonNullLiteralFallback = argPairs.exists {
-            case (Literal(v, _), _) => v != null
-            case _                   => false
-          }
-          ColumnPropertyState(notNull = if (hasNonNullLiteralFallback) NullabilityFact.Proven else baseNotNull, unsupported = unsupported)
-        case "LENGTH" | "CHAR_LENGTH" | "CHARACTER_LENGTH" =>
-          // LENGTH(...) returns an integer, not a string - its own Range
-          // (not Length) is exactly its argument's already-known Length
-          // envelope, carried over verbatim (exact -> exact, min/max ->
-          // gte/lte). No rule at all when the argument's own length isn't
-          // known - this is a bridge between the two property kinds, not a
-          // fresh fact invented from nothing.
-          val range = argStates.headOption.flatMap(_.length).map(lengthAsRange)
-          ColumnPropertyState(notNull = baseNotNull, range = range, unsupported = unsupported)
-        case "UPPER" | "LOWER" =>
-          // Case conversion changes no character count - the result's own
-          // Length envelope is identical to the argument's.
-          ColumnPropertyState(notNull = baseNotNull, length = argStates.headOption.flatMap(_.length), unsupported = unsupported)
-        case "TRIM" | "LTRIM" | "RTRIM" =>
-          // Trimming can only shrink the string (or leave it unchanged) -
-          // only an upper bound on length survives; the lower bound (how
-          // much whitespace was actually removed) is never knowable
-          // statically, so it's deliberately dropped rather than carried
-          // over as a false floor.
-          val trimmedLength = argStates.headOption.flatMap(_.length).flatMap(lengthUpperBound).map(ub => Property.Length(max = Some(ub)))
-          ColumnPropertyState(notNull = baseNotNull, length = trimmedLength, unsupported = unsupported)
-        case _ =>
-          // Not flagged `unsupported` on its own - a Function is still a
-          // claim this IR understands the *shape* of the computation (see
-          // Expr.scala's own doc), just not one this analysis has a
-          // value-domain rule for. It only becomes the reason a specific
-          // rule can't be proven, exactly like any other Unknown - see the
-          // design doc's §3.3/§3.7.
-          ColumnPropertyState(notNull = baseNotNull, unsupported = unsupported)
+    private def arithmeticState(operator: String, operands: List[Expr], states: List[ColumnPropertyState]): ColumnPropertyState = {
+      val range = (operator, states.map(_.range)) match {
+        case ("NEGATE", List(Some(a)))        => Some(a.negate)
+        case ("+", List(Some(a), Some(b)))    => Some(a.plus(b))
+        case ("-", List(Some(a), Some(b)))    => Some(a.plus(b.negate))
+        case ("*", List(Some(a), Some(b)))    => Some(b.only.map(scaled(a, _)).orElse(a.only.map(scaled(b, _))).getOrElse(a.times(b)))
+        case ("/", List(Some(a), Some(b)))    => b.only.filter(_ != 0).flatMap(divided(a, _))
+        case _                                => None
       }
+      // dividing by zero gives null
+      val divides = !Set("+", "-", "*", "NEGATE")(operator)
+      val safe = !divides || operands.lastOption.flatMap(ConstantValues.of).exists { case n: BigDecimal => n != 0; case _ => false }
+      val strict = allNotNull(states)
+      (if (safe) strict else strict.orNull).copy(range = range.filterNot(_ == Property.Range()))
     }
 
-    private def arithmeticState(operator: String, operandPairs: List[(Expr, ColumnPropertyState)]): ColumnPropertyState = {
-      val states = operandPairs.map(_._2)
-      val notNull = combineNotNullAll(states)
-      val unsupported = states.exists(_.unsupported)
-      val range: Option[Property.Range] = (operator, operandPairs) match {
-        case ("NEGATE", List((_, s))) => s.range.map(_.negate)
+    private def scaled(r: Property.Range, k: BigDecimal): Property.Range = if (k >= 0) r.scale(k) else r.negate.scale(-k)
 
-        case ("+", List((le, ls), (re, rs))) =>
-          numericLiteral(re).flatMap(rv => ls.range.map(_.shift(rv))).orElse(numericLiteral(le).flatMap(lv => rs.range.map(_.shift(lv))))
-
-        case ("-", List((le, ls), (re, rs))) =>
-          numericLiteral(re)
-            .flatMap(rv => ls.range.map(_.shift(-rv)))
-            .orElse(numericLiteral(le).flatMap(lv => rs.range.map(_.negate.shift(lv))))
-
-        case ("*", List((le, ls), (re, rs))) =>
-          numericLiteral(re)
-            .filter(_ >= 0)
-            .flatMap(rv => ls.range.map(_.scale(rv)))
-            .orElse(numericLiteral(le).filter(_ >= 0).flatMap(lv => rs.range.map(_.scale(lv))))
-
-        case _ => None
-      }
-      ColumnPropertyState(notNull = notNull, range = range, unsupported = unsupported)
+    /** Only where dividing the bounds is exact. */
+    private def divided(r: Property.Range, k: BigDecimal): Option[Property.Range] = {
+      val inverse = BigDecimal(1) / k
+      if (inverse * k == 1) Some(scaled(r, inverse)) else None
     }
-
-    private def numericLiteral(e: Expr): Option[BigDecimal] = e match {
-      case Literal(v, t) if NumericLiterals.isNumeric(t) => NumericLiterals.toBigDecimal(v)
-      case _                                              => None
-    }
-
-    /** `LENGTH(...)`'s own numeric-valued Range, carried over from its
-      * argument's already-known `Length` envelope: an `exact` length
-      * becomes a single-point range, a `min`/`max` envelope becomes
-      * `gte`/`lte`.
-      */
-    private def lengthAsRange(l: Property.Length): Property.Range = {
-      val (lo, hi) = if (l.exact.isDefined) (l.exact, l.exact) else (l.min, l.max)
-      Property.Range(gte = lo.map(BigDecimal(_)), lte = hi.map(BigDecimal(_)))
-    }
-
-    private def lengthUpperBound(l: Property.Length): Option[Int] = if (l.exact.isDefined) l.exact else l.max
   }
 }

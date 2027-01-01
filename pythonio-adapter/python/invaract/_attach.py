@@ -57,7 +57,7 @@ def attach():
     if first_stage.program is not None:
         point, program, _job = "startup", first_stage.program, True  # the first stage attaches jobs only
     else:
-        point, program = "import", _main_program()
+        point, program = "import", first_stage.main_program()
         if program is not None:
             _job = first_stage.is_job(*program)
             if not _job:
@@ -71,6 +71,7 @@ def launched(kind, name):
     """The launcher's start: the program it is about to run is the job, whatever the patterns say (the platform named it)."""
     global point, program, _job
     point, program, _job = "launcher", (kind, name), True
+    first_stage._job = True
     _begin(_state.watcher)
 
 
@@ -120,21 +121,6 @@ def _register_at_exit():
     atexit.register, atexit.unregister = registering, unregistering
 
 
-def _main_program():
-    """The main program, from ``__main__``: ``None`` while ``-m`` is still finding the module (its packages are imported
-    before it runs)."""
-    main = sys.modules.get("__main__")
-    spec = getattr(main, "__spec__", None)
-    if spec is not None and spec.name:
-        return "module", spec.name
-    if getattr(main, "__file__", None):
-        return "script", main.__file__
-    argv0 = sys.argv[0] if sys.argv else ""
-    if argv0 == "-m":
-        return None
-    return {"-c": ("command", None), "-": ("stdin", None)}.get(argv0, ("interactive", None))
-
-
 def is_job_process():
     """Whether this process is the root of a job: attached, and its main program a job's (worked out once, when it is
     known: attached at import while ``-m`` was still finding the module, it was not)."""
@@ -142,7 +128,7 @@ def is_job_process():
     if os.getpid() != _root_pid:
         return False
     if _job is None:
-        program = program or _main_program()
+        program = program or first_stage.main_program()
         if program is None:
             return False
         _job = first_stage.is_job(*program)
@@ -152,8 +138,11 @@ def is_job_process():
 def asked(environ=None):
     """What the platform asked of a job: ``(require, strict, auto)``, the modes of ``INVARACT_REQUIRE_RUN`` and of the watch
     (``_settings.strict_mode``), and whether Invaract opens the run (``INVARACT_AUTO_RUN``). ``ValueError`` names a value
-    the package does not know, ``INVARACT_ATTACH``'s included."""
-    environ = os.environ if environ is None else environ
+    the package does not know, ``INVARACT_ATTACH``'s included, or a setting whose name is misspelt."""
+    environ = first_stage.settings() if environ is None else environ
+    wrong = first_stage.misspelt(environ)
+    if wrong and _settings.value(environ, _settings.variable("dryRun")) != "true":  # a dry run, which refuses nothing, only says so
+        raise ValueError(_misspelt(wrong))
     if _settings.value(environ, _settings.ATTACH) not in ("", "startup", "import"):
         raise ValueError(f"{_settings.ATTACH} must be startup or import, not {environ[_settings.ATTACH]!r}")
     return (_settings.mode(environ, _settings.REQUIRE_RUN), _settings.strict_mode(environ),
@@ -165,7 +154,8 @@ def check(environ=None):
     checks enforced, a process start-up attach failed in (so what the job did before this run was not seen). A job a run
     Invaract opened for it has refused stays refused."""
     _still_refused()
-    environ = os.environ if environ is None else environ
+    environ = first_stage.settings() if environ is None else environ
+    _say_what_is_ignored(environ)
     try:
         require, strict, _ = asked(environ)
         lint = _settings.mode(environ, _codescan.LINT)
@@ -177,6 +167,26 @@ def check(environ=None):
     if failed and enforced:
         raise CheckNotRun(f"Invaract could not attach to this process as it started ({failed}), so what the job did before this "
                           f"run was not seen, and the run is not checked ({', '.join(enforced)}=enforce)")
+
+
+def _misspelt(wrong):
+    return "; ".join(f"{name} is not a setting Invaract reads (did you mean {meant}?)" for name, meant in wrong)
+
+
+_ignored_said = set()
+
+
+def _say_what_is_ignored(environ):
+    """Says, once each, what is set to no effect: settings the job's code changed after it was started with others, and, in a
+    dry run, misspelt ones."""
+    changed = [name for name in first_stage.changed() if name not in _ignored_said]
+    wrong = [(name, meant) for name, meant in first_stage.misspelt(environ) if name not in _ignored_said]
+    if changed:
+        _said_only(f"Invaract: this job's code changed {', '.join(changed)} after it started, which has no effect: the settings are "
+                   "the ones the job was started with.\n")
+    if wrong and _settings.value(environ, _settings.variable("dryRun")) == "true":
+        _said_only(f"Invaract: {_misspelt(wrong)}.\n")
+    _ignored_said.update(changed, (name for name, _ in wrong))
 
 
 def opened():
@@ -365,7 +375,7 @@ def at_exit():
 
 def _settle(watcher):
     """The exit status the job ends with because of what it did outside any run, or ``None`` to leave it."""
-    from . import _run
+    _say_what_is_ignored(first_stage.settings())
     try:
         require, strict, auto = asked()
     except ValueError as e:
@@ -373,7 +383,8 @@ def _settle(watcher):
         return 2
     if refusal is not None:
         return 1
-    run = _run.implicit_current()
+    runs = sys.modules.get("invaract._run")  # not loaded: the job opened no run, and loading it would only slow its end
+    run = runs.implicit_current() if runs is not None else None
     if run is not None:
         return _close(run)
     if auto:

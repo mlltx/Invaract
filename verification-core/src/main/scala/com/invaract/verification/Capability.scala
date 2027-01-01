@@ -76,7 +76,7 @@ object Capability {
   val RulesCustom = Capability("rules.custom", Rules, "Custom rule types (customRuleTypes) resolve and run.", enforcesContract = true)
 
   // --- analysis and lineage ---------------------------------------------------------------------
-  val AnalysisStaticDataQuality = Capability("analysis.staticDataQuality", Analysis, "Static data-quality proof of nullable and constraint declarations (opt-in).", enforcesContract = true)
+  val AnalysisStaticDataQuality = Capability("analysis.staticDataQuality", Analysis, "Static data-quality proof of nullable and constraint declarations (required of constraints by default).", enforcesContract = true)
   val AnalysisRoleConsistency = Capability("analysis.roleConsistency", Analysis, "A dataset's declared role (SOURCE / CONTROL / DATA_ASSET) is checked against its observed use (opt-in).", enforcesContract = true)
   val AnalysisFingerprint = Capability("analysis.fingerprint", Analysis, "A semantic fingerprint of the transformation is computed (opt-in).", enforcesContract = false)
   val AnalysisFunctionCatalog = Capability("analysis.functionCatalog", Analysis, "Engine-native function names are mapped onto the canonical function catalog, so non-determinism is classified - and fingerprints stay comparable - the same on every engine.", enforcesContract = false)

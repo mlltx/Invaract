@@ -5,9 +5,10 @@ package com.invaract.sparkadapter
 
 import com.invaract.contract.Contract
 import com.invaract.verification.{OutputChecker, UnverifiableOperation}
+import com.invaract.sparkadapter.SparkClasses.AlterColumn
 import org.apache.spark.sql.catalyst.analysis.{ResolvedIdentifier, ResolvedTable}
 import org.apache.spark.sql.catalyst.plans.logical.{
-  AddColumns, AlterColumn, AlterTableCommand, DropColumns, LogicalPlan, RenameColumn, RenameTable, ReplaceColumns, SetTableLocation
+  AddColumns, AlterTableCommand, DropColumns, LogicalPlan, RenameColumn, RenameTable, ReplaceColumns, SetTableLocation
 }
 import org.apache.spark.sql.connector.catalog.{Identifier, Table, TableChange}
 import org.apache.spark.sql.execution.command.{
@@ -113,7 +114,8 @@ private[sparkadapter] object SchemaDdlSupport {
     Try {
       Class
         .forName("org.apache.spark.sql.connector.catalog.CatalogV2Util")
-        .getMethod("applySchemaChanges", classOf[StructType], classOf[scala.collection.Seq[_]], classOf[Option[_]], classOf[String])
+        // plain `Seq`, as Spark declares it: another type on Scala 2.13 (immutable) than on 2.12
+        .getMethod("applySchemaChanges", classOf[StructType], classOf[Seq[_]], classOf[Option[_]], classOf[String])
         .invoke(null, schema, changes, provider, "ALTER TABLE")
         .asInstanceOf[StructType]
     }.toOption

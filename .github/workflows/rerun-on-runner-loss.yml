@@ -3,7 +3,7 @@ name: Re-run on runner loss
 # GitHub occasionally kills a hosted runner mid-job ("The runner has received a shutdown
 # signal"), which fails the job although nothing in the code is wrong. The long, memory-heavy
 # Stryker4s jobs are the ones it hits most. This workflow re-runs the failed jobs of a finished
-# "Test and Build" run - once - when EVERY failed job (besides the summary gate) shows the
+# "Test and Build" or nightly "Mutation testing" run - once - when EVERY failed job (besides the summary gate) shows the
 # runner-loss signature and none shows a real step failure. The classification lives in
 # .github/scripts/runner_loss.py, which has its own unit tests (see the `workflow-scripts` job in
 # test.yml); a run with any real failure is never re-run into a green.
@@ -12,7 +12,7 @@ name: Re-run on runner loss
 
 on:
   workflow_run:
-    workflows: ["Test and Build"]
+    workflows: ["Test and Build", "Mutation testing"]
     types: [completed]
 
 permissions:
