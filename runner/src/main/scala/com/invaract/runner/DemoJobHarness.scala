@@ -7,7 +7,7 @@ import com.invaract.contract.{Contract, ContractParser}
 import com.invaract.ir.Lineage
 import com.invaract.ir.PlanPrinter
 import com.invaract.sparkadapter.{ContractEnforcementRule, InvaractSparkSessionExtension, SparkAdapterListener, TranslationResult}
-import com.invaract.verification.{ContractViolationException, SensitiveColumnLineage, SensitivityLineage, VerificationOptions}
+import com.invaract.verification.{ColumnSensitivity, ContractViolationException, SensitivityLineage, VerificationOptions}
 import com.invaract.verification.notification.{NotificationConfig, NotificationSink, NotificationSinkFactory, SummarizingNotificationSink}
 import com.invaract.sparkadapter.registry.ContractSource
 
@@ -494,26 +494,21 @@ object DemoJobHarness {
 
   private def reportOf(result: TranslationResult, contract: Option[Contract]): Map[String, Any] = {
     val traced = Lineage.trace(result.plan)
-    // Sensitivity propagation needs a Contract to read declared input
-    // sensitivityTags from (SensitivityLineage's own doc explains why that
-    // lives here, not in ir.Lineage itself); in dry-run mode there is none,
-    // so every column simply carries no tags rather than this section
-    // being omitted entirely - a report should have the same shape whether
-    // or not tags happen to be present.
-    val enriched = contract match {
-      case Some(c) => SensitivityLineage.propagate(result.plan, c) // plan-aware: resolves aliased reads too
-      case None    => traced.map(cl => SensitiveColumnLineage(cl, Set.empty))
+    // The tags come from the contract's declared inputs. In dry-run mode there is none, so every column carries no tags:
+    // a report has the same shape either way.
+    val sensitivity = contract match {
+      case Some(c) => SensitivityLineage.classify(result.plan, c)
+      case None    => traced.map(cl => ColumnSensitivity(cl.output.name, Set.empty, Nil))
     }
-    val unknown = contract.toList.flatMap(SensitivityLineage.classify(result.plan, _)).map(c => c.output -> c.unknown).toMap
-    val lineage = enriched.map { scl =>
+    val lineage = traced.zip(sensitivity).map { case (cl, carried) =>
       Map(
-        "output" -> scl.lineage.output.name,
-        "sources" -> scl.lineage.sources.map(_.toString).toList,
-        "derivation" -> scl.lineage.derivation.toString,
-        "aggregations" -> scl.lineage.aggregations.toList.map(a => Map("function" -> a.function, "distinct" -> a.distinct)),
-        "sensitivityTags" -> scl.sensitivityTags.toList.sorted,
+        "output" -> cl.output.name,
+        "sources" -> cl.sources.map(_.toString).toList,
+        "derivation" -> cl.derivation.toString,
+        "aggregations" -> cl.aggregations.toList.map(a => Map("function" -> a.function, "distinct" -> a.distinct)),
+        "sensitivityTags" -> carried.tags.toList.sorted,
         // why a column may carry tags that are not listed; empty when the tags are the whole answer
-        "sensitivityUnknown" -> unknown.getOrElse(scl.lineage.output.name, Nil)
+        "sensitivityUnknown" -> carried.unknown
       )
     }
     Map(

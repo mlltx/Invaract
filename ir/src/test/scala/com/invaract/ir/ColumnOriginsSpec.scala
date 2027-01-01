@@ -100,6 +100,10 @@ class ColumnOriginsSpec extends AnyFunSuite {
     assert(ofJoin(cached, orders, bare("region")) == ColumnOrigins(ColumnRef("x"), Set(src("region")), Set(fromCache)))
     assert(ofJoin(orders, cached, col("region")) == ColumnOrigins(ColumnRef("x"), Set(src("region")), Set.empty))
     assert(ofJoin(cached, orders, col("region")) == ColumnOrigins(ColumnRef("x"), Set(src("region")), Set.empty))
+    val projected = select(orders, "region" -> col("region"))
+    assert(ofJoin(projected, cached, col("region")).untraced == Set.empty, "a projection that passes on the very column")
+    assert(ofJoin(projected, cached, col("region", "r")).untraced == Set(fromCache), "a projection has a 'region', not 'r.region'")
+    assert(ofJoin(cached, projected, col("region", "r")) == ColumnOrigins(ColumnRef("x"), Set(src("region")), Set(fromCache)))
     assert(ofJoin(orders, select(customers, "name" -> col("name", "customers")), bare("region")).untraced == Set.empty, "a side that hides nothing")
     assert(ofJoin(cached, rdd, bare("region")).untraced == Set(fromCache, fromRdd), "neither side has it")
   }

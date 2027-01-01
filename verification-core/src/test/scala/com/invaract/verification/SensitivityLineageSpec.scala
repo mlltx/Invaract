@@ -314,6 +314,19 @@ class SensitivityLineageSpec extends AnyFunSuite {
     assert(s.outputs.isEmpty)
   }
 
+  test("sensitiveColumns: a column no read gives is classified when a step nothing can see into has classified data beneath it") {
+    val orders = Read(DatasetRef("raw.orders"))
+    def over(beneath: Plan*) = SensitivityLineage.sensitiveColumns(Filter(UnknownPlan("an RDD", "RDD", beneath.toList), Literal(true, "boolean")), tagged)
+    assert(over(orders, Filter(customers, Literal(true, "boolean"))).column(ColumnRef("x")))
+    assert(over(customers).column(ColumnRef("x", Some("r"))), "a qualifier that is no read's")
+    assert(SensitivityLineage.sensitiveColumns(orders, tagged).column(ColumnRef("salary", Some("raw.customers"))), "named for the input it is classified in, read or not")
+    assert(!over(customers).column(ColumnRef("region", Some("raw.customers"))), "a read's own column is what the contract says of it")
+    assert(!over(orders).column(ColumnRef("x")), "nothing classified beneath it")
+    assert(!over().column(ColumnRef("x")))
+    val beside = Join(customers, UnknownPlan("an RDD", "RDD", List(orders)), JoinType.Inner)
+    assert(!SensitivityLineage.sensitiveColumns(beside, tagged).column(ColumnRef("x")), "classified data beside the step, not beneath it")
+  }
+
   test("sensitiveColumns: the output fields a contract tags, by name, even when no input is tagged") {
     val contract = Contract("c", ContractVersion(1, 0, 0), "active", List(dataset("orders", "raw.orders", Field("id", "integer"))),
       List(Dataset("out", "gold.out", Some("parquet"), Schema(List(Field("email", "string", sensitivityTags = Set("pii")), Field("n", "integer"))))),

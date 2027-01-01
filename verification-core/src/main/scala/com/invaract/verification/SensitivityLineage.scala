@@ -59,8 +59,10 @@ object SensitivityLineage {
     * preserving and 1:1 with `lineage`. A source that is a whole struct carries
     * the tags of every field in it: `lineage` does not say which was read.
     */
-  def propagate(lineage: List[ColumnLineage], contract: Contract): List[SensitiveColumnLineage] =
-    lineage.map(cl => SensitiveColumnLineage(cl, cl.sources.flatMap(read(_, contract, List(_)).tags)))
+  def propagate(lineage: List[ColumnLineage], contract: Contract): List[SensitiveColumnLineage] = {
+    val declared = new DeclaredTags(contract, List(_))
+    lineage.map(cl => SensitiveColumnLineage(cl, cl.sources.flatMap(s => s.qualifier.toList.flatMap(declared.of(s.name, _).tags))))
+  }
 
   /** The same propagation, computed from `plan` itself: `Lineage.trace(plan)`, each column with the tags `classify`
     * finds for it. Prefer this over the lineage-only overload: a traced source's qualifier is the scope Spark reports for
@@ -92,14 +94,15 @@ object SensitivityLineage {
   ): List[ColumnSensitivity] = classify(PlanFacts.of(plan), contract, readColumns)
 
   private[verification] def classify(facts: PlanFacts, contract: Contract, readColumns: Read => Option[Set[String]]): List[ColumnSensitivity] = {
+    val declared = new DeclaredTags(contract, facts.namesOf)
     val locations = facts.reads.map(_.dataset.location).toSet
     // A source's qualifier resolves to its read's location, which answers to its table name too (`PlanFacts.namesOf`).
     def fromSource(source: ColumnRef): Found = source.qualifier.map(facts.locationResolver).filter(locations) match {
-      case Some(location) => read(source.copy(qualifier = Some(location)), contract, facts.namesOf)
+      case Some(location) => declared.of(source.name, location)
       case None           => Found(Set.empty, Some(s"'${source.name}' comes from one of several datasets, and the plan does not say which"))
     }
     def fromUntraced(origin: UntracedOrigin): Found = Found(
-      origin.datasets.flatMap(location => inputsAt(contract, facts.namesOf(location)).flatMap(_.schema.fields.flatMap(allTags))),
+      origin.datasets.flatMap(declared.anyOf),
       Some(origin.step.fold("the plan does not say where it comes from")(step => s"it comes through $step, which Invaract cannot see into")))
 
     Lineage.traceOrigins(facts.plan, readColumns).map { column =>
@@ -114,28 +117,23 @@ object SensitivityLineage {
   /** What `contract` classifies, as a fingerprint's manifest needs it to hide the literals that would reveal classified
     * data (`SensitiveColumns`): a column reference of `plan` reads a classified input field when its name is the field's
     * (without regard to case, as an engine matches a column) and its qualifier resolves to the field's dataset, the
-    * same resolution `propagate` uses; and the output fields that declare a tag, by name. `SensitiveColumns.None` for a
+    * same resolution `propagate` uses; one that no read gives, when a step Invaract cannot see into has classified data
+    * beneath it; and the output fields that declare a tag, by name. `SensitiveColumns.None` for a
     * contract that tags nothing. */
   def sensitiveColumns(plan: Plan, contract: Contract): SensitiveColumns = sensitiveColumns(PlanFacts.of(plan), contract)
 
   private[verification] def sensitiveColumns(facts: PlanFacts, contract: Contract): SensitiveColumns = {
-    // a reference names the column a field is in, so a tag on a field of a struct classifies the struct
-    val tagged = for { dataset <- contract.inputs; field <- dataset.schema.fields if allTags(field).nonEmpty } yield field.name.toLowerCase(Locale.ROOT) -> dataset
-    val byName = tagged.groupBy(_._1).map { case (n, fs) => n -> fs.map(_._2) }
     val outputs = contract.outputs.flatMap(_.schema.fields.filter(allTags(_).nonEmpty).map(_.name)).toSet
-    if (byName.isEmpty && outputs.isEmpty) SensitiveColumns.None
+    if (!tagsAnInput(contract) && outputs.isEmpty) SensitiveColumns.None
     else {
-      // every canonicalisation asks of each column reference, and a plan refers to the same few: each is answered once
-      val answers = scala.collection.mutable.HashMap.empty[(String, String), Boolean]
-      new SensitiveColumns(
-        ref => ref.qualifier.exists { q =>
-          val name = ref.name.toLowerCase(Locale.ROOT)
-          byName.contains(name) && answers.getOrElseUpdate((q, name), {
-            val names = facts.namesOf(facts.locationResolver(q))
-            byName(name).exists(dataset => LocationMatching.matchesAny(dataset.location, names))
-          })
-        },
-        outputs)
+      val declared = new DeclaredTags(contract, facts.namesOf)
+      val locations = facts.reads.map(_.dataset.location).toSet
+      // a column no read gives may come through a step Invaract cannot see into: from anything read beneath it, as in `classify`
+      val hiddenBeneath = facts.unknownPlans.flatMap(PlanFacts.of(_).reads).exists(read => declared.anyOf(read.dataset.location).nonEmpty)
+      new SensitiveColumns(ref => {
+        val location = ref.qualifier.map(facts.locationResolver)
+        location.exists(declared.of(ref.name, _).tags.nonEmpty) || (hiddenBeneath && !location.exists(locations))
+      }, outputs)
     }
   }
 
@@ -145,40 +143,50 @@ object SensitivityLineage {
   /** `field`'s own tags and those of every field inside it: what reading the whole of it reads. */
   private[verification] def allTags(field: Field): Set[String] = field.sensitivityTags ++ field.properties.flatMap(allTags)
 
-  /** The inputs `contract` declares at any of `names`: location-normalized, the same matching
-    * `StructuralVerifier.locationsMatch` uses for a contract's declared, portable location against Spark's actual
-    * reported one (see that method's own doc). */
-  private def inputsAt(contract: Contract, names: List[String]): List[Dataset] =
-    contract.inputs.filter(dataset => LocationMatching.matchesAny(dataset.location, names))
+  /** The tags `contract` declares on the columns of its inputs: the one answer everything above goes by. A plan refers to
+    * the same few columns again and again, so each is worked out once.
+    *
+    * @param namesOf every name the dataset at a location answers to (`PlanFacts.namesOf`). */
+  private final class DeclaredTags(contract: Contract, namesOf: String => List[String]) {
+    private val index = LocationIndex(contract.inputs.map(input => input.location -> new Columns(input)))
+    private val inputs = scala.collection.mutable.HashMap.empty[String, List[Columns]]
+    private val answers = scala.collection.mutable.HashMap.empty[(String, String), Found]
 
-  /** What `source` carries: the tags of the field it names, in each input its qualifier matches. A source whose
-    * qualifier matches no input at all (e.g. a self-join alias), or that no input declares, contributes no tags rather
-    * than guessing, and says so. */
-  private def read(source: ColumnRef, contract: Contract, namesOf: String => List[String]): Found = {
-    val dataset = source.qualifier.getOrElse("")
-    source.qualifier.toList.flatMap(q => inputsAt(contract, namesOf(q))) match {
-      case Nil => Found(Set.empty, Some(s"'${source.name}' is read from $dataset, which the contract does not name as an input"))
-      case inputs =>
-        val fields = inputs.map(input => lookUp(input.schema.fields, source.name.toLowerCase(Locale.ROOT)))
-        val undeclared = if (fields.exists(_._2)) None else Some(s"the contract does not declare '${source.name}' of ${inputs.head.name}")
-        Found(fields.flatMap(_._1).toSet, undeclared)
-    }
+    private def inputsAt(location: String): List[Columns] = inputs.getOrElseUpdate(location, index.matchingOf(namesOf(location)))
+
+    /** Every tag declared on any column of the dataset at `location`. */
+    def anyOf(location: String): Set[String] = inputsAt(location).flatMap(_.tags).toSet
+
+    /** What the column `name` of the dataset at `location` carries: the tags of the field it names, in each input declared
+      * there. One that no input declares contributes no tags rather than guessing, and says so. */
+    def of(name: String, location: String): Found = answers.getOrElseUpdate((location, name), inputsAt(location) match {
+      case Nil => Found(Set.empty, Some(s"'$name' is read from $location, which the contract does not name as an input"))
+      case at =>
+        val fields = at.flatMap(_.naming(name.toLowerCase(Locale.ROOT)))
+        Found(fields.flatMap(_.tags).toSet, if (fields.exists(_.declares)) None else Some(s"the contract does not declare '$name' of ${at.head.name}"))
+    })
   }
 
-  /** The tags of the field of `fields` that `name` (in lower case) names, and whether they declare one: a field by its
-    * own name, or one inside a struct by its path (`who.salary`), which carries the tags of what it is inside too. A
-    * struct the contract gives no fields for is declared as a whole. */
-  private def lookUp(fields: List[Field], name: String): (Set[String], Boolean) = {
-    val found = fields.flatMap { field =>
-      val own = field.name.toLowerCase(Locale.ROOT)
-      if (own == name) Some(allTags(field) -> true)
-      else if (!name.startsWith(own + ".")) None
-      else if (field.properties.isEmpty) Some(field.sensitivityTags -> true)
-      else {
-        val (tags, declared) = lookUp(field.properties, name.drop(own.length + 1))
-        Some((field.sensitivityTags ++ tags) -> declared)
-      }
+  /** A field that a name leads to or through: the tags it gives the name, and whether it declares it. */
+  private case class Named(tags: Set[String], declares: Boolean)
+
+  /** An input's fields, each by its path in lower case (`who.salary`). */
+  private final class Columns(input: Dataset) {
+    def name: String = input.name
+    lazy val tags: Set[String] = input.schema.fields.flatMap(allTags).toSet
+
+    /** A field with the tags of everything it is inside, and its own. */
+    private case class At(path: String, field: Field, carried: Set[String])
+    private def under(prefix: String, carried: Set[String], fields: List[Field]): List[At] = fields.flatMap { field =>
+      val at = At(prefix + field.name.toLowerCase(Locale.ROOT), field, carried ++ field.sensitivityTags)
+      at :: under(at.path + ".", at.carried, field.properties)
     }
-    (found.flatMap(_._1).toSet, found.exists(_._2))
+    private lazy val byPath: Map[String, List[At]] = under("", Set.empty, input.schema.fields).groupBy(_.path)
+
+    /** The fields `path` leads to, which give it the tags of what is inside them too, and those it leads through. A struct
+      * the contract gives no fields for declares whatever is in it. */
+    def naming(path: String): List[Named] =
+      byPath.getOrElse(path, Nil).map(at => Named(at.carried ++ allTags(at.field), declares = true)) ++
+        path.indices.filter(path(_) == '.').flatMap(i => byPath.getOrElse(path.take(i), Nil)).map(at => Named(at.carried, at.field.properties.isEmpty))
   }
 }

@@ -225,15 +225,8 @@ object Lineage {
     * each kind of character whose replacement is null: it hides the text unless the capitals, the small letters or the
     * digits are kept, or are replaced by something only the run can tell. (`other`, punctuation and spaces, is kept by
     * default, and so does not count.) */
-  private def hides(function: String, args: List[Expr]): Boolean = {
-    def replaces(replacement: Expr): Boolean = replacement match {
-      case Literal(value, _) => value != null
-      case Cast(inner, _, _) => replaces(inner)
-      case Alias(_, inner)   => replaces(inner)
-      case _                 => false
-    }
-    function != "mask" || args.slice(1, 4).forall(replaces)
-  }
+  private def hides(function: String, args: List[Expr]): Boolean =
+    function != "mask" || args.slice(1, 4).forall(ConstantValues.of(_).isDefined)
 
   /** No read's columns are known: a read is taken to have whatever column a name asks of it. */
   val NoReadColumns: Read => Option[Set[String]] = _ => None
@@ -361,76 +354,68 @@ object Lineage {
       outputsOfT(plan).map(_.map { case (name, p) => ColumnOrigins(ColumnRef(name), p.all, p.untraced) })
 
     private val deadEnds = new IdentityMemo[Plan, Set[UntracedOrigin]]
+    private val untracedSteps = new IdentityMemo[UnknownPlan, UntracedOrigin]
 
-    /** The steps below `plan` that a column not found in it may come from: those Invaract cannot see into, reached
-      * through operators that pass columns on. A projection or an aggregate names all it gives, so a column it does not
-      * name is not from below it. Walks in a loop: no deeper a stack for a deep plan. */
-    private def deadEndsOf(plan: Plan): Set[UntracedOrigin] = deadEnds.getOrElseUpdate(plan, {
+    /** Visits every node once, from `roots` down, parents first: `below` is given a node and returns those to go on to. In
+      * a loop: no deeper a stack for a deep plan. */
+    private def eachOnce(roots: List[Plan])(below: Plan => List[Plan]): Unit = {
       val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
-      val found = Set.newBuilder[UntracedOrigin]
-      var pending = List(plan)
+      var pending = roots
       while (pending.nonEmpty) {
         val node = pending.head
         pending = pending.tail
-        if (seen.add(node)) node match {
-          case unknown: UnknownPlan                  => found += untracedAt(unknown)
-          case _: Project | _: Aggregate | _: Expand => ()
-          case other                                 => pending = other.children ++ pending
-        }
+        if (seen.add(node)) pending = below(node) ++ pending
+      }
+    }
+
+    /** The steps below `plan` that a column not found in it may come from: those Invaract cannot see into, reached
+      * through operators that pass columns on. A projection or an aggregate names all it gives, so a column it does not
+      * name is not from below it. */
+    private def deadEndsOf(plan: Plan): Set[UntracedOrigin] = deadEnds.getOrElseUpdate(plan, {
+      val found = Set.newBuilder[UntracedOrigin]
+      eachOnce(List(plan)) {
+        case unknown: UnknownPlan                  => found += untracedAt(unknown); Nil
+        case _: Project | _: Aggregate | _: Expand => Nil
+        case other                                 => other.children
       }
       found.result()
     })
 
-    private def untracedAt(unknown: UnknownPlan): UntracedOrigin = {
-      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
+    private def untracedAt(unknown: UnknownPlan): UntracedOrigin = untracedSteps.getOrElseUpdate(unknown, {
       val datasets = Set.newBuilder[String]
-      var pending = unknown.children
-      while (pending.nonEmpty) {
-        val node = pending.head
-        pending = pending.tail
-        if (seen.add(node)) node match {
-          case read: Read => datasets += read.dataset.location
-          case other      => pending = other.children ++ pending
-        }
+      eachOnce(unknown.children) {
+        case read: Read => datasets += read.dataset.location; Nil
+        case other      => other.children
       }
       UntracedOrigin(Some(stepName(unknown.sourceType, unknown.description)), datasets.result())
-    }
+    })
 
     private def stepName(sourceType: String, description: String): String = if (sourceType.nonEmpty) sourceType else description
 
-    /** What is not known of a column that `plan` does not resolve. */
-    private def missingFrom(plan: Plan): Set[UntracedOrigin] = {
+    /** What a column `plan` does not resolve is known to be: from no source, and not fully traced. */
+    private def unresolvedIn(plan: Plan): Provenance = {
       val steps = deadEndsOf(plan)
-      if (steps.nonEmpty) steps else Set(UntracedOrigin(None))
+      NoSource.copy(untraced = if (steps.nonEmpty) steps else Set(UntracedOrigin(None)))
     }
 
     /** A union's column from what each input gives for it: an input that gives nothing leaves it not fully traced. */
-    private def ofUnion(inputs: List[Plan], found: List[Option[Provenance]]): Provenance = {
-      val missing = inputs.zip(found).collect { case (input, None) => missingFrom(input) }.flatten
-      val combined = combineUnion(found.flatten)
-      combined.copy(untraced = combined.untraced ++ missing)
-    }
+    private def ofUnion(inputs: List[Plan], found: List[Option[Provenance]]): Provenance =
+      combineUnion(inputs.zip(found).map { case (input, given) => given.getOrElse(unresolvedIn(input)) })
 
     /** The indirect lineage of the plan's own nodes, every node once (a shared subtree is walked once). */
     def planIndirect(plan: Plan): List[IndirectLineage] = {
-      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
       val found = scala.collection.mutable.LinkedHashSet.empty[IndirectLineage]
       def resolve(exprs: List[Expr], scope: Plan, kind: IndirectKind): Unit =
         exprs.foreach(e => resolveExprT(e, scope).result.everything.toList.sortBy(_.toString).foreach(r => found += IndirectLineage(r, kind)))
-      var pending: List[Plan] = List(plan)
-      while (pending.nonEmpty) {
-        val node = pending.head
-        pending = pending.tail
-        if (seen.add(node)) {
-          node match {
-            case Filter(input, condition)     => resolve(List(condition), input, IndirectKind.Filter)
-            case j @ Join(_, _, _, condition) => resolve(condition.toList, j, IndirectKind.Join)
-            case Aggregate(input, groupBy, _) => resolve(groupBy, input, IndirectKind.GroupBy)
-            case Sort(input, order)           => resolve(order.map(_.expr), input, IndirectKind.Sort)
-            case _                            => ()
-          }
-          pending = node.children ++ pending
+      eachOnce(List(plan)) { node =>
+        node match {
+          case Filter(input, condition)     => resolve(List(condition), input, IndirectKind.Filter)
+          case j @ Join(_, _, _, condition) => resolve(condition.toList, j, IndirectKind.Join)
+          case Aggregate(input, groupBy, _) => resolve(groupBy, input, IndirectKind.GroupBy)
+          case Sort(input, order)           => resolve(order.map(_.expr), input, IndirectKind.Sort)
+          case _                            => ()
         }
+        node.children
       }
       found.toList
     }
@@ -498,12 +483,19 @@ object Lineage {
         }
       }.map(ofUnion(u.inputs, _))
 
-    /** A union whose columns cannot be told by position: each input asked for the name. `combineUnion` of nothing is
-      * `NoSource`, so an empty `found` could give that as well as `None`: every caller treats the two alike. */
+    /** A union whose columns cannot be told by position: each input asked for the name. `None` when none has it, for the
+      * caller to report what the union as a whole hides. */
     private def unionByNameT(ref: ColumnRef, inputs: List[Plan]): TailRec[Option[Provenance]] =
       traverseT(inputs)(resolveInScopeT(ref, _)).map { results =>
         if (results.forall(_.isEmpty)) None else Some(ofUnion(inputs, results))
       }
+
+    /** What `side` of a join gives for `ref`, which the `other` side does not have. A reference that says which read it
+      * means is that side's; a bare name, or one the side has only by name (`namesAnother`), may be what the other hides. */
+    private def unlessHidden(ref: ColumnRef, found: Provenance, side: Plan, other: Plan): Provenance = {
+      val hidden = if (ref.qualifier.isDefined && !namesAnother(ref, side)) Set.empty[UntracedOrigin] else deadEndsOf(other)
+      if (hidden.isEmpty) found else found.copy(untraced = found.untraced ++ hidden)
+    }
 
     /** A window column: its expression's provenance, with the window's partitioning and ordering columns as the
       * `Window` indirect lineage of it. */
@@ -525,7 +517,7 @@ object Lineage {
         // column, unchanged" is the honest, syntax-level answer — the same
         // one a resolvable pure passthrough chain would eventually bottom
         // out at via Read's own base case below.
-        tailcall(resolveInScopeT(ref, input)).map(_.getOrElse(NoSource.copy(untraced = missingFrom(input))))
+        tailcall(resolveInScopeT(ref, input)).map(_.getOrElse(unresolvedIn(input)))
       case Literal(_, _) =>
         done(Provenance(Set.empty, DerivationKind.Constant, Set.empty))
       case Alias(_, inner) =>
@@ -823,9 +815,8 @@ object Lineage {
           l <- tailcall(resolveInScopeT(ref, left))
           r <- tailcall(resolveInScopeT(ref, right))
         } yield (l, r) match {
-          // a reference that says which read it means is that side's; a bare name may be what the other side hides
-          case (Some(lv), None) => Some(if (ref.qualifier.isDefined) lv else lv.copy(untraced = lv.untraced ++ deadEndsOf(right)))
-          case (None, Some(rv)) => Some(if (ref.qualifier.isDefined) rv else rv.copy(untraced = rv.untraced ++ deadEndsOf(left)))
+          case (Some(lv), None) => Some(unlessHidden(ref, lv, left, right))
+          case (None, Some(rv)) => Some(unlessHidden(ref, rv, right, left))
           case (Some(lv), Some(rv)) =>
             (namesAnother(ref, left), namesAnother(ref, right)) match {
               case (true, false) => Some(rv)

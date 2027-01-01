@@ -3,10 +3,9 @@
 
 package com.invaract.sparkadapter
 
-import com.invaract.contract.ContractParser
 import com.invaract.ir
-import com.invaract.verification.{ColumnSensitivity, SensitivityLineage}
-import com.invaract.verification.notification.{ContractValidationEvent, NotificationEvent, NotificationJson, NotificationSink}
+import com.invaract.verification.{ColumnSensitivity, ContractViolationException, SensitivityLineage}
+import com.invaract.verification.notification.{ContractValidationEvent, NotificationJson, TestNotificationSink}
 import org.apache.spark.sql.{DataFrame, Row, SparkSession}
 import org.apache.spark.sql.functions._
 
@@ -70,7 +69,7 @@ class SensitivityTagsSpec extends ConnectorSpecBase {
 
   /** Each output column of `df`, written somewhere, as `SensitivityLineage.classify` has it. */
   private def classified(df: DataFrame): Map[String, ColumnSensitivity] =
-    SensitivityLineage.classify(SparkPlanAdapter.translateAsWrite(df.queryExecution.analyzed, ir.DatasetRef("out")).plan, ContractParser.parse(contract))
+    SensitivityLineage.classify(SparkPlanAdapter.translateAsWrite(df.queryExecution.analyzed, ir.DatasetRef("out")).plan, parseContract(contract))
       .map(c => c.output -> c).toMap
 
   private def assertKnown(df: DataFrame, expected: (String, Set[String])*): Unit =
@@ -120,22 +119,30 @@ class SensitivityTagsSpec extends ConnectorSpecBase {
     val joined = spark.read.parquet(path("orders")).as("o").join(rdd.as("r"), col("o.id") === col("r.id"))
     val fromRdd = classified(joined.select(col("r.region").as("x")))("x")
     assert(!fromRdd.established, s"the RDD's 'region' is a salary: $fromRdd")
-  }
-
-  private final class Recording extends NotificationSink {
-    val events = scala.collection.mutable.ListBuffer.empty[NotificationEvent]
-    def publish(event: NotificationEvent): Unit = events += event
+    val projected = spark.read.parquet(path("orders")).select("id", "region").as("o").join(rdd.as("r"), col("o.id") === col("r.id"))
+    val named = classified(projected.select(col("r.region").as("x")))("x")
+    assert(!named.established, s"the traced side is a projection, which has a 'region' too: $named")
   }
 
   test("a value the job's code holds a tagged column to is hidden from the event, in whatever case the code names the column") {
     for (name <- List("salary", "SALARY")) {
-      val sink = new Recording
+      val sink = new TestNotificationSink
       withSink(sink)(withContract(contract.replaceAll("(?s)  - name: orders.*(?=outputs:)", ""), ConnectorSpecBase.lenient.copy(staticDataQuality = true)) {
         customers.select(greatest(col(name), lit(77777.0)).as("x")).write.mode("overwrite").parquet(path("out"))
       })
       val shown = sink.events.collect { case e: ContractValidationEvent => NotificationJson.toJson(e) }.mkString("\n")
       assert(shown.contains("hidden"), shown)
       assert(!shown.contains("77777"), s"$name: $shown")
+    }
+  }
+
+  test("a refusal does not show a value compared with a tagged column, read directly or through an RDD") {
+    for (df <- List(customers, viaRdd(customers))) {
+      val refused = intercept[Exception](withContract(contract)(
+        df.select(greatest(col("salary"), lit(77777.0)).as("undeclared")).write.mode("overwrite").parquet(path("out"))))
+      val message = Iterator.iterate[Throwable](refused)(_.getCause).takeWhile(_ != null).collectFirst { case e: ContractViolationException => e.getMessage }.get
+      assert(message.contains("hidden"), message)
+      assert(!message.contains("77777"), message)
     }
   }
 }

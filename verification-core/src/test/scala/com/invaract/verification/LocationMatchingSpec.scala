@@ -112,6 +112,8 @@ class LocationMatchingSpec extends AnyFunSuite {
     assert(index.matching("root/a/orders") == List("a"))
     assert(index.matching("root/b/orders") == List("b"))
     assert(index.matching("root/c/orders").isEmpty)
+    assert(index.matchingOf(List("root/b/orders", "root/c/orders", "root/a/orders", "x/b/orders")) == List("a", "b"), "in entry order, each once")
+    assert(index.matchingOf(Nil).isEmpty)
     assert(index.matching("orders").isEmpty)
   }
 

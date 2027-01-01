@@ -123,6 +123,8 @@ private[invaract] final class LocationIndex[A] private (private val entries: Vec
     * (`LocationMatching.namesOf`). */
   def matchingIndicesOf(names: Seq[String]): Vector[Int] = names.flatMap(matchingIndices).distinct.sorted.toVector
 
+  def matchingOf(names: Seq[String]): List[A] = matchingIndicesOf(names).map(entries(_)._2).toList
+
   def firstOf(names: Seq[String]): Option[A] = matchingIndicesOf(names).headOption.map(entries(_)._2)
 
   def matchesAnyOf(names: Seq[String]): Boolean = names.exists(matchesAny)
