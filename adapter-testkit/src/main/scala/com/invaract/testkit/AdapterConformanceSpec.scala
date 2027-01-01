@@ -3,9 +3,9 @@
 
 package com.invaract.testkit
 
+import org.scalatest.Assertion
 import org.scalatest.funsuite.AnyFunSuite
 
-import com.invaract.contract.DataLocationPolicyRef
 import com.invaract.verification.{Capability, CapabilityCategory, InvaractConf, Support}
 
 import java.io.File
@@ -56,15 +56,18 @@ trait AdapterConformanceSpec extends AnyFunSuite {
         case None        => Conformance.evaluateOne(adapter, adapter.capabilities, scenario)
       }
       VerdictLog.of(this).put(scenario.id, verdict)
-      verdict match {
-        case ScenarioVerdict.Conforms         => succeed
-        case ScenarioVerdict.Skipped(reason)  => cancel(s"does not apply to this adapter: $reason")
-        case ScenarioVerdict.Diverges(reason) => fail(reason)
-        case ScenarioVerdict.Unavailable(reason) =>
-          if (strictEnvironment) fail(s"the engine's environment is unavailable, and this run requires it: $reason")
-          else cancel(s"the engine's environment is unavailable, so nothing was checked: $reason")
-      }
+      report(verdict)
     }
+  }
+
+  /** A verdict as a test's result: a divergence fails, and what could not be checked is canceled with the reason. */
+  private def report(verdict: ScenarioVerdict): Assertion = verdict match {
+    case ScenarioVerdict.Conforms         => succeed
+    case ScenarioVerdict.Skipped(reason)  => cancel(s"does not apply to this adapter: $reason")
+    case ScenarioVerdict.Diverges(reason) => fail(reason)
+    case ScenarioVerdict.Unavailable(reason) =>
+      if (strictEnvironment) fail(s"the engine's environment is unavailable, and this run requires it: $reason")
+      else cancel(s"the engine's environment is unavailable, so nothing was checked: $reason")
   }
 
   test("conformance: the adapter's claims the kit cannot yet verify are listed, not hidden") {
@@ -78,24 +81,7 @@ trait AdapterConformanceSpec extends AnyFunSuite {
   }
 
   test("data location: an adapter that does not judge where a job runs refuses a contract that says where it may") {
-    val support = adapter.capabilities.supportOf(Capability.PolicyDataLocation)
-    if (support != Support.Unsupported)
-      cancel(s"the adapter declares ${Capability.PolicyDataLocation.id} ${support.id}, which its own tests demonstrate (AttestedClaimsSpec)")
-    // a job that conforms in every other way, so that nothing else can be what refuses it
-    val conforming = Scenarios.all.find(_.id == "conforming-write").getOrElse(fail("the kit has no conforming-write scenario"))
-    val restricted = conforming.copy(
-      focus = Set(Capability.PolicyDataLocation),
-      contract = conforming.contract.copy(dataLocationPolicy = Some(DataLocationPolicyRef("somewhere", 1)))
-    )
-    val verdict = scenarioTimeLimit match {
-      case Some(limit) => Conformance.evaluateWithin(adapter, adapter.capabilities, restricted, limit)
-      case None        => Conformance.evaluateOne(adapter, adapter.capabilities, restricted)
-    }
-    verdict match {
-      case ScenarioVerdict.Conforms                                     => succeed
-      case ScenarioVerdict.Unavailable(reason) if !strictEnvironment    => cancel(s"the engine's environment is unavailable, so nothing was checked: $reason")
-      case other                                                        => fail(other.toString)
-    }
+    report(DataLocationConformance.verdict(adapter, scenarioTimeLimit))
   }
 
   test("settings: every engine-neutral setting set through the engine's own configuration reaches the adapter") {
