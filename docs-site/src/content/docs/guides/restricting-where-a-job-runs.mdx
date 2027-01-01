@@ -50,7 +50,7 @@ without starting Spark. (`$SPARK_HOME/jars` is there only for the Scala library 
 needs.) First, London:
 
 ```bash
-java -cp "spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
+java -cp "spark-adapter/target/scala-2.12/invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.verification.DataLocationCommand \
   --contract demo/contracts/invaract_output_uk_cloud.yaml \
   --org-policy demo/data-location/org-policy.yaml \
@@ -140,7 +140,7 @@ short settings file from you and one line in its contract.
    ```bash
    export INVARACT_PINNED_CONF=/etc/invaract/customer-orders-report.properties
    spark-submit \
-     --jars invaract-spark-adapter-0.14.0.jar \
+     --jars invaract-spark-adapter-0.15.0.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -180,7 +180,7 @@ Go through them in that order. To see who would be affected before you turn it o
 folder of contracts against the policy file:
 
 ```bash
-java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli /policies/org.yaml /contracts
 ```
 
