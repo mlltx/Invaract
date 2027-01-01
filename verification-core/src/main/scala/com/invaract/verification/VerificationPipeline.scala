@@ -159,6 +159,9 @@ object VerificationPipeline {
     requireValidContract(contract, sink, runId, job)
     val checked = write
     val result = evaluateWrite(contract, checked, options, capabilities)
+    // a sink has them in the event (`undeclaredRules`); without one, the log is the only place they can be read, as a dry run's draft is
+    if (sink.isEmpty)
+      undeclaredRulesText(result, PlanRuleVerifier.writeLocation(PlanFacts.of(checked.plan))).filter(SaidOnce.firstTime).foreach(logger.warn)
     recordValidation(contract, result, sink, runId, job, options, checked.plan, writeKey, lineageFor(contract, checked, sink, capabilities))
     if (!result.passed) {
       throw new ContractViolationException(result, explain(contract, checked.plan, result))
@@ -313,6 +316,23 @@ object VerificationPipeline {
     * `requireProvenConstraints` is off (on, they are violations instead) and there are any. */
   private[invaract] def uncheckedWarning(options: VerificationOptions, unproven: List[(String, String)], location: Option[String]): Option[String] =
     if (!options.requireProvenConstraints && unproven.nonEmpty) Some(uncheckedConstraints(unproven, location)) else None
+
+  /** One log line with the rules `guaranteedRules` found, each as the contract would declare it. */
+  private[verification] def undeclaredRulesText(result: VerificationResult, location: => Option[String]): Option[String] =
+    if (result.undeclaredRules.isEmpty) None
+    else Some(LogText.oneLine(s"Invaract: the job's code guarantees rules that contract ${result.contract} does not declare for " +
+      s"${location.getOrElse("an output")}: ${result.undeclaredRules.map(r => s"${r.field}: ${r.rule}").mkString("; ")}"))
+
+  /** Lines already logged by this process: one write is checked several times (`writeKey`), and a stream's every micro-batch. */
+  private[verification] object SaidOnce {
+    val Most = 1000
+    private val said = scala.collection.mutable.LinkedHashSet.empty[Int]
+    def firstTime(line: String): Boolean = said.synchronized {
+      val isNew = said.add(line.hashCode)
+      if (said.size > Most) said.remove(said.head)
+      isNew
+    }
+  }
 
   /** What is logged when a write goes ahead with constraints nothing checked (`requireProvenConstraints` off). */
   private[invaract] def uncheckedConstraints(unproven: List[(String, String)], location: Option[String]): String =

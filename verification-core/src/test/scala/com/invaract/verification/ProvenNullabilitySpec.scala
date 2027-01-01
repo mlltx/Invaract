@@ -61,6 +61,21 @@ class ProvenNullabilitySpec extends AnyFunSuite {
     assert(VerificationPipeline.guaranteedRulesSkipped(on, Some(CapabilityFixtures.parsed(Map.empty))).isEmpty)
   }
 
+  test("with no sink, the undeclared rules are one log line, said once") {
+    def result(rules: GuaranteedRule*) = VerificationResult.of("c@1.0.0", Nil, undeclaredRules = rules.toList)
+    val rules = Seq(GuaranteedRule("id", "nullable: false"), GuaranteedRule("note", "{ type: equals, value: \"a\nb\" }"))
+    assert(VerificationPipeline.undeclaredRulesText(result(rules: _*), Some("/out")).contains("Invaract: the job's code guarantees rules that contract " +
+      "c@1.0.0 does not declare for /out: id: nullable: false; note: { type: equals, value: \"a\\nb\" }"))
+    assert(VerificationPipeline.undeclaredRulesText(result(rules.head), None).exists(_.contains("declare for an output: id")))
+    assert(VerificationPipeline.undeclaredRulesText(result(), fail("the location is worked out only for a line that is logged")).isEmpty)
+
+    val said = VerificationPipeline.SaidOnce
+    assert(said.firstTime("SaidOnce a") && !said.firstTime("SaidOnce a") && said.firstTime("SaidOnce b") && !said.firstTime("SaidOnce a"))
+    (1 to said.Most).foreach(i => said.firstTime(s"SaidOnce filler $i"))
+    assert(said.firstTime("SaidOnce a"), "forgotten, so that what is remembered is bounded")
+    assert(!said.firstTime(s"SaidOnce filler ${said.Most}"))
+  }
+
   test("a refusal says why") {
     val limited = contract(List(field("id", "long", range("lte" -> 5))))
     val broken = evaluated(write("id" -> lit(9)), limited, VerificationOptions()).violations.map(_.message)

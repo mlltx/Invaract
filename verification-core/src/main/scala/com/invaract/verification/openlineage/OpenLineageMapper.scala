@@ -5,7 +5,7 @@ package com.invaract.verification.openlineage
 
 import java.util.Locale
 import com.invaract.contract.{LogicalField, LogicalType}
-import com.invaract.verification.Violation
+import com.invaract.verification.{DataQualityCheckResult, DataQualityVerdict, Violation}
 import com.invaract.verification.notification._
 import com.invaract.verification.notification.JsonText.{obj, Obj}
 
@@ -342,14 +342,34 @@ private[openlineage] final class OpenLineageMapper(
     obj("type" -> v.violationType, "message" -> v.message, "remediation" -> v.remediation,
       "column" -> v.column, "location" -> v.location, "expected" -> v.expected, "actual" -> v.actual, "rule" -> v.rule)
 
+  /** The output's data quality, as assertions: the contract as a whole, each violation, each declared rule the job's code was held to, and
+    * (`guaranteedRules`) each rule it guarantees that the contract does not declare, named `UndeclaredRule` to tell it from those.
+    *
+    * `success` is only what is shown to hold. A rule the code neither guarantees nor breaks is not one: it is unproven, which a backend
+    * that shows only `success` would otherwise show as passing. Its `severity` is `warn`, a broken rule's `error`. */
   private def assertions(e: ContractValidationEvent, d: LineageDataset): Option[(String, Any)] = {
     val contract = obj("assertion" -> "invaract_contract", "success" -> (e.status == "PASSED"), "severity" -> "error",
       "name" -> e.contract, "description" -> s"the write ${if (e.status == "PASSED") "keeps to" else "breaks"} contract ${e.contract}")
     val violated = e.violations.map(v => obj("assertion" -> v.violationType.toLowerCase(Locale.ROOT), "success" -> false, "severity" -> "error",
       "column" -> v.column, "description" -> v.message, "expected" -> v.expected, "actual" -> v.actual))
-    val static = e.dataQuality.map(q => obj("assertion" -> q.constraint, "success" -> (q.verdict.toString != "Violated"),
-      "column" -> q.field, "severity" -> "error", "description" -> s"statically ${q.verdict}"))
-    facet("dataQualityAssertions", standard("DataQualityAssertionsDatasetFacet", "1-1-0"), "assertions" -> (contract :: violated ++ static))
+    val static = e.dataQuality.map(q => obj("assertion" -> q.constraint, "success" -> (q.verdict == DataQualityVerdict.Guaranteed),
+      "column" -> q.field, "severity" -> (if (unproven(q)) "warn" else "error"), "description" -> described(q)))
+    val undeclared = e.undeclaredRules.map(r => obj("assertion" -> r.rule, "success" -> true, "severity" -> "warn", "name" -> UndeclaredRule,
+      "column" -> r.field, "description" -> s"the job's code guarantees it; contract ${e.contract} does not declare it"))
+    facet("dataQualityAssertions", standard("DataQualityAssertionsDatasetFacet", "1-1-0"), "assertions" -> (contract :: violated ++ static ++ undeclared))
+  }
+
+  private def unproven(q: DataQualityCheckResult): Boolean =
+    q.verdict == DataQualityVerdict.NotGuaranteed || q.verdict == DataQualityVerdict.NotStaticallyVerifiable
+
+  /** The verdict, whose guarantee it is, and why. */
+  private def described(q: DataQualityCheckResult): String = {
+    val by = q.guaranteedBy match {
+      case Some(DataQualityCheckResult.ByInput) => s" by what the contract declares of ${q.inputs.mkString(", ")}, which is trusted"
+      case Some(_)                              => " by the job's code"
+      case None                                 => if (unproven(q)) ", so not shown to hold or to be broken" else ""
+    }
+    s"statically ${q.verdict}$by${q.reason.fold("")(r => s": $r")}"
   }
 
   private def errorMessage(e: ContractValidationEvent): Option[(String, Any)] =
@@ -378,6 +398,9 @@ private[openlineage] object OpenLineageMapper {
   val Producer = s"https://github.com/mlltx/Invaract/tree/verification-core-$InvaractVersion/verification-core"
   val EventSchemaUrl = "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
   val InvaractFacetsBase = "https://mlltx.github.io/Invaract/schemas/openlineage/1-0-0/"
+
+  /** The `name` of an assertion that is a rule the job's code guarantees and its contract does not declare. */
+  val UndeclaredRule = "invaract_undeclared_rule"
 
   /** The most events a `failuresOnly` run holds back before its end decides whether they are published. */
   val MaxHeldEvents = 1000

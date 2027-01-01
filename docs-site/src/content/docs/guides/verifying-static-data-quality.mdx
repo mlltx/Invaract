@@ -175,6 +175,15 @@ A job's code often guarantees more than its contract says. To see what, set `spa
   Copy one into the field's `constraints` (or set its `nullable: false`), and from then on a change to the job that drops
   the guarantee is refused.
 
+- **With [OpenLineage](/guides/openlineage/#data-quality-assertions)** (from 0.15.0), each is an assertion on the output, named
+  `invaract_undeclared_rule`.
+
+- **With a contract and no sink** (from 0.15.0), they are in the driver's log, on one line, once for the same rules of the same output:
+
+  ```
+  Invaract: the job's code guarantees rules that contract ruled@1.0.0 does not declare for /data/out: id: { type: range, gte: 1 }; currency: { type: equals, value: GBP }
+  ```
+
 - **In a [dry run](/guides/dry-run-mode/)**, the contract it drafts already declares them.
 
 Only what the code ensures by itself is listed, not what rests on an input's declaration. A field with a rule of the same kind,
@@ -182,7 +191,7 @@ or with a list of allowed values, gets no second one. The setting refuses nothin
 
 <Aside type="caution" title="It shows values from the job's code">
 A job that filters on `email = 'ada@example.com'` guarantees `{ type: equals, value: "ada@example.com" }`, and that is what
-the event and the draft would say. That is why it is off by default. Columns the contract tags with `sensitivityTags` are left
+the event, the log and the draft would say. That is why it is off by default. Columns the contract tags with `sensitivityTags` are left
 out, but a dry run has no contract to say which those are.
 </Aside>
 
