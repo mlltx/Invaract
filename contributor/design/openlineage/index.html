@@ -368,7 +368,7 @@ The <code dir="auto">catalog</code> facet’s <code dir="auto">warehouseUri</cod
 <tr>
 <td><code dir="auto">dataQualityAssertions</code></td>
 <td>outputs</td>
-<td>the contract check: one assertion for the contract as a whole, one per violation (its type, column, expected, actual), and the static data-quality results</td>
+<td>the contract check: one assertion for the contract as a whole, one per violation (its type, column, expected, actual), one per static data-quality result, and one per <code dir="auto">undeclaredRules</code> entry, named <code dir="auto">invaract_undeclared_rule</code>. <code dir="auto">success</code> is only what is shown to hold: an unproven rule is <code dir="auto">false</code> with <code dir="auto">severity</code> <code dir="auto">warn</code>, which the facet’s own schema allows for (“a test can fail without blocking the pipeline”)</td>
 </tr>
 <tr>
 <td><code dir="auto">outputStatistics</code></td>
