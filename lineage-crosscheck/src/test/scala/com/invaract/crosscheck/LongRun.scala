@@ -48,18 +48,30 @@ object LongRunProbe {
     // the first ones fill caches, Spark's and Invaract's, that then stay as they are
     val live = (1 to writes).flatMap { i =>
       write(i)
-      if (i % (writes / 5) == 0) { org.apache.spark.CrossCheckListenerBus.drain(spark.sparkContext); Some(DriverMemoryProbe.liveHeap()) } else None
+      if (i % (writes / LongRun.Readings) == 0) { org.apache.spark.CrossCheckListenerBus.drain(spark.sparkContext); Some(DriverMemoryProbe.liveHeap()) } else None
     }
     Files.write(Paths.get(report), s"""{"live":[${live.mkString(",")}],"refused":$refused}""".getBytes(UTF_8))
     spark.stop()
   }
 }
 
-/** The heap in use, in bytes, after each fifth of the writes, and how many were refused. */
+/** The heap in use, in bytes, after each twentieth of the writes, and how many were refused. */
 final case class LongRun(live: List[Long], refused: Int) {
   /** How much the heap grew with each write, over the last two fifths of them: by then caches are full, and an OpenLineage run has
-    * kept the datasets it keeps (`OpenLineageMapper.maxRunDatasets`). */
-  def bytesPerWrite(writes: Int): Double = (live.last - live(2)).toDouble / (writes * 2 / 5)
+    * kept the datasets it keeps (`OpenLineageMapper.maxRunDatasets`).
+    *
+    * The median of the growth between every two readings: a reading is now and then over a megabyte too high, with or without
+    * Invaract, and right again at the next. That moves a few of the pairs, where what is kept of every write moves them all. */
+  def bytesPerWrite(writes: Int): Double = {
+    val settled = live.zipWithIndex.drop(LongRun.Readings * 3 / 5 - 1)
+    val growth = (for ((before, i) <- settled; (after, j) <- settled if j > i) yield (after - before).toDouble / (j - i)).sorted
+    (growth((growth.size - 1) / 2) + growth(growth.size / 2)) / 2 / (writes / LongRun.Readings)
+  }
+}
+
+object LongRun {
+  /** How many times the heap in use is read in a run. */
+  val Readings = 20
 }
 
 object LongRunner {

@@ -43,6 +43,20 @@ class LongRunSpec extends AnyFunSuite {
     run
   }
 
+  test("what is kept of each write is what the heap grows by, whichever reading is high for a moment") {
+    val writes = 2000
+    // kept of every write, once what fills up in the first half has
+    def readings(kept: Int) = (1 to LongRun.Readings).toList.map(i => 40000000L + math.min(i, 10) * 1000000L + i * 100L * kept)
+    def perWrite(live: List[Long]) = LongRun(live, 0).bytesPerWrite(writes)
+    assert(perWrite(readings(1500)) == 1500)
+    assert(perWrite(readings(0)) == 0)
+    for (high <- 0 until LongRun.Readings) {
+      def measured(kept: Int) = perWrite(readings(kept).updated(high, readings(kept)(high) + 1300000))
+      assert(math.abs(measured(1500) - 1500) < Allowed / 4, s"reading $high")
+      assert(measured(1500 + Allowed + Allowed / 4) > 1500 + Allowed, s"a leak is still one: reading $high")
+    }
+  }
+
   for (kind <- LongRunProbe.Kinds) test(s"$kind: after $writes writes, Invaract keeps no more of each than Spark does") {
     val tools = List(MemoryTools.none, attached(MemoryTools.invaractEnforce, kind), attached(MemoryTools.invaractDryRun, kind))
     // side by side: each is a driver of its own, and it is their memory that is compared, not their speed
