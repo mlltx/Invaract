@@ -46,10 +46,11 @@ If even one answer is wrong, or missing, the gate stays shut.
 
 You need a clone of Invaract, [built](/getting-started/installation/) with `./dev/build`. The
 repository comes with a UK-only contract and two pretend clusters, so you can ask the question
-without starting Spark. First, London:
+without starting Spark. (`$SPARK_HOME/jars` is there only for the Scala library Invaract
+needs.) First, London:
 
 ```bash
-java -cp spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar \
+java -cp "spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.verification.DataLocationCommand \
   --contract demo/contracts/invaract_output_uk_cloud.yaml \
   --org-policy demo/data-location/org-policy.yaml \
@@ -179,7 +180,7 @@ Go through them in that order. To see who would be affected before you turn it o
 folder of contracts against the policy file:
 
 ```bash
-java -cp invaract-spark-adapter-0.14.0.jar \
+java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli /policies/org.yaml /contracts
 ```
 

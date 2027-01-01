@@ -10,10 +10,10 @@ import com.invaract.contract.ContractParser
 import com.invaract.verification.notification.JsonText
 
 /** Whether a job may run in an environment, answered before it is submitted: `DataLocationCheck`'s decision for a contract,
-  * an organizational policy and an environment file, needing nothing but a JVM (no Spark, no cluster).
+  * an organizational policy and an environment file, without starting Spark or needing a cluster.
   *
   * {{{
-  * java -cp <an Invaract jar> com.invaract.verification.DataLocationCommand \
+  * java -cp "<an Invaract jar>:<Scala's library, such as $SPARK_HOME/jars/*>" com.invaract.verification.DataLocationCommand \
   *   --contract contract.yaml --org-policy org.yaml[,overlay.yaml] --environment environment.properties [--json]
   * }}}
   *
