@@ -400,7 +400,7 @@ object Lineage {
 
     /** A union's column from what each input gives for it: an input that gives nothing leaves it not fully traced. */
     private def ofUnion(inputs: List[Plan], found: List[Option[Provenance]]): Provenance =
-      combineUnion(inputs.zip(found).map { case (input, given) => given.getOrElse(unresolvedIn(input)) })
+      combineUnion(inputs.zip(found).map { case (input, provenance) => provenance.getOrElse(unresolvedIn(input)) })
 
     /** The indirect lineage of the plan's own nodes, every node once (a shared subtree is walked once). */
     def planIndirect(plan: Plan): List[IndirectLineage] = {
