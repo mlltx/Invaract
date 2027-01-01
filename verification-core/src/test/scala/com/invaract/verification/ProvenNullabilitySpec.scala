@@ -69,11 +69,24 @@ class ProvenNullabilitySpec extends AnyFunSuite {
     assert(VerificationPipeline.undeclaredRulesText(result(rules.head), None).exists(_.contains("declare for an output: id")))
     assert(VerificationPipeline.undeclaredRulesText(result(), fail("the location is worked out only for a line that is logged")).isEmpty)
 
-    val said = VerificationPipeline.SaidOnce
-    assert(said.firstTime("SaidOnce a") && !said.firstTime("SaidOnce a") && said.firstTime("SaidOnce b") && !said.firstTime("SaidOnce a"))
-    (1 to said.Most).foreach(i => said.firstTime(s"SaidOnce filler $i"))
-    assert(said.firstTime("SaidOnce a"), "forgotten, so that what is remembered is bounded")
-    assert(!said.firstTime(s"SaidOnce filler ${said.Most}"))
+    val said = new VerificationPipeline.SaidOnce(3)
+    assert(said.firstTime("a") && !said.firstTime("a") && said.firstTime("b") && said.firstTime("c") && !said.firstTime("a"))
+    assert(said.firstTime("d") && said.firstTime("a"), "forgotten once there are three newer, so that what is remembered is bounded")
+    assert(!said.firstTime("d") && !said.firstTime("c"))
+  }
+
+  test("a check with no sink logs the undeclared rules, and one with a sink or with guaranteedRules off does not") {
+    /** The lines of a first check of a write, and of a second. */
+    def logged(options: VerificationOptions, sink: Option[TestNotificationSink]): List[List[String]] = {
+      // a contract of its own, as this process logs each line once
+      val c = contract(List(Field("id", "long"))).copy(id = s"undeclared_${java.util.UUID.randomUUID}")
+      def check() = VerificationPipeline.verifyWrite(c, CheckedWrite(write("id" -> lit(1)), Nil, Cols().add("id", LogicalType.LongType, nullable = false), caseSensitive = false, None, Set.empty), options, sink, None)
+      List.fill(2)(Stderr.of(check()).split("\n").filter(_.contains(c.id)).toList)
+    }
+    val on = VerificationOptions(guaranteedRules = true)
+    val List(List(line), Nil) = logged(on, None)
+    assert(line.contains("WARN") && line.contains("does not declare for out: id: nullable: false; id: { type: equals, value: 1 }"))
+    assert(logged(on, Some(new TestNotificationSink)).flatten.isEmpty && logged(VerificationOptions(), None).flatten.isEmpty)
   }
 
   test("a refusal says why") {
