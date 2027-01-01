@@ -409,16 +409,18 @@
       "additionalProperties": false,
       "properties": {
         "field": { "type": "string" },
-        "type": { "enum": ["equals", "oneOf", "range", "length", "fieldRange"] },
+        "type": { "enum": ["equals", "oneOf", "noneOf", "range", "length", "pattern", "fieldRange", "unique"] },
         "value": { "description": "`equals`: the one value allowed." },
-        "values": { "type": "array", "description": "`oneOf`: the values allowed." },
-        "gte": { "type": ["number", "string"], "description": "`range`: a number; `fieldRange`: another field's name." },
+        "values": { "type": "array", "description": "`oneOf`: the values allowed; `noneOf`: the values not allowed." },
+        "gte": { "type": ["number", "string"], "description": "`range`: a number, or a date (`2024-01-31`); `fieldRange`: another field's name." },
         "gt": { "type": ["number", "string"] },
         "lte": { "type": ["number", "string"] },
         "lt": { "type": ["number", "string"] },
         "exact": { "type": "integer", "description": "`length`: the exact number of characters." },
         "min": { "type": "integer" },
-        "max": { "type": "integer" }
+        "max": { "type": "integer" },
+        "regex": { "type": "string", "description": "`pattern`: the regular expression to find in the value." },
+        "with": { "type": "array", "items": { "type": "string" }, "description": "`unique`: the fields whose values, with this one's, no two rows share." }
       }
     }
   }
