@@ -126,16 +126,6 @@ class AttachSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   // --- the mistakes people make, and what they are told ---
 
-  /** What `body` writes to standard error, where the tests' slf4j-simple logs. */
-  private def stderrOf(body: => Unit): String = {
-    val captured = new java.io.ByteArrayOutputStream()
-    val original = System.err
-    System.setErr(new java.io.PrintStream(captured, true, "UTF-8"))
-    try body
-    finally System.setErr(original)
-    captured.toString("UTF-8")
-  }
-
   test("dryRun accepts true and false in any case and with spaces around, and refuses anything else by name") {
     assert(AttachSetup.select(config(InvaractConf.DryRun -> " TRUE ")) == AttachPlan.DryRun(None))
     assert(AttachSetup.select(config(InvaractConf.DryRun -> "False", InvaractConf.Contract -> contractPath)).isInstanceOf[AttachPlan.Enforce])
@@ -153,7 +143,7 @@ class AttachSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(enforce.getMessage == message)
     val directory = intercept[IllegalArgumentException](AttachSetup.strictSink(config(InvaractConf.NotifyConfig -> scratch.toString)))
     assert(directory.getMessage == s"'notifyConfig' names '$scratch', which is not a file that exists.")
-    val log = stderrOf(assert(AttachSetup.lenientSink(config(InvaractConf.NotifyConfig -> missing)).isEmpty))
+    val log = Stderr.of(assert(AttachSetup.lenientSink(config(InvaractConf.NotifyConfig -> missing)).isEmpty))
     assert(log.contains(message))
   }
 
@@ -191,10 +181,10 @@ class AttachSetupSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("an enforcing select logs each contract warning once, naming the contract") {
     val path = file("typos-logged.yaml", typoContract)
-    val log = stderrOf(assert(AttachSetup.select(config(InvaractConf.Contract -> path)).isInstanceOf[AttachPlan.Enforce]))
+    val log = Stderr.of(assert(AttachSetup.select(config(InvaractConf.Contract -> path)).isInstanceOf[AttachPlan.Enforce]))
     assert(log.contains("Invaract: contract typos@1.0.0: [Warning] outputs[0].schema.fields[0].nulable: Unknown key 'nulable' is ignored."))
     assert(log.split("\n").count(_.contains("outputs[0].format")) == 1)
-    assert(!stderrOf(AttachSetup.select(config(InvaractConf.Contract -> contractPath))).contains("Invaract: contract"))
+    assert(!Stderr.of(AttachSetup.select(config(InvaractConf.Contract -> contractPath))).contains("Invaract: contract"))
   }
 
   test("a notifyConfig file whose sink is not enabled is warned about once; an enabled one is not") {

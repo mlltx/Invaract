@@ -156,6 +156,18 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
     try write(enforced, out) finally enforced.stop()
     val published = new String(Files.readAllBytes(events), "UTF-8")
     assert(published.contains("{ type: range, gte: 1 }") && published.contains("{ type: equals, value: GBP }"), published)
+
+    // with no sink, in the driver's log: once, however often the write is checked or repeated
+    def logged(confs: (String, String)*): List[String] = {
+      val spark = buildSession(Seq(InvaractSparkSessionExtension.ContractConfKey -> contract.toString, "spark.invaract.rejectUndeclaredInputs" -> "false") ++ confs: _*)
+      try LogCapture.messages("com.invaract.verification.VerificationPipeline$", org.apache.logging.log4j.Level.WARN) { write(spark, out); write(spark, out) }._2
+        .filter(_.contains("does not declare")) finally spark.stop()
+    }
+    val on = ContractEnforcementRule.GuaranteedRulesConfKey -> "true"
+    assert(logged(on, "spark.invaract.notifyConfig" -> notify.toString).isEmpty, "the sink has them")
+    assert(logged().isEmpty, "not asked for")
+    val List(line) = logged(on)
+    assert(line.contains("contract ruled@1.0.0") && line.contains("id: { type: range, gte: 1 }; currency: { type: equals, value: GBP }"), line)
   }
 
   test("a dry run holds each draft to the organizational policy from configuration alone, in the log and in a sink's events, and blocks nothing") {

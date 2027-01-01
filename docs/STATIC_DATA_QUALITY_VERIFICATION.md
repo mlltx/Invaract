@@ -44,7 +44,7 @@ shows a text constant only when the contract's own rule names it, and nothing of
 
 **Rules nobody declared.** `GuaranteedRules` turns what the analysis knows with no axioms into the constraints a contract would declare:
 the values (up to 20), else the range, else the length, and `nullable: false`. `guaranteedRules` lists those a contract lacks in its events
-(`undeclaredRules`), and declares them in a dry run's draft. It is off by default because the rules show the job's constants. Every rule it
+(`undeclaredRules`), or with no sink in one log line (`undeclaredRulesText`, once per process for one text), and declares them in a dry run's draft. It is off by default because the rules show the job's constants. Every rule it
 gives is one the verifier then finds `Guaranteed`, by the job: `DataQualityExamplesPageSpec` holds that for every example of the user guide.
 
 **`nullable: false` and the engine's schema.** The structural check compares it with the schema the engine reports, and Spark's says a column

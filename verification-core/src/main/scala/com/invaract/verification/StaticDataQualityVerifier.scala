@@ -39,23 +39,20 @@ private[invaract] object StaticDataQualityVerifier {
     lazy val sources = Lineage.trace(facts.plan).map(l => l.output.name.toLowerCase(Locale.ROOT) -> l.sources).toMap
     lazy val classified = classifiedOutputs(contract, facts)
 
-    /** The input columns whose declared rules `result` needs: of those that give the field its value (or, for a `fieldRange`, either
-      * field), the ones without which it is no longer guaranteed; all of them when any one can be spared. */
-    def restingOn(judgement: Judged): List[String] = {
+    /** The input columns with a rule that give a result its value (or, for a `fieldRange`, either field): what it may rest on. */
+    def candidatesOf(judgement: Judged): Set[ColumnRef] = {
       val fields = judgement.result.field.takeWhile(_ != '.') :: judgement.comparedWith
-      val feeding = fields.flatMap(f => sources.getOrElse(f.toLowerCase(Locale.ROOT), Nil)).toSet
-      val candidates = trusted.keys.toList.filter(c => feeding.exists(s => s.qualifier == c.qualifier && s.name.equalsIgnoreCase(c.name)))
-      def needed(c: ColumnRef) = !guaranteedIn(judged(contract, facts, states - c))(judgement.result.field -> judgement.result.constraint)
-      val necessary = if (candidates.size == 1 || candidates.size > MostRemoved) candidates else candidates.filter(needed)
-      (if (necessary.isEmpty) candidates else necessary).map(trusted(_).name).distinct.sorted
+      fields.flatMap(f => sources.getOrElse(f.toLowerCase(Locale.ROOT), Nil)).toSet.flatMap((s: ColumnRef) => trustedAs.getOrElse((s.qualifier, s.name.toLowerCase(Locale.ROOT)), Nil))
     }
+    lazy val trustedAs = trusted.keys.toList.groupBy(c => (c.qualifier, c.name.toLowerCase(Locale.ROOT)))
+    lazy val restOnInputs = all.filter(j => j.result.verdict == DataQualityVerdict.Guaranteed && !byCodeAlone(j.key)).map(j => j.key -> candidatesOf(j)).toMap
+    lazy val needed = new Needed(restOnInputs, without => guaranteedIn(judged(contract, facts, states -- without)))
 
     all.map { j =>
-      val key = j.result.field -> j.result.constraint
       val withReason = j.result.copy(reason = j.reason(classified(j.result.field.takeWhile(_ != '.'))))
       if (j.result.verdict != DataQualityVerdict.Guaranteed) withReason
-      else if (byCodeAlone(key)) withReason.copy(guaranteedBy = Some(DataQualityCheckResult.ByJob))
-      else withReason.copy(guaranteedBy = Some(DataQualityCheckResult.ByInput), inputs = restingOn(j))
+      else if (byCodeAlone(j.key)) withReason.copy(guaranteedBy = Some(DataQualityCheckResult.ByJob))
+      else withReason.copy(guaranteedBy = Some(DataQualityCheckResult.ByInput), inputs = needed.of(j.key).map(trusted(_).name).distinct.sorted)
     }
   }
 
@@ -63,12 +60,40 @@ private[invaract] object StaticDataQualityVerifier {
   def neverNull(contract: Contract, facts: PlanFacts): Set[String] =
     verify(contract, facts).collect { case r if r.constraint == NotNull && r.verdict == DataQualityVerdict.Guaranteed => r.field }.toSet
 
-  /** Trying a rule's need of each input column analyses the plan again: beyond this many, every candidate is named. */
-  private val MostRemoved = 20
+  private type Key = (String, String)
+
+  /** Which of its `candidates` each result needs: those without which it is no longer guaranteed, or all of them when any one can be spared.
+    *
+    * `guaranteedWithout` analyses the whole plan again with nothing trusted of some columns. Columns that no result has two of are taken away
+    * together, since each result then still loses at most one: a contract with a rule on each of a thousand columns takes a few analyses,
+    * not one for each. After `MostPasses` of them, a result left with an untried candidate names all it has. */
+  private[verification] final class Needed(candidates: Map[Key, Set[ColumnRef]], guaranteedWithout: Set[ColumnRef] => Set[Key]) {
+    private val contested = candidates.values.filter(_.size > 1).toList
+    private val together: Map[ColumnRef, Set[ColumnRef]] =
+      contested.filter(_.size <= MostPasses).flatMap(cs => cs.toList.map(_ -> cs)).groupBy(_._1).map { case (c, sets) => c -> (sets.flatMap(_._2).toSet - c) }
+
+    private val passes: Vector[Set[ColumnRef]] = together.keys.toList.sortBy(c => (c.qualifier.getOrElse(""), c.name)).foldLeft(Vector.empty[Set[ColumnRef]]) { (ps, c) =>
+      ps.indexWhere(p => (p intersect together(c)).isEmpty) match {
+        case -1 if ps.size < MostPasses => ps :+ Set(c)
+        case -1                         => ps
+        case i                          => ps.updated(i, ps(i) + c)
+      }
+    }
+    private val stillGuaranteed: Map[ColumnRef, Set[Key]] = passes.flatMap { p => val kept = guaranteedWithout(p); p.toList.map(_ -> kept) }.toMap
+
+    def of(key: Key): List[ColumnRef] = {
+      val all = candidates.getOrElse(key, Set.empty).toList
+      if (all.size > 1 && all.forall(stillGuaranteed.contains)) all.filterNot(stillGuaranteed(_)(key)) match {
+        case Nil       => all
+        case necessary => necessary
+      }
+      else all
+    }
+  }
+  private[verification] val MostPasses = 20
   private val NotNull = "NOT NULL"
 
-  private def guaranteedIn(results: List[Judged]): Set[(String, String)] =
-    results.collect { case j if j.result.verdict == DataQualityVerdict.Guaranteed => j.result.field -> j.result.constraint }.toSet
+  private def guaranteedIn(results: List[Judged]): Set[Key] = results.collect { case j if j.result.verdict == DataQualityVerdict.Guaranteed => j.key }.toSet
 
   /** The declared output `facts`' plan writes, with the write; none for a plan that is no write, or writes to no declared output. */
   private[verification] def writtenOutput(contract: Contract, facts: PlanFacts): Option[(Write, Dataset)] = facts.plan match {
@@ -88,6 +113,7 @@ private[invaract] object StaticDataQualityVerifier {
   /** One check, with what it was judged on: `named` are the constants the constraint lists, `bad` those the job writes that it does not
     * allow, and `comparedWith` the other fields a `fieldRange` names. */
   private final case class Judged(result: DataQualityCheckResult, state: ColumnPropertyState, named: Set[Any], bad: Set[Any], comparedWith: List[String]) {
+    def key: Key = result.field -> result.constraint
     def reason(classified: Boolean): Option[String] = Evidence.of(result, state, named, bad, comparedWith.nonEmpty, classified)
   }
 
@@ -121,17 +147,20 @@ private[invaract] object StaticDataQualityVerifier {
     field: Field,
     path: String,
     state: ColumnPropertyState,
-    definingExpr: Option[(Expr, Plan)],
+    definingExpr: => Option[(Expr, Plan)],
     axioms: Map[ColumnRef, ColumnPropertyState],
     others: Option[Others]
-  ): List[Judged] =
+  ): List[Judged] = {
+    // looked for only where there is a nested field: finding it goes through every column of every step
+    lazy val defining = definingExpr
     checksFor(field, path, state, others) ++
       field.properties.flatMap { child =>
-        val childExpr = definingExpr.map { case (parent, input) => (StructField(parent, child.name): Expr, input) }
+        val childExpr = defining.map { case (parent, input) => (StructField(parent, child.name): Expr, input) }
         // a filter above the struct may leave none of the rows a constant was written in
         val childState = childExpr.fold(ColumnPropertyState(unsupported = true)) { case (expr, input) => PropertyAnalysis.analyzeExpr(expr, input, axioms).ofSomeRows }
         checksForField(child, s"$path.${child.name}", childState, childExpr, axioms, None)
       }
+  }
 
   /** `Violation`s for every `Violated` entry in `results` — the only
     * verdict that ever blocks a write; see `ViolationType.DataQualityViolation`'s

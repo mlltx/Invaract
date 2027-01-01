@@ -109,6 +109,32 @@ class EvidenceSpec extends AnyFunSuite {
     assert(named(20) == List("orders.amount") && named(21).size == 21)
   }
 
+  test("whose guarantee it is takes a few analyses of the plan, however many columns have rules") {
+    def ref(i: Int) = ColumnRef(f"c$i%04d", Some("in"))
+    // each result rests on a column and the next one, as `c1 + c2` does: no two neighbours can be taken away together
+    val columns = 1000
+    val neighbours = (1 to columns).map(i => (s"f$i", ">= 0") -> Set(ref(i), ref(i % columns + 1))).toMap
+    var passes = List.empty[Set[ColumnRef]]
+    val needed = new StaticDataQualityVerifier.Needed(neighbours, without => { passes ::= without; neighbours.collect { case (k, cs) if (cs intersect without).isEmpty => k }.toSet })
+    assert(needed.of("f7" -> ">= 0").toSet == Set(ref(7), ref(8)) && passes.size <= 3, passes.size)
+    assert(passes.flatten.toSet.size == columns && passes.forall(p => neighbours.values.forall(cs => (cs intersect p).size <= 1)))
+  }
+
+  test("a result with one candidate, or more than there are analyses for, needs none: each is named") {
+    def ref(i: Int) = ColumnRef(s"c$i", Some("in"))
+    val many = (1 to 30).map(ref).toSet
+    val needed = new StaticDataQualityVerifier.Needed(Map(("one", "r") -> Set(ref(99)), ("many", "r") -> many), _ => fail("nothing to find out"))
+    assert(needed.of("one" -> "r") == List(ref(99)) && needed.of("many" -> "r").toSet == many && needed.of("unknown" -> "r").isEmpty)
+    // one column more than there are passes, each pair of them together in some result: the last is tried by none
+    val all = (1 to StaticDataQualityVerifier.MostPasses + 1).map(ref)
+    val pairs = (for (a <- all; b <- all if a.name < b.name) yield (s"${a.name}-${b.name}", "r") -> Set(a, b)).toMap
+    var tried = 0
+    val crowded = new StaticDataQualityVerifier.Needed(pairs, without => { tried += 1; pairs.collect { case (k, cs) if !cs.contains(all.head) || !without(all.head) => k }.toSet })
+    val left = pairs.keys.toList.map(k => pairs(k) -> crowded.of(k).toSet)
+    assert(tried == StaticDataQualityVerifier.MostPasses)
+    assert(left.forall { case (cs, named) => named == cs || named == Set(all.head) } && left.exists(_._2 == Set(all.head)), left.take(3))
+  }
+
   test("a rule between two fields rests on the inputs of both") {
     implicit val in: List[Field] = List(field("amount", "double", range("lte" -> 1)), field("other", "double", range("gte" -> 1)), field("free", "double", range("gte" -> 1)))
     val fields = List(field("a", "double"), field("b", "double", FieldConstraint(FieldConstraintType.FieldRange, Map("gte" -> "a"))))

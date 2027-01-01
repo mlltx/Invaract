@@ -8,7 +8,7 @@ import com.invaract.contract.{Contract, ContractParser, LogicalSchema}
 import com.invaract.contract.LogicalType.{IntegerType, LongType, StringType, StructType}
 import com.invaract.contract.LogicalField
 import com.invaract.ir._
-import com.invaract.verification.{CheckedWrite, ContractViolationException, VerificationOptions, VerificationPipeline}
+import com.invaract.verification.{CheckedWrite, ContractViolationException, DataQualityCheckResult, DataQualityVerdict, GuaranteedRule, VerificationOptions, VerificationPipeline}
 import com.invaract.verification.notification._
 import com.invaract.verification.notification.JsonText.Obj
 
@@ -308,6 +308,40 @@ class OpenLineageMapperSpec extends AnyFunSuite {
     val List(end) = closed(m)
     assert(end.get("eventType").asText() == "FAIL")
     assert(end.path("run").path("facets").get("invaract_run").get("checksFailed").asLong == 1)
+  }
+
+  test("an assertion succeeds only for what is shown: a guaranteed rule, never an unproven one, and a broken one is an error") {
+    import com.invaract.verification.DataQualityVerdict._
+    def assertion(result: DataQualityCheckResult) = {
+      val output = published(mapper(), check().copy(dataQuality = List(result)))(1).get("outputs").get(0)
+      val List(_, one) = output.path("outputFacets").path("dataQualityAssertions").get("assertions").elements().asScala.toList
+      assert(one.get("assertion").asText() == ">= 0" && one.get("column").asText() == "total" && !one.has("name"))
+      (one.get("success").asBoolean, one.get("severity").asText(), one.get("description").asText())
+    }
+    val rule = DataQualityCheckResult("total", ">= 0", Guaranteed)
+    assert(assertion(rule.copy(reason = Some("why"), guaranteedBy = Some("job"))) == ((true, "error", "statically Guaranteed by the job's code: why")))
+    assert(assertion(rule.copy(reason = Some("why"), guaranteedBy = Some("input"), inputs = List("orders.a", "orders.b"))) ==
+      ((true, "error", "statically Guaranteed by what the contract declares of orders.a, orders.b, which is trusted: why")))
+    assert(assertion(rule.copy(verdict = NotGuaranteed, reason = Some("why"))) ==
+      ((false, "warn", "statically NotGuaranteed, so not shown to hold or to be broken: why")))
+    assert(assertion(rule.copy(verdict = NotStaticallyVerifiable)) == ((false, "warn", "statically NotStaticallyVerifiable, so not shown to hold or to be broken")))
+    assert(assertion(rule.copy(verdict = Violated, reason = Some("why"))) == ((false, "error", "statically Violated: why")))
+  }
+
+  test("a rule the job's code guarantees and the contract does not declare is an assertion of its own, named as one") {
+    val event = check().copy(
+      dataQuality = List(DataQualityCheckResult("id", "NOT NULL", DataQualityVerdict.Guaranteed)),
+      undeclaredRules = List(GuaranteedRule("total", "{ type: range, gte: 1 }"), GuaranteedRule("total", "nullable: false"))
+    )
+    val m = mapper()
+    def undeclared(e: JsonNode) = e.get("outputs").get(0).path("outputFacets").path("dataQualityAssertions").get("assertions").elements().asScala.toList
+      .filter(a => a.has("name") && a.get("name").asText() == "invaract_undeclared_rule")
+    val running = published(m, event)(1)
+    assert(undeclared(running).map(a => (a.get("assertion").asText(), a.get("column").asText(), a.get("success").asBoolean, a.get("severity").asText())) ==
+      List(("{ type: range, gte: 1 }", "total", true, "warn"), ("nullable: false", "total", true, "warn")))
+    assert(undeclared(running).head.get("description").asText() == "the job's code guarantees it; contract pipe@1.0.0 does not declare it")
+    assert(undeclared(closed(m).head).size == 2, "the run's last event keeps them")
+    assert(undeclared(published(mapper(), check())(1)).isEmpty)
   }
 
   test("a JobSummaryEvent ends the run it summarizes, FAIL when it counts a failed check; a summary of an unknown run is nothing") {
