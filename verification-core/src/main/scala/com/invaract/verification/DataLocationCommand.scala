@@ -13,7 +13,7 @@ import com.invaract.verification.notification.JsonText
   * an organizational policy and an environment file, without starting Spark or needing a cluster.
   *
   * {{{
-  * java -cp "<an Invaract jar>:<Scala's library, such as $SPARK_HOME/jars/*>" com.invaract.verification.DataLocationCommand \
+  * java -cp "<an Invaract jar>:<Scala's library, such as the jars in Spark's own folder>" com.invaract.verification.DataLocationCommand \
   *   --contract contract.yaml --org-policy org.yaml[,overlay.yaml] --environment environment.properties [--json]
   * }}}
   *
