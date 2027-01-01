@@ -158,11 +158,12 @@ Low, the rest Medium or Low by the tool’s level.</p>
 <p>A finding is keyed by tool, rule, file and a hash of the flagged code, never its line number, so moving code does not make a
 finding new and changing the flagged line does: a changed vulnerable line gets looked at again.</p>
 <p>The scan <strong>fails</strong> on a new finding at or above the gate (<strong>High</strong>, <code dir="auto">--fail-on</code>), and on a coverage problem. Lower new findings
-are listed and do not fail. A baseline entry nothing matches any more (the code was fixed or changed) is reported, not failed:
+are listed and do not fail, but are resolved in the same pull request all the same, Low included (CLAUDE.md, “Security Findings
+Requirement”). A baseline entry nothing matches any more (the code was fixed or changed) is reported, not failed:
 <code dir="auto">./dev/sast-scan --update-baseline</code> removes it. The gate starts at High; lowering it to Medium is <code dir="auto">--fail-on Medium</code> in
 <code dir="auto">dev/sast-scan</code>’s callers once the Medium findings have been triaged.</p>
 <p>Working through it: take a finding, fix it or decide it is acceptable, then <code dir="auto">--update-baseline</code> and replace <code dir="auto">untriaged</code> on its
-line with the reason. Commit both.</p>
+line with the reason. Commit both. Update the baseline from a scan of everything: with <code dir="auto">--module</code>, the other modules’ entries are removed.</p>
 <div class="sl-heading-wrapper level-h2"><h2 id="why-a-clean-result-can-be-trusted">Why a clean result can be trusted</h2><a class="sl-anchor-link" href="#why-a-clean-result-can-be-trusted"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Why a clean result can be trusted”</span></a></div>
 <p>A scan that has silently stopped detecting anything looks exactly like a clean one, so the result is only accepted when:</p>
 <ul>
