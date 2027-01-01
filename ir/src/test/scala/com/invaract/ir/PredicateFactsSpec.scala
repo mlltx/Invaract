@@ -306,10 +306,27 @@ class PredicateFactsSpec extends AnyFunSuite {
 
   test("relative: what being at least, above or equal to a value of known bounds gives") {
     import PredicateFacts.relative
-    val known = ColumnPropertyState(NullabilityFact.Unknown, range = range(gt = 1, lte = 9), dates = range(gte = 5, lt = 8), written = Set("x"), keyWith = Set(Set.empty), patterns = Set("p"), unsupported = true)
+    val known = ColumnPropertyState(NullabilityFact.Unknown, range = range(gt = 1, lte = 9), dates = range(gte = 5, lt = 8), written = Set("x"), patterns = Set("p"), unsupported = true)
     assert(relative(">=", known) == ColumnPropertyState(range = range(gt = 1), dates = range(gte = 5)) && relative(">", known) == ColumnPropertyState(range = range(gt = 1), dates = range(gt = 5)))
     assert(relative("<=", known) == ColumnPropertyState(range = range(lte = 9), dates = range(lt = 8)) && relative("<", known) == ColumnPropertyState(range = range(lt = 9), dates = range(lt = 8)))
+    val days = ColumnPropertyState(dates = range(gte = 5, lte = 8))
+    assert(relative("<=", days).dates == range(lte = 8) && relative("<", days).dates == range(lt = 8) && relative(">=", days).dates == range(gte = 5) && relative(">", days).dates == range(gt = 5))
     assert(relative("=", known) == ColumnPropertyState(NullabilityFact.Proven, range = range(gt = 1, lte = 9), dates = range(gte = 5, lt = 8), patterns = Set("p")))
     assert(relative("<=>", known).notNull == NullabilityFact.Unknown && relative("LIKE", known) == ColumnPropertyState.Unknown && relative(">", ColumnPropertyState.Unknown) == ColumnPropertyState.Unknown)
+  }
+
+  test("betweenValues: each comparison of two values, both ways round, and the opposite of one that is false") {
+    import PredicateFacts.betweenValues
+    val (x, y) = (col("a"), col("b"))
+    assert(betweenValues(Comparison("<", x, y)).toSet == Set(("<", x, y), (">", y, x)))
+    def not(o: String) = betweenValues(BooleanExpr("AND", List(BooleanExpr("NOT", List(Comparison(o, x, y)))))).toSet
+    assert(not("<") == Set((">=", x, y), ("<=", y, x)) && not(">=") == Set(("<", x, y), (">", y, x)) && not("=").isEmpty && not("!=").isEmpty)
+    assert(betweenValues(Comparison("<", x, lit(1))).isEmpty && betweenValues(BooleanExpr("OR", List(Comparison("<", x, y), Comparison("<", y, x)))).isEmpty)
+  }
+
+  test("a comparison of what a function gives needs its argument, for each that is null when it is") {
+    List("HEX", "BASE64", "YEAR", "UPPER", "WEEKOFYEAR").foreach(f => assert(PredicateFacts.requiredFacts(Comparison("=", Function(f, List(col("a"))), lit("x", "string")))(ColumnRef("a")).notNull == NullabilityFact.Proven, f))
+    assert(PredicateFacts.requiredFacts(Comparison("=", Function("DATE_FORMAT", List(col("a"), lit("yyyy", "string"))), lit("2024", "string"))).contains(ColumnRef("a")))
+    assert(PredicateFacts.requiredFacts(Comparison("=", Function("HASH", List(col("a"))), lit(42))).isEmpty, "a null has a hash")
   }
 }

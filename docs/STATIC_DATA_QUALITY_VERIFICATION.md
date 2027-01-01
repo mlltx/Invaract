@@ -40,6 +40,10 @@ the values that are not null (SQL's `CHECK`).
 | `UniqueKeys` | which sets of columns no two rows of a plan share: what makes a key (`GROUP BY`, `DISTINCT`, `UNION`, the first of each `row_number()`), and what keeps one (a join whose other side has one row for each of its keys) |
 | `KnownCall` | one name for a function an engine spells in several ways (`len`, `char_length`, `length`). The IR and the fingerprint keep the job's own spelling |
 
+`PropertyAnalysis.Analysis` is one plan with what is trusted of its inputs (their columns' states, and apart from those their `keys`), asked
+several questions: each column's state, the order of two, a key. It keeps what it has worked out, so ask one instance. `ColumnOrder` must remember the pairs
+it has looked at in each step: two values meet again at the same columns, and without that each step of a job doubles the work.
+
 **An expression used twice.** `WHERE upper(status) IN ('OPEN')` says something of `upper(status)`, and a later `SELECT upper(status)` is that value again.
 `PredicateFacts.ofExpressions` keeps what a condition says of an expression that is no column, for as long as its columns are unchanged,
 and only for one that gives the same value each time (not `rand()`, not a UDF).
@@ -72,7 +76,9 @@ row-level change or a compaction, whose plan is not the rows written.
 a claim (nulls, an empty table, zeros, text that grows in upper case), and holds every claim to every row. Run it longer after a change to
 these files: `INVARACT_VALUE_CLAIMS_QUERIES=2500 INVARACT_VALUE_CLAIMS_SEED=1 sbt "testOnly *ValueClaimsSoundnessSpec"` takes about five
 minutes. `StaticDataQualitySparkSpec` has the verdict on each everyday way to write a query. **A new function rule goes in `FunctionStates`
-with a case in that random generator**, or nothing checks it against Spark.
+with a case in that random generator**, or nothing checks it against Spark. One that is null exactly when
+an argument is belongs in `NullAsItsArguments`, which `PredicateFacts` reads too. `lookedUp` in the generator makes the joins that only look like a
+lookup by key.
 
 ## 0. One-paragraph summary
 

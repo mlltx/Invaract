@@ -11,16 +11,15 @@ import scala.annotation.tailrec
   * Rows where one of the columns is null are not counted, as a SQL `UNIQUE` does not. That is also what makes an outer join's answer the
   * inner's: the rows it fills have a null for every column of the side that did not match.
   *
-  * @param axioms  what is trusted of the columns read: `ColumnPropertyState.keyWith`
+  * @param keys    of a column read, what is trusted to tell its input's rows apart: the other columns, each set of them, that do so with it (an
+  *                empty set: it does by itself)
   * @param indexOf a projection's columns by name
   */
-private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], indexOf: List[NamedExpr] => ByName[NamedExpr]) {
+private[ir] final class UniqueKeys(keys: Map[ColumnRef, Set[Set[String]]], indexOf: List[NamedExpr] => ByName[NamedExpr]) {
   import ColumnOrder.plainColumn
 
   /** A column of the plan being looked at, and the asked columns it stands for: none for one that is the same in every row. */
   private type Column = (ColumnRef, Set[String])
-
-  private val keys: List[(ColumnRef, Set[Set[String]])] = axioms.toList.collect { case (c, state) if state.keyWith.nonEmpty => c -> state.keyWith }
 
   /** A join can be looked at from either side, and each of its inputs again: the work is bounded, and giving up proves nothing. */
   private var steps = 0
@@ -49,13 +48,13 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
 
       case Filter(input, condition) =>
         val facts = PredicateFacts.requiredFacts(condition)
-        val constant = facts.toList.collect { case (c, s) if s.values.exists(_.size == 1) => c -> Set.empty[String] }
         val atMostOne = facts.collect { case (c, s) if s.range.exists(r => r.greatest.exists(g => g <= 1 || (g <= 2 && r.lt.isDefined))) => c }
-        unique(input, columns ++ constant, first ++ atMostOne)
+        unique(input, columns ++ fixedBy(facts), first ++ atMostOne)
 
       case Window(input, own, partitionBy, _) =>
         def isOwn(c: ColumnRef) = own.exists(_.name.equalsIgnoreCase(c.name))
-        def numbered(c: ColumnRef) = ColumnIdentity.isOnly(c.name, plan) && own.exists(n => n.name.equalsIgnoreCase(c.name) && (ColumnOrder.bare(n.expr) match { case Function("ROW_NUMBER", _) => true; case _ => false }))
+        def numbered(c: ColumnRef) = own.exists(n => n.name.equalsIgnoreCase(c.name) && (ColumnOrder.bare(n.expr) match { case Function("ROW_NUMBER", _) => true; case _ => false })) &&
+          ColumnIdentity.isOnly(c.name, plan)
         // the number of a row in its partition tells it from the others there: either asked for, or held at 1
         val number = if (first.exists(numbered)) Some(Set.empty[String]) else columns.collectFirst { case (c, asked) if asked.nonEmpty && numbered(c) => asked }
         val ofPartition = covering(partitionBy, columns.filterNot(c => isOwn(c._1)), input)
@@ -68,7 +67,8 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
         // with no keys, they are all there: one row
         val whole = groupBy.map(key => columns.collectFirst { case (c, asked) if defining(produced, c).exists(sameKey(_, key, input)) => asked })
         // a key of the input is one of its groups too
-        if (whole.forall(_.isDefined)) Some(whole.flatten.flatten.toSet)
+        val ofGroups = together(whole)
+        if (ofGroups.isDefined) ofGroups
         else unique(input, columns.flatMap { case (c, asked) => below(produced, c).filter(b => groupBy.exists(sameKey(ColumnReference(b), _, input))).map(_ -> asked) }, Set.empty)
 
       case Union(List(input))                => unique(input, columns, first)
@@ -79,8 +79,8 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
         val scope = Some(alias.getOrElse(dataset.location))
         val here = columns.collect { case (c, asked) if c.qualifier.isEmpty || c.qualifier == scope => c.name.toLowerCase(java.util.Locale.ROOT) -> asked }.toMap
         keys.iterator.collect { case (c, sets) if c.qualifier == scope => sets.map(_ + c.name) }.flatten
-          .map(_.toList.map(name => here.get(name.toLowerCase(java.util.Locale.ROOT))))
-          .collectFirst { case key if key.forall(_.isDefined) => key.flatten.flatten.toSet }
+          .map(key => together(key.toList.map(name => here.get(name.toLowerCase(java.util.Locale.ROOT)))))
+          .collectFirst { case Some(key) => key }
 
       case Union(_) | Generate(_, _, _, _) | Expand(_, _, _) | UnknownPlan(_, _, _) => None
     }
@@ -90,20 +90,21 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
     * one match for a row; and a key of each side, together, are the join's whatever matches. */
   private def ofJoin(join: Join, columns: List[Column]): Option[Set[String]] = {
     val Join(left, right, joinType, condition) = join
-    val equated = condition.toList.flatMap(conjuncts).collect { case Comparison("=", a, b) => (a, b) }
-    val constant = condition.fold(List.empty[Column])(c => PredicateFacts.requiredFacts(c).toList.collect { case (ref, s) if s.values.exists(_.size == 1) => ref -> Set.empty[String] })
+    // each both ways round
+    val equated = condition.toList.flatMap(PredicateFacts.betweenValues).collect { case ("=", a, b) => (a, b) }
+    val constant = condition.fold(List.empty[Column])(c => fixedBy(PredicateFacts.requiredFacts(c)))
     def on(side: Plan, c: ColumnRef) = ColumnIdentity.has(c, side)
     def allOn(side: Plan, e: Expr) = { val of = columnsOf(e); of.nonEmpty && of.forall(on(side, _)) }
     val inner = joinType == JoinType.Inner
 
     /** What `side` has of the asked columns; after an inner join, also the columns it was matched on to one of the other side's. */
     def asked(side: Plan): List[Column] = columns.filter(c => on(side, c._1)) ++
-      (if (!inner) Nil else equated.flatMap { case (a, b) => List(a -> b, b -> a) }.flatMap { case (a, b) =>
+      (if (!inner) Nil else equated.flatMap { case (a, b) =>
         for (ours <- plainColumn(a).toList if on(side, ours); other <- plainColumn(b).toList; (c, names) <- columns if ColumnIdentity.same(c, other)) yield ours -> names
       }) ++ (if (inner) constant.filter(c => on(side, c._1)) else Nil)
     /** The columns that are fixed for a row of the other side, by what it is matched on. */
     def matchedOn(side: Plan, other: Plan): List[Column] =
-      equated.flatMap { case (a, b) => List(a -> b, b -> a) }.collect { case (a, b) if allOn(other, b) => plainColumn(a) }.flatten.filter(on(side, _)).map(_ -> Set.empty[String]) ++
+      equated.collect { case (a, b) if allOn(other, b) => plainColumn(a) }.flatten.filter(on(side, _)).map(_ -> Set.empty[String]) ++
         constant.filter(c => on(side, c._1))
     def oneMatch(side: Plan, other: Plan) = unique(side, matchedOn(side, other), Set.empty).isDefined
 
@@ -123,10 +124,16 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
   }
 
   /** The asked columns that `exprs`, all of them, are among `columns`. */
-  private def covering(exprs: List[Expr], columns: List[Column], plan: Plan): Option[Set[String]] = {
-    val each = exprs.map(e => columns.collectFirst { case (c, asked) if sameKey(ColumnReference(c), e, plan) => asked })
-    if (each.forall(_.isDefined)) Some(each.flatten.flatten.toSet) else None
-  }
+  private def covering(exprs: List[Expr], columns: List[Column], plan: Plan): Option[Set[String]] =
+    together(exprs.map(e => columns.collectFirst { case (c, asked) if sameKey(ColumnReference(c), e, plan) => asked }))
+
+  /** The asked columns of every part of a key, when each part has been found. */
+  private def together(parts: List[Option[Set[String]]]): Option[Set[String]] =
+    if (parts.forall(_.isDefined)) Some(parts.flatten.flatten.toSet) else None
+
+  /** The columns a condition leaves one value. */
+  private def fixedBy(facts: Map[ColumnRef, ColumnPropertyState]): List[Column] =
+    facts.toList.collect { case (c, state) if state.values.exists(_.size == 1) => c -> Set.empty[String] }
 
   private def sameKey(produced: Expr, key: Expr, plan: Plan): Boolean = (plainColumn(produced), plainColumn(key)) match {
     case (Some(a), Some(b)) => ColumnIdentity.areSame(a, b, plan)
@@ -147,27 +154,6 @@ private[ir] final class UniqueKeys(axioms: Map[ColumnRef, ColumnPropertyState], 
     case _                                            => false
   }
 
-  private def conjuncts(condition: Expr): List[Expr] = {
-    @tailrec def go(rest: List[Expr], acc: List[Expr]): List[Expr] = rest match {
-      case Nil                                  => acc
-      case BooleanExpr("AND", operands) :: more => go(operands ++ more, acc)
-      case other :: more                        => go(more, other :: acc)
-    }
-    go(List(condition), Nil)
-  }
-
-  private def columnsOf(expr: Expr): Set[ColumnRef] = {
-    @tailrec def go(rest: List[Expr], acc: Set[ColumnRef]): Set[ColumnRef] = rest match {
-      case Nil => acc
-      case e :: more => e match {
-        case ColumnReference(c)       => go(more, acc + c)
-        case Alias(_, inner)          => go(inner :: more, acc)
-        case Cast(inner, _, _)        => go(inner :: more, acc)
-        case Arithmetic(_, operands)  => go(operands ++ more, acc)
-        case Function(_, args)        => go(args ++ more, acc)
-        case _                        => go(more, acc)
-      }
-    }
-    if (Repeatable(expr)) go(List(expr), Set.empty) else Set.empty
-  }
+  /** The columns `expr`'s value is made of; none for one that is not the same each time. */
+  private def columnsOf(expr: Expr): Set[ColumnRef] = if (Repeatable(expr)) expr.references else Set.empty
 }

@@ -9,8 +9,8 @@ and a few of the values they held. The checker judges them (verification-core's 
 module follows):
 
 - a null value never breaks a check (whether a column may hold nulls is its ``required``/``nullable`` declaration);
-- numbers compare by value whatever their type (``1``, ``1.0``, ``Decimal("1")``), anything else by equality: the text ``"1"``
-  is not the number ``1``, and ``True`` is not ``1``;
+- numbers compare by value whatever their type (``1``, ``1.0``, ``Decimal("1")``), a date with the ISO text a contract writes it as,
+  anything else by equality: the text ``"1"`` is not the number ``1``, and ``True`` is not ``1``;
 - a ``range`` value that is not a number (text, a boolean, NaN) breaks it; a range of dates (its bounds are ISO texts) is broken by
   any value that is not a date;
 - a ``length`` counts characters, not bytes, of the value's text;
@@ -45,7 +45,7 @@ class Evaluation:
         self._keys = {i: [] for i, c in enumerate(self._checks) if c["type"] == "unique"}
         for check in self._checks:
             if check["type"] == "pattern":
-                _pattern(check["regex"])  # one that cannot be used says so before anything is written
+                _search(check["regex"])  # one that cannot be used says so before anything is written
 
     def observe(self, batches):
         """``batches``, each evaluated as it goes by."""
@@ -145,7 +145,8 @@ def _is_number(value):
 
 
 def _kind(t):
-    """What a ``fieldRange`` compares values of type ``t`` with: ones of the same kind only. ``None`` where they have no order here."""
+    """What a ``fieldRange`` compares values of type ``t`` with: ones of the same kind only (those verification-core's
+    ``DataCheck.ordered`` has). ``None`` where they have no order here."""
     if _numeric(t):
         return "number"
     if pa.types.is_date(t):
@@ -165,6 +166,8 @@ def _one_of(column, values):
         listed = [v for v in values if isinstance(v, str)]
     elif pa.types.is_boolean(t):
         listed = [v for v in values if isinstance(v, bool)]
+    elif pa.types.is_date(t):
+        listed = [day for v in values if isinstance(v, str) and (day := _day(v)) is not None]
     else:
         return _per_row(column, lambda v: any(_same(v, a) for a in values))
     kept = []
@@ -189,9 +192,17 @@ def _outside(column, bounds):
     return pc.and_(pc.is_valid(column), mask)
 
 
-def _pattern(regex):
-    """What looks for ``regex`` in a text. The contract's expressions are Java's, as Spark's ``rlike`` reads them: Python's own reads
-    nearly all of them the same, and Arrow's (RE2) some of the others, such as ``\\p{L}``."""
+def _day(text):
+    """The day ``text`` is as a contract writes one (``2024-01-31``), or ``None``."""
+    try:
+        return datetime.date.fromisoformat(text) if re.fullmatch("[0-9]{4}-[0-9]{2}-[0-9]{2}", text) else None
+    except ValueError:
+        return None
+
+
+def _search(regex):
+    """What looks for ``regex`` in a text, or ``None`` where that is Arrow. The contract's expressions are Java's, as Spark's ``rlike``
+    reads them: Python's own reads nearly all of them the same, and Arrow's (RE2) some of the others, such as ``\\p{L}``."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", FutureWarning)  # `[a-z&&[^b]]`, which means something else in Java
@@ -202,7 +213,7 @@ def _pattern(regex):
         why = python
         try:
             pc.match_substring_regex(pa.array([""]), regex)
-            return lambda text: pc.match_substring_regex(pa.scalar(text), regex).as_py()
+            return None
         except pa.ArrowInvalid:
             pass
     raise ValueError(f"Invaract cannot check the pattern '{regex}' in Python: {why}. Write it so that Python's re module reads it too.")
@@ -210,7 +221,9 @@ def _pattern(regex):
 
 def _unlike(column, regex):
     """Rows of ``column`` whose text has no match of ``regex``; each different text is looked at once."""
-    found = _pattern(regex)
+    found = _search(regex)
+    if found is None:
+        return pc.invert(pc.match_substring_regex(_texts(column), regex))
     texts = {}
 
     def unlike(value):
@@ -228,7 +241,8 @@ def _repeated(batches):
     if not batches or any(c is None for c in batches[0]):
         return 0, []  # a column that is not there is null in every row
     names = [str(i) for i in range(len(batches[0]))]
-    table = pa.concat_tables([pa.table(columns, names=names) for columns in batches], **_PROMOTE)
+    # batches of one write whose types differ (an integer, then a decimal) are compared as the wider one
+    table = pa.concat_tables([pa.table(columns, names=names) for columns in batches], promote_options="permissive")
     for name in names:
         table = table.filter(pc.is_valid(table[name]))
     try:
@@ -245,16 +259,8 @@ def _repeated(batches):
     return table.num_rows - groups.num_rows, repeated["0"].slice(0, 1000).to_pylist()
 
 
-#: Batches of one write whose types differ (an integer, then a decimal) are compared as the wider one.
-_PROMOTE = {"promote_options": "permissive"}
-
-
 def _wrong_length(column, exact, least, most):
-    if _is_text(column.type):
-        text = column
-    else:
-        text = pa.array([None if v is None else _text(v) for v in column.to_pylist()], pa.string())
-    n = pc.utf8_length(text)
+    n = pc.utf8_length(_texts(column))
     mask = pa.array([False] * len(column))
     if exact is not None:
         mask = pc.or_(mask, pc.not_equal(n, exact))
@@ -263,6 +269,10 @@ def _wrong_length(column, exact, least, most):
     if most is not None:
         mask = pc.or_(mask, pc.greater(n, most))
     return mask
+
+
+def _texts(column):
+    return column if _is_text(column.type) else pa.array([None if v is None else _text(v) for v in column.to_pylist()], pa.string())
 
 
 def _per_row(column, breaks):

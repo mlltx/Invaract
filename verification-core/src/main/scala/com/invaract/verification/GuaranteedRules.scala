@@ -4,7 +4,7 @@
 package com.invaract.verification
 
 import com.invaract.contract.{Contract, Field, FieldConstraint, FieldConstraintType}
-import com.invaract.ir.{ColumnPropertyState, ColumnRef, NullabilityFact, Plan, Property, PropertyAnalysis, Write}
+import com.invaract.ir.{ColumnPropertyState, ConstantValues, NullabilityFact, Plan, Property, PropertyAnalysis, Write}
 
 import scala.collection.JavaConverters._
 
@@ -59,16 +59,17 @@ private[invaract] object GuaranteedRules {
   def of(plan: Plan, fields: List[Field]): Map[String, OfField] = plan match {
     case write: Write =>
       val names = fields.map(_.name)
-      val key = uniqueKey(write, names)
-      names.zip(PropertyAnalysis.analyzeColumns(write, names, Map.empty[ColumnRef, ColumnPropertyState])).zip(fields).map { case ((name, state), field) =>
+      val analysis = new PropertyAnalysis.Analysis(write, Map.empty)
+      val key = uniqueKey(analysis, names)
+      names.zip(analysis.columns(names)).zip(fields).map { case ((name, state), field) =>
         name -> OfField(state.notNull == NullabilityFact.Proven, constraintsOf(state, field) ++ key.filter(_.head == name).map(uniqueOf))
       }.toMap
     case _ => Map.empty
   }
 
   /** The fields that by design tell the rows written apart, in the output's order; not more of them than make a key. */
-  private def uniqueKey(write: Write, names: List[String]): Option[List[String]] =
-    PropertyAnalysis.uniqueKey(write, names, Map.empty).map(key => names.filter(key)).filter(k => k.nonEmpty && k.size <= MostKeyFields)
+  private def uniqueKey(analysis: PropertyAnalysis.Analysis, names: List[String]): Option[List[String]] =
+    analysis.uniqueKey(names).map(key => names.filter(key)).filter(k => k.nonEmpty && k.size <= MostKeyFields)
   private val MostKeyFields = 5
 
   private def uniqueOf(key: List[String]): FieldConstraint =
@@ -97,17 +98,15 @@ private[invaract] object GuaranteedRules {
     }
 
   private def ranged(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
-    state.range.map(r => if (StaticDataQualityVerifier.isIntegral(field)) r.ofIntegers else r).filterNot(_.isEmpty).flatMap { r =>
-      val bounds = List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (name, Some(v)) => name -> plain(v) }
-        .collect { case (name, Some(v)) => name -> v }
-      if (bounds.isEmpty) None else Some(FieldConstraint(FieldConstraintType.Range, bounds.toMap))
-    }
+    state.range.flatMap(r => rangeOf(if (StaticDataQualityVerifier.isIntegral(field)) r.ofIntegers else r)(plain))
 
   private def dated(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
-    state.dates.filter(r => !r.isEmpty && field.fieldType.equalsIgnoreCase("date")).flatMap { r =>
-      val bounds = List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (name, Some(v)) => name -> java.time.LocalDate.ofEpochDay(v.toLong).toString }
-      if (bounds.isEmpty) None else Some(FieldConstraint(FieldConstraintType.Range, bounds.toMap))
-    }
+    state.dates.filter(_ => field.fieldType.equalsIgnoreCase("date")).flatMap(rangeOf(_)(day => Some(ConstantValues.dateOf(day))))
+
+  private def rangeOf(r: Property.Range)(spelt: BigDecimal => Option[Any]): Option[FieldConstraint] = {
+    val bounds = Bounds.of(r).flatMap { case (name, bound) => spelt(bound).map(name -> _) }
+    if (r.isEmpty || bounds.isEmpty) None else Some(FieldConstraint(FieldConstraintType.Range, bounds.toMap))
+  }
 
   private def matched(state: ColumnPropertyState): Option[FieldConstraint] =
     state.patterns.toList.sorted.headOption.map(p => FieldConstraint(FieldConstraintType.Pattern, Map("regex" -> p)))

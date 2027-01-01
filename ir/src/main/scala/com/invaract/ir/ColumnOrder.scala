@@ -4,6 +4,7 @@
 package com.invaract.ir
 
 import scala.annotation.tailrec
+import scala.collection.mutable
 
 /** Which of two columns is the larger in every row where neither is null: from the conditions the rows have passed, and from how the job
   * works the two out (`greatest(a, b)` is at least `a`, `max(x)` at least `min(x)`, `date_add(d, 30)` after `d`).
@@ -14,6 +15,13 @@ import scala.annotation.tailrec
   */
 private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr], stateOf: Option[(Expr, Plan) => ColumnPropertyState]) {
   import ColumnOrder._
+
+  /** What `worksOut` has asked of a column below: the ways two values are compared meet again at the same columns, twice as often at each step. */
+  private val proven = new IdentityMemo[Plan, mutable.HashMap[(ColumnRef, ColumnRef, Boolean), Boolean]]
+  private def provesOnce(plan: Plan, left: ColumnRef, right: ColumnRef, strictly: Boolean): Boolean = {
+    val known = proven.getOrElseUpdate(plan, mutable.HashMap.empty)
+    known.getOrElse((left, right, strictly), { val holds = proves(plan, left, right, strictly); known((left, right, strictly)) = holds; holds })
+  }
 
   @tailrec
   def proves(plan: Plan, left: ColumnRef, right: ColumnRef, strictly: Boolean): Boolean = plan match {
@@ -56,12 +64,13 @@ private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr
   private def worksOut(l: Expr, r: Expr, strictly: Boolean, input: Plan, depth: Int): Boolean = {
     def atLeast(a: Expr, b: Expr, more: Boolean = strictly) = worksOut(a, b, more, input, depth - 1)
     def range(e: Expr) = stateOf.flatMap(_(e, input).range)
-    def atLeastZero(e: Expr, above: Boolean = false) = range(e).exists(_.least.exists(v => v > 0 || (v == 0 && (!above || range(e).exists(_.gt.isDefined)))))
-    def atMostZero(e: Expr, below: Boolean = false) = range(e).exists(_.greatest.exists(v => v < 0 || (v == 0 && (!below || range(e).exists(_.lt.isDefined)))))
+    // above it, or below it, where the order asked for is strict
+    def atLeastZero(e: Expr) = range(e).exists(r => r.least.exists(v => v > 0 || (v == 0 && (!strictly || r.gt.isDefined))))
+    def atMostZero(e: Expr) = range(e).exists(r => r.greatest.exists(v => v < 0 || (v == 0 && (!strictly || r.lt.isDefined))))
     // `greatest` and `least` leave nulls out, so the argument compared with has to be there whenever the other side is
     def there(e: Expr, other: Expr) = bare(e) == bare(other) || stateOf.exists(_(e, input).notNull == NullabilityFact.Proven)
     def days(e: Expr) = ConstantValues.of(e).collect { case n: BigDecimal => n }
-    def moves(n: Option[BigDecimal], forward: Boolean) = n.exists(d => if (forward) d > 0 || (d == 0 && !strictly) else d < 0 || (d == 0 && !strictly))
+    def moves(n: Option[BigDecimal], forward: Boolean) = n.exists(d => if (d == 0) !strictly else (d > 0) == forward)
 
     def fromLeft: Boolean = bare(l) match {
       case KnownCall("GREATEST", args)              => args.exists(a => there(a, r) && atLeast(a, r))
@@ -71,8 +80,8 @@ private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr
       case KnownCall("DATE_ADD", List(x, n))        => moves(days(n), forward = true) && atLeast(x, r, more = false)
       case KnownCall("DATE_SUB", List(x, n))        => moves(days(n), forward = false) && atLeast(x, r, more = false)
       case Conditional(branches, otherwise)        => eachBranch(branches, otherwise)(r)((v, o) => atLeast(v, o), (c, v, o, sign) => saysAtLeast(c, v, o, strictly, sign))
-      case Arithmetic("+", List(x, y))             => (atLeast(x, r, more = false) && atLeastZero(y, above = strictly)) || (atLeast(y, r, more = false) && atLeastZero(x, above = strictly))
-      case Arithmetic("-", List(x, y))             => atLeast(x, r, more = false) && atMostZero(y, below = strictly)
+      case Arithmetic("+", List(x, y))             => (atLeast(x, r, more = false) && atLeastZero(y)) || (atLeast(y, r, more = false) && atLeastZero(x))
+      case Arithmetic("-", List(x, y))             => atLeast(x, r, more = false) && atMostZero(y)
       case Arithmetic("*", List(x, y))             => !strictly && (scales(x, y, r) || scales(y, x, r))
       case _                                       => false
     }
@@ -88,8 +97,8 @@ private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr
       case KnownCall("DATE_ADD", List(x, n))        => moves(days(n), forward = false) && atLeast(l, x, more = false)
       case KnownCall("DATE_SUB", List(x, n))        => moves(days(n), forward = true) && atLeast(l, x, more = false)
       case Conditional(branches, otherwise)        => eachBranch(branches, otherwise)(l)((v, o) => atLeast(o, v), (c, v, o, sign) => saysAtLeast(c, o, v, strictly, sign))
-      case Arithmetic("-", List(x, y))             => atLeast(l, x, more = false) && atLeastZero(y, above = strictly)
-      case Arithmetic("+", List(x, y))             => (atLeast(l, x, more = false) && atMostZero(y, below = strictly)) || (atLeast(l, y, more = false) && atMostZero(x, below = strictly))
+      case Arithmetic("-", List(x, y))             => atLeast(l, x, more = false) && atLeastZero(y)
+      case Arithmetic("+", List(x, y))             => (atLeast(l, x, more = false) && atMostZero(y)) || (atLeast(l, y, more = false) && atMostZero(x))
       case Arithmetic("*", List(x, y))             => !strictly && (shrinks(x, y, l) || shrinks(y, x, l))
       case _                                       => false
     }
@@ -97,7 +106,7 @@ private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr
     (plainColumn(l), plainColumn(r)) match {
       case _ if bare(l) == bare(r) && Repeatable(l) => !strictly
       case _ if depth == 0                          => false
-      case (Some(a), Some(b))                       => proves(input, a, b, strictly)
+      case (Some(a), Some(b))                       => provesOnce(input, a, b, strictly)
       case _                                        => isNull(l) || isNull(r) || fromLeft || fromRight
     }
   }
@@ -122,16 +131,7 @@ private[ir] final class ColumnOrder(indexOf: List[NamedExpr] => ByName[NamedExpr
   /** Whether `condition`, true, makes `left` at least (`strictly`: more than) `right`, both columns of `plan`. */
   private def compares(condition: Expr, left: ColumnRef, right: ColumnRef, strictly: Boolean, plan: Plan): Boolean = {
     def is(expr: Expr, ref: ColumnRef) = plainColumn(expr).exists(ColumnIdentity.areSame(_, ref, plan))
-    @tailrec def go(conditions: List[Expr]): Boolean = conditions match {
-      case Nil                                   => false
-      case BooleanExpr("AND", operands) :: rest  => go(operands ++ rest)
-      case BooleanExpr("NOT", List(Comparison(op, a, b))) :: rest if Negated.contains(op) => go(Comparison(Negated(op), a, b) :: rest)
-      case Comparison(op, a, b) :: rest =>
-        val says = wanted(strictly)
-        if ((says(op) && is(a, left) && is(b, right)) || (Flipped.get(op).exists(says) && is(a, right) && is(b, left))) true else go(rest)
-      case _ :: rest => go(rest)
-    }
-    go(List(condition))
+    PredicateFacts.betweenValues(condition).exists { case (op, a, b) => wanted(strictly)(op) && is(a, left) && is(b, right) }
   }
 }
 
@@ -194,8 +194,9 @@ private[ir] object ColumnOrder {
   def named(function: String): String = KnownCall.nameOf(function.takeWhile(_ != '['))
 
   private def wanted(strictly: Boolean): Set[String] = if (strictly) Set(">") else Set(">", ">=", "=")
-  private val Negated = Map(">" -> "<=", ">=" -> "<", "<" -> ">=", "<=" -> ">")
-  private val Flipped = Map(">" -> "<", ">=" -> "<=", "<" -> ">", "<=" -> ">=", "=" -> "=")
+  /** A comparison that is false, as the one that is then true; and with its sides changed over. */
+  private[ir] val Negated = Map(">" -> "<=", ">=" -> "<", "<" -> ">=", "<=" -> ">")
+  private[ir] val Flipped = Map(">" -> "<", ">=" -> "<=", "<" -> ">", "<=" -> ">=", "=" -> "=")
 }
 
 /** Whether an expression worked out twice on one row gives one value: a condition on `upper(status)` is then also one on the `upper(status)`

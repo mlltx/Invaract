@@ -248,7 +248,6 @@ object VerificationPipeline {
           Violations.dataQualityUnproven(field, constraint, writeLocation, dataQualityResults.find(r => r.field == field && r.constraint == constraint).flatMap(_.reason))
         }
       else Nil
-    uncheckedWarning(options, unproven, writeLocation).foreach(warning => logger.warn(LogText.oneLine(warning)))
     val dataQualityViolations = StaticDataQualityVerifier.violations(dataQualityResults, writeLocation) ++ unprovenViolations
     // See VerificationOptions.roleConsistency's own doc and
     // docs/CONTRACT_MODEL.md's "Input and Output Types" section: only
@@ -266,7 +265,7 @@ object VerificationPipeline {
     val structuralViolations = if (writesItsRows) withoutProvenNullability(structuralResult.violations, contract, planFacts) else structuralResult.violations
     val undeclaredRules = if (options.guaranteedRules && writesItsRows) GuaranteedRules.undeclared(contract, planFacts) else Nil
 
-    VerificationResult.of(
+    val result = VerificationResult.of(
       structuralResult.contract,
       capabilityViolations ++ structuralViolations ++ ruleFindings ++ dataQualityViolations ++ roleConsistencyViolations ++
         runtimeDataQualityViolations ++ partitioningViolations ++ csvViolations ++ inputFormatViolations,
@@ -276,6 +275,9 @@ object VerificationPipeline {
       structuralResult.unverifiableInputs,
       undeclaredRules
     )
+    // it says the write goes ahead, which one refused for another reason does not
+    if (result.passed) uncheckedWarning(options, unproven, writeLocation).foreach(warning => logger.warn(LogText.oneLine(warning)))
+    result
   }
 
   /** `violations` without an output column's `OUTPUT_FIELD_NULLABILITY_MISMATCH` where the job's logic rules nulls out

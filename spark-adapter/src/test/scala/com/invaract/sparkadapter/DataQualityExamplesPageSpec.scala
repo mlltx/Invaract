@@ -10,7 +10,7 @@ import org.apache.spark.sql.functions._
 
 import java.io.File
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Paths}
 
 /** Every example in the user guide's "Data Quality Rule Examples", read from the page and run as it stands: the query gets the verdict its
   * section promises, and a write of it, under the default settings, goes ahead or is refused as the page says. */
@@ -100,6 +100,31 @@ class DataQualityExamplesPageSpec extends ConnectorSpecBase {
     assert(block("json", "\"dataQuality\"").split("\n").toList.drop(1).dropRight(1).map(_.stripSuffix(",")) == listed)
   }
 
+  test("the guide's first check: the job as written gets the three answers it shows, and the fixed one goes ahead") {
+    spark.sql("SELECT * FROM VALUES (1L, 'GB', 20.0D), (2L, 'FR', 135.5D), (3L, 'GB', -4.0D) AS t(order_id, country, amount)").write.parquet(at("first"))
+    val yaml = block("yaml", "id: daily_sales", guide).replace("data/orders.csv", at("first")).replace("out/sales", at("sales"))
+    val job = block("python", "from pyspark", guide).split("\"\"\"")(1)
+    def refused(sql: String): List[String] = withContract(yaml, VerificationOptions()) {
+      spark.read.parquet(at("first")).createOrReplaceTempView("orders")
+      try { spark.sql(sql).write.mode("overwrite").parquet(at("sales")); Nil }
+      catch { case e: ContractViolationException => e.result.violations.map(v => s"[${v.violationType}] ${v.message}") }
+      finally spark.read.parquet(at("orders")).createOrReplaceTempView("orders")
+    }
+    val messages = refused(job)
+    assert(messages.size == 2 && messages.forall(m => guide.contains(m)), messages)
+    def planOf(sql: String) = {
+      spark.read.parquet(at("first")).createOrReplaceTempView("orders")
+      try com.invaract.verification.PlanFacts.of(Write(DatasetRef(at("sales")), SparkPlanAdapter.translate(spark.sql(sql).queryExecution.analyzed).plan, Some("parquet"), None))
+      finally spark.read.parquet(at("orders")).createOrReplaceTempView("orders")
+    }
+    def listed(start: String) = block("json", start, guide).split("\n").toList.drop(1).takeWhile(_ != "]").map(_.trim.stripSuffix(","))
+    assert(listed("\"dataQuality\"") == StaticDataQualityVerifier.verifyWithEvidence(parseContract(yaml), planOf(job)).map(v =>
+      s"""{"field": "${v.field}", "constraint": "${v.constraint}", "verdict": "${v.verdict}", "reason": "${v.reason.get}"${v.guaranteedBy.fold("")(by => s""", "guaranteedBy": "$by"""")}}"""))
+    val fixed = block("sql", "SELECT order_id", guide)
+    assert(refused(fixed).isEmpty && spark.read.parquet(at("sales")).count() == 2)
+    assert(listed("\"undeclaredRules\"") == GuaranteedRules.undeclared(parseContract(yaml), planOf(fixed)).map(u => s"""{"field": "${u.field}", "rule": "${u.rule}"}"""))
+  }
+
   test("nullable: false on a table filled by position is proven of the column that lands in it, not of one with its name") {
     spark.sql(s"CREATE TABLE positional (id BIGINT, other BIGINT) USING parquet LOCATION '${at("positional")}'")
     val contract =
@@ -124,6 +149,7 @@ class DataQualityExamplesPageSpec extends ConnectorSpecBase {
 
 object DataQualityExamplesPageSpec {
   private val Page = "docs-site/src/content/docs/guides/data-quality-rule-examples.mdx"
+  private val Guide = "docs-site/src/content/docs/guides/verifying-static-data-quality.mdx"
   private val Tables = List("orders", "customers", "refunds")
 
   /** One row of one of the page's tables. `inputRule` is a table, its column and the rule declared of it. */
@@ -132,15 +158,21 @@ object DataQualityExamplesPageSpec {
     verdict: String, refusedWith: List[String]
   )
 
-  /** The page's fenced block of `language` that starts with `start`. */
-  private def block(language: String, start: String): String =
-    text.split(s"```$language\n").drop(1).map(_.takeWhile(_ != '`')).find(_.startsWith(start)).getOrElse(throw new IllegalStateException(s"no $language block starts with $start"))
+  /** The fenced block of `language` in `from` that starts with `start`, without the indentation a numbered step gives it. */
+  private def block(language: String, start: String, from: => String = text): String =
+    from.split(s"```$language\n").drop(1).map(_.split("\n *```")(0)).map { b =>
+      val indent = b.takeWhile(_ == ' ')
+      b.split("\n").map(_.stripPrefix(indent)).mkString("", "\n", "\n")
+    }.find(_.startsWith(start)).getOrElse(throw new IllegalStateException(s"no $language block starts with $start"))
 
-  private lazy val text: String = new String(Files.readAllBytes(page), StandardCharsets.UTF_8).replace("\r\n", "\n")
+  private lazy val text: String = read(Page)
+  private lazy val guide: String = read(Guide)
 
-  private def page: Path =
-    Iterator.iterate(new File(".").getCanonicalFile)(_.getParentFile).takeWhile(_ != null).map(d => Paths.get(d.getPath, Page)).find(Files.isRegularFile(_))
-      .getOrElse(throw new IllegalStateException(s"$Page not found above ${new File(".").getCanonicalPath}"))
+  private def read(name: String): String = {
+    val page = Iterator.iterate(new File(".").getCanonicalFile)(_.getParentFile).takeWhile(_ != null).map(d => Paths.get(d.getPath, name)).find(Files.isRegularFile(_))
+      .getOrElse(throw new IllegalStateException(s"$name not found above ${new File(".").getCanonicalPath}"))
+    new String(Files.readAllBytes(page), StandardCharsets.UTF_8).replace("\r\n", "\n")
+  }
 
   /** The text of each code span in a cell. */
   private def code(cell: String): List[String] = "`([^`]+)`".r.findAllMatchIn(cell).map(_.group(1)).toList

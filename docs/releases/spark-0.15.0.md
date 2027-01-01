@@ -25,6 +25,9 @@ Upgrading from before 0.14.0? Read [its notes](https://github.com/mlltx/Invaract
   [One row for each](https://mlltx.github.io/Invaract/guides/data-quality-rule-examples/#one-row-for-each)
 - **Nearly two hundred examples**, each a rule with the query that guarantees, breaks or fails to prove it. Invaract's tests run them all.
   [Data Quality Rule Examples](https://mlltx.github.io/Invaract/guides/data-quality-rule-examples/)
+- **Guides for both sides.** [Verify Static Data Quality](https://mlltx.github.io/Invaract/guides/verifying-static-data-quality/) takes one job
+  from refused to accepted. [Manage Data Quality Rules Across Teams](https://mlltx.github.io/Invaract/guides/managing-data-quality-rules/) is for the
+  team that runs Spark for others: a rollout that blocks nothing until you choose, and a report of every job's rules.
 
 ## Changed
 
@@ -45,3 +48,7 @@ Upgrading from before 0.14.0? Read [its notes](https://github.com/mlltx/Invaract
 - **Spark 4.1: a comparison that ignores case was taken as proof of the exact text.** With a column that has `COLLATE UTF8_LCASE`,
   `WHERE status = 'OPEN'` also keeps `open`, and Invaract said the column held only `OPEN`. It now says it is not proven. Only jobs that
   use collations other than the default are affected; the fingerprint of such a job changes once.
+- **A date listed without quotes** (`{ type: oneOf, values: [2024-01-31] }`) was shown as `Wed Jan 31 00:00:00 UTC 2024` in a refusal. It is now
+  shown as it is written, and a Python job's rows are compared with it as a date: before, no row ever matched one.
+- **The log said `NOT CHECKED: the write ... goes ahead`** of a write that was then refused for another reason. It now says so only of
+  a write that does go ahead.

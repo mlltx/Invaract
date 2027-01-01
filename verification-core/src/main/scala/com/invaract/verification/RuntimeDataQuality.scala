@@ -4,7 +4,7 @@
 package com.invaract.verification
 
 import com.invaract.contract.{Dataset, InterpretedFieldConstraint}
-import com.invaract.ir.TextPatterns
+import com.invaract.ir.{ConstantValues, TextPatterns}
 import com.invaract.contract.InterpretedFieldConstraint.{DateRange, Equals, FieldRange, Length, NoneOf, OneOf, Pattern, Range, Unique}
 
 /** One check of the values a write puts in an output field: one of the field's declared `constraints`, for an adapter that
@@ -21,13 +21,13 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
     case Equals(value, _)  => s"equals ${DataCheck.show(value)}"
     case OneOf(values, _)  => s"oneOf [${DataCheck.sorted(values).map(DataCheck.show).mkString(", ")}]"
     case NoneOf(values, _) => s"noneOf [${DataCheck.sorted(values).map(DataCheck.show).mkString(", ")}]"
-    case r: Range          => s"range ${DataCheck.bounds(r.gte, r.gt, r.lte, r.lt)}"
-    case r: DateRange      => s"range ${DataCheck.bounds(r.gte, r.gt, r.lte, r.lt)}"
+    case r: Range          => s"range ${DataCheck.show(Bounds.of(r))}"
+    case r: DateRange      => s"range ${DataCheck.show(Bounds.of(r))}"
     case Pattern(regex)    => s"pattern '$regex'"
     case Unique(Nil)       => "unique"
     case Unique(others)    => s"unique with ${others.mkString(", ")}"
     case l: Length         => s"length ${List("exact" -> l.exact, "min" -> l.min, "max" -> l.max).collect { case (k, Some(v)) => s"$k $v" }.mkString(", ")}"
-    case f: FieldRange     => s"fieldRange ${DataCheck.bounds(f.gte, f.gt, f.lte, f.lt)}"
+    case f: FieldRange     => s"fieldRange ${DataCheck.show(Bounds.of(f))}"
   }
 
   /** The check as an adapter outside the JVM receives it: `field`, `type` (the contract's constraint type) and the
@@ -36,16 +36,13 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
     val properties: Map[String, Any] = constraint match {
       case Equals(value, _) => Map("type" -> "equals", "value" -> value)
       case OneOf(values, _) => Map("type" -> "oneOf", "values" -> DataCheck.sorted(values))
-      case r: Range =>
-        Map("type" -> "range") ++ List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (k, Some(v)) => k -> v }
-      case r: DateRange =>
-        Map("type" -> "range") ++ List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (k, Some(v)) => k -> v.toString }
+      case r: Range          => Map("type" -> "range") ++ Bounds.of(r)
+      case r: DateRange      => Map("type" -> "range") ++ Bounds.of(r).map { case (name, day) => name -> day.toString }
       case NoneOf(values, _) => Map("type" -> "noneOf", "values" -> DataCheck.sorted(values))
       case Pattern(regex)    => Map("type" -> "pattern", "regex" -> regex)
       case Unique(others)    => Map("type" -> "unique") ++ (if (others.isEmpty) Nil else List("with" -> others))
       case l: Length => Map("type" -> "length") ++ List("exact" -> l.exact, "min" -> l.min, "max" -> l.max).collect { case (k, Some(v)) => k -> v }
-      case f: FieldRange =>
-        Map("type" -> "fieldRange") ++ List("gte" -> f.gte, "gt" -> f.gt, "lte" -> f.lte, "lt" -> f.lt).collect { case (k, Some(v)) => k -> v }
+      case f: FieldRange => Map("type" -> "fieldRange") ++ Bounds.of(f)
     }
     properties + ("field" -> field)
   }
@@ -58,7 +55,7 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
         case Equals(expected, _) => !DataCheck.same(value, expected)
         case OneOf(allowed, _)   => !allowed.exists(DataCheck.same(value, _))
         case NoneOf(forbidden, _) => forbidden.exists(DataCheck.same(value, _))
-        case r: DateRange        => DataCheck.day(value).forall(d => !DataCheck.within(d, r.gte.map(DataCheck.dayOf), r.gt.map(DataCheck.dayOf), r.lte.map(DataCheck.dayOf), r.lt.map(DataCheck.dayOf)))
+        case r: DateRange        => DataCheck.day(value).forall(!StaticDataQualityVerifier.inDays(r).contains(_))
         case Pattern(regex)      => !TextPatterns.matches(regex, value.toString)
         case Unique(_)           => false
         case r: Range            => DataCheck.number(value).forall(n => !DataCheck.within(n, r.gte, r.gt, r.lte, r.lt))
@@ -85,8 +82,7 @@ private object DataCheck {
 
   def sorted(values: Set[Any]): List[Any] = values.toList.sortBy(String.valueOf)
 
-  def bounds[A](gte: Option[A], gt: Option[A], lte: Option[A], lt: Option[A]): String =
-    List("gte" -> gte, "gt" -> gt, "lte" -> lte, "lt" -> lt).collect { case (k, Some(v)) => s"$k $v" }.mkString(", ")
+  def show(bounds: List[(String, Any)]): String = bounds.map { case (name, bound) => s"$name $bound" }.mkString(", ")
 
   def number(value: Any): Option[BigDecimal] = value match {
     case n: java.math.BigDecimal => Some(BigDecimal(n))
@@ -95,25 +91,29 @@ private object DataCheck {
     case _                       => None
   }
 
-  def dayOf(d: java.time.LocalDate): BigDecimal = BigDecimal(d.toEpochDay)
-
   def day(value: Any): Option[BigDecimal] = value match {
-    case d: java.time.LocalDate => Some(dayOf(d))
-    case d: java.sql.Date       => Some(dayOf(d.toLocalDate))
+    case d: java.time.LocalDate => Some(ConstantValues.dayNumber(d))
+    case d: java.sql.Date       => Some(ConstantValues.dayNumber(d.toLocalDate))
     case _                      => None
   }
 
-  /** What two fields are compared by, each only with its own kind: a number, a date as the day it is, an instant as its nanoseconds. */
+  /** What two fields are compared by, each only with its own kind (those `ContractValidator.comparedAs` lets a `fieldRange` compare, and the
+    * Python package's `_checks._kind`): a number, a date as the day it is, an instant, or a time that says no zone, as its nanoseconds. */
   def ordered(value: Any): Option[(String, BigDecimal)] = value match {
     case t: java.sql.Timestamp => ordered(t.toInstant)
-    case t: java.time.Instant  => Some("instant" -> (BigDecimal(t.getEpochSecond) * 1000000000 + t.getNano))
+    case t: java.time.Instant  => Some("instant" -> nanoseconds(t))
+    case t: java.time.LocalDateTime => Some("local time" -> nanoseconds(t.toInstant(java.time.ZoneOffset.UTC)))
     case _                     => number(value).map("number" -> _).orElse(day(value).map("date" -> _))
   }
 
-  /** Numbers compare by value whatever their types (`1`, `1L` and `1.0` are the same), anything else by equality. */
-  def same(a: Any, b: Any): Boolean = (number(a), number(b)) match {
-    case (Some(x), Some(y)) => x.compare(y) == 0
-    case _                  => a == b
+  private def nanoseconds(t: java.time.Instant): BigDecimal = BigDecimal(t.getEpochSecond) * 1000000000 + t.getNano
+
+  /** Whether a row's `value` is the contract's `constant`. Numbers compare by value whatever their types (`1`, `1L` and `1.0` are the same), a
+    * date with the text a contract writes it as, anything else by equality. */
+  def same(value: Any, constant: Any): Boolean = (number(value), number(constant), day(value), constant) match {
+    case (Some(x), Some(y), _, _)        => x.compare(y) == 0
+    case (_, _, Some(date), text: String) => ConstantValues.dayOf(text).contains(date)
+    case _                               => value == constant
   }
 
   def within(n: BigDecimal, gte: Option[BigDecimal], gt: Option[BigDecimal], lte: Option[BigDecimal], lt: Option[BigDecimal]): Boolean =

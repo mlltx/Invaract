@@ -121,6 +121,16 @@ def test_none_of_is_broken_by_each_of_its_values_numbers_by_value():
 
 
 @pytest.mark.parametrize("type", [pa.date32(), pa.date64()])
+def test_dates_are_listed_as_the_texts_a_contract_writes_them_as(type):
+    column = days("1900-01-01", "2026-01-31", None, type=type)
+    placeholder = ["1900-01-01", "1900-1-1", "19000101", "2026-02-30", "never", 5]
+    assert broken({"field": "v", "type": "noneOf", "values": placeholder}, v=column) == [True, False, False]
+    assert broken({"field": "v", "type": "oneOf", "values": ["2026-01-31"]}, v=column) == [True, False, False]
+    assert broken({"field": "v", "type": "equals", "value": "1900-01-01"}, v=column) == [False, True, False]
+    assert broken({"field": "v", "type": "equals", "value": "1900-01-01"}, v=pa.array(["1900-01-01", "x"])) == [False, True]
+
+
+@pytest.mark.parametrize("type", [pa.date32(), pa.date64()])
 @pytest.mark.parametrize("bounds, expected", [
     ({"gte": "2024-02-29"}, [True, False, False]),
     ({"gt": "2024-02-29"}, [True, True, False]),
@@ -150,6 +160,7 @@ def test_a_pattern_is_looked_for_anywhere_in_the_text():
 def test_a_pattern_python_does_not_read_is_left_to_arrow_and_one_neither_reads_is_refused_before_anything_is_written():
     letters = {"field": "v", "type": "pattern", "regex": "^\\p{L}+$"}
     assert broken(letters, v=pa.array(["été", "a1", None])) == [False, True, False]
+    assert broken({**letters, "regex": "^\\p{N}$"}, v=pa.array([7, 12, None], pa.int64())) == [False, True, False]
     _checks.Evaluation([letters])
     # a class Java takes as "a to z but b", and Python and RE2 as something else
     for regex in ("\\p{L}(", "[a-z&&[^b]]"):

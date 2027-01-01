@@ -1018,6 +1018,14 @@ class ContractParserTest extends AnyFunSuite {
       .foreach(written => assert(interpreted(written).isEmpty, written))
   }
 
+  test("interpret: a date listed without quotes is the same rule as one with them") {
+    import InterpretedFieldConstraint._
+    assert(interpreted("{ type: equals, value: 1900-01-01 }").contains(Equals("1900-01-01", "string")))
+    assert(interpreted("{ type: oneOf, values: [1900-01-01, '2024-02-29'] }").contains(OneOf(Set("1900-01-01", "2024-02-29"), "string")))
+    assert(interpreted("{ type: noneOf, values: [1900-01-01] }").contains(NoneOf(Set("1900-01-01"), "string")))
+    assert(interpreted("{ type: equals, value: 2024-01-01T10:00:00Z }").exists { case Equals(_: java.util.Date, _) => true; case _ => false }, "a moment is no day")
+  }
+
   test("interpret: noneOf, pattern and unique, and each written wrong") {
     assert(interpreted("{ type: noneOf, values: [UNKNOWN, 'N/A'] }").contains(InterpretedFieldConstraint.NoneOf(Set("UNKNOWN", "N/A"), "string")))
     assert(interpreted("{ type: pattern, regex: '^[A-Z]{2}$' }").contains(InterpretedFieldConstraint.Pattern("^[A-Z]{2}$")))

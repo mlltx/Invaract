@@ -45,7 +45,7 @@ object PredicateFacts {
     // a subquery with no rows makes `NOT IN` true for a null too
     case KnownCall("INSUBQUERY", operands) if operands.nonEmpty => if (is == Is.True) notNull(operands.init, is) else NoFacts
     case KnownCall("RLIKE", List(e, pattern)) if is == Is.True  =>
-      merge(notNull(List(e), is), about(e, ConstantValues.of(pattern).collect { case p: String => ColumnPropertyState(patterns = Set(p)) }))
+      merge(notNull(List(e), is), about(e, matching(pattern)))
     // true for one of its branches, each given where its condition is true and no earlier one is
     case Conditional(branches, otherwise) => ofBranches(branches, otherwise, is)
 
@@ -59,12 +59,7 @@ object PredicateFacts {
       else constantSide(left, right).fold(NoFacts) { case (e, v, _) => about(e, Some(ColumnPropertyState(excluded = Set(v)))) }
 
     case Comparison(op, left, right) =>
-      merge(notNull(List(left, right), is), constantSide(left, right).fold(NoFacts) { case (e, v, flipped) =>
-        val says = if (flipped) flip(op) else op
-        // against a constant that is a date, not a text that looks like one
-        val state = ConstantValues.dayIn(if (flipped) left else right).fold(compared(says, v, is))(day => dated(says, v, day, is))
-        merge(about(e, state), behindDefault(e, state, is))
-      })
+      merge(notNull(List(left, right), is), againstConstant(op, left, right, is).fold(NoFacts) { case (e, state) => merge(about(e, state), behindDefault(e, state, is)) })
 
     case ColumnReference(c) => is match {
       case Is.True  => Map(c -> equalTo(true).tightenWith(Proven))
@@ -146,26 +141,22 @@ object PredicateFacts {
         case BooleanExpr(both, operands) if both == (if (negated) "OR" else "AND") => go(operands ++ more, acc)
         case KnownCall("ISNOTNULL", List(e)) if !negated             => go(more, of(e, Some(Proven)) ++ acc)
         case KnownCall("IN", e :: candidates) if candidates.nonEmpty => go(more, of(e, membership(candidates, is)) ++ acc)
-        case KnownCall("RLIKE", List(e, pattern)) if !negated        =>
-          go(more, of(e, ConstantValues.of(pattern).collect { case p: String => ColumnPropertyState(patterns = Set(p)) }) ++ acc)
-        case Comparison(op, left, right) if op != "<=>" =>
-          val said = constantSide(left, right).toList.flatMap { case (e, v, flipped) =>
-            val says = if (flipped) flip(op) else op
-            of(e, ConstantValues.dayIn(if (flipped) left else right).fold(compared(says, v, is))(day => dated(says, v, day, is)))
-          }
-          go(more, said ++ acc)
+        case KnownCall("RLIKE", List(e, pattern)) if !negated        => go(more, of(e, matching(pattern)) ++ acc)
+        case Comparison(op, left, right) if op != "<=>"             =>
+          go(more, againstConstant(op, left, right, is).toList.flatMap { case (e, state) => of(e, state) } ++ acc)
         case _ => go(more, acc)
       }
     }
     go(List(expr), Nil)
   }
 
-  /** The comparisons `expr`, true, makes between two values neither of which is a constant (`amount >= discount`). */
+  /** The comparisons `expr`, true, makes between two values neither of which is a constant (`amount >= discount`), each both ways round. */
   private[ir] def betweenValues(expr: Expr): List[(String, Expr, Expr)] = {
     @scala.annotation.tailrec
     def go(rest: List[Expr], acc: List[(String, Expr, Expr)]): List[(String, Expr, Expr)] = rest match {
       case Nil => acc
       case BooleanExpr("AND", operands) :: more => go(operands ++ more, acc)
+      case BooleanExpr("NOT", List(Comparison(op, a, b))) :: more if ColumnOrder.Negated.contains(op) => go(Comparison(ColumnOrder.Negated(op), a, b) :: more, acc)
       case Comparison(op, a, b) :: more if op != "!=" && constantSide(a, b).isEmpty => go(more, (op, a, b) :: (flip(op), b, a) :: acc)
       case _ :: more => go(more, acc)
     }
@@ -179,7 +170,7 @@ object PredicateFacts {
     def below(r: Option[Property.Range], strictly: Boolean) =
       r.flatMap(b => b.greatest.map(g => if (strictly || b.lt.isDefined) Property.Range(lt = Some(g)) else Property.Range(lte = Some(g))))
     op match {
-      case "=" | "<=>" => other.copy(unsupported = false, written = Set.empty, keyWith = Set.empty, notNull = if (op == "=") NullabilityFact.Proven else other.notNull)
+      case "=" | "<=>" => other.copy(unsupported = false, written = Set.empty, notNull = if (op == "=") NullabilityFact.Proven else other.notNull)
       case ">=" | ">"  => ColumnPropertyState(range = above(other.range, op == ">"), dates = above(other.dates, op == ">"))
       case "<=" | "<"  => ColumnPropertyState(range = below(other.range, op == "<"), dates = below(other.dates, op == "<"))
       case _           => ColumnPropertyState.Unknown
@@ -201,28 +192,17 @@ object PredicateFacts {
   }
 
   /** Functions that are null whenever an argument is. */
-  private val NullStrict: Set[String] = Set("UPPER", "LOWER", "TRIM", "LTRIM", "RTRIM", "LENGTH", "ABS", "SUBSTRING",
-    "LIKE", "RLIKE", "CONTAINS", "STARTSWITH", "ENDSWITH", "CONCAT", "REPLACE", "REVERSE", "INITCAP", "TRANSLATE", "REGEXP_REPLACE", "REGEXP_EXTRACT",
-    "LEFT", "RIGHT", "ROUND", "BROUND", "FLOOR", "CEIL", "SIGN", "SQRT", "EXP", "POWER", "DATE_ADD", "DATE_SUB", "DATEDIFF", "LAST_DAY",
-    "YEAR", "QUARTER", "MONTH", "WEEKOFYEAR", "DAY", "DAYOFWEEK", "WEEKDAY", "DAYOFYEAR", "HOUR", "MINUTE", "SECOND")
-
-  /** The column whose values `expr` has, unchanged: itself, or cast to a type that keeps them all. */
-  private def column(expr: Expr): Option[ColumnRef] = expr match {
-    case ColumnReference(c)                                                   => Some(c)
-    case Alias(_, inner)                                                      => column(inner)
-    case Cast(inner, target, source) if ValueCasts.keepsValues(source, target) => column(inner)
-    case _                                                                    => None
-  }
+  private val NullStrict: Set[String] = FunctionStates.NullAsItsArguments ++ Set("UPPER", "LOWER", "TRIM", "LTRIM", "RTRIM", "LENGTH", "ABS", "SUBSTRING",
+    "LEFT", "RIGHT", "ROUND", "BROUND", "FLOOR", "CEIL", "SIGN", "SQRT", "EXP", "POWER", "WEEKOFYEAR", "WEEKDAY")
 
   /** What `state`, which holds of the value of `expr`, says of the column it is the value of, or the length of. */
-  private def about(expr: Expr, state: Option[ColumnPropertyState]): Map[ColumnRef, ColumnPropertyState] = column(expr) match {
-    case Some(c) => state.map(c -> _).toMap
-    case None    => ColumnOrder.bare(expr) match {
-      case KnownCall("LENGTH", List(e)) =>
-        (for (c <- column(e); s <- state; r <- s.range; lengths <- lengthsIn(r)) yield c -> ColumnPropertyState(length = Some(lengths))).toMap
-      case KnownCall("YEAR", List(e)) => (for (c <- column(e); s <- state; r <- s.range; days <- daysOfYears(r)) yield c -> ColumnPropertyState(dates = Some(days))).toMap
-      case _                         => NoFacts
-    }
+  private def about(expr: Expr, state: Option[ColumnPropertyState]): Map[ColumnRef, ColumnPropertyState] = ColumnOrder.bare(expr) match {
+    case ColumnReference(c)           => state.map(c -> _).toMap
+    case KnownCall("LENGTH", List(e)) =>
+      (for (c <- ColumnOrder.plainColumn(e); s <- state; r <- s.range; lengths <- lengthsIn(r)) yield c -> ColumnPropertyState(length = Some(lengths))).toMap
+    case KnownCall("YEAR", List(e))   =>
+      (for (c <- ColumnOrder.plainColumn(e); s <- state; r <- s.range; days <- daysOfYears(r)) yield c -> ColumnPropertyState(dates = Some(days))).toMap
+    case _                            => NoFacts
   }
 
   /** The days of the years within `range`; `None` when that says nothing, or for years no calendar has. */
@@ -241,6 +221,18 @@ object PredicateFacts {
     val possible = !whole.isEmpty && longest.forall(_ >= 0) && (shortest ++ longest).forall(_.isValidInt)
     if (possible && (shortest ++ longest).nonEmpty) Some(Property.Length(min = shortest.map(_.toInt), max = longest.map(_.toInt)).normalized) else None
   }
+
+  /** What a comparison with a constant says of its other side. */
+  private def againstConstant(op: String, left: Expr, right: Expr, is: Is): Option[(Expr, Option[ColumnPropertyState])] =
+    constantSide(left, right).map { case (e, v, flipped) =>
+      val says = if (flipped) flip(op) else op
+      // against a constant that is a date, not a text that looks like one
+      e -> ConstantValues.dayIn(if (flipped) left else right).fold(compared(says, v, is))(dated(says, v, _, is))
+    }
+
+  /** What a value has for matching `pattern`, where that is a constant. */
+  private def matching(pattern: Expr): Option[ColumnPropertyState] =
+    ConstantValues.of(pattern).collect { case p: String => ColumnPropertyState(patterns = Set(p)) }
 
   /** The side of a comparison that is not a constant, the constant, and whether the constant is on the left. */
   private def constantSide(left: Expr, right: Expr): Option[(Expr, Any, Boolean)] =
@@ -290,19 +282,6 @@ object PredicateFacts {
     case _    => None
   }
 
-  private def negation(op: String): String = op match {
-    case ">"   => "<="
-    case ">="  => "<"
-    case "<"   => ">="
-    case "<="  => ">"
-    case other => other
-  }
-
-  private def flip(op: String): String = op match {
-    case ">"   => "<"
-    case ">="  => "<="
-    case "<"   => ">"
-    case "<="  => ">="
-    case other => other
-  }
+  private def negation(op: String): String = ColumnOrder.Negated.getOrElse(op, op)
+  private def flip(op: String): String = ColumnOrder.Flipped.getOrElse(op, op)
 }

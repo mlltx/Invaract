@@ -18,9 +18,8 @@ class UniqueKeysSpec extends AnyFunSuite {
   private def group(input: Plan, keys: (String, Expr)*) = Aggregate(input, keys.toList.map(_._2), keys.toList.map { case (n, e) => NamedExpr(n, e) } :+ NamedExpr("n", AggregateCall("COUNT", lit(1))))
 
   private val keyed = Map(
-    ColumnRef("id", Some("o")) -> ColumnPropertyState(keyWith = Set(Set.empty)), ColumnRef("id", Some("c")) -> ColumnPropertyState(keyWith = Set(Set.empty)),
-    ColumnRef("order_id", Some("l")) -> ColumnPropertyState(keyWith = Set(Set("line"))))
-  private def key(plan: Plan, columns: String*) = PropertyAnalysis.uniqueKey(plan, columns.toList, keyed)
+    ColumnRef("id", Some("o")) -> Set(Set.empty[String]), ColumnRef("id", Some("c")) -> Set(Set.empty[String]), ColumnRef("order_id", Some("l")) -> Set(Set("line")))
+  private def key(plan: Plan, columns: String*) = new PropertyAnalysis.Analysis(plan, Map.empty, keyed).uniqueKey(columns.toList)
 
   test("a group's keys, all of them, under whatever name; not what it works out") {
     val one = group(orders, "region" -> o("region"))
@@ -69,6 +68,14 @@ class UniqueKeysSpec extends AnyFunSuite {
     assert(key(select(Filter(lines, Comparison(">", col("line", "l"), lit(0))), "o" -> col("order_id", "l")), "o").isEmpty, "a line is there, whichever it is")
   }
 
+  test("a later window's column takes the name of the row number below it, which is then held at nothing") {
+    val inner = Window(select(orders, "id2" -> o("id2"), "day" -> o("day")), List(NamedExpr("rn", Function("ROW_NUMBER", Nil))), List(col("id2")))
+    def kept(w: Plan) = key(select(Filter(w, eq(col("rn"), lit(1))), "id2" -> col("id2")), "id2")
+    assert(kept(inner).contains(Set("id2")) && kept(Window(inner, List(NamedExpr("total", AggregateCall("SUM", col("day")))), List(col("day")))).contains(Set("id2")))
+    assert(kept(Window(inner, List(NamedExpr("rn", Function("RANK", Nil))), List(col("day")))).isEmpty)
+    assert(kept(Window(inner, List(NamedExpr("total", AggregateCall("SUM", col("day"))), NamedExpr("rn", Function("RANK", Nil))), List(col("day")))).isEmpty)
+  }
+
   test("an identifier made for each row tells it apart, until something repeats the rows") {
     def made(f: String) = select(orders, "x" -> Function(f, Nil), "region" -> o("region"))
     assert(key(made("UUID"), "x").contains(Set("x")) && key(made(FunctionCatalog.RowId.name), "region", "x").contains(Set("x")) && key(made("RAND"), "x").isEmpty)
@@ -80,7 +87,7 @@ class UniqueKeysSpec extends AnyFunSuite {
     val l = select(lines, "o" -> col("order_id", "l"), "n" -> col("line", "l"))
     assert(key(l, "o", "n").contains(Set("o", "n")) && key(l, "o").isEmpty && key(l, "n").isEmpty)
     assert(key(select(Filter(lines, eq(col("line", "l"), lit(1))), "o" -> col("order_id", "l")), "o").contains(Set("o")), "the first line of each order")
-    assert(PropertyAnalysis.uniqueKey(orders, List("id"), Map.empty).isEmpty && key(Sort(orders, Nil), "ID").contains(Set("ID")))
+    assert(new PropertyAnalysis.Analysis(orders, Map.empty).uniqueKey(List("id")).isEmpty && key(Sort(orders, Nil), "ID").contains(Set("ID")))
   }
 
   private def joined(left: Plan, right: Plan, kind: JoinType, on: Expr) = select(Join(left, right, kind, Some(on)), "id" -> o("id"), "cid" -> col("id", "c"), "line" -> col("line", "l"), "customer" -> o("customer"))
@@ -121,6 +128,8 @@ class UniqueKeysSpec extends AnyFunSuite {
     def on(value: Expr) = joined(orders, customers, Inner, eq(col("id", "c"), value))
     assert(key(on(Arithmetic("+", List(o("customer"), o("x")))), "id").contains(Set("id")))
     assert(key(on(Arithmetic("+", List(o("customer"), col("x", "c")))), "id").isEmpty && key(on(Arithmetic("+", List(o("customer"), Function("RAND", Nil)))), "id").isEmpty)
+    def inCase(c: Expr) = Arithmetic("+", List(o("customer"), Conditional(List(c -> lit(1)), Some(lit(0)))))
+    assert(key(on(inCase(o("vip"))), "id").contains(Set("id")) && key(on(inCase(col("vip", "c"))), "id").isEmpty && key(on(inCase(eq(o("x"), col("x", "c")))), "id").isEmpty, "a CASE has columns too")
     assert(key(on(Alias("x", Cast(o("customer"), "string", Some("integer")))), "id").contains(Set("id")) && key(on(lit(5)), "id").contains(Set("id")))
   }
 

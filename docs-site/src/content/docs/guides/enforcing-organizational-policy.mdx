@@ -243,7 +243,8 @@ inject:
 - `rules` are ordinary [row-level rules](/guides/enforcing-dml-rules/), added to every
   contract's own.
 - `minVerificationOptions` turns a check on even where the job's settings turn it off. It can't
-  turn one off.
+  turn one off. With `requireProvenConstraints: true`, no job can write values its contract's rules aren't proven for:
+  see [Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/#make-it-stick) before you add it.
 
 <Aside type="caution" title="Injected transformation-shape rules refuse every Python job">
 An injected rule applies on every engine that gets the policy. A plain Python job can't be checked against a

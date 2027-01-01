@@ -113,7 +113,7 @@ case class FieldConstraint(constraintType: String, properties: Map[String, Any])
   def interpret: Option[InterpretedFieldConstraint] = constraintType match {
     case FieldConstraintType.Equals =>
       if (properties.keySet != Set("value")) None
-      else properties.get("value").filter(_ != null).map(v => InterpretedFieldConstraint.Equals(v, FieldConstraint.literalTypeOf(v)))
+      else properties.get("value").filter(_ != null).map(FieldConstraint.asWritten).map(v => InterpretedFieldConstraint.Equals(v, FieldConstraint.literalTypeOf(v)))
 
     case FieldConstraintType.OneOf =>
       if (properties.keySet != Set("values")) None
@@ -138,26 +138,8 @@ case class FieldConstraint(constraintType: String, properties: Map[String, Any])
       }
 
     case FieldConstraintType.Range =>
-      val knownKeys = Set("gte", "gt", "lte", "lt")
-      if (properties.keySet.diff(knownKeys).nonEmpty) None
-      else if (properties.nonEmpty && properties.values.forall(FieldConstraint.date(_).isDefined)) {
-        val days = properties.mapValues(FieldConstraint.date(_).get)
-        if (Set("gte", "gt").forall(days.contains) || Set("lte", "lt").forall(days.contains)) None // pick one
-        else Some(InterpretedFieldConstraint.DateRange(days.get("gte"), days.get("gt"), days.get("lte"), days.get("lt")))
-      } else {
-        val parsed: Map[String, Option[BigDecimal]] = knownKeys.flatMap(k => properties.get(k).map(k -> FieldConstraint.numeric(_))).toMap
-        if (parsed.values.exists(_.isEmpty)) None // a declared bound that failed to parse as numeric
-        else {
-          val gte = parsed.get("gte").flatten
-          val gt = parsed.get("gt").flatten
-          val lte = parsed.get("lte").flatten
-          val lt = parsed.get("lt").flatten
-          if (gte.isDefined && gt.isDefined) None // redundant/contradictory - pick one
-          else if (lte.isDefined && lt.isDefined) None
-          else if (List(gte, gt, lte, lt).forall(_.isEmpty)) None // at least one bound required
-          else Some(InterpretedFieldConstraint.Range(gte, gt, lte, lt))
-        }
-      }
+      bounds(FieldConstraint.date).map { case (gte, gt, lte, lt) => InterpretedFieldConstraint.DateRange(gte, gt, lte, lt) }
+        .orElse(bounds(FieldConstraint.numeric).map { case (gte, gt, lte, lt) => InterpretedFieldConstraint.Range(gte, gt, lte, lt) })
 
     case FieldConstraintType.Length =>
       val knownKeys = Set("exact", "min", "max")
@@ -177,29 +159,20 @@ case class FieldConstraint(constraintType: String, properties: Map[String, Any])
       }
 
     case FieldConstraintType.FieldRange =>
-      // Exactly Range's own shape (gte/gt/lte/lt, not both gte+gt or
-      // both lte+lt, at least one bound required) - only the bound's
-      // *value* differs: another field's name in this same schema,
-      // instead of a numeric literal. See
+      // `Range`'s own shape, each bound another field's name in this same schema instead of a number. See
       // docs/STATIC_DATA_QUALITY_VERIFICATION.md's cross-field section.
-      val knownKeys = Set("gte", "gt", "lte", "lt")
-      if (properties.keySet.diff(knownKeys).nonEmpty) None
-      else {
-        val parsed: Map[String, Option[String]] = knownKeys.flatMap(k => properties.get(k).map(k -> FieldConstraint.fieldNameRef(_))).toMap
-        if (parsed.values.exists(_.isEmpty)) None // a declared bound that failed to parse as a non-empty field name
-        else {
-          val gte = parsed.get("gte").flatten
-          val gt = parsed.get("gt").flatten
-          val lte = parsed.get("lte").flatten
-          val lt = parsed.get("lt").flatten
-          if (gte.isDefined && gt.isDefined) None // redundant/contradictory - pick one
-          else if (lte.isDefined && lt.isDefined) None
-          else if (List(gte, gt, lte, lt).forall(_.isEmpty)) None // at least one bound required
-          else Some(InterpretedFieldConstraint.FieldRange(gte, gt, lte, lt))
-        }
-      }
+      bounds(FieldConstraint.fieldNameRef).map { case (gte, gt, lte, lt) => InterpretedFieldConstraint.FieldRange(gte, gt, lte, lt) }
 
     case _ => None
+  }
+
+  /** `properties` as the bounds `gte`, `gt`, `lte` and `lt`, each read by `parse`: at least one, not two for one end, and nothing else. */
+  private def bounds[A](parse: Any => Option[A]): Option[(Option[A], Option[A], Option[A], Option[A])] = {
+    val parsed = properties.map { case (key, raw) => key -> parse(raw) }
+    def both(a: String, b: String) = parsed.contains(a) && parsed.contains(b)
+    val known = properties.nonEmpty && properties.keySet.subsetOf(Set("gte", "gt", "lte", "lt"))
+    if (!known || parsed.values.exists(_.isEmpty) || both("gte", "gt") || both("lte", "lt")) None
+    else Some((parsed.get("gte").flatten, parsed.get("gt").flatten, parsed.get("lte").flatten, parsed.get("lt").flatten))
   }
 }
 
@@ -218,7 +191,7 @@ object FieldConstraint {
   private def valueSet(raw: Option[Any]): Option[Set[Any]] = raw match {
     case Some(l: java.util.List[_]) =>
       val items = l.asScala.toList
-      if (items.nonEmpty && items.forall(_ != null)) Some(items.toSet) else None
+      if (items.nonEmpty && items.forall(_ != null)) Some(items.map(asWritten).toSet) else None
     case _ => None
   }
 
@@ -238,6 +211,12 @@ object FieldConstraint {
       val at = java.time.Instant.ofEpochMilli(d.getTime).atOffset(java.time.ZoneOffset.UTC)
       if (at.toLocalTime == java.time.LocalTime.MIDNIGHT) Some(at.toLocalDate) else None
     case _ => None
+  }
+
+  /** A constant as the contract's author wrote it: a day is its text, which YAML reads as a moment when it is not quoted. */
+  private def asWritten(raw: Any): Any = raw match {
+    case d: java.util.Date => date(d).fold[Any](d)(_.toString)
+    case other             => other
   }
 
   private def nonNegativeInt(raw: Any): Option[Int] = numeric(raw).flatMap { bd =>

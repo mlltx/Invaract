@@ -81,7 +81,12 @@ private[invaract] object ConstantValues {
 
   /** The day an ISO date is, counted from 1970-01-01, as `ColumnPropertyState.dates` has it; `None` for any other text. */
   def dayOf(text: String): Option[BigDecimal] =
-    if (IsoDate.matcher(text).matches()) Try(BigDecimal(LocalDate.parse(text).toEpochDay)).toOption else None
+    if (IsoDate.matcher(text).matches()) Try(dayNumber(LocalDate.parse(text))).toOption else None
+
+  def dayNumber(date: LocalDate): BigDecimal = BigDecimal(date.toEpochDay)
+
+  /** The date that is day `number`, as a contract writes it. */
+  def dateOf(number: BigDecimal): String = LocalDate.ofEpochDay(number.toLong).toString
 
   private val IsoDate = """\d{4}-\d{2}-\d{2}""".r.pattern
   private val MicrosInADay = 86400000000L
@@ -127,7 +132,6 @@ private[invaract] object TextPatterns {
 
 /** What a cast does to a value, and to what is known of a column's values. */
 private[ir] object ValueCasts {
-  private val IsoDate = """\d{4}-\d{2}-\d{2}""".r.pattern
   private val Number = """[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?""".r.pattern
 
   /** `value` cast to `targetType`, if this knows what that gives and it is not null. */
@@ -135,9 +139,9 @@ private[ir] object ValueCasts {
     case (n: BigDecimal, Some(t))                                 => number(n, t)
     case (s: String, Some(t)) if Number.matcher(s.trim).matches() => Try(BigDecimal(s.trim)).toOption.flatMap(number(_, t))
     case (s: String, None) => targetType.toLowerCase(Locale.ROOT) match {
-      case "string"                                                                     => Some(s)
-      case "date" if IsoDate.matcher(s).matches() && Try(LocalDate.parse(s)).isSuccess => Some(s)
-      case _                                                                            => None
+      case "string"                                         => Some(s)
+      case "date" if ConstantValues.dayOf(s).isDefined => Some(s)
+      case _                                                => None
     }
     case (b: Boolean, None) if targetType.equalsIgnoreCase("boolean") => Some(b)
     case _                                                            => None

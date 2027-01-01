@@ -7,9 +7,11 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-Find the rule you want in the first column, and a query that satisfies it in the second. Invaract reaches every verdict
-here from the query alone, without reading a row. For how the check works and how to turn it on, see
-[Verify Static Data Quality](/guides/verifying-static-data-quality/).
+Find a rule like yours, and copy the query that keeps it. Each example has the rule in the first column and the job in the
+second. Invaract reaches every verdict here from the query alone, without reading a row.
+
+New to this? Start with [Verify Static Data Quality](/guides/verifying-static-data-quality/): it explains what the check is
+for, and takes one small job from refused to accepted.
 
 The examples read these tables. Every column can be null, as in any Parquet file:
 
@@ -422,5 +424,12 @@ it starts.
 
 A fact about how much data there is, or about other data, is not a rule Invaract has: that a table is not empty, that fewer
 than 1% of emails are missing, that yesterday's orders arrived, that every `customer_id` is in `customers`. Check those on
-the data, with a tool made for that. [What it does not do](/guides/verifying-static-data-quality/#what-it-does-not-do) has the
-limits within a row, such as formulas between columns.
+the data, with a tool made for that. [What Proves a Rule](/reference/what-proves-a-rule/#what-is-not) has the limits within a
+row, such as formulas between columns.
+
+## Next
+
+- [When a rule is not proven](/guides/verifying-static-data-quality/#when-a-rule-is-not-proven): how to choose a fix.
+- [What Proves a Rule](/reference/what-proves-a-rule/): every filter, function and grouping Invaract understands.
+- [Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/): a report of every job's rules.
+- [Check Data Values at Run Time](/guides/checking-data-values-at-run-time/): the same rules, for Python jobs.

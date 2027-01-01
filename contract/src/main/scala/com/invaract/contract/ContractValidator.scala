@@ -419,54 +419,35 @@ object ContractValidator {
       )
     }
 
-    (constraint.constraintType, constraint.interpret) match {
-      case (FieldConstraintType.Equals, Some(InterpretedFieldConstraint.Equals(_, literalType))) if !typesCompatible(field.fieldType, literalType) =>
-        issues += ValidationIssue(
-          ValidationSeverity.Warning,
-          path,
-          s"constraint declares a value of type '$literalType' but the field's own declared type is '${field.fieldType}'"
-        )
-      case (FieldConstraintType.OneOf, Some(InterpretedFieldConstraint.OneOf(_, literalType))) if !typesCompatible(field.fieldType, literalType) =>
-        issues += ValidationIssue(
-          ValidationSeverity.Warning,
-          path,
-          s"constraint declares values of type '$literalType' but the field's own declared type is '${field.fieldType}'"
-        )
-      case (FieldConstraintType.NoneOf, Some(InterpretedFieldConstraint.NoneOf(_, literalType))) if !typesCompatible(field.fieldType, literalType) =>
-        issues += ValidationIssue(
-          ValidationSeverity.Warning,
-          path,
-          s"constraint declares values of type '$literalType' but the field's own declared type is '${field.fieldType}'"
-        )
-      case (FieldConstraintType.Range, Some(InterpretedFieldConstraint.DateRange(_, _, _, _))) if !isDate(field.fieldType) =>
-        issues += ValidationIssue(
-          ValidationSeverity.Warning,
-          path,
-          s"a range of dates is declared but the field's own declared type is '${field.fieldType}', not 'date'" +
-            (if (LogicalType.parse(field.fieldType).exists(t => t == LogicalType.TimestampType || t == LogicalType.TimestampNtzType)) ": which day a timestamp is in depends on the time zone" else "")
-        )
-      case (FieldConstraintType.Range, Some(InterpretedFieldConstraint.Range(_, _, _, _))) if isDate(field.fieldType) =>
-        issues += ValidationIssue(ValidationSeverity.Warning, path, "a range of numbers is declared but the field's own declared type is 'date': write each bound as a date, such as 2024-01-31")
-      case (FieldConstraintType.Pattern, Some(_)) if field.fieldType.toLowerCase(Locale.ROOT) != "string" =>
-        issues += ValidationIssue(ValidationSeverity.Warning, path, s"a pattern constraint is declared but the field's own declared type is '${field.fieldType}', not 'string'")
-      case (FieldConstraintType.Unique, Some(InterpretedFieldConstraint.Unique(others))) =>
+    def warn(message: String): Unit = issues += ValidationIssue(ValidationSeverity.Warning, path, message)
+    def otherType(of: String, literalType: String): Unit =
+      if (!typesCompatible(field.fieldType, literalType)) warn(s"constraint declares $of of type '$literalType' but the field's own declared type is '${field.fieldType}'")
+    val isText = field.fieldType.toLowerCase(Locale.ROOT) == "string"
+
+    constraint.interpret.foreach {
+      case InterpretedFieldConstraint.Equals(_, literalType)      => otherType("a value", literalType)
+      case InterpretedFieldConstraint.OneOf(_, literalType)       => otherType("values", literalType)
+      case InterpretedFieldConstraint.NoneOf(_, literalType)      => otherType("values", literalType)
+      case _: InterpretedFieldConstraint.DateRange                =>
+        val isTimestamp = LogicalType.parse(field.fieldType).exists(t => t == LogicalType.TimestampType || t == LogicalType.TimestampNtzType)
+        if (!isDate(field.fieldType))
+          warn(s"a range of dates is declared but the field's own declared type is '${field.fieldType}', not 'date'" +
+            (if (isTimestamp) ": which day a timestamp is in depends on the time zone" else ""))
+      case _: InterpretedFieldConstraint.Range                    =>
+        if (isDate(field.fieldType)) warn("a range of numbers is declared but the field's own declared type is 'date': write each bound as a date, such as 2024-01-31")
+      case _: InterpretedFieldConstraint.Pattern                  =>
+        if (!isText) warn(s"a pattern constraint is declared but the field's own declared type is '${field.fieldType}', not 'string'")
+      case _: InterpretedFieldConstraint.Length                   =>
+        if (!isText) warn(s"a length constraint is declared but the field's own declared type is '${field.fieldType}', not 'string'")
+      case InterpretedFieldConstraint.Unique(others)              =>
         siblingFields match {
-          case None =>
-            issues += ValidationIssue(ValidationSeverity.Warning, path, "a unique constraint on a nested field is never checked: only a top-level field can be unique")
+          case None        => warn("a unique constraint on a nested field is never checked: only a top-level field can be unique")
           case Some(known) =>
-            others.filterNot(name => name == field.name || known.contains(name)).foreach(name =>
-              issues += ValidationIssue(ValidationSeverity.Warning, path, s"unique constraint references field '$name', which does not exist in this dataset's schema"))
-            if (others.contains(field.name)) issues += ValidationIssue(ValidationSeverity.Warning, path, s"unique constraint references its own field '${field.name}': 'with' names the others")
+            others.filterNot(name => name == field.name || known.contains(name))
+              .foreach(name => warn(s"unique constraint references field '$name', which does not exist in this dataset's schema"))
+            if (others.contains(field.name)) warn(s"unique constraint references its own field '${field.name}': 'with' names the others")
         }
-      case (FieldConstraintType.Length, Some(InterpretedFieldConstraint.Length(_, _, _))) if field.fieldType.toLowerCase(Locale.ROOT) != "string" =>
-        issues += ValidationIssue(
-          ValidationSeverity.Warning,
-          path,
-          s"a length constraint is declared but the field's own declared type is '${field.fieldType}', not 'string'"
-        )
-      case (FieldConstraintType.FieldRange, Some(fr @ InterpretedFieldConstraint.FieldRange(_, _, _, _))) =>
-        issues ++= validateFieldRange(path, field, fr, siblingFields)
-      case _ => ()
+      case fieldRange: InterpretedFieldConstraint.FieldRange      => issues ++= validateFieldRange(path, field, fieldRange, siblingFields)
     }
 
     issues.result()
@@ -569,8 +550,7 @@ object ContractValidator {
 
   private def fieldConstraintHint(constraintType: String): String = constraintType match {
     case FieldConstraintType.Equals => " (expected a 'value' property)"
-    case FieldConstraintType.OneOf  => " (expected a non-empty 'values' list)"
-    case FieldConstraintType.NoneOf => " (expected a non-empty 'values' list)"
+    case FieldConstraintType.OneOf | FieldConstraintType.NoneOf => " (expected a non-empty 'values' list)"
     case FieldConstraintType.Range  => " (expected at least one of gte/gt/lte/lt, all numbers or all dates such as 2024-01-31, and not both gte+gt or both lte+lt)"
     case FieldConstraintType.Pattern => " (expected a 'regex' property holding a valid regular expression)"
     case FieldConstraintType.Unique => " (expected no property, or 'with', a list of the other fields of the key)"

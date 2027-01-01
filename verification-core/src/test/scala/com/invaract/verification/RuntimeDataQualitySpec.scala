@@ -143,7 +143,18 @@ class RuntimeDataQualitySpec extends AnyFunSuite {
     assert(!broken(next, day) && broken(day, day) && broken(day, next) && broken(java.sql.Date.valueOf("2024-02-28"), next) && !broken(java.sql.Date.valueOf("2024-02-29"), day))
     val t = Instant.parse("2024-01-01T00:00:00.000000001Z")
     assert(!broken(t.plusNanos(1), t) && broken(t, t) && broken(t, t.plusNanos(1)) && broken(t, t.plusSeconds(1)) && broken(java.sql.Timestamp.from(t), t) && !broken(java.sql.Timestamp.from(t.plusNanos(1)), t))
+    val local = java.time.LocalDateTime.of(2024, 1, 1, 12, 0)
+    assert(!broken(local.plusNanos(1), local) && broken(local, local) && broken(local, local.plusNanos(1)) && !broken(local, t) && !broken(t, local.minusYears(1)))
     assert(!broken(day, t) && !broken(5, next) && !broken(next, 5), "nothing says which of a day and an instant is first")
+  }
+
+  test("equals, oneOf and noneOf compare a date with the text a contract writes it as") {
+    val (day, other) = (LocalDate.of(1900, 1, 1), LocalDate.of(2024, 1, 31))
+    for (d <- List[Any](day, java.sql.Date.valueOf(day))) {
+      assert(!fails(DataCheck("v", Equals("1900-01-01", "string")), d) && fails(DataCheck("v", Equals("1900-01-02", "string")), d))
+      assert(!fails(DataCheck("v", OneOf(Set("1900-01-01", "x"), "string")), d) && fails(DataCheck("v", NoneOf(Set("1900-01-01"), "string")), d))
+    }
+    assert(fails(DataCheck("v", OneOf(Set("1900-01-01"), "string")), other) && !fails(DataCheck("v", NoneOf(Set("1900-01-01", "never", 5), "string")), other))
   }
 
   test("noneOf: fails on each of its values, numbers by value") {

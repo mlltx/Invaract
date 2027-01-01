@@ -199,7 +199,7 @@ Enforcement is strict. The driver log names each problem in square brackets.
 |---|---|---|
 | `UNDECLARED_INPUT` | The job reads a dataset the contract doesn't list | `spark.invaract.rejectUndeclaredInputs=false` |
 | `UNDECLARED_OUTPUT_COLUMN` | The job writes a column the contract doesn't list | `spark.invaract.rejectUndeclaredFields=false` |
-| `DATA_QUALITY_UNPROVEN` | A value rule (`constraints`) can't be shown to hold from the job's code. Data read straight from a file usually can't be | `spark.invaract.requireProvenConstraints=false`, and check values with a data quality tool |
+| `DATA_QUALITY_UNPROVEN` | A value rule (`constraints`) can't be shown to hold from the job's code. Data read straight from a file usually can't be | [pick a fix](/guides/verifying-static-data-quality/#when-a-rule-is-not-proven): often one `WHERE`. Or `spark.invaract.requireProvenConstraints=false`, and check values with a data quality tool |
 | `OUTPUT_FIELD_NULLABILITY_MISMATCH` | The contract says `nullable: false` and Spark says the column may be null. Columns read from files always may | Filter the nulls out (`WHERE column IS NOT NULL`) or `coalesce(column, default)` in the job, or `nullable: true` |
 | `UNVERIFIABLE_WRITE` | Invaract can't see where the data came from or what the write does, for example a DataFrame built with `createDataFrame(rdd)` | Write it through the DataFrame API or SQL |
 | `OUTPUT_..._MISMATCH`, `MISSING_...` | The job and the contract disagree | Whichever is wrong |

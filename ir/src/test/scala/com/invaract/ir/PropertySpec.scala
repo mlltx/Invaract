@@ -350,11 +350,6 @@ class PropertySpec extends AnyFunSuite {
     assert(x.unionWith(values).patterns == Set("b") && values.unionWith(x).patterns == Set("b"), "known texts that match")
   }
 
-  test("keyWith: every set either names, and only one both do") {
-    val (x, y) = (ColumnPropertyState(keyWith = Set(Set.empty, Set("a"))), ColumnPropertyState(keyWith = Set(Set("a"), Set("b"))))
-    assert(x.tightenWith(y).keyWith == Set(Set.empty, Set("a"), Set("b")) && x.unionWith(y).keyWith == Set(Set("a")))
-  }
-
   test("values: a text outside the dates, or without the pattern, is none of them; and days as texts bound the dates") {
     def of(vs: String*) = ColumnPropertyState(oneOf = Some(Property.OneOf(vs.toSet, "string")))
     val year = Some(Property.Range(gte = ConstantValues.dayOf("2024-01-01")))

@@ -117,6 +117,12 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.of"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.this"),
+  // No break: types and a method that are `private` in the source, and public only in the bytecode, changed shape.
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Judged*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Others*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Trusted*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier$Trusted$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataCheck.bounds"),
   // Deliberate break, per-column indirect lineage for consumers that read only each column's (DataHub): OpenLineageSettings
   // gained a trailing `columnLineageDatasetLineage` (`columnLineage.datasetLineageEnabled`, docs/OPENLINEAGE.md section 3).
   // A new case class field changes `apply`/`copy`/the constructor; an overload of `copy` would stop Scala generating the

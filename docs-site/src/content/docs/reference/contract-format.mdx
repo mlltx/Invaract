@@ -267,6 +267,8 @@ outputs:
 | `fieldRange` | any of `gte`/`gt`/`lte`/`lt` (each naming another field in the *same* schema; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's value must always satisfy these bounds *relative to another field's own value* on the same row (e.g. `end_date >= start_date`). Between two numbers, two dates or two timestamps, at the top level. |
 | `unique` | none, or `with`: a list of other fields of the schema | No two rows of one write have the same value or, with `with`, the same values of all those fields together. Top-level fields only. Rows already in the location are not looked at, so for `append` it says nothing about the whole dataset. |
 
+A date in `value` or `values` is written as in `range`: `2024-01-31`, quoted or not.
+
 A null breaks none of these, as with SQL's `CHECK` and `UNIQUE`: `nullable: false` (above) is the rule about nulls. By default a write
 is refused unless each constraint is proven from the job's logic, or checked on the data: see
 [Verify Static Data Quality](/guides/verifying-static-data-quality/), and

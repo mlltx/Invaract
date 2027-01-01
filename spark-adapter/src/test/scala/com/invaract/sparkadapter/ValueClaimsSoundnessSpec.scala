@@ -29,11 +29,10 @@ class ValueClaimsSoundnessSpec extends AnyFunSuite with BeforeAndAfterAll {
     "i" -> ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(0), lte = Some(9)))),
     "d" -> ColumnPropertyState(range = Some(Property.Range(gte = Some(0)))),
     "s" -> ColumnPropertyState(notNull = NullabilityFact.Proven, oneOf = Some(Property.OneOf(Set("ACTIVE", "INACTIVE"), "string")), patterns = Set("ACTIVE$")),
-    "l" -> ColumnPropertyState(keyWith = Set(Set.empty)),
-    "j" -> ColumnPropertyState(keyWith = Set(Set("i"))),
     "y" -> ColumnPropertyState(dates = Some(Property.Range(gte = Some(-1)))),
     "k" -> ColumnPropertyState(length = Some(Property.Length(exact = Some(2))))
   )
+  private val trustedKeys: Map[String, Set[Set[String]]] = Map("l" -> Set(Set.empty), "j" -> Set(Set("i")))
 
   override def beforeAll(): Unit = {
     spark = SparkSession.builder().master("local[2]").appName("ValueClaimsSoundnessSpec").config("spark.ui.enabled", "false")
@@ -158,10 +157,18 @@ class ValueClaimsSoundnessSpec extends AnyFunSuite with BeforeAndAfterAll {
       case n => s"SELECT ${names.mkString(", ")} FROM (SELECT x.*, ${oneOf("row_number()", "row_number()", "rank()")} OVER (PARTITION BY ${oneOf("x.s", "x.i", "x.i, x.s")} ORDER BY x.l) rn FROM $table x) WHERE rn ${oneOf("= 1", "= 1", "<= 1", "< 2", "<= 2", "= 2")}"
     }
 
+    /** A join that finds a row by its key, or by what only looks like it: a value the row itself takes part in. */
+    private def lookedUp: String = {
+      def side = oneOf("x", "z")
+      val value = oneOf(s"x.i + CASE WHEN $side.f THEN 0 ELSE 5 END", s"x.i + CASE WHEN $side.f THEN 0 ELSE 5 END", s"CASE WHEN $side.f THEN $side.i ELSE 5 END", s"if($side.i > $side.j, $side.i, 5)", s"$side.i + CAST($side.f AS INT)", s"coalesce($side.j, $side.i)")
+      s"SELECT ${names.map("x." + _).mkString(", ")} FROM a x ${oneOf("JOIN", "LEFT JOIN")} a z ON z.l = $value"
+    }
+
     /** The columns in one order, so that a union matches them, or now and then in another, cast to match. */
     def query(depth: Int): String = {
       def table = if (depth <= 0) oneOf("a", "a", "b", "e") else s"(${query(depth - 1)})"
-      random.nextInt(if (depth <= 0) 2 else 13) match {
+      random.nextInt(if (depth <= 0) 2 else 14) match {
+        case 13     => lookedUp
         case 9 | 10 => reused(table)
         case 11     => deduplicated(table)
         case 12     => s"$table ${oneOf("INTERSECT", "EXCEPT")} $table".split(" (?=INTERSECT|EXCEPT)").map(_.trim).map(p => p.split(" ", 2)).map {
@@ -246,24 +253,24 @@ class ValueClaimsSoundnessSpec extends AnyFunSuite with BeforeAndAfterAll {
           val plan = SparkPlanAdapter.translate(df.queryExecution.analyzed).plan
           val reads = PlanWalks.reads(plan).filter(_.catalog.flatMap(_.table).contains("a")).map(r => r.alias.getOrElse(r.dataset.location))
           val others = PlanWalks.reads(plan).filterNot(_.catalog.flatMap(_.table).contains("a")).map(r => r.alias.getOrElse(r.dataset.location)).toSet
-          val axioms = (for (scope <- reads.distinct if !others(scope); (c, state) <- trusted) yield ColumnRef(c, Some(scope)) -> state).toMap
+          def ofReads[A](declared: Map[String, A]) = (for (scope <- reads.distinct if !others(scope); (c, a) <- declared) yield ColumnRef(c, Some(scope)) -> a).toMap
+          val analysis = new PropertyAnalysis.Analysis(plan, ofReads(trusted), ofReads(trustedKeys))
           val names = df.columns.toList
-          val states = PropertyAnalysis.analyzeColumns(plan, names, axioms)
+          val states = analysis.columns(names)
           claims += states.count(s => s.notNull != NullabilityFact.Unknown || s.values.isDefined || s.range.isDefined || s.length.isDefined || s.excluded.nonEmpty)
           names.zip(states).zipWithIndex.foreach { case ((name, state), i) =>
             rows.iterator.flatMap((r: Row) => broken(state, r.get(i)).map(_ -> r.get(i))).take(1).foreach { case (claim, value) =>
               failures ::= s"seed ${start + n}: $name is claimed $claim, and is $value\n  $sql"
             }
           }
-          val ordering = new PropertyAnalysis.Ordering(plan, axioms)
-          for (kind <- List(Set("i", "j", "l", "d", "m"), Set("y")); left <- kind; right <- kind; strictly <- List(false, true) if ordering.proves(left, right, strictly)) {
+          for (kind <- List(Set("i", "j", "l", "d", "m"), Set("y")); left <- kind; right <- kind; strictly <- List(false, true) if analysis.proves(left, right, strictly)) {
             orders += 1
             rows.find(r => outOfOrder(r.getAs[Any](left), r.getAs[Any](right), strictly)).foreach(r =>
               failures ::= s"seed ${start + n}: $left is claimed ${if (strictly) "above" else "at least"} $right, in $r\n  $sql")
           }
           val some = new Random(start + n)
           (names.map(List(_)) ++ List.fill(6)(some.shuffle(names).take(2 + some.nextInt(3)))).foreach { of =>
-            PropertyAnalysis.uniqueKey(plan, of, axioms).foreach { key =>
+            analysis.uniqueKey(of).foreach { key =>
               keys += 1
               val values = rows.toList.map(r => key.toList.map(r.getAs[Any](_))).filterNot(_.contains(null))
               if (!key.subsetOf(of.toSet) || (if (key.isEmpty) rows.length > 1 else values.distinct.size < values.size)) failures ::= s"seed ${start + n}: $key of $of is claimed unique, in ${rows.toList}\n  $sql"

@@ -141,6 +141,8 @@ class StaticDataQualityQueriesSpec extends AnyFunSuite with BeforeAndAfterAll {
     ("G", "order_id", un, "SELECT DISTINCT order_id FROM orders"),
     ("G", "customer_id", un, "SELECT o.customer_id, c.name FROM (SELECT DISTINCT customer_id FROM orders) o LEFT JOIN (SELECT customer_id, max(name) name FROM customers GROUP BY customer_id) c ON o.customer_id = c.customer_id"),
     ("N", "customer_id", un, "SELECT o.customer_id, c.name FROM (SELECT DISTINCT customer_id FROM orders) o LEFT JOIN customers c ON o.customer_id = c.customer_id"),
+    ("N", "order_id", un, "SELECT o.order_id FROM (SELECT DISTINCT order_id FROM orders) o JOIN (SELECT DISTINCT customer_id FROM customers) c ON c.customer_id = o.order_id + CASE WHEN c.customer_id > 5 THEN 1 ELSE 0 END"),
+    ("G", "order_id", un, "SELECT o.order_id FROM (SELECT DISTINCT order_id FROM orders) o JOIN (SELECT DISTINCT customer_id FROM customers) c ON c.customer_id = o.order_id + CASE WHEN o.order_id > 5 THEN 1 ELSE 0 END"),
     ("N", "country", un, "SELECT country FROM (SELECT DISTINCT country FROM orders) LATERAL VIEW explode(array(1,2)) t AS z"),
     ("N", "country", un, "SELECT DISTINCT country FROM orders UNION ALL SELECT DISTINCT country FROM customers"),
     ("G", "country", un, "SELECT country FROM orders UNION SELECT country FROM customers"),

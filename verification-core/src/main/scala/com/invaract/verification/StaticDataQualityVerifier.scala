@@ -27,28 +27,27 @@ private[invaract] object StaticDataQualityVerifier {
 
   /** The same check over a plan whose shape `ContractEnforcementRule` already gathered (see `PlanFacts`). */
   def verify(contract: Contract, facts: PlanFacts): List[DataQualityCheckResult] =
-    judged(contract, facts, buildAxioms(contract, facts).map { case (c, trusted) => c -> trusted.state }).map(_.result)
+    judged(contract, facts, buildAxioms(contract, facts)).map(_.result)
 
   /** `verify`, each result with why (`DataQualityCheckResult.reason`) and, when guaranteed, by whom: the job's own code, or what the
     * contract declares of an input. */
   def verifyWithEvidence(contract: Contract, facts: PlanFacts): List[DataQualityCheckResult] = {
-    val trusted = buildAxioms(contract, facts).filter(_._2.state != ColumnPropertyState.Unknown)
-    val states = trusted.map { case (c, t) => c -> t.state }
-    val all = judged(contract, facts, states)
+    val trusted = buildAxioms(contract, facts).filter { case (_, t) => t.state != ColumnPropertyState.Unknown || t.keyWith.nonEmpty }
+    val all = judged(contract, facts, trusted)
     lazy val byCodeAlone = guaranteedIn(judged(contract, facts, Map.empty))
     lazy val sources = Lineage.trace(facts.plan).map(l => l.output.name.toLowerCase(Locale.ROOT) -> l.sources).toMap
     lazy val classified = classifiedOutputs(contract, facts)
 
     /** The input columns with a rule that give a result its value (or, for a `fieldRange`, either field): what it may rest on. */
-    def candidatesOf(judgement: Judged): Set[ColumnRef] = if (judgement.unique) keys else {
+    def candidatesOf(judgement: Judged): Set[ColumnRef] = if (judgement.isUnique) keys else {
       val fields = judgement.result.field.takeWhile(_ != '.') :: judgement.comparedWith
       fields.flatMap(f => sources.getOrElse(f.toLowerCase(Locale.ROOT), Nil)).toSet.flatMap((s: ColumnRef) => trustedAs.getOrElse((s.qualifier, s.name.toLowerCase(Locale.ROOT)), Nil))
     }
     // a key of any input can be what keeps a join from repeating rows
-    lazy val keys = trusted.collect { case (c, t) if t.state.keyWith.nonEmpty => c }.toSet
+    lazy val keys = trusted.collect { case (c, t) if t.keyWith.nonEmpty => c }.toSet
     lazy val trustedAs = trusted.keys.toList.groupBy(c => (c.qualifier, c.name.toLowerCase(Locale.ROOT)))
     lazy val restOnInputs = all.filter(j => j.result.verdict == DataQualityVerdict.Guaranteed && !byCodeAlone(j.key)).map(j => j.key -> candidatesOf(j)).toMap
-    lazy val needed = new Needed(restOnInputs, without => guaranteedIn(judged(contract, facts, states -- without)))
+    lazy val needed = new Needed(restOnInputs, without => guaranteedIn(judged(contract, facts, trusted -- without)))
 
     all.map { j =>
       val withReason = j.result.copy(reason = j.reason(classified(j.result.field.takeWhile(_ != '.'))))
@@ -59,8 +58,11 @@ private[invaract] object StaticDataQualityVerifier {
   }
 
   /** The fields, by dotted path, that no row the job writes leaves null: what a schema that allows nulls cannot say. */
-  def neverNull(contract: Contract, facts: PlanFacts): Set[String] =
-    verify(contract, facts).collect { case r if r.constraint == NotNull && r.verdict == DataQualityVerdict.Guaranteed => r.field }.toSet
+  def neverNull(contract: Contract, facts: PlanFacts): Set[String] = {
+    def unruled(field: Field): Field = field.copy(constraints = Nil, properties = field.properties.map(unruled))
+    val onlyNulls = contract.copy(outputs = contract.outputs.map(o => o.copy(schema = o.schema.copy(fields = o.schema.fields.map(unruled)))))
+    verify(onlyNulls, facts).collect { case r if r.constraint == NotNull && r.verdict == DataQualityVerdict.Guaranteed => r.field }.toSet
+  }
 
   private type Key = (String, String)
 
@@ -93,7 +95,7 @@ private[invaract] object StaticDataQualityVerifier {
     }
   }
   private[verification] val MostPasses = 20
-  private val NotNull = "NOT NULL"
+  private[verification] val NotNull = "NOT NULL"
 
   private def guaranteedIn(results: List[Judged]): Set[Key] = results.collect { case j if j.result.verdict == DataQualityVerdict.Guaranteed => j.key }.toSet
 
@@ -112,31 +114,33 @@ private[invaract] object StaticDataQualityVerifier {
     (declared ++ traced).toSet
   }
 
-  /** One check, with what it was judged on: `named` are the constants the constraint lists, `bad` those the job writes that it does not
-    * allow, and `comparedWith` the other fields a `fieldRange` names. */
-  private final case class Judged(result: DataQualityCheckResult, state: ColumnPropertyState, named: Set[Any], bad: Set[Any], comparedWith: List[String], unique: Boolean = false) {
+  /** One check, with what it was judged on: the contract's rule (none for `NOT NULL`, or for one that is not checked), and the constants the
+    * job writes that it does not allow. */
+  private final case class Judged(result: DataQualityCheckResult, state: ColumnPropertyState, rule: Option[InterpretedFieldConstraint], bad: Set[Any]) {
     def key: Key = result.field -> result.constraint
-    def reason(classified: Boolean): Option[String] = Evidence.of(result, state, named, bad, comparedWith.nonEmpty, classified, unique)
+    def reason(classified: Boolean): Option[String] = Evidence.of(result, state, rule, bad, classified)
+    def isUnique: Boolean = rule.exists(_.isInstanceOf[InterpretedFieldConstraint.Unique])
+    def comparedWith: List[String] = rule.toList.collect { case r: InterpretedFieldConstraint.FieldRange => Bounds.of(r).map(_._2) }.flatten
   }
 
-  private def judged(contract: Contract, facts: PlanFacts, axioms: Map[ColumnRef, ColumnPropertyState]): List[Judged] =
+  private def judged(contract: Contract, facts: PlanFacts, trusted: Map[ColumnRef, Trusted]): List[Judged] =
     writtenOutput(contract, facts).toList.flatMap { case (plan, output) =>
       val fields = output.schema.fields
-      val states = fields.map(_.name).zip(PropertyAnalysis.analyzeColumns(plan, fields.map(_.name), axioms)).toMap
-      val others = new Others(states, plan, axioms)
-      fields.flatMap(f => checksForField(f, f.name, states(f.name), PropertyAnalysis.definingExpr(plan, f.name), axioms, Some(others)))
+      val analysis = new PropertyAnalysis.Analysis(plan, trusted.map { case (c, t) => c -> t.state }, trusted.collect { case (c, t) if t.keyWith.nonEmpty => c -> t.keyWith })
+      val states = fields.map(_.name).zip(analysis.columns(fields.map(_.name))).toMap
+      val others = new Others(states, analysis)
+      fields.flatMap(f => checksForField(f, f.name, states(f.name), PropertyAnalysis.definingExpr(plan, f.name), analysis, Some(others)))
     }
 
   /** The output's other columns, for a constraint between two (`fieldRange`), or on several together (`unique`). */
-  private final class Others(states: Map[String, ColumnPropertyState], plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]) {
-    private lazy val ordering = new PropertyAnalysis.Ordering(plan, axioms)
+  private final class Others(states: Map[String, ColumnPropertyState], analysis: PropertyAnalysis.Analysis) {
     def state(name: String): Option[ColumnPropertyState] = states.get(name)
 
     /** Whether the job keeps `left` at least (`strictly`: above) `right`. */
-    def ordered(left: String, right: String, strictly: Boolean): Boolean = ordering.proves(left, right, strictly)
+    def ordered(left: String, right: String, strictly: Boolean): Boolean = analysis.proves(left, right, strictly)
 
     /** Whether the job writes one row for each value of `fields`. */
-    def unique(fields: List[String]): Boolean = PropertyAnalysis.uniqueKey(plan, fields, axioms).isDefined
+    def unique(fields: List[String]): Boolean = analysis.uniqueKey(fields).isDefined
   }
 
   /** The checks of `field`, whose values have `state`, then of the fields nested in it. `path` is its dotted path, which names it in a result
@@ -154,7 +158,7 @@ private[invaract] object StaticDataQualityVerifier {
     path: String,
     state: ColumnPropertyState,
     definingExpr: => Option[(Expr, Plan)],
-    axioms: Map[ColumnRef, ColumnPropertyState],
+    analysis: PropertyAnalysis.Analysis,
     others: Option[Others]
   ): List[Judged] = {
     // looked for only where there is a nested field: finding it goes through every column of every step
@@ -163,8 +167,8 @@ private[invaract] object StaticDataQualityVerifier {
       field.properties.flatMap { child =>
         val childExpr = defining.map { case (parent, input) => (StructField(parent, child.name): Expr, input) }
         // a filter above the struct may leave none of the rows a constant was written in
-        val childState = childExpr.fold(ColumnPropertyState(unsupported = true)) { case (expr, input) => PropertyAnalysis.analyzeExpr(expr, input, axioms).ofSomeRows }
-        checksForField(child, s"$path.${child.name}", childState, childExpr, axioms, None)
+        val childState = childExpr.fold(ColumnPropertyState(unsupported = true)) { case (expr, input) => analysis.expression(expr, input).ofSomeRows }
+        checksForField(child, s"$path.${child.name}", childState, childExpr, analysis, None)
       }
   }
 
@@ -207,17 +211,21 @@ private[invaract] object StaticDataQualityVerifier {
     facts.reads.groupBy(read => read.alias.getOrElse(read.dataset.location)).toList.flatMap { case (scope, reads) =>
       val declared = reads.map { read =>
         inputIndex.firstOf(LocationMatching.namesOf(read.dataset.location, read.catalog)).toList
-          .flatMap(d => d.schema.fields.map(f => f.name -> Trusted(fieldAxiomState(f), s"${d.name}.${f.name}"))).toMap
+          .flatMap(d => d.schema.fields.map(f => f.name -> Trusted(fieldAxiomState(f), keysOf(f), s"${d.name}.${f.name}"))).toMap
       }.distinct
       declared.map(_.keySet).reduce(_ intersect _).toList.map { name =>
         val each = declared.map(_(name))
-        ColumnRef(name, Some(scope)) -> Trusted(ColumnPropertyState.union(each.map(_.state)), each.map(_.name).distinct.mkString(", "))
+        ColumnRef(name, Some(scope)) -> Trusted(ColumnPropertyState.union(each.map(_.state)), each.map(_.keyWith).reduce(_ intersect _), each.map(_.name).distinct.mkString(", "))
       }
     }.toMap
   }
 
-  /** What is declared of an input column, `name` being the contract's for it (`orders.amount`). */
-  private final case class Trusted(state: ColumnPropertyState, name: String)
+  /** What is declared of an input column: of its values, and the other columns (each set of them) that with it tell the input's rows apart.
+    * `name` is the contract's for it (`orders.amount`). */
+  private final case class Trusted(state: ColumnPropertyState, keyWith: Set[Set[String]], name: String)
+
+  private def keysOf(field: Field): Set[Set[String]] =
+    field.constraints.flatMap(_.interpret).collect { case InterpretedFieldConstraint.Unique(others) => others.toSet }.toSet
 
   private def fieldAxiomState(field: Field): ColumnPropertyState = {
     val declared = field.constraints.flatMap(_.interpret).collect {
@@ -228,45 +236,45 @@ private[invaract] object StaticDataQualityVerifier {
       case InterpretedFieldConstraint.NoneOf(vs, _)           => ColumnPropertyState(excluded = vs.map(ConstantValues.canonical))
       case r: InterpretedFieldConstraint.DateRange            => ColumnPropertyState(dates = Some(inDays(r)))
       case InterpretedFieldConstraint.Pattern(regex)          => ColumnPropertyState(patterns = Set(regex))
-      case InterpretedFieldConstraint.Unique(others)          => ColumnPropertyState(keyWith = Set(others.toSet))
     }
     ColumnPropertyState.merge(ColumnPropertyState(notNull = if (field.nullable) NullabilityFact.Unknown else NullabilityFact.Proven) :: declared)
   }
 
   private def checksFor(field: Field, path: String, state: ColumnPropertyState, others: Option[Others]): List[Judged] = {
-    def check(constraint: String, verdict: DataQualityVerdict, named: Set[Any] = Set.empty, bad: Any => Boolean = _ => false, comparedWith: List[String] = Nil, unique: Boolean = false) =
-      Judged(DataQualityCheckResult(path, constraint, verdict), state, named, state.written.filter(bad), comparedWith, unique)
+    def check(constraint: String, verdict: DataQualityVerdict, rule: Option[InterpretedFieldConstraint] = None, bad: Any => Boolean = _ => false) =
+      Judged(DataQualityCheckResult(path, constraint, verdict), state, rule, state.written.filter(bad))
     val notNullCheck = if (!field.nullable) List(check(NotNull, notNullVerdict(state))) else Nil
     // a column that is always null has no value to break a constraint with
     def verdict(judged: => Option[DataQualityVerdict]): DataQualityVerdict =
       if (state.notNull == NullabilityFact.Refuted) DataQualityVerdict.Guaranteed else judged.getOrElse(undecided(state.unsupported))
-    val constraintChecks = field.constraints.flatMap(_.interpret).map {
-      case InterpretedFieldConstraint.Equals(v, _) =>
-        check(s"= $v", verdict(ofSet(state, Set(v))), Set(v), outside(Set(v)))
-      case InterpretedFieldConstraint.OneOf(vs, _) =>
-        check(s"IN (${vs.mkString(", ")})", verdict(ofSet(state, vs)), vs, outside(vs))
-      case InterpretedFieldConstraint.Range(gte, gt, lte, lt) =>
-        val required = Property.Range(gte, gt, lte, lt)
-        val bad = outside(asHeld(required, isIntegral(field))) _
-        check(describeRange(required), verdict(ofRange(state.range, required, isIntegral(field), state.written.exists(bad))), bad = bad)
-      case r: InterpretedFieldConstraint.DateRange =>
-        val required = inDays(r)
-        def bad(value: Any) = value match { case s: String => ConstantValues.dayOf(s).exists(!required.contains(_)); case _ => false }
-        check(describeDates(r), verdict(ofRange(state.dates, required, integral = true, state.written.exists(bad))), bad = bad)
-      case InterpretedFieldConstraint.NoneOf(vs, _) =>
-        val forbidden = vs.map(ConstantValues.canonical)
-        check(s"NOT IN (${vs.mkString(", ")})", verdict(ofForbidden(state, forbidden)), vs, forbidden)
-      case InterpretedFieldConstraint.Pattern(regex) =>
-        def bad(value: Any) = value match { case s: String => !TextPatterns.matches(regex, s); case _ => false }
-        check(s"MATCHES '$regex'", verdict(ofPattern(state, regex, bad)), Set(regex), bad)
-      case InterpretedFieldConstraint.Unique(withFields) =>
-        val byDesign = others.map(o => if (o.unique(field.name :: withFields)) DataQualityVerdict.Guaranteed else undecided(state.unsupported))
-        check(describeUnique(withFields), verdict(byDesign.orElse(Some(DataQualityVerdict.NotStaticallyVerifiable))), unique = true)
-      case InterpretedFieldConstraint.Length(exact, min, max) =>
-        val required = Property.Length(exact, min, max)
-        check(describeLength(required), verdict(ofLength(state, required)), bad = outside(required))
-      case fr: InterpretedFieldConstraint.FieldRange =>
-        check(describeFieldRange(fr), fieldRangeVerdict(field.name, state, fr, others), comparedWith = List(fr.gte, fr.gt, fr.lte, fr.lt).flatten)
+    val constraintChecks = field.constraints.flatMap(_.interpret).map { rule =>
+      def ruled(constraint: String, judged: => Option[DataQualityVerdict], bad: Any => Boolean = _ => false) = check(constraint, verdict(judged), Some(rule), bad)
+      rule match {
+        case InterpretedFieldConstraint.Equals(v, _) => ruled(s"= $v", ofSet(state, Set(v)), outside(Set(v)))
+        case InterpretedFieldConstraint.OneOf(vs, _) => ruled(s"IN (${vs.mkString(", ")})", ofSet(state, vs), outside(vs))
+        case InterpretedFieldConstraint.Range(gte, gt, lte, lt) =>
+          val required = Property.Range(gte, gt, lte, lt)
+          val bad = outside(asHeld(required, isIntegral(field))) _
+          ruled(Bounds.describe(Bounds.of(required)), ofRange(state.range, required, isIntegral(field), state.written.exists(bad)), bad)
+        case r: InterpretedFieldConstraint.DateRange =>
+          val required = inDays(r)
+          def bad(value: Any) = value match { case s: String => ConstantValues.dayOf(s).exists(!required.contains(_)); case _ => false }
+          ruled(Bounds.describe(Bounds.of(r)), ofRange(state.dates, required, integral = true, state.written.exists(bad)), bad)
+        case InterpretedFieldConstraint.NoneOf(vs, _) =>
+          val forbidden = vs.map(ConstantValues.canonical)
+          ruled(s"NOT IN (${vs.mkString(", ")})", ofBad(state, guaranteed = forbidden.forall(state.rulesOut), forbidden), forbidden)
+        case InterpretedFieldConstraint.Pattern(regex) =>
+          def bad(value: Any) = value match { case s: String => !TextPatterns.matches(regex, s); case _ => false }
+          ruled(s"MATCHES '$regex'", ofBad(state, guaranteed = state.allMatch(regex), bad), bad)
+        case InterpretedFieldConstraint.Unique(withFields) =>
+          val byDesign = others.map(o => if (o.unique(field.name :: withFields)) DataQualityVerdict.Guaranteed else undecided(state.unsupported))
+          ruled(describeUnique(withFields), byDesign.orElse(Some(DataQualityVerdict.NotStaticallyVerifiable)))
+        case InterpretedFieldConstraint.Length(exact, min, max) =>
+          val required = Property.Length(exact, min, max)
+          ruled(describeLength(required), ofLength(state, required), outside(required))
+        case fr: InterpretedFieldConstraint.FieldRange =>
+          check(Bounds.describe(Bounds.of(fr)), fieldRangeVerdict(field.name, state, fr, others), Some(rule))
+      }
     }
     // said rather than left out, so nobody takes it for checked (`ContractValidator` warns of it too)
     val notChecked = field.constraints.filterNot(c => FieldConstraintType.All(c.constraintType)).map(c =>
@@ -278,26 +286,15 @@ private[invaract] object StaticDataQualityVerifier {
     LogicalType.parse(field.fieldType).exists(Set[LogicalType](LogicalType.ByteType, LogicalType.ShortType, LogicalType.IntegerType, LogicalType.LongType))
 
   /** A range of dates as `ColumnPropertyState.dates` has one. */
-  private def inDays(r: InterpretedFieldConstraint.DateRange): Property.Range = {
-    def day(d: Option[java.time.LocalDate]) = d.map(v => BigDecimal(v.toEpochDay))
-    Property.Range(day(r.gte), day(r.gt), day(r.lte), day(r.lt))
-  }
-
-  private def describeDates(r: InterpretedFieldConstraint.DateRange): String =
-    List(r.gte.map(v => s">= $v"), r.gt.map(v => s"> $v"), r.lte.map(v => s"<= $v"), r.lt.map(v => s"< $v")).flatten.mkString(" and ")
+  private[verification] def inDays(r: InterpretedFieldConstraint.DateRange): Property.Range =
+    Property.Range(r.gte.map(ConstantValues.dayNumber), r.gt.map(ConstantValues.dayNumber), r.lte.map(ConstantValues.dayNumber), r.lt.map(ConstantValues.dayNumber))
 
   private def describeUnique(withFields: List[String]): String = if (withFields.isEmpty) "UNIQUE" else s"UNIQUE WITH (${withFields.mkString(", ")})"
-
-  private def describeRange(r: Property.Range): String =
-    List(r.gte.map(v => s">= $v"), r.gt.map(v => s"> $v"), r.lte.map(v => s"<= $v"), r.lt.map(v => s"< $v")).flatten.mkString(" and ")
 
   private[verification] def describeLength(l: Property.Length): String = l.exact match {
     case Some(n) => s"LENGTH = $n"
     case None    => List(l.min.map(v => s"LENGTH >= $v"), l.max.map(v => s"LENGTH <= $v")).flatten.mkString(" and ")
   }
-
-  private def describeFieldRange(fr: InterpretedFieldConstraint.FieldRange): String =
-    List(fr.gte.map(n => s">= $n"), fr.gt.map(n => s"> $n"), fr.lte.map(n => s"<= $n"), fr.lt.map(n => s"< $n")).flatten.mkString(" and ")
 
   private[verification] val NotAConstraint = "(not a constraint Invaract checks)"
 
@@ -336,17 +333,9 @@ private[invaract] object StaticDataQualityVerifier {
     )
   }
 
-  private def ofForbidden(state: ColumnPropertyState, forbidden: Set[Any]): Option[DataQualityVerdict] = judge(
-    guaranteed = forbidden.forall(state.rulesOut),
-    noneAllowed = state.values.exists(vs => vs.nonEmpty && vs.subsetOf(forbidden)),
-    writesBad = state.written.exists(forbidden)
-  )
-
-  private def ofPattern(state: ColumnPropertyState, regex: String, bad: Any => Boolean): Option[DataQualityVerdict] = judge(
-    guaranteed = state.allMatch(regex),
-    noneAllowed = state.values.exists(vs => vs.nonEmpty && vs.forall(bad)),
-    writesBad = state.written.exists(bad)
-  )
+  /** Of a constraint that says of each value by itself whether it is `bad`. */
+  private def ofBad(state: ColumnPropertyState, guaranteed: Boolean, bad: Any => Boolean): Option[DataQualityVerdict] =
+    judge(guaranteed, noneAllowed = state.values.exists(vs => vs.nonEmpty && vs.forall(bad)), writesBad = state.written.exists(bad))
 
   /** In whole numbers where the field holds them, so that `quantity > 0` is `quantity >= 1`. A column that can only meet the constraint by
     * being exactly at its bound counts as breaking it: `-amount`, which is at most 0, where the contract wants at least 0. */

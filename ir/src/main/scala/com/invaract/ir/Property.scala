@@ -14,6 +14,9 @@ import java.util.Locale
 sealed trait Property
 object Property {
 
+  /** What holds where both ranges do. */
+  private[ir] def tightened(a: Option[Range], b: Option[Range]): Option[Range] = (a ++ b).reduceOption(_ tighten _)
+
   /** `EqualsConstant` is not modeled as a one-element `OneOf` so that
     * "equals a constant" — a common, simply-stated rule — has its own
     * direct, unambiguous representation.
@@ -264,8 +267,6 @@ object NullabilityFact {
   * @param excluded values the column is known not to hold (`status <> 'DELETED'`).
   * @param dates    a date's bounds, in days since 1970-01-01.
   * @param patterns regular expressions every value has a match of.
-  * @param keyWith  only of a column read, as its contract declares it: the other columns, each set of them, that with it tell the input's rows
-  *                 apart (an empty set: it does by itself). `UniqueKeys` reads it; it says nothing of the column's values, and no step keeps it.
   */
 case class ColumnPropertyState(
   notNull: NullabilityFact = NullabilityFact.Unknown,
@@ -278,12 +279,11 @@ case class ColumnPropertyState(
   written: Set[Any] = Set.empty,
   excluded: Set[Any] = Set.empty,
   dates: Option[Property.Range] = None,
-  patterns: Set[String] = Set.empty,
-  keyWith: Set[Set[String]] = Set.empty
+  patterns: Set[String] = Set.empty
 ) {
 
   /** The only values the column can hold, as `ConstantValues.canonical` spells them, when they are known. */
-  def values: Option[Set[Any]] = {
+  lazy val values: Option[Set[Any]] = {
     val declared = List(equalsConstant.map(e => Set(e.value)), oneOf.map(_.values)).flatten.map(_.map(ConstantValues.canonical))
     val known = if (declared.isEmpty) range.flatMap(_.only).map(v => Set[Any](v)) else Some(declared.reduce(_ intersect _))
     known.map(_.filterNot(excluded).filter(allowed))
@@ -347,10 +347,7 @@ case class ColumnPropertyState(
         Some(Property.OneOf(a.values.filter(v => inB(ConstantValues.canonical(v))), a.literalType))
       case (a, b) => a.orElse(b)
     },
-    range = (range, other.range) match {
-      case (Some(a), Some(b)) => Some(a.tighten(b))
-      case (a, b)              => a.orElse(b)
-    },
+    range = Property.tightened(range, other.range),
     unsupported = unsupported || other.unsupported,
     length = (length, other.length) match {
       case (Some(a), Some(b)) => Some(a.tighten(b))
@@ -358,12 +355,8 @@ case class ColumnPropertyState(
     },
     written = written ++ other.written,
     excluded = excluded ++ other.excluded,
-    dates = (dates, other.dates) match {
-      case (Some(a), Some(b)) => Some(a.tighten(b))
-      case (a, b)              => a.orElse(b)
-    },
-    patterns = patterns ++ other.patterns,
-    keyWith = keyWith ++ other.keyWith
+    dates = Property.tightened(dates, other.dates),
+    patterns = patterns ++ other.patterns
   ).withBoundsOfValues
 
   /** Combines `this` with an *alternative* state — a different `Union`/
@@ -389,8 +382,7 @@ case class ColumnPropertyState(
         written = written ++ other.written,
         excluded = excluded.filter(other.rulesOut) ++ other.excluded.filter(rulesOut),
         dates = for (a <- dates; b <- other.dates) yield a.widen(b),
-        patterns = patterns.filter(other.allMatch) ++ other.patterns.filter(allMatch),
-        keyWith = keyWith intersect other.keyWith
+        patterns = patterns.filter(other.allMatch) ++ other.patterns.filter(allMatch)
       )
   }
 

@@ -87,6 +87,12 @@ class RequireProvenConstraintsSpec extends AnyFunSuite {
     assert(VerificationPipeline.uncheckedWarning(VerificationOptions(), Nil, None).isEmpty)
   }
 
+  test("a write is said to go ahead only when it does, not when something else refuses it") {
+    val off = VerificationOptions(requireProvenConstraints = false)
+    def said(c: Contract) = Stderr.of(assert(check(c, options = off).passed == (c eq constrained)))
+    assert(said(constrained).contains("NOT CHECKED") && !said(contract(List(Field("amount", "string", constraints = List(atMostFive))))).contains("NOT CHECKED"))
+  }
+
   test("data checked at run time needs no proof") {
     val runtime = VerificationOptions(runtimeDataQuality = true)
     assert(!runtime.mustProveConstraints && VerificationOptions().mustProveConstraints)

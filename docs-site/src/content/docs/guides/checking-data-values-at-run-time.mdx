@@ -7,16 +7,21 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-A contract's output fields can declare [value constraints](/reference/contract-format/#static-data-quality-constraints):
-a value must equal a constant, be one of a set or none of one, fall in a range, have a length, match a
-pattern, compare with another column of the same row, or be in no other row. With `runtimeDataQuality` turned on, Invaract
-checks every row a job writes against them, as the job writes it. A run with a row that
-breaks one is refused, and its outputs are not published.
+Say in the contract what a column's values must be: never negative, one of a list, one row for each order. Invaract then
+checks every row your Python job writes, as it writes it. If one row breaks a rule, the run is refused and **none** of its
+outputs are published, so nobody reads a half-good table.
 
-This complements [static data quality](/guides/verifying-static-data-quality/), which
-proves a constraint from the job's logic and so holds for every run. A runtime check holds
-for the data of this run only, but it needs nothing from the job's logic, so it works where
-that logic is the team's own code.
+Why check the rows, when on Spark Invaract [reads the job's code](/guides/verifying-static-data-quality/) instead? Because a
+pandas or Polars job has no plan to read. The two answer different questions:
+
+| | On Spark, from the code | In Python, from the rows |
+|---|---|---|
+| The question | Can this job *ever* write a bad value? | Did *this run* write a bad value? |
+| The answer holds for | every run of this code | this run |
+| It costs | the same for any number of rows | a little for each row |
+| A bad row in the input | is a problem only if the code lets it through | refuses the run, and you see the value |
+
+The rules are written the same way for both.
 
 <Aside type="note" title="Python jobs only">
 Only an engine that sees the rows before they are published can check them. Python jobs
@@ -102,7 +107,8 @@ sent before you constrain a column that holds personal data (`RUNTIME_DATA_QUALI
 - **A null value never breaks a constraint.** Whether a column may be null is its
   `required`/`nullable` declaration, which is checked anyway.
 - **`equals`, `oneOf` and `noneOf`** compare numbers by value whatever their type (`1`, `1.0` and a
-  decimal `1.00` are equal); anything else must be equal as it is. The text `"1"` is not the
+  decimal `1.00` are equal), and a date with the text you write it as (`1900-01-01`, with quotes or without); anything else
+  must be equal as it is. The text `"1"` is not the
   number `1`, and `true` is not `1`.
 - **`range`** needs a number: text, a boolean or NaN breaks it. A range of dates needs a date column: a text or a
   timestamp breaks it.
@@ -125,8 +131,10 @@ Each row is evaluated as it is staged, with Arrow's own compute functions, so a 
 its output data once more in memory. Nothing is written twice and nothing is read back from
 storage. `unique` also keeps the key's columns in memory until the write ends, as any row may repeat the first.
 
-## Related
+## Next
 
+- [Which rule do I need?](/guides/data-quality-rule-examples/#which-rule-do-i-need) (its queries are for Spark; the rules are the same)
+- [Set Up a Python Platform](/guides/python-platform-setup/): turn this on for every team's jobs
 - [Verify Static Data Quality](/guides/verifying-static-data-quality/)
 - [Use Invaract with Python Jobs](/guides/using-invaract-with-python/)
 - [Configuration](/reference/configuration/)

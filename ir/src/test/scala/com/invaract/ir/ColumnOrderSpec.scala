@@ -6,7 +6,9 @@ package com.invaract.ir
 import org.scalatest.funsuite.AnyFunSuite
 
 /** That one column is at least another because of how the job works the two out. `ColumnIdentitySpec` has the proofs from conditions. */
-class ColumnOrderSpec extends AnyFunSuite {
+class ColumnOrderSpec extends AnyFunSuite with org.scalatest.concurrent.TimeLimits {
+  private implicit val signaler: org.scalatest.concurrent.Signaler = org.scalatest.concurrent.ThreadSignaler
+
   private val source = Read(DatasetRef("raw.orders"), Some("o"))
   private def col(name: String) = ColumnReference(ColumnRef(name, Some("o")))
   private def lit(v: Any, t: String = "integer") = Literal(v, t)
@@ -24,7 +26,7 @@ class ColumnOrderSpec extends AnyFunSuite {
 
   /** Whether a column made by `l` is known to be at least (`strictly`: above) one made by `r`. */
   private def above(l: Expr, r: Expr, strictly: Boolean = false, input: Plan = source, axioms: Map[ColumnRef, ColumnPropertyState] = Map.empty): Boolean =
-    new PropertyAnalysis.Ordering(select(input, "l" -> l, "r" -> r), axioms).proves("l", "r", strictly)
+    new PropertyAnalysis.Analysis(select(input, "l" -> l, "r" -> r), axioms).proves("l", "r", strictly)
 
   test("the same value is at least itself, and above nothing; not one worked out at random") {
     assert(above(op("*", a, b), Alias("x", op("*", a, b))) && !above(op("*", a, b), op("*", a, b), strictly = true))
@@ -107,7 +109,7 @@ class ColumnOrderSpec extends AnyFunSuite {
 
   test("one aggregate of a group is at least another of the same values") {
     def grouped(l: Expr, r: Expr, strictly: Boolean = false) =
-      new PropertyAnalysis.Ordering(Aggregate(source, List(c), List(NamedExpr("l", l), NamedExpr("r", r))), Map.empty).proves("l", "r", strictly)
+      new PropertyAnalysis.Analysis(Aggregate(source, List(c), List(NamedExpr("l", l), NamedExpr("r", r))), Map.empty).proves("l", "r", strictly)
     def agg(f: String, e: Expr, distinct: Boolean = false) = AggregateCall(f, e, distinct)
     List("MIN", "AVG", "MEDIAN", "FIRST[ignoreNulls=false]", "PERCENTILE").foreach { f =>
       assert(grouped(agg("MAX", a), agg(f, a)) && !grouped(agg("MAX", a), agg(f, b)) && !grouped(agg("MAX", a), agg(f, a), strictly = true), f)
@@ -122,13 +124,28 @@ class ColumnOrderSpec extends AnyFunSuite {
 
   test("what is worked out is looked for through what comes after it, and not in what may have changed it") {
     val made = select(source, "l" -> fn("GREATEST", a, b), "r" -> a)
-    def proved(p: Plan) = new PropertyAnalysis.Ordering(p, Map.empty).proves("l", "r", strictly = false)
+    def proved(p: Plan) = new PropertyAnalysis.Analysis(p, Map.empty).proves("l", "r", strictly = false)
     assert(proved(Write(DatasetRef("out"), Sort(Limit(Filter(made, fn("ISNOTNULL", ColumnReference(ColumnRef("l")))), 5), Nil))))
     assert(!proved(Union(List(made, made))) && !proved(Window(made, List(NamedExpr("r", fn("ROW_NUMBER"))))))
     assert(proved(Window(made, List(NamedExpr("n", fn("ROW_NUMBER"))))) && !proved(Window(made, List(NamedExpr("n", fn("ROW_NUMBER")), NamedExpr("l", fn("RANK"))))))
     assert(!proved(select(made, "l" -> ColumnReference(ColumnRef("l")))) && !proved(Aggregate(source, List(a), List(NamedExpr("l", a)))) && !proved(source))
     val deep = (1 to 20).foldLeft(a: Expr)((e, _) => fn("GREATEST", e, a))
     assert(!above(deep, b) && !above(fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", fn("CEIL", a))))))))), b))
+  }
+
+  test("a job of many steps is looked into once for each, whichever way two values meet again at the same columns") {
+    def steps(n: Int)(step: Plan => Plan) = (1 to n).foldLeft(select(source, "l" -> fn("GREATEST", a, b), "r" -> a): Plan)((p, _) => step(p))
+    def proved(p: Plan) = new PropertyAnalysis.Analysis(p, given("c" -> range(gte = 1))).proves("l", "r", strictly = false)
+    val (l, r) = (ColumnReference(ColumnRef("l")), ColumnReference(ColumnRef("r")))
+    val raised = steps(60)(p => select(p, "l" -> Conditional(List(Comparison(">", l, lit(5)) -> op("+", l, lit(1))), Some(l)), "r" -> r))
+    val both = steps(60)(p => select(p, "l" -> op("+", l, lit(1)), "r" -> op("-", r, lit(1))))
+    val unproven = steps(60)(p => select(p, "l" -> op("-", l, lit(1)), "r" -> op("+", r, lit(1))))
+    failAfter(org.scalatest.time.Span(20, org.scalatest.time.Seconds)) { assert(proved(raised) && proved(both) && !proved(unproven)) }
+  }
+
+  test("a condition that two values are not in an order says they are in the other") {
+    def where(o: String, strictly: Boolean = false) = above(a, b, strictly, input = Filter(source, BooleanExpr("NOT", List(Comparison(o, a, b)))))
+    assert(where("<") && where("<=") && where("<=", strictly = true) && !where("<", strictly = true) && !where(">") && !where("=") && !where("!="))
   }
 
   test("Repeatable: the same row gives the same value, today's date included; not a random one, nor what is not looked inside") {

@@ -17,10 +17,13 @@ private[ir] object FunctionStates {
     unsupported = args.exists(_.unsupported)
   )
 
+  /** Functions that are null when an argument is, and only then: `Strict` and `PredicateFacts.NullStrict` are each one half of that, and more. */
+  private[ir] val NullAsItsArguments: Set[String] = Set("CONCAT", "REPLACE", "REVERSE", "INITCAP", "TRANSLATE", "REGEXP_REPLACE", "REGEXP_EXTRACT", "DATE_FORMAT",
+    "LIKE", "RLIKE", "CONTAINS", "STARTSWITH", "ENDSWITH", "YEAR", "QUARTER", "MONTH", "DAY", "DAYOFWEEK", "DAYOFYEAR", "HOUR", "MINUTE", "SECOND",
+    "DATE_ADD", "DATE_SUB", "DATEDIFF", "LAST_DAY", "BASE64", "HEX")
+
   /** Functions that give null only for a null argument, and of whose values nothing else is said here. */
-  private val Strict: Set[String] = Set("CONCAT", "REPLACE", "REVERSE", "INITCAP", "TRANSLATE", "REGEXP_REPLACE", "REGEXP_EXTRACT", "DATE_FORMAT", "LIKE", "RLIKE", "CONTAINS", "STARTSWITH", "ENDSWITH", "IN",
-    "YEAR", "QUARTER", "MONTH", "DAY", "DAYOFWEEK", "DAYOFYEAR", "HOUR", "MINUTE", "SECOND", "DATE_ADD", "DATE_SUB", "DATEDIFF", "LAST_DAY",
-    "HASH", "XXHASH64", "BASE64", "HEX")
+  private val Strict: Set[String] = NullAsItsArguments ++ Set("IN", "HASH", "XXHASH64")
 
   /** Functions that are never null. */
   private val NeverNull: Set[String] = Set("ISNULL", "ISNOTNULL", FunctionCatalog.CurrentDate.name, FunctionCatalog.CurrentTimestamp.name,
@@ -218,8 +221,7 @@ private[ir] object FunctionStates {
       // the value beside the greatest (or least) of another column, which may be null in every row
       case "MAX_BY" | "MIN_BY" => some.orNull
       case "STDDEV" | "STDDEV_POP" | "VARIANCE" | "VAR_POP" => ColumnPropertyState(range = AtLeastZero, unsupported = arg.unsupported)
-      case "MEDIAN" | "PERCENTILE" | "PERCENTILE_APPROX" => ColumnPropertyState(notNull = some.notNull, range = arg.range.map(_.inclusive), unsupported = arg.unsupported)
-      case "AVG" => ColumnPropertyState(notNull = some.notNull, range = arg.range.map(_.inclusive), unsupported = arg.unsupported)
+      case "AVG" | "MEDIAN" | "PERCENTILE" | "PERCENTILE_APPROX" => ColumnPropertyState(notNull = some.notNull, range = arg.range.map(_.inclusive), unsupported = arg.unsupported)
       case "SUM" =>
         // more of what is not negative is at least any one of them, and there is one unless the sum is null
         val range = arg.range.flatMap(r => nonEmpty(Property.Range(
