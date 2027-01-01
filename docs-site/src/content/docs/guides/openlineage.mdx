@@ -137,7 +137,7 @@ assertion per rule, with the column it is about and why the verdict is what it i
 | is neither: nothing shows that it holds | `false` | `warn` |
 | is guaranteed by the job's code, and the contract doesn't declare it | `true` | `warn`, and `name` is `invaract_undeclared_rule` |
 
-An unproven rule is not a success: the data may be fine, but nothing shows it. Before 0.15.0 it was sent as one, so a dashboard
+An unproven rule is not a success: the data may be fine, but nothing shows it. Before 0.14.0 it was sent as one, so a dashboard
 that counts failed assertions can show more of them after you upgrade, for the same jobs.
 
 The last row is there only with [`spark.invaract.guaranteedRules=true`](/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared).

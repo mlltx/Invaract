@@ -344,7 +344,7 @@ strykerExcludedMutations := Seq("StringLiteral")
 // (reproduced locally: about two runs in three; none in four with the spec left out). Wall-clock time under
 // instrumentation measures the instrumentation, so the spec is left out of mutation runs only: it runs, and gates, in
 // every `sbt test`.
-strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec")
+strykerTestFilter := Seq("!com.invaract.verification.openlineage.OpenLineagePerformanceSpec", "!com.invaract.verification.StaticDataQualityPerformanceSpec")
 strykerThresholdsHigh := 90
 strykerThresholdsLow := 80
 strykerThresholdsBreak := 70

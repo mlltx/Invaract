@@ -16,8 +16,11 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
   [Read the results](https://mlltx.github.io/Invaract/guides/verifying-static-data-quality/#read-the-results)
 - **See the rules you haven't declared.** With `spark.invaract.guaranteedRules=true`, each event lists the rules the job's code guarantees and
   the contract does not declare (`undeclaredRules`), ready to copy into it, and a dry run's draft declares them. It is off by default
-  because it shows values from the job's code.
+  because it shows values from the job's code. In OpenLineage each is an assertion named `invaract_undeclared_rule`; with no
+  notification sink, they are one line in the driver's log.
   [Find the rules you haven't declared](https://mlltx.github.io/Invaract/guides/verifying-static-data-quality/#find-the-rules-you-havent-declared)
+- **An OpenLineage assertion says why**, and whether the job's code guarantees the rule or it rests on a rule declared of an input.
+  [Data quality assertions](https://mlltx.github.io/Invaract/guides/openlineage/#data-quality-assertions)
 
 ## Changed
 
@@ -26,3 +29,12 @@ jobs, [Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-s
   null. The write now goes ahead.
 - **A dry run merges two writes to one location that differ only in whether a column may be null.** The merged draft allows nulls. It was a
   conflict before.
+
+## Fixed
+
+- **OpenLineage called an unproven data-quality rule a success.** A rule the job's code neither guarantees nor breaks was sent as
+  `success: true`, with the real verdict only in its description, so a dashboard could show it as passing. It is now `success: false` with
+  `severity: warn`, and a broken rule is still `severity: error`. **A dashboard or alert that counts failed assertions may show more after
+  you upgrade**, for the same jobs: leave out `severity: warn` to count only what is broken.
+- **The data-quality check was slow on very wide tables.** A write of a thousand columns with rules, twenty steps into a query, could hold the
+  driver for five seconds at each check. It now takes well under one.
