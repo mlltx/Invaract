@@ -168,6 +168,23 @@ case class ColumnDependencies(
   */
 case class DetailedLineage(columns: List[ColumnDependencies], indirect: List[IndirectLineage])
 
+/** A place a column's tracing stopped before it reached a read: what it comes from is not fully known.
+  *
+  * @param step what it stopped at, as the front end names it (`UnknownPlan.sourceType`, or its description when it has
+  *   none); `None` when there is no step to name: the plan has no such column.
+  * @param datasets the locations read beneath that step: the column may hold anything they do, and they may not be all
+  *   it comes from.
+  */
+case class UntracedOrigin(step: Option[String], datasets: Set[String] = Set.empty)
+
+/** Everything one output column is known to come from, and whether that is all of it (`Lineage.traceOrigins`).
+  *
+  * @param sources the read columns it derives from, as `ColumnLineage.sources`, except that a field read out of a struct
+  *   is named by its path (`who.salary`), not as the whole struct.
+  * @param untraced where tracing stopped short. Empty: `sources` is all there is.
+  */
+case class ColumnOrigins(output: ColumnRef, sources: Set[ColumnRef], untraced: Set[UntracedOrigin])
+
 /** Traces column-level lineage through a transformation plan: for each
   * column a `Write` ultimately produces, which `Read` columns it derives
   * from.
@@ -197,11 +214,26 @@ case class DetailedLineage(columns: List[ColumnDependencies], indirect: List[Ind
   */
 object Lineage {
 
-  /** The functions whose result reveals nothing readable of their input (OpenLineage's `masking`). */
+  /** The functions whose result reveals nothing readable of their input (OpenLineage's `masking`). `mask` is one only as
+    * long as it is not told to keep the characters it would replace (`hides`). */
   val MaskingFunctions: Set[String] = Set("sha", "sha1", "sha2", "md5", "crc32", "hash", "xxhash64", "mask")
 
   /** The aggregates whose result reveals nothing of the values aggregated, only how many there are. */
   val MaskingAggregates: Set[String] = Set("count", "approx_count_distinct")
+
+  /** Whether a call of a masking function hides its input. Any hash does. `mask(text, upper, lower, digit, other)` keeps
+    * each kind of character whose replacement is null: it hides the text unless the capitals, the small letters or the
+    * digits are kept, or are replaced by something only the run can tell. (`other`, punctuation and spaces, is kept by
+    * default, and so does not count.) */
+  private def hides(function: String, args: List[Expr]): Boolean = {
+    def replaces(replacement: Expr): Boolean = replacement match {
+      case Literal(value, _) => value != null
+      case Cast(inner, _, _) => replaces(inner)
+      case Alias(_, inner)   => replaces(inner)
+      case _                 => false
+    }
+    function != "mask" || args.slice(1, 4).forall(replaces)
+  }
 
   /** No read's columns are known: a read is taken to have whatever column a name asks of it. */
   val NoReadColumns: Read => Option[Set[String]] = _ => None
@@ -239,6 +271,14 @@ object Lineage {
     DetailedLineage(columns, run.planIndirect(plan))
   }
 
+  /** Where each output column of `plan` comes from, and whether that is all of it: for a caller that must not take "no
+    * source was found" for "there is none". `trace` leaves a column no source when it meets a step the front end could
+    * not translate; this names the step, and the datasets read beneath it. Where a name alone cannot say which side of a
+    * join a column is from, and one side hides what it has, the column is reported as not fully traced.
+    */
+  def traceOrigins(plan: Plan, readColumns: Read => Option[Set[String]] = NoReadColumns): List[ColumnOrigins] =
+    new Run(readColumns, nestedFields = true).originsOfT(plan).result
+
   /** An expression's fully resolved provenance: which Read columns it
     * depends on, how it was derived (following passthrough references
     * through however many plan stages, not just the immediate syntax —
@@ -246,7 +286,7 @@ object Lineage {
     * any, it aggregates them through. `sources` are the columns whose value reaches it, `indirect` those that only
     * decide which value it takes or what rows it is computed over, `masked` the sources reaching it only through a
     * masking function, `copied` the sources reaching it unchanged on some path, `changed` those reaching it through a
-    * computation on some path.
+    * computation on some path, `untraced` where looking for its sources stopped short.
     */
   private case class Provenance(
     sources: Set[ColumnRef],
@@ -255,7 +295,8 @@ object Lineage {
     indirect: Set[(ColumnRef, IndirectKind)] = Set.empty,
     masked: Set[ColumnRef] = Set.empty,
     copied: Set[ColumnRef] = Set.empty,
-    changed: Set[ColumnRef] = Set.empty
+    changed: Set[ColumnRef] = Set.empty,
+    untraced: Set[UntracedOrigin] = Set.empty
   ) {
     /** Every column it depends on, how ever: what `trace` reports as a column's sources. A window's partitioning is not
       * among them, as it never was. */
@@ -315,6 +356,60 @@ object Lineage {
           p.changed intersect p.sources
         )
       })
+
+    def originsOfT(plan: Plan): TailRec[List[ColumnOrigins]] =
+      outputsOfT(plan).map(_.map { case (name, p) => ColumnOrigins(ColumnRef(name), p.all, p.untraced) })
+
+    private val deadEnds = new IdentityMemo[Plan, Set[UntracedOrigin]]
+
+    /** The steps below `plan` that a column not found in it may come from: those Invaract cannot see into, reached
+      * through operators that pass columns on. A projection or an aggregate names all it gives, so a column it does not
+      * name is not from below it. Walks in a loop: no deeper a stack for a deep plan. */
+    private def deadEndsOf(plan: Plan): Set[UntracedOrigin] = deadEnds.getOrElseUpdate(plan, {
+      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
+      val found = Set.newBuilder[UntracedOrigin]
+      var pending = List(plan)
+      while (pending.nonEmpty) {
+        val node = pending.head
+        pending = pending.tail
+        if (seen.add(node)) node match {
+          case unknown: UnknownPlan                  => found += untracedAt(unknown)
+          case _: Project | _: Aggregate | _: Expand => ()
+          case other                                 => pending = other.children ++ pending
+        }
+      }
+      found.result()
+    })
+
+    private def untracedAt(unknown: UnknownPlan): UntracedOrigin = {
+      val seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap[Plan, java.lang.Boolean]())
+      val datasets = Set.newBuilder[String]
+      var pending = unknown.children
+      while (pending.nonEmpty) {
+        val node = pending.head
+        pending = pending.tail
+        if (seen.add(node)) node match {
+          case read: Read => datasets += read.dataset.location
+          case other      => pending = other.children ++ pending
+        }
+      }
+      UntracedOrigin(Some(stepName(unknown.sourceType, unknown.description)), datasets.result())
+    }
+
+    private def stepName(sourceType: String, description: String): String = if (sourceType.nonEmpty) sourceType else description
+
+    /** What is not known of a column that `plan` does not resolve. */
+    private def missingFrom(plan: Plan): Set[UntracedOrigin] = {
+      val steps = deadEndsOf(plan)
+      if (steps.nonEmpty) steps else Set(UntracedOrigin(None))
+    }
+
+    /** A union's column from what each input gives for it: an input that gives nothing leaves it not fully traced. */
+    private def ofUnion(inputs: List[Plan], found: List[Option[Provenance]]): Provenance = {
+      val missing = inputs.zip(found).collect { case (input, None) => missingFrom(input) }.flatten
+      val combined = combineUnion(found.flatten)
+      combined.copy(untraced = combined.untraced ++ missing)
+    }
 
     /** The indirect lineage of the plan's own nodes, every node once (a shared subtree is walked once). */
     def planIndirect(plan: Plan): List[IndirectLineage] = {
@@ -401,14 +496,13 @@ object Lineage {
             case None                  => tailcall(resolveInScopeT(ref.copy(qualifier = None), input))
           }
         }
-      }.map(found => combineUnion(found.flatten))
+      }.map(ofUnion(u.inputs, _))
 
     /** A union whose columns cannot be told by position: each input asked for the name. `combineUnion` of nothing is
       * `NoSource`, so an empty `found` could give that as well as `None`: every caller treats the two alike. */
     private def unionByNameT(ref: ColumnRef, inputs: List[Plan]): TailRec[Option[Provenance]] =
       traverseT(inputs)(resolveInScopeT(ref, _)).map { results =>
-        val found = results.flatten
-        if (found.isEmpty) None else Some(combineUnion(found))
+        if (results.forall(_.isEmpty)) None else Some(ofUnion(inputs, results))
       }
 
     /** A window column: its expression's provenance, with the window's partitioning and ordering columns as the
@@ -431,7 +525,7 @@ object Lineage {
         // column, unchanged" is the honest, syntax-level answer — the same
         // one a resolvable pure passthrough chain would eventually bottom
         // out at via Read's own base case below.
-        tailcall(resolveInScopeT(ref, input)).map(_.getOrElse(NoSource))
+        tailcall(resolveInScopeT(ref, input)).map(_.getOrElse(NoSource.copy(untraced = missingFrom(input))))
       case Literal(_, _) =>
         done(Provenance(Set.empty, DerivationKind.Constant, Set.empty))
       case Alias(_, inner) =>
@@ -468,7 +562,8 @@ object Lineage {
       case Function(name, args) =>
         traverseT(args)(resolveExprT(_, input)).map { ps =>
           val combined = combineOperation(ps)
-          if (MaskingFunctions(name.toLowerCase(Locale.ROOT))) combined.copy(masked = combined.sources) else combined
+          val function = name.toLowerCase(Locale.ROOT)
+          if (MaskingFunctions(function) && hides(function, args)) combined.copy(masked = combined.sources) else combined
         }
       case UDF(_, args, _, _) =>
         // Opaque unconditionally, regardless of what its arguments resolve
@@ -487,12 +582,15 @@ object Lineage {
           val combined = combineOperation(List(p)).copy(aggregations = Set(AggregationDetail(function, distinct)))
           if (MaskingAggregates(function.toLowerCase(Locale.ROOT))) combined.copy(masked = combined.sources) else combined
         }
-      case UnknownExpression(_, _, children) =>
+      case UnknownExpression(description, sourceType, children) =>
         // Opaque unconditionally, regardless of whether any children
         // resolved real, understood sources - an unrepresentable construct
         // is opaque by definition, the same "opaque anywhere wins" rule a
         // nested UDF gets.
-        traverseT(children)(resolveExprT(_, input)).map(ps => combineOperation(ps).copy(derivation = DerivationKind.Opaque))
+        traverseT(children)(resolveExprT(_, input)).map { ps =>
+          val combined = combineOperation(ps)
+          combined.copy(derivation = DerivationKind.Opaque, untraced = combined.untraced + UntracedOrigin(Some(stepName(sourceType, description))))
+        }
       // A field of a struct the plan itself builds (`joinWith`'s `_1.id`, a `struct(...)` read back) is that field's own
       // value, copied: not every column the struct was built from.
       case StructField(struct, field) if builtField(struct, field, input).isDefined =>
@@ -538,7 +636,8 @@ object Lineage {
         if (provenances.exists(_.derivation == DerivationKind.Opaque)) DerivationKind.Opaque
         else if (provenances.forall(_.all.isEmpty)) DerivationKind.Constant
         else DerivationKind.Computed
-      Provenance(sources, derivation, aggregations, provenances.flatMap(_.indirect).toSet, maskedOf(provenances), changed = sources)
+      Provenance(sources, derivation, aggregations, provenances.flatMap(_.indirect).toSet, maskedOf(provenances), changed = sources,
+        untraced = provenances.flatMap(_.untraced).toSet)
     }
 
     private def maskedOf(provenances: List[Provenance]): Set[ColumnRef] =
@@ -566,7 +665,7 @@ object Lineage {
         else if (provenances.forall(_.all.isEmpty)) DerivationKind.Constant
         else DerivationKind.Computed
       Provenance(sources, derivation, aggregations, provenances.flatMap(_.indirect).toSet, maskedOf(provenances),
-        provenances.flatMap(_.copied).toSet, provenances.flatMap(_.changed).toSet)
+        provenances.flatMap(_.copied).toSet, provenances.flatMap(_.changed).toSet, provenances.flatMap(_.untraced).toSet)
     }
 
     /** The expression a struct is built from for its field `field`, and the plan it is resolved against: through an
@@ -724,8 +823,9 @@ object Lineage {
           l <- tailcall(resolveInScopeT(ref, left))
           r <- tailcall(resolveInScopeT(ref, right))
         } yield (l, r) match {
-          case (Some(lv), None) => Some(lv)
-          case (None, Some(rv)) => Some(rv)
+          // a reference that says which read it means is that side's; a bare name may be what the other side hides
+          case (Some(lv), None) => Some(if (ref.qualifier.isDefined) lv else lv.copy(untraced = lv.untraced ++ deadEndsOf(right)))
+          case (None, Some(rv)) => Some(if (ref.qualifier.isDefined) rv else rv.copy(untraced = rv.untraced ++ deadEndsOf(left)))
           case (Some(lv), Some(rv)) =>
             (namesAnother(ref, left), namesAnother(ref, right)) match {
               case (true, false) => Some(rv)

@@ -1,8 +1,8 @@
 # Cross-border data policy: implementation plan
 
-> **Status: proposed (2027-01-01). Nothing here is built.** It extends the data location policy
+> **Status: agreed (2027-01-01), and built one phase at a time. PR 1, tag tracing, is built; nothing else is.** It extends the data location policy
 > (docs/DATA_LOCATION_POLICY_PLAN.md), which decides where a *job* may run, to where its *data* may be written.
-> Four decisions are open: section 3.
+> The four decisions in section 3 were agreed as recommended.
 
 ## 1. What this delivers
 
@@ -74,7 +74,7 @@ Contract 'customer-report@1.0.0': this write would move data out of where policy
 How to fix: write it to storage in UK, leave the column out, or ask the policy's owner which functions it accepts.
 ```
 
-## 3. Decisions needed
+## 3. Decisions
 
 **D1. Who can say a column is sensitive?** The tags are in the job's contract. Whoever writes that contract could leave one out.
 *Recommended: keep tags in contracts, and add a check that compares contracts.* If the contract that produces a dataset tags a
@@ -140,13 +140,15 @@ Five pull requests. Each is useful alone.
 
 Today's tracing was built to inform a reader, so it says nothing when it is unsure. These are defects in today's reports too.
 
-- `SensitivityLineage`: match a column ignoring case unless the engine is case-sensitive; read tags on nested fields; and return
-  *not established* as an answer of its own (rule 3). Keep `propagate`'s signature.
-- `ir.Lineage`: let a caller name the functions that count as masking, and apply them to conditions inside them too
-  (`sum(CASE WHEN salary > 500 ...)`). Stop calling `mask` masking when its arguments keep characters.
+- `ir.Lineage.traceOrigins`: every place a trace stops short, named, instead of a column with no source.
+- `SensitivityLineage.classify`: tags matched ignoring case, tags on nested fields, and *not established* as an answer of its own
+  (rule 3), with the reason. `propagate` keeps its signature.
+- `mask` counts as masking only when its arguments keep neither letters nor digits.
+- The same lookup decides which values are hidden in data quality messages and fingerprints, so those lost the tag too: a job that
+  wrote `SALARY` for a column tagged as `salary` had the numbers in its code shown.
 
 *Done when:* each row marked "hole" in section 7 is a failing test that now passes, and the lineage cross-check's differences are
-explained.
+explained. (`crc32` and `hash` are left to PR 4, which is where a policy names the functions it accepts.)
 
 ### PR 2: decision records for where a job runs
 
@@ -176,6 +178,8 @@ what a policy permits changes its digest.
 - `spark-adapter`: pass the write's *stored* location, which a contract's table name is not. Invaract already finds it for lineage
   (`createdAt`, `stagedTableLocation`, `storedTableLocation`). When a catalog picks the location only as the table is filled, the
   write that fills it is the one judged.
+- `ir.Lineage`: which tagged columns reach an output only through the functions a policy accepts (D4), conditions inside them
+  included (`sum(CASE WHEN salary > 500 ...)`).
 - `./dev/regression`: the section 1 table as real jobs, with two local folders standing for the two buckets.
 - A new guide, "Keep Sensitive Data in Its Jurisdiction", with section 8 in it; `contract-format`'s "isn't part of" list; an ADR.
 
@@ -188,7 +192,8 @@ This is what a later Beam or Python version is held to.
 
 ## 7. What was tested for this plan
 
-Real DataFrames on Spark 3.5.9 with the current jar (0.15.0), contract tagging `salary` and `account`:
+Real DataFrames on Spark 3.5.9 before PR 1, contract tagging `salary` and `account`. Each hole but `crc32` and `hash` was closed by
+PR 1 (`SensitivityTagsSpec`, `DetailedLineageSpec`):
 
 | The job | What today's tracing says | |
 |---|---|---|
@@ -202,7 +207,9 @@ Real DataFrames on Spark 3.5.9 with the current jar (0.15.0), contract tagging `
 | `max(salary)`, `collect_list(salary)` | carries `pii`, not masked | works |
 | `WHERE salary > 500`, writing `customer_id` | `customer_id` has no tag; `salary` is listed as a filter | D3 |
 
-From reading the code, not run: a source column the contract does not declare has no tag and is not reported as unknown either.
+A source column the contract does not declare had no tag and was not reported as unknown either; PR 1 reports it. Through an RDD,
+a column carries the tags of the files read, and is still *not established*: nothing says those files are all the RDD used. PR 4
+has to decide what that means for a job that takes clean data through an RDD.
 
 Not tried: the time tracing adds to a write on a very wide job; streams; tables in a REST or Glue catalog; and two contracts in
 one application.

@@ -89,6 +89,23 @@ class EvidenceSpec extends AnyFunSuite {
     }
   }
 
+  test("a classified column stays hidden in whatever case its name is written, and when the tag is on a field inside it") {
+    val pii = Set("pii")
+    val hidden = "the job lets it hold only a hidden range"
+    val x = field("x", "double", range("gte" -> 0))
+    def atLeastFive(e: Expr) = Function("GREATEST", List(e, lit(5)))
+    def written(as: String, e: Expr, in: Field, out: Field = x) =
+      StaticDataQualityVerifier.verifyWithEvidence(contract(List(out), List(in)), PlanFacts.of(write(as -> atLeastFive(e)))).flatMap(_.reason)
+    val amount = Field("amount", "double", sensitivityTags = pii)
+    assert(written("x", col("AMOUNT"), amount) == List(hidden), "the code's spelling of the input column")
+    assert(written("X", col("amount"), amount) == List(hidden), "the code's spelling of the output column")
+    assert(written("X", col("plain"), Field("plain", "double"), x.copy(sensitivityTags = pii)) == List(hidden), "the contract tags the output itself")
+    val who = Field("who", "struct", properties = List(Field("salary", "double", sensitivityTags = pii), Field("age", "double")))
+    assert(written("x", StructField(col("who"), "salary"), who) == List(hidden))
+    assert(written("x", StructField(col("who"), "age"), who) == List("the job lets it hold only values >= 5"), "another field of the same struct")
+    assert(GuaranteedRules.undeclared(contract(List(Field("x", "double")), List(amount)), PlanFacts.of(write("x" -> atLeastFive(col("AMOUNT"))))).map(_.rule) == List("nullable: false"))
+  }
+
   test("a constraint of a type nothing checks has no reason") {
     val List(result) = results(List(field("x", "string", FieldConstraint("freshness", Map("within" -> "1d")))), "x" -> lit("a"))
     assert(result.reason.isEmpty && result.guaranteedBy.isEmpty)

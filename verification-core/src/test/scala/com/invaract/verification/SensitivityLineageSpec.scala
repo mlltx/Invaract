@@ -205,6 +205,93 @@ class SensitivityLineageSpec extends AnyFunSuite {
     assert(SensitivityLineage.propagate(plan, contract).map(_.sensitivityTags) == List(Set.empty[String]))
   }
 
+  // --- classify: the tags, and whether they are all there are -----------------------------------------------------
+
+  private val pii = Set("pii")
+  private def select(input: Plan, columns: (String, Expr)*): Plan = Write(DatasetRef("gold.out"), Project(input, columns.toList.map { case (n, e) => NamedExpr(n, e) }))
+  private def col(name: String, q: String = "raw.customers") = ColumnReference(ColumnRef(name, Some(q)))
+  private val customers = Read(DatasetRef("raw.customers"))
+  private val who = Field("who", "struct", properties = List(
+    Field("city", "string"), Field("pay", "struct", properties = List(Field("salary", "double", sensitivityTags = pii))), Field("note", "struct", sensitivityTags = Set("internal"))))
+  private val tagged = contractWith(List(
+    dataset("customers", "raw.customers", Field("salary", "double", sensitivityTags = pii), Field("region", "string"), who, Field("free", "struct", sensitivityTags = Set("text"))),
+    dataset("orders", "raw.orders", Field("id", "long"))))
+  private def one(e: Expr, input: Plan = customers, contract: Contract = tagged): ColumnSensitivity = SensitivityLineage.classify(select(input, "x" -> e), contract).head
+  private def tagsOf(e: Expr, input: Plan = customers): Set[String] = one(e, input).tags
+
+  test("classify: a declared column has its tags, and nothing unknown, whether it is tagged or not") {
+    assert(one(col("salary")) == ColumnSensitivity("x", pii, Nil))
+    assert(one(col("region")) == ColumnSensitivity("x", Set.empty, Nil))
+    assert(one(Literal(1, "int")).established)
+    assert(!one(col("other")).established)
+  }
+
+  test("a column's tags do not depend on the case its name is written in, in the code or in the contract") {
+    assert(one(col("SALARY")) == ColumnSensitivity("x", pii, Nil))
+    val upper = contractWith(List(dataset("customers", "raw.customers", Field("Salary", "double", sensitivityTags = pii), Field("SALARY", "double", sensitivityTags = Set("old")))))
+    assert(one(col("salary"), contract = upper).tags == Set("pii", "old"), "fields that differ only in case: both")
+    val plan = select(customers, "x" -> col("SALARY"))
+    assert(SensitivityLineage.propagate(plan, tagged).map(_.sensitivityTags) == List(pii))
+    assert(SensitivityLineage.propagate(Lineage.trace(plan), tagged).map(_.sensitivityTags) == List(pii))
+  }
+
+  test("a tag on a field inside a struct reaches what reads that field or the whole struct, and not what reads another") {
+    val pay = StructField(col("who"), "pay")
+    assert(one(StructField(pay, "Salary")) == ColumnSensitivity("x", pii, Nil))
+    assert(one(pay) == ColumnSensitivity("x", pii, Nil))
+    assert(one(col("WHO")) == ColumnSensitivity("x", Set("pii", "internal"), Nil))
+    assert(one(StructField(col("who"), "city")) == ColumnSensitivity("x", Set.empty, Nil))
+    assert(one(StructField(StructField(col("who"), "note"), "text")) == ColumnSensitivity("x", Set("internal"), Nil), "a field inside a tagged struct")
+    assert(one(StructField(col("free"), "text")) == ColumnSensitivity("x", Set("text"), Nil))
+    assert(tagsOf(StructField(Function("parse", List(col("who"))), "city")) == Set("pii", "internal"), "which field is read is not known")
+    val plan = select(customers, "x" -> StructField(col("who"), "city"))
+    assert(SensitivityLineage.propagate(plan, tagged).map(_.sensitivityTags) == List(Set.empty))
+    assert(SensitivityLineage.propagate(Lineage.trace(plan), tagged).map(_.sensitivityTags) == List(Set("pii", "internal")), "a lineage alone names only the struct")
+  }
+
+  test("a field the contract does not declare is unknown, with what it is inside still counted") {
+    assert(one(col("bonus")) == ColumnSensitivity("x", Set.empty, List("the contract does not declare 'bonus' of customers")))
+    assert(one(StructField(col("who"), "age")) == ColumnSensitivity("x", Set.empty, List("the contract does not declare 'who.age' of customers")))
+    assert(one(StructField(StructField(col("who"), "pay"), "bonus")).unknown.nonEmpty)
+    assert(!one(col("whose")).established, "a name that only starts like a struct's")
+    val twice = tagged.copy(inputs = tagged.inputs :+ dataset("again", "raw.customers", Field("bonus", "double", sensitivityTags = Set("pay"))))
+    assert(one(col("bonus"), contract = twice) == ColumnSensitivity("x", Set("pay"), Nil), "declared by one of two inputs at the location")
+  }
+
+  test("a column read from a dataset the contract does not name, or from one of several, is unknown") {
+    assert(one(col("a", "raw.other"), Read(DatasetRef("raw.other"))).unknown == List("'a' is read from raw.other, which the contract does not name as an input"))
+    val shared = Union(List(Read(DatasetRef("raw.customers"), alias = Some("t")), Read(DatasetRef("raw.orders"), alias = Some("t"))))
+    assert(one(col("salary", "t"), shared) == ColumnSensitivity("x", Set.empty, List("'salary' comes from one of several datasets, and the plan does not say which")))
+  }
+
+  test("a column from a step Invaract cannot see into carries the tags of everything read beneath it, and may carry more") {
+    val step = UnknownPlan("an RDD", "RDDRelation", List(customers))
+    val x = ColumnReference(ColumnRef("x"))
+    val why = "it comes through RDDRelation, which Invaract cannot see into"
+    assert(one(x, step) == ColumnSensitivity("x", Set("pii", "internal", "text"), List(why)))
+    assert(one(x, step.copy(children = List(Read(DatasetRef("raw.orders"))))) == ColumnSensitivity("x", Set.empty, List(why)))
+    assert(one(x, step.copy(children = Nil)) == ColumnSensitivity("x", Set.empty, List(why)))
+    assert(SensitivityLineage.propagate(select(step, "x" -> x), tagged).map(_.sensitivityTags) == List(Set("pii", "internal", "text")))
+    assert(one(ColumnReference(ColumnRef("x", Some("nowhere")))).unknown == List("the plan does not say where it comes from"))
+  }
+
+  test("classify gives every column in order, each reason once, and nothing for a plan that lists no columns") {
+    val step = UnknownPlan("an RDD", "RDDRelation")
+    val plan = select(Join(customers, step, JoinType.Inner), "b" -> Arithmetic("+", List(col("bonus"), col("bonus"), ColumnReference(ColumnRef("y")))), "a" -> col("salary"))
+    val List(b, a) = SensitivityLineage.classify(plan, tagged)
+    assert(b.output == "b" && b.unknown == List("it comes through RDDRelation, which Invaract cannot see into",
+      "the contract does not declare 'bonus' of customers", "the contract does not declare 'y' of customers"))
+    assert(a == ColumnSensitivity("a", pii, Nil))
+    assert(SensitivityLineage.classify(Write(DatasetRef("gold.out"), step), tagged).isEmpty)
+  }
+
+  test("classify told the columns each read has does not look for a computed column in a read that lacks it") {
+    val left = Project(customers, List(NamedExpr("band", col("salary")), NamedExpr("region", col("region"))))
+    val plan = select(Join(left, Read(DatasetRef("raw.orders")), JoinType.Inner), "x" -> ColumnReference(ColumnRef("band")))
+    assert(SensitivityLineage.classify(plan, tagged) == List(ColumnSensitivity("x", pii, List("the contract does not declare 'band' of orders"))))
+    assert(SensitivityLineage.classify(plan, tagged, _ => Some(Set("id", "salary", "region"))) == List(ColumnSensitivity("x", pii, Nil)))
+  }
+
   // --- sensitiveColumns: what a fingerprint's manifest hides the literals of ---------------------
 
   test("sensitiveColumns: a contract that tags nothing classifies nothing") {
@@ -235,5 +322,14 @@ class SensitivityLineageSpec extends AnyFunSuite {
     assert(s.outputs == Set("email"))
     assert(!s.column(ColumnRef("id", Some("raw.orders"))))
   }
-}
 
+  test("sensitiveColumns: a tag on a field inside a struct classifies the struct, of an input and of the output") {
+    val contract = tagged.copy(outputs = List(Dataset("out", "gold.out", Some("parquet"), Schema(List(who.copy(name = "person"), Field("n", "integer"))))))
+    val twoPeople = contract.copy(inputs = contract.inputs :+ dataset("staff", "raw.staff", who))
+    assert(SensitivityLineage.sensitiveColumns(customers, twoPeople).column(ColumnRef("who", Some("raw.customers"))), "one of two inputs with such a column")
+    val s = SensitivityLineage.sensitiveColumns(customers, contract)
+    assert(s.column(ColumnRef("who", Some("raw.customers"))))
+    assert(!s.column(ColumnRef("region", Some("raw.customers"))))
+    assert(s.outputs == Set("person"))
+  }
+}

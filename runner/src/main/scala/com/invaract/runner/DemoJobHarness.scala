@@ -504,13 +504,16 @@ object DemoJobHarness {
       case Some(c) => SensitivityLineage.propagate(result.plan, c) // plan-aware: resolves aliased reads too
       case None    => traced.map(cl => SensitiveColumnLineage(cl, Set.empty))
     }
+    val unknown = contract.toList.flatMap(SensitivityLineage.classify(result.plan, _)).map(c => c.output -> c.unknown).toMap
     val lineage = enriched.map { scl =>
       Map(
         "output" -> scl.lineage.output.name,
         "sources" -> scl.lineage.sources.map(_.toString).toList,
         "derivation" -> scl.lineage.derivation.toString,
         "aggregations" -> scl.lineage.aggregations.toList.map(a => Map("function" -> a.function, "distinct" -> a.distinct)),
-        "sensitivityTags" -> scl.sensitivityTags.toList.sorted
+        "sensitivityTags" -> scl.sensitivityTags.toList.sorted,
+        // why a column may carry tags that are not listed; empty when the tags are the whole answer
+        "sensitivityUnknown" -> unknown.getOrElse(scl.lineage.output.name, Nil)
       )
     }
     Map(
