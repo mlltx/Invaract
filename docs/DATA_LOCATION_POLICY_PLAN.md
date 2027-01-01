@@ -280,7 +280,7 @@ java -cp invaract-spark-adapter-<version>.jar com.invaract.verification.DataLoca
 Kit and harness:
 - Two kit scenarios, `data-location-allowed` and `data-location-refused`, attached through configuration; a matching mistake
   in `BrokenAdapterSpec`; the baselines. Beam and Python must answer `UNSUPPORTED_CONTRACT_FEATURE`.
-- `./dev/regression`: cases 11 and 12, one allowed, one refused with no output written. They need a pin file, so
+- `./dev/regression`: cases 16 and 17, one allowed, one refused with no output written. They need a pin file, so
   `dev/lib.sh` must pass the environment variable.
 
 Documentation, in this PR because this is when users can rely on it:
