@@ -129,6 +129,30 @@ class SparkDataLocationSpec extends AnyFunSuite with BeforeAndAfterEach {
     assert(unpinned.getMessage.contains("believed only from the settings file the driver's INVARACT_PINNED_CONF environment variable names"))
   }
 
+  test("an ordinary session refused with no pin file fails its driver, and the log says a job may run only where it may") {
+    val spark = SparkSession.builder().master("local[1]").appName("data-location").config("spark.ui.enabled", "false").getOrCreate()
+    try {
+      def allowed(contract: String, settings: Option[Map[String, String]]): List[String] = {
+        def install(): Any = scala.util.Try(ContractEnforcementRule.forContract(ContractParser.parseFile(contract))(spark))
+        LogCapture.messages(SparkDataLocation.getClass.getName, org.apache.logging.log4j.Level.INFO) {
+          settings.fold(install())(PinnedSettings.withPinsForTest(_)(install()))
+        }._2.filter(_.contains("may run here"))
+      }
+      assert(!SparkDataLocation.forgetRefusal())
+      assert(allowed(restricted, None).isEmpty)
+      assert(SparkDataLocation.forgetRefusal(), "refused: nobody has said where it runs")
+      assert(allowed(restricted, Some(pins(restricted, Some(virginia)))).isEmpty)
+      assert(SparkDataLocation.forgetRefusal())
+      assert(allowed(restricted, Some(pins(restricted, Some(london)))) ==
+        List("Invaract: contract 'orders@1.0.0' may run here, under data location policy 'uk-cloud@1'."))
+      assert(allowed(open, Some(pins(open, Some(london)))).isEmpty, "it names no policy to run under")
+      assert(!SparkDataLocation.forgetRefusal())
+    } finally {
+      spark.stop()
+      forgetSessions()
+    }
+  }
+
   test("at the start: nothing is judged for a contract that names no policy, for a dry run, or with no contract") {
     PinnedSettings.withPinsForTest(pins(open, Some(virginia)))(application()(write))
     PinnedSettings.withPinsForTest(pins(restricted, Some(virginia), "spark.invaract.dryRun" -> "true"))(application()(write))
