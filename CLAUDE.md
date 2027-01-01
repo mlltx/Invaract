@@ -569,7 +569,11 @@ quoted in a guide).
    stable behavior.
 7. Add or update examples — real ones, derived from an actual test, fixture, or a real
    run's output, never invented. See `docs-site/DOCUMENTATION.md`'s "How to write an
-   example."
+   example." **The main example shows a real job launched with Invaract attached from outside**:
+   `spark-submit` (another engine's own launch command, for another adapter) with the jar in `--jars`,
+   `spark.plugins`, and the settings in `--conf` or a properties file, against a job whose code never mentions
+   Invaract (`com.invaract.plugin.PlainSparkJob` in this repository). A command-line check
+   (`java -cp ...`) or a Scala call can follow it, never stand in for it.
 8. Check existing pages for contradictions the change introduces (a guide describing the
    old behavior, a reference table now missing a row, a "not yet supported" note that's
    now stale).

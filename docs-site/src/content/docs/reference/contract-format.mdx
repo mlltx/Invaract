@@ -238,7 +238,7 @@ What a UDF looks up by itself, rather than being passed, isn't seen: its result 
 
 - **Hidden values.** Where a message, an event or a
   [fingerprint record](/guides/finding-what-changed/#values-next-to-classified-data-are-always-hidden) would show a value from your code, it is hidden
-  if it belongs to a tagged column.
+  if it belongs to a tagged column, or to one that came through an RDD with tagged data beneath it.
 - **The demo's report.** `./dev/report --plan` lists each column's tags, and anything Invaract can't tell. In your own code, call
   `SensitivityLineage.classify(plan, contract)`.
 
