@@ -1,0 +1,245 @@
+---
+title: Manage Data Quality Rules Across Teams
+description: For data platform teams. Turn on data-quality rules for many Spark jobs without breaking any, see every team's results in one report, make the rules binding, and keep them that way.
+sidebar:
+  order: 3.7
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+This page is for the team that runs Spark for other teams. It takes data-quality rules from "no job has any" to "every job
+is held to its own", and shows how to follow what each team's jobs report.
+
+Before you start:
+
+- Read [the first half of Verify Static Data Quality](/guides/verifying-static-data-quality/#why-it-is-useful). It
+  explains what a rule is and the three answers Invaract gives. It takes five minutes, and it is the page to send to your teams.
+- Have Invaract on your jobs in dry run, with events sent to a folder:
+  [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/), Phases 1 and 2. This page uses the same
+  folders and files.
+
+## Why it is useful to a platform
+
+- **You hear about it before your users do.** A change that lets bad values through is refused when it first runs, not
+  found in a report weeks later.
+- **You can answer "which tables are safe to rely on?"** Each rule has an answer and a reason, for every job, in one place.
+- **It adds no work to your cluster.** The check reads the plan of a query, not its rows, so there is no extra scan to pay for.
+- **Teams keep their jobs.** You switch it on and off in settings. Nobody changes code to be checked.
+
+It doesn't replace a tool that looks at the rows, such as Great Expectations, Soda or Deequ. Those find bad *data*. This finds
+*code* that lets bad data through. [How It Compares](/introduction/how-it-compares/) says when to keep both.
+
+## Who does what
+
+| | Platform team | Team that owns the job | Team that owns an input |
+|---|---|---|---|
+| Which rules a table has | Suggests them, from the report below | **Decides**, and writes them in the contract | |
+| A rule declared on an input | Lists them, and asks who agreed | Declares it | **Agrees** to it, and says when it changes |
+| A rule that isn't proven | Shows the team this site's [fixes](/guides/verifying-static-data-quality/#when-a-rule-is-not-proven) | **Fixes** the job, or drops the rule | |
+| Whether an unproven rule stops a job | **Decides**, job by job | Agrees on a date | |
+| Invaract's settings | **Owns and locks** them | Nothing to do | |
+
+## The settings you control
+
+| Setting | What it does | When to use it |
+|---|---|---|
+| `spark.invaract.guaranteedRules=true` | Lists rules the code already keeps and the contract doesn't have. Refuses nothing | To find a job's first rules |
+| `spark.invaract.requireProvenConstraints=false` | Lets a write go ahead although a rule isn't proven | While a team fixes its job |
+| `spark.invaract.staticDataQuality=true` | Keeps the answers coming, and still refuses what the code breaks, while the setting above is `false` | With the setting above |
+
+With none of them, a job that has a contract is held to every rule in it. That is where each job should end up.
+
+## Roll it out
+
+<Steps>
+
+1. ### Find the rules your jobs already keep
+
+   You don't have to invent rules. Add one line to the cluster's `spark-defaults.conf`, next to the dry-run settings:
+
+   ```properties
+   spark.invaract.guaranteedRules    true
+   ```
+
+   <Aside type="caution" title="Ask first where constants are private">
+   This puts values from the jobs' own code into events, logs and drafts: a job that filters on one customer's email
+   address would show it. In dry run there is no contract to say which columns are private. If your jobs hold such values, leave
+   it off here, and turn it on per job once its contract has
+   [`sensitivityTags`](/reference/contract-format/#sensitivity-tags).
+   </Aside>
+
+   The contract that each dry run drafts now has the rules in it. This is part of the draft for a job called `daily_sales`:
+
+   ```yaml
+   - name: size
+     type: string
+     required: true
+     nullable: false
+     constraints:
+     - type: oneOf
+       values:
+       - LARGE
+       - SMALL
+       - UNKNOWN
+   ```
+
+2. ### Have the owner decide which to keep
+
+   A draft says what the code **does**, not what it **should** do. In the draft above, should `size` ever be `UNKNOWN`?
+   Only the owner knows. Ask them three things about each output:
+
+   - Is every value in this list one you want? Take out the ones that aren't.
+   - What would break the people who read this table: a null, a negative amount, two rows for one order? Add a rule for each.
+   - Does a rule rest on what another team sends you? Put it on the **input**, and tell that team.
+
+   Here the owner took out `UNKNOWN` and added "`amount` is never negative".
+   [Which rule do I need?](/guides/data-quality-rule-examples/#which-rule-do-i-need) helps them find the spelling.
+
+3. ### Report, but don't stop the job for what isn't proven
+
+   Give the job its contract, in [its locked settings file](/guides/locking-settings-for-a-platform/):
+
+   ```properties
+   spark.invaract.contract=/invaract/contracts/daily_sales.yaml
+   spark.invaract.notifyConfig=/invaract/notify.properties
+   spark.invaract.jobId=daily_sales
+   spark.invaract.requireProvenConstraints=false
+   spark.invaract.staticDataQuality=true
+   spark.invaract.guaranteedRules=true
+   ```
+
+   <Aside type="note" title="Two things still stop a job at this step">
+   A rule the code **breaks** (it writes a constant the rule forbids), and every other check of the contract, such as an
+   undeclared input. To block nothing at all, keep the job in dry run.
+   </Aside>
+
+4. ### Read the report and help each team
+
+   Run [the report](#see-every-teams-results) after each job's next run. Send each team its own lines. Fixing a
+   `NOT PROVEN` line is usually one `WHERE` or one `coalesce`.
+
+5. ### Turn it on, one job at a time
+
+   When a job has no `BROKEN` and no `NOT PROVEN` line left, delete these two from its settings file:
+
+   ```properties
+   spark.invaract.requireProvenConstraints=false
+   spark.invaract.staticDataQuality=true
+   ```
+
+   From the next run, a change to the job that drops a guarantee is refused before it writes.
+
+</Steps>
+
+## See every team's results
+
+Save this as `rules_report.py`. It reads the events of each job's latest run:
+
+```python
+import json, pathlib, sys
+
+runs = {}  # each job's latest run: its name, then the run and what was found in it
+for f in sorted(pathlib.Path(sys.argv[1]).glob("*-CONTRACT_VALIDATION-*.json")):  # names start with the time
+    e = json.loads(f.read_text())
+    job = e["job"].get("jobId") or e["job"]["name"]
+    if runs.get(job, {}).get("run") != e["runId"]:
+        runs[job] = {"run": e["runId"], "rules": [], "undeclared": []}
+    runs[job]["rules"] += e.get("dataQuality") or []
+    runs[job]["undeclared"] += e.get("undeclaredRules") or []
+
+for job, found in sorted(runs.items()):
+    proven = sum(r["verdict"] == "Guaranteed" for r in found["rules"])
+    print(f"{job}: {proven} of {len(found['rules'])} rules proven")
+    for r in found["rules"]:
+        rule = f"{r['field']} {r['constraint']}"
+        if r["verdict"] == "Violated":
+            print(f"  BROKEN      {rule}: {r['reason']}")
+        elif r["verdict"] != "Guaranteed":
+            print(f"  NOT PROVEN  {rule}: {r['reason']}")
+        elif r["guaranteedBy"] == "input":
+            print(f"  TRUSTED     {rule}: rests on {', '.join(r['inputs'])}")
+    for r in found["undeclared"]:
+        print(f"  COULD ADD   {r['field']} {r['rule']}")
+```
+
+Run it on a copy of the events folder:
+
+```bash
+python3 rules_report.py events/
+```
+
+```
+daily_sales: 1 of 3 rules proven
+  NOT PROVEN  amount >= 0: nothing in the job limits its values
+  BROKEN      size IN (SMALL, LARGE): the job writes a hidden text of 7 characters
+  COULD ADD   currency nullable: false
+  COULD ADD   size nullable: false
+orders_by_country: 3 of 3 rules proven
+  TRUSTED     biggest >= 0: rests on orders.amount
+  COULD ADD   country nullable: false
+  COULD ADD   country { type: oneOf, values: [FR, GB] }
+  COULD ADD   orders { type: range, gte: 1 }
+```
+
+What each line asks for:
+
+| Line | What it tells you | Who acts, and how |
+|---|---|---|
+| `BROKEN` | The code can write a value the rule forbids | The job's team, now: this job is being refused |
+| `NOT PROVEN` | Nothing in the code keeps the rule. The data may still be fine | The job's team: [pick a fix](/guides/verifying-static-data-quality/#when-a-rule-is-not-proven) |
+| `TRUSTED` | The rule holds only if another team's input keeps its promise. Invaract doesn't check that it does | You: confirm that the input's owner has agreed, and ask again when they change their job |
+| `COULD ADD` | The code keeps this rule already, and the contract doesn't say so | The job's team: add it if their readers rely on it |
+| `0 of 0 rules proven` | The contract has no rules. Nothing about values is checked | You: ask what its readers rely on |
+
+The report says `a hidden text` where a value in the code is not named by the rule. The team can see it in their own code.
+
+If you already use an [OpenLineage](/guides/openlineage/#data-quality-assertions) catalog, each rule is an assertion on the
+table there, and you need no script. A broken rule has severity `error`, and an unproven one `warn`, so you can send alerts for
+the first only.
+
+## Make it stick
+
+While a job's settings file is in force, the team can't loosen its settings. To make sure that *no* job has proof switched off,
+your settings files included, put it in the [organizational policy](/guides/enforcing-organizational-policy/):
+
+```yaml
+version: "1.0"
+inject:
+  minVerificationOptions:
+    requireProvenConstraints: true
+```
+
+A job with `requireProvenConstraints=false` and this policy is refused for what isn't proven, as if the setting weren't
+there. Add it only when every job that gets this policy is past step 5: it applies at once, and it has no `mode: warn` and no
+[exemptions](/guides/enforcing-organizational-policy/#grant-an-exemption).
+
+The policy counts on Beam too, where value rules can't be proven: a pipeline whose contract has any is then refused. Give such
+pipelines a policy without this line.
+
+No built-in policy says "every table must have a rule". Use the `0 of 0` lines of the report for that.
+
+## Keeping it running
+
+| When | Do this |
+|---|---|
+| A job is refused with `DATA_QUALITY_VIOLATION` or `DATA_QUALITY_UNPROVEN` | The driver's log names the field, the rule and the fix. Nothing was written, so there is nothing to clean up |
+| A job must run today, and the fix isn't ready | Put the two lines from step 3 back in its settings file, and a date to remove them in your calendar. This works only without the policy above. A rule the code breaks needs the contract changed |
+| A team wants to loosen a rule | They change the contract, in a pull request that the table's readers can see. Read the change yourself: the [compatibility check](/guides/checking-contract-compatibility/) compares fields and types, not value rules |
+| An input's owner changes their job | Search your contracts for rules on that input. `TRUSTED` lines name the columns |
+| A new job arrives | It starts in dry run. Start again at step 2 with its draft |
+| You upgrade Invaract | Run the report before and after on a test cluster. A new version can prove more rules, and sometimes corrects one it proved wrongly |
+
+## Which jobs this covers
+
+| Jobs | What to use |
+|---|---|
+| Spark, including PySpark | This page |
+| Python jobs that use the `invaract` package | `INVARACT_RUNTIME_DATA_QUALITY=true` checks each row the job writes against the same rules. Without it, a contract with rules is refused. See [Check Data Values at Run Time](/guides/checking-data-values-at-run-time/) and [Set Up a Python Platform](/guides/python-platform-setup/) |
+| Beam pipelines | Value rules can't be checked. A contract that has them is refused unless `requireProvenConstraints` is `false`, and the log then names them. See [What Each Engine Checks](/reference/what-each-engine-checks/) |
+
+## Next
+
+- [Lock Settings for a Platform](/guides/locking-settings-for-a-platform/): where the settings file goes, and what a lock can promise.
+- [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): what every contract must say.
+- [Configure a Notification Sink](/guides/notification-sinks/): send the events to an endpoint or Kafka rather than a folder.
+- [Data Quality Rule Examples](/guides/data-quality-rule-examples/): a page to share with your teams.

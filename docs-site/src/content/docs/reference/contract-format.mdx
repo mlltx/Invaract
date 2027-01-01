@@ -91,7 +91,7 @@ extensions:
 | `sensitivityTags` | no | List of governance labels (e.g. `[pii, financial]`) — see [Sensitivity tags](#sensitivity-tags) below. Defaults to none. |
 | `partitioned` | no | `true` makes the field a partition key: the dataset is laid out in one folder (or table partition) per value of it. The Open Data Contract Standard's own key; only a top-level scalar field can be one. See [Partition Outputs](/guides/partitioning-outputs/). |
 | `partitionKeyPosition` | no | Where a partition key comes among the keys, `1` first (ODCS's key; `-1` means not a key). Keys without one follow, in declaration order. |
-| `constraints` | no | List of `{type, ...}` static data-quality constraints (`equals`/`oneOf`/`range`/`length`) — see [Static data-quality constraints](#static-data-quality-constraints) below. Defaults to none. |
+| `constraints` | no | List of `{type, ...}` constraints on the values (`equals`, `oneOf`, `noneOf`, `range`, `length`, `pattern`, `fieldRange`, `unique`) — see [Static data-quality constraints](#static-data-quality-constraints) below. Defaults to none. |
 
 ### Known types
 
@@ -241,8 +241,16 @@ outputs:
           constraints:
             - type: length
               exact: 10
+            - type: pattern
+              regex: '^[A-Z]{2}[0-9]{8}$'
+            - type: unique
+        - name: start_date
+          type: date
+          constraints:
+            - type: range
+              gte: 2020-01-01
         - name: end_date
-          type: long
+          type: date
           constraints:
             - type: fieldRange
               gte: start_date
@@ -252,11 +260,16 @@ outputs:
 |---|---|---|
 | `equals` | `value` | The field must always equal this exact value. |
 | `oneOf` | `values` (non-empty list) | The field's value must always be one of these. |
-| `range` | any of `gte`/`gt`/`lte`/`lt` (numeric; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always fall within these bounds. |
+| `noneOf` | `values` (non-empty list) | The field's value must never be one of these. |
+| `range` | any of `gte`/`gt`/`lte`/`lt` (at least one; all numbers, or all dates such as `2024-01-31`, quoted or not; `gte` with `gt`, or `lte` with `lt`, is malformed) | The field's value must always fall within these bounds: numbers for a numeric field, dates for a `date` field. A `timestamp` field has no range, as which day it is in depends on the time zone. |
 | `length` | `exact`, or either/both of `min`/`max` (non-negative integers; at least one required; `exact` combined with `min`/`max` is malformed, as is `min` > `max`) | The field's string length must always match `exact`, or fall within `min`/`max` (inclusive). |
-| `fieldRange` | any of `gte`/`gt`/`lte`/`lt` (each naming another field in the *same* schema; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always satisfy these bounds *relative to another field's own value* on the same row (e.g. `end_date >= start_date`). Between top-level fields only. Two numbers are compared by what is known of each; two dates only where the job's own filter or join compares them. |
+| `pattern` | `regex` (a regular expression in Java's syntax; put it in single quotes, so YAML leaves `\` alone) | The field's text must always have a match of it, anywhere in the text, as with Spark's `rlike`. Use `^` and `$` for the whole text. |
+| `fieldRange` | any of `gte`/`gt`/`lte`/`lt` (each naming another field in the *same* schema; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's value must always satisfy these bounds *relative to another field's own value* on the same row (e.g. `end_date >= start_date`). Between two numbers, two dates or two timestamps, at the top level. |
+| `unique` | none, or `with`: a list of other fields of the schema | No two rows of one write have the same value or, with `with`, the same values of all those fields together. Top-level fields only. Rows already in the location are not looked at, so for `append` it says nothing about the whole dataset. |
 
-A null breaks none of these: `nullable: false` (above) is the rule about nulls. By default a write
+A date in `value` or `values` is written as in `range`: `2024-01-31`, quoted or not.
+
+A null breaks none of these, as with SQL's `CHECK` and `UNIQUE`: `nullable: false` (above) is the rule about nulls. By default a write
 is refused unless each constraint is proven from the job's logic, or checked on the data: see
 [Verify Static Data Quality](/guides/verifying-static-data-quality/), and
 [Data Quality Rule Examples](/guides/data-quality-rule-examples/) for each rule with queries that guarantee it.

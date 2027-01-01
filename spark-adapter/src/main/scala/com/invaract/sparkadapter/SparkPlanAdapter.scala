@@ -22,11 +22,14 @@ import org.apache.spark.sql.catalyst.expressions.{
   Expression,
   GetStructField,
   If,
+  IsNotNull,
+  IsNull,
   ListQuery,
   NamedExpression,
   Not,
   NullsFirst,
   Or,
+  Predicate,
   ScalarSubquery,
   SubqueryExpression,
   UnaryMinus,
@@ -1227,7 +1230,7 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // supertype every one of these shares, rather than enumerating each
       // concrete class.
       case c: BinaryComparison =>
-        ir.Comparison(c.symbol, translateExpr(c.left), translateExpr(c.right))
+        ir.Comparison(c.symbol, compared(c.left), compared(c.right))
 
       // A numeric operator: +, -, *, /, %, integer division (BinaryArithmetic,
       // Catalyst's real supertype for all of them) or unary negation.
@@ -1288,8 +1291,20 @@ private[sparkadapter] object SparkPlanAdapter extends RelationLocations {
       // `.children` generically on Expression — no need to hardcode
       // Spark's several dozen remaining built-in function classes.
       case e: Expression =>
-        ir.Function(SparkFunctionAliases.canonicalName(e.prettyName), e.children.map(translateExpr).toList)
+        val argument: Expression => ir.Expr = e match {
+          case _: IsNull | _: IsNotNull => translateExpr
+          case _: Predicate             => compared
+          case _                        => translateExpr
+        }
+        ir.Function(SparkFunctionAliases.canonicalName(e.prettyName), e.children.map(argument).toList)
     }
+
+    /** What a predicate looks at. Text of a collation (Spark 4's `COLLATE UTF8_LCASE`, where 'open' = 'OPEN') is compared as that collation's, not by its
+      * characters, and a predicate on it says nothing of which characters a column has: so it is written as a cast to the collation's type. */
+    private def compared(operand: Expression): ir.Expr =
+      if (operand.resolved && operand.dataType.isInstanceOf[StringType] && operand.dataType.catalogString != StringType.catalogString)
+        ir.Cast(translateExpr(operand), operand.dataType.catalogString, Some(StringType.catalogString))
+      else translateExpr(operand)
 
     private def translateCast(c: Cast): ir.Cast =
       ir.Cast(translateExpr(c.child), c.dataType.catalogString, if (c.child.resolved) Some(c.child.dataType.catalogString) else None)

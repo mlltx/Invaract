@@ -79,6 +79,26 @@ private[invaract] object ConstantValues {
     case _ => None
   }
 
+  /** The day an ISO date is, counted from 1970-01-01, as `ColumnPropertyState.dates` has it; `None` for any other text. */
+  def dayOf(text: String): Option[BigDecimal] =
+    if (IsoDate.matcher(text).matches()) Try(dayNumber(LocalDate.parse(text))).toOption else None
+
+  def dayNumber(date: LocalDate): BigDecimal = BigDecimal(date.toEpochDay)
+
+  /** The date that is day `number`, as a contract writes it. */
+  def dateOf(number: BigDecimal): String = LocalDate.ofEpochDay(number.toLong).toString
+
+  private val IsoDate = """\d{4}-\d{2}-\d{2}""".r.pattern
+  private val MicrosInADay = 86400000000L
+
+  /** The day `expr` is on every row, where it is a date rather than a text that looks like one. */
+  private[ir] def dayIn(expr: Expr): Option[BigDecimal] = expr match {
+    case Alias(_, inner)                                          => dayIn(inner)
+    case Literal(_, t) if t.equalsIgnoreCase("date")              => of(expr).collect { case s: String => s }.flatMap(dayOf)
+    case Cast(_, target, _) if target.equalsIgnoreCase("date")    => of(expr).collect { case s: String => s }.flatMap(dayOf)
+    case _                                                        => None
+  }
+
   /** How many characters `text` has, as SQL counts them. */
   def lengthOf(text: String): Int = text.codePointCount(0, text.length)
 
@@ -89,13 +109,29 @@ private[invaract] object ConstantValues {
     case Alias(_, inner)               => of(inner)
     case Arithmetic("NEGATE", List(e)) => of(e).collect { case n: BigDecimal => -n }
     case Cast(inner, target, _)        => of(inner).flatMap(ValueCasts.convert(_, target))
+    // the days of `INTERVAL '30' DAY`, which is held in microseconds
+    case Function("EXTRACTANSIINTERVALDAYS", List(Literal(micros: Long, _))) => Some(BigDecimal(micros / MicrosInADay))
     case _                             => None
   }
 }
 
+/** Regular expressions, as an engine's `RLIKE` reads them: a value has a match when any part of it does. */
+private[invaract] object TextPatterns {
+  private val compiled = new java.util.concurrent.ConcurrentHashMap[String, Option[java.util.regex.Pattern]]
+  private val MostKept = 1000
+
+  private def of(pattern: String): Option[java.util.regex.Pattern] = {
+    if (compiled.size > MostKept) compiled.clear()
+    compiled.computeIfAbsent(pattern, p => Try(java.util.regex.Pattern.compile(p)).toOption)
+  }
+
+  /** Whether `text` has a match; never for what is no regular expression. */
+  def matches(pattern: String, text: String): Boolean =
+    of(pattern).exists(p => try p.matcher(text).find() catch { case _: StackOverflowError => false })
+}
+
 /** What a cast does to a value, and to what is known of a column's values. */
 private[ir] object ValueCasts {
-  private val IsoDate = """\d{4}-\d{2}-\d{2}""".r.pattern
   private val Number = """[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?""".r.pattern
 
   /** `value` cast to `targetType`, if this knows what that gives and it is not null. */
@@ -103,9 +139,9 @@ private[ir] object ValueCasts {
     case (n: BigDecimal, Some(t))                                 => number(n, t)
     case (s: String, Some(t)) if Number.matcher(s.trim).matches() => Try(BigDecimal(s.trim)).toOption.flatMap(number(_, t))
     case (s: String, None) => targetType.toLowerCase(Locale.ROOT) match {
-      case "string"                                                                     => Some(s)
-      case "date" if IsoDate.matcher(s).matches() && Try(LocalDate.parse(s)).isSuccess => Some(s)
-      case _                                                                            => None
+      case "string"                                         => Some(s)
+      case "date" if ConstantValues.dayOf(s).isDefined => Some(s)
+      case _                                                => None
     }
     case (b: Boolean, None) if targetType.equalsIgnoreCase("boolean") => Some(b)
     case _                                                            => None
@@ -149,6 +185,8 @@ private[ir] object ValueCasts {
       range = if (keeps) state.range else rangeOf(state.range, source.flatMap(NumericType.parse), NumericType.parse(target)),
       unsupported = state.unsupported,
       length = if (keeps) state.length else None,
+      dates = if (keeps) state.dates else None,
+      patterns = if (keeps) state.patterns else Set.empty,
       written = state.written.flatMap(convert(_, target)),
       excluded = if (keeps) state.excluded else Set.empty
     )

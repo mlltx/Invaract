@@ -63,7 +63,7 @@ class EvidenceSpec extends AnyFunSuite {
   test("a rule between two fields says how the job relates them") {
     val fields = List(field("a", "long"), field("b", "long", FieldConstraint(FieldConstraintType.FieldRange, Map("gte" -> "a"))))
     def why(a: Expr, b: Expr) = results(fields, "a" -> a, "b" -> b).map(r => r.verdict.toString -> r.reason.get)
-    assert(why(lit(1), lit(2)) == List("Guaranteed" -> "the job compares the two fields, or their ranges cannot cross"))
+    assert(why(lit(1), lit(2)) == List("Guaranteed" -> "the job compares the two fields, works one out from the other, or keeps their ranges apart"))
     assert(why(lit(3), lit(2)) == List("Violated" -> "the ranges of the two fields rule it out"))
     assert(why(col("amount"), lit(2)) == List("NotGuaranteed" -> "nothing in the job relates the two fields"))
     assert(why(opaque(), lit(2)) == List("NotStaticallyVerifiable" -> "it comes from something Invaract does not look inside, such as a UDF"))
@@ -77,10 +77,20 @@ class EvidenceSpec extends AnyFunSuite {
     val in = List(Field("amount", "double", sensitivityTags = Set("pii")))
     assert(reason(field("x", "double", range("gte" -> 0)), Function("GREATEST", List(col("amount"), lit(5))))(in) == "the job lets it hold only a hidden range")
     assert(reason(field("x", "double", range("gte" -> 0)), lit(5))(in) == "the job lets it hold only 5", "not made from the classified column")
+    // one tagged column among others, and among inputs that have none
+    val amount = Field("amount", "double", sensitivityTags = Set("pii"))
+    val notNegative = field("x", "double", range("gte" -> 0))
+    val value = Function("GREATEST", List(col("amount"), lit(5)))
+    assert(reason(notNegative, value)(List(Field("code", "string"), amount)) == "the job lets it hold only a hidden range")
+    val one = contract(List(notNegative), List(Field("code", "string"), amount))
+    val plain = Dataset("plain", "raw.plain", None, Schema(List(Field("id", "long"))))
+    List(plain :: one.inputs, one.inputs :+ plain).foreach { inputs =>
+      assert(StaticDataQualityVerifier.verifyWithEvidence(one.copy(inputs = inputs), PlanFacts.of(write("x" -> value))).flatMap(_.reason) == List("the job lets it hold only a hidden range"))
+    }
   }
 
   test("a constraint of a type nothing checks has no reason") {
-    val List(result) = results(List(field("x", "string", FieldConstraint("pattern", Map("regex" -> "a")))), "x" -> lit("a"))
+    val List(result) = results(List(field("x", "string", FieldConstraint("freshness", Map("within" -> "1d")))), "x" -> lit("a"))
     assert(result.reason.isEmpty && result.guaranteedBy.isEmpty)
   }
 

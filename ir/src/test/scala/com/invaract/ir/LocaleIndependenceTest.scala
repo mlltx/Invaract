@@ -29,4 +29,17 @@ class LocaleIndependenceTest extends AnyFunSuite {
     val here = Lineage.traceDetailed(plan)
     assert(inTurkish(Lineage.traceDetailed(plan)) == here)
   }
+
+  test("a column, a day and a key are told by name whatever the machine's language, and a name that only folds alike proves nothing") {
+    def column(name: String) = ColumnReference(ColumnRef(name))
+    def one(name: String) = Comparison("=", column(name), Literal("1", "integer"))
+    assert(inTurkish(ConstantValues.dayIn(Literal(1, "DATE"))).contains(BigDecimal(1)))
+    assert(inTurkish(ConstantValues.dayIn(Cast(Literal("1970-01-02", "string"), "DATE", Some("string")))).contains(BigDecimal(1)))
+
+    val input = Project(Read(DatasetRef("in"), None), List(NamedExpr("ID", column("ID")), NamedExpr("x", column("x"))))
+    def first(name: String) = Window(input, List(NamedExpr(name, Function("ROW_NUMBER", Nil))), List(column("id")))
+    def key(plan: Plan) = new PropertyAnalysis.Analysis(plan, Map.empty).uniqueKey(List("ID"))
+    assert(inTurkish(key(Filter(first("PICK"), one("pick")))).contains(Set("ID")))
+    assert(key(Filter(Window(first("pick"), List(NamedExpr("p\u0131ck", Function("RANK", Nil))), Nil), one("pick"))).isEmpty)
+  }
 }

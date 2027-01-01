@@ -65,7 +65,7 @@ libraryDependencies ++= Seq(
   // connector's own test broker (KafkaTestUtils, its "tests" jar) cannot run on 3.9, so KafkaTestBroker replaces it, as
   // in spark-adapter. The corpus's four Kafka jobs run against this broker and client.
   "org.apache.kafka" %% "kafka" % "3.9.2" % "test",
-  "com.invaract" %% (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.14.0" % "test",
+  "com.invaract" %% (if (onSpark4) s"invaract-spark-adapter-$sparkLine" else "invaract-spark-adapter") % "0.15.0" % "test",
   "io.openlineage" %% "openlineage-spark" % "1.55.0" % "test",
   "io.acryl" %% "acryl-spark-lineage" % "1.9.0" % "test",
   "org.scalatest" %% "scalatest" % "3.2.18" % "test",

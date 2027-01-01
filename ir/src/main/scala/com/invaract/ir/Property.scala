@@ -14,6 +14,9 @@ import java.util.Locale
 sealed trait Property
 object Property {
 
+  /** What holds where both ranges do. */
+  private[ir] def tightened(a: Option[Range], b: Option[Range]): Option[Range] = (a ++ b).reduceOption(_ tighten _)
+
   /** `EqualsConstant` is not modeled as a one-element `OneOf` so that
     * "equals a constant" — a common, simply-stated rule — has its own
     * direct, unambiguous representation.
@@ -262,6 +265,8 @@ object NullabilityFact {
   * or window function not reasoned about) on the path to this column: what tells `NotStaticallyVerifiable` from `NotGuaranteed`.
   *
   * @param excluded values the column is known not to hold (`status <> 'DELETED'`).
+  * @param dates    a date's bounds, in days since 1970-01-01.
+  * @param patterns regular expressions every value has a match of.
   */
 case class ColumnPropertyState(
   notNull: NullabilityFact = NullabilityFact.Unknown,
@@ -272,11 +277,13 @@ case class ColumnPropertyState(
   // the parameters below were added later, each at the end (CLAUDE.md, "API Compatibility Requirement")
   length: Option[Property.Length] = None,
   written: Set[Any] = Set.empty,
-  excluded: Set[Any] = Set.empty
+  excluded: Set[Any] = Set.empty,
+  dates: Option[Property.Range] = None,
+  patterns: Set[String] = Set.empty
 ) {
 
   /** The only values the column can hold, as `ConstantValues.canonical` spells them, when they are known. */
-  def values: Option[Set[Any]] = {
+  lazy val values: Option[Set[Any]] = {
     val declared = List(equalsConstant.map(e => Set(e.value)), oneOf.map(_.values)).flatten.map(_.map(ConstantValues.canonical))
     val known = if (declared.isEmpty) range.flatMap(_.only).map(v => Set[Any](v)) else Some(declared.reduce(_ intersect _))
     known.map(_.filterNot(excluded).filter(allowed))
@@ -284,7 +291,8 @@ case class ColumnPropertyState(
 
   private def allowed(value: Any): Boolean = value match {
     case n: BigDecimal => range.forall(_.contains(n))
-    case s: String     => length.forall(_.contains(ConstantValues.lengthOf(s)))
+    case s: String     => length.forall(_.contains(ConstantValues.lengthOf(s))) && dates.forall(d => ConstantValues.dayOf(s).forall(d.contains)) &&
+                            patterns.forall(TextPatterns.matches(_, s))
     case _             => true
   }
 
@@ -294,14 +302,20 @@ case class ColumnPropertyState(
       val numbers = vs.collect { case n: BigDecimal => n }
       val texts = vs.collect { case s: String => ConstantValues.lengthOf(s) }
       if (numbers.size == vs.size) copy(range = Some(Property.Range(gte = Some(numbers.min), lte = Some(numbers.max))))
-      else if (vs.forall(_.isInstanceOf[String])) copy(length = Some(Property.Length(min = Some(texts.min), max = Some(texts.max)).normalized))
+      else if (vs.forall(_.isInstanceOf[String])) {
+        val days = vs.collect { case s: String => ConstantValues.dayOf(s) }
+        copy(
+          length = Some(Property.Length(min = Some(texts.min), max = Some(texts.max)).normalized),
+          dates = if (days.forall(_.isDefined)) Some(Property.Range(gte = Some(days.flatten.min), lte = Some(days.flatten.max))) else dates
+        )
+      }
       else this
     case None => this
   }
 
   /** Whether no row can have this state: a value is needed and none is allowed. */
   private[ir] def isImpossible: Boolean =
-    notNull == NullabilityFact.Proven && (values.exists(_.isEmpty) || range.exists(_.isEmpty))
+    notNull == NullabilityFact.Proven && (values.exists(_.isEmpty) || range.exists(_.isEmpty) || dates.exists(_.isEmpty))
 
   /** The state once nulls may have been put in, by a join with no matching row. */
   private[ir] def orNull: ColumnPropertyState = if (notNull == NullabilityFact.Proven) copy(notNull = NullabilityFact.Unknown) else this
@@ -333,17 +347,16 @@ case class ColumnPropertyState(
         Some(Property.OneOf(a.values.filter(v => inB(ConstantValues.canonical(v))), a.literalType))
       case (a, b) => a.orElse(b)
     },
-    range = (range, other.range) match {
-      case (Some(a), Some(b)) => Some(a.tighten(b))
-      case (a, b)              => a.orElse(b)
-    },
+    range = Property.tightened(range, other.range),
     unsupported = unsupported || other.unsupported,
     length = (length, other.length) match {
       case (Some(a), Some(b)) => Some(a.tighten(b))
       case (a, b)              => a.orElse(b)
     },
     written = written ++ other.written,
-    excluded = excluded ++ other.excluded
+    excluded = excluded ++ other.excluded,
+    dates = Property.tightened(dates, other.dates),
+    patterns = patterns ++ other.patterns
   ).withBoundsOfValues
 
   /** Combines `this` with an *alternative* state — a different `Union`/
@@ -367,11 +380,18 @@ case class ColumnPropertyState(
         unsupported = unsupported || other.unsupported,
         length = for (a <- length; b <- other.length) yield a.widen(b),
         written = written ++ other.written,
-        excluded = excluded.filter(other.rulesOut) ++ other.excluded.filter(rulesOut)
+        excluded = excluded.filter(other.rulesOut) ++ other.excluded.filter(rulesOut),
+        dates = for (a <- dates; b <- other.dates) yield a.widen(b),
+        patterns = patterns.filter(other.allMatch) ++ other.patterns.filter(allMatch)
       )
   }
 
-  private def rulesOut(value: Any): Boolean = excluded(value) || values.exists(!_(value))
+  /** Whether no value of the column is `value`, spelled as `ConstantValues.canonical` does. */
+  private[invaract] def rulesOut(value: Any): Boolean = excluded(value) || values.exists(!_(value)) || !allowed(value)
+
+  /** Whether every value of the column has a match of `pattern`. */
+  private[invaract] def allMatch(pattern: String): Boolean =
+    patterns(pattern) || values.exists(vs => vs.nonEmpty && vs.forall { case s: String => TextPatterns.matches(pattern, s); case _ => false })
 }
 
 object ColumnPropertyState {

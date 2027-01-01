@@ -21,6 +21,11 @@ the values that are not null (SQL's `CHECK`).
   `values`, `range` and `length` are what a value must be *within*, and may be wider than what occurs; `written` holds the constants the
   code itself puts there, until a filter, an inner join or a limit may have dropped their rows. The proposal's §3.6 called any escape from
   the required range a violation, so `WHERE amount >= 0` against a rule of 0 to 100 was "broken" while no filter at all was "not proven".
+- `pattern` is proven by the same expression in the job (`ColumnPropertyState.patterns`) or by values that all match; no expression is
+  ever worked out to imply another. A range of dates is a range of days (`ColumnPropertyState.dates`, counted from 1970-01-01), kept apart from
+  `range` so that a date is never compared with a number. A timestamp has neither: its day depends on a time zone.
+- `unique` is a fact about rows, not values. It is only ever `Guaranteed` or not: no plan shows that two rows *are* alike. It is about the rows of one
+  write, and skips rows with a null in the key.
 - A column that can only meet a rule at its very edge (`-amount`, at most 0, for `>= 0`) is `Violated` (Example 7).
 
 **How the pieces divide.**
@@ -31,11 +36,25 @@ the values that are not null (SQL's `CHECK`).
 | `PredicateFacts` | what a condition says of its columns when it is true, false, or merely not true (a `CASE` branch not taken: false *or null*) |
 | `FunctionStates` | functions, window functions and aggregates. One that is not listed gives nothing, "not null" included |
 | `ConstantValues`, `ValueCasts` | one spelling for a constant whichever parser it came from; what a cast does to a value and to a range |
-| `ColumnIdentity`, `ColumnOrder` | telling columns of one name apart; which of two columns a condition makes the larger |
+| `ColumnIdentity`, `ColumnOrder` | telling columns of one name apart; which of two columns is the larger, by a condition or by how it is made (`date_add`, `greatest`, `min` beside `max`) |
+| `UniqueKeys` | which sets of columns no two rows of a plan share: what makes a key (`GROUP BY`, `DISTINCT`, `UNION`, the first of each `row_number()`), and what keeps one (a join whose other side has one row for each of its keys) |
+| `KnownCall` | one name for a function an engine spells in several ways (`len`, `char_length`, `length`). The IR and the fingerprint keep the job's own spelling |
+
+`PropertyAnalysis.Analysis` is one plan with what is trusted of its inputs (their columns' states, and apart from those their `keys`), asked
+several questions: each column's state, the order of two, a key. It keeps what it has worked out, so ask one instance. `ColumnOrder` must remember the pairs
+it has looked at in each step: two values meet again at the same columns, and without that each step of a job doubles the work.
+
+**An expression used twice.** `WHERE upper(status) IN ('OPEN')` says something of `upper(status)`, and a later `SELECT upper(status)` is that value again.
+`PredicateFacts.ofExpressions` keeps what a condition says of an expression that is no column, for as long as its columns are unchanged,
+and only for one that gives the same value each time (not `rand()`, not a UDF).
 
 **A cast needs its source type.** Spark puts a cast in nearly every comparison (`amount >= 0` on a double is `amount >= CAST(0 AS DOUBLE)`), and
 `CAST(text AS INT)` is null for text that is no number, so `ir.Cast` carries `sourceType`. It describes the operand, so the fingerprint and
 the printed plan leave it out.
+
+**Text that is equal and not the same.** Spark 4 compares a collated column by its collation (`UTF8_LCASE`: 'open' = 'OPEN'), so a predicate on
+one says nothing of its characters. `SparkPlanAdapter.compared` writes such an operand as a cast to the collation's type, which keeps no value
+here. `CollatedTextDataQualitySpec` holds it. An adapter for an engine whose text comparisons ignore case has to do the same.
 
 **Why, and whose guarantee.** `verifyWithEvidence` adds to each result a `reason` (`Evidence`) and, when it is `Guaranteed`, `guaranteedBy`:
 `job` when the analysis reaches the same verdict with no axioms, else `input`, with the input columns it rests on. Those are found by taking
@@ -57,7 +76,9 @@ row-level change or a compaction, whose plan is not the rows written.
 a claim (nulls, an empty table, zeros, text that grows in upper case), and holds every claim to every row. Run it longer after a change to
 these files: `INVARACT_VALUE_CLAIMS_QUERIES=2500 INVARACT_VALUE_CLAIMS_SEED=1 sbt "testOnly *ValueClaimsSoundnessSpec"` takes about five
 minutes. `StaticDataQualitySparkSpec` has the verdict on each everyday way to write a query. **A new function rule goes in `FunctionStates`
-with a case in that random generator**, or nothing checks it against Spark.
+with a case in that random generator**, or nothing checks it against Spark. One that is null exactly when
+an argument is belongs in `NullAsItsArguments`, which `PredicateFacts` reads too. `lookedUp` in the generator makes the joins that only look like a
+lookup by key.
 
 ## 0. One-paragraph summary
 
@@ -1180,4 +1201,4 @@ it is published evaluates them (the Python I/O adapter's package does, with Arro
 of its reasoning: it is evidence about one run, not a proof about every run, so it can run
 where the transformation is opaque. Its row semantics (nulls pass, numbers compare by value,
 a non-number breaks a range, `length` counts characters, a null `fieldRange` bound is no
-bound) are `DataCheck.fails`, and only top-level output fields are checked.
+bound) are `DataCheck.fails`, or `RuntimeDataQuality.evaluate` for `unique`, which is about the rows together; and only top-level output fields are checked.

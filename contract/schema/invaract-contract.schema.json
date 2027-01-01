@@ -208,7 +208,7 @@
           "type": "array",
           "default": [],
           "items": { "$ref": "#/$defs/fieldConstraint" },
-          "description": "Statically-verifiable value-domain requirements on this field (equals a constant, one of a finite set, a numeric range) - see docs/STATIC_DATA_QUALITY_VERIFICATION.md. NOT NULL needs no entry here: the existing `nullable: false` above already states it. On an input field, a constraint is an axiom the static analysis trusts; on an output field, it's an obligation the analysis attempts to prove."
+          "description": "Statically-verifiable value-domain requirements on this field (a constant, one of or none of a set of values, a range of numbers or dates, a length, a pattern, a bound that is another field, uniqueness) - see docs/STATIC_DATA_QUALITY_VERIFICATION.md. NOT NULL needs no entry here: the existing `nullable: false` above already states it. On an input field, a constraint is an axiom the static analysis trusts; on an output field, it's an obligation the analysis attempts to prove."
         }
       }
     },
@@ -220,7 +220,7 @@
         "type": {
           "type": "string",
           "minLength": 1,
-          "description": "Constraint kind: \"equals\" (a `value` property), \"oneOf\" (a `values` list), or \"range\" (at least one of `gte`/`gt`/`lte`/`lt`, not both gte+gt or both lte+lt). Every other key on a constraint object is constraint-specific and captured verbatim (FieldConstraint.properties). See FieldConstraintType/FieldConstraint.interpret."
+          "description": "Constraint kind: \"equals\" (a `value` property), \"oneOf\" or \"noneOf\" (a `values` list), \"range\" (at least one of `gte`/`gt`/`lte`/`lt`, all numbers or all dates, not both gte+gt or both lte+lt), \"length\" (`exact`, or `min`/`max`), \"pattern\" (a `regex`), \"fieldRange\" (`range`'s keys, each naming another field) or \"unique\" (optionally `with`, the other fields of the key). Every other key on a constraint object is constraint-specific and captured verbatim (FieldConstraint.properties). See FieldConstraintType/FieldConstraint.interpret."
         }
       }
     },

@@ -151,7 +151,7 @@ object CapabilityGuide {
       ),
       CheckRuntimeDataQuality -> e(
         "Written values meet their constraints",
-        "Checks every row a job writes against the constraints its contract declares for the output's columns (a range, a set of allowed values, a length, a comparison with another column), before the output is published. Turned on with the `runtimeDataQuality` setting.",
+        "Checks every row a job writes against the constraints its contract declares for the output's columns (a range of numbers or dates, a set of allowed or forbidden values, a length, a pattern, a comparison with another column, no two rows alike), before the output is published. Turned on with the `runtimeDataQuality` setting.",
         guide = "/guides/checking-data-values-at-run-time/",
         refusedWhen = "you turn on `runtimeDataQuality` and an output's columns declare constraints"
       ),
@@ -172,7 +172,7 @@ object CapabilityGuide {
       ),
       AnalysisStaticDataQuality -> e(
         "Proves value constraints",
-        "Proves from the job's own logic that a column always meets its declared constraint (never null, one of a set of values, in a range), before any row is written. Turned on with the `staticDataQuality` setting.",
+        "Proves from the job's own logic that a column always meets its declared constraint (never null, one of a set of values, in a range, unique), before any row is written. Turned on with the `staticDataQuality` setting.",
         guide = "/guides/verifying-static-data-quality/",
         refusedWhen = "you turn on `staticDataQuality`"
       ),
