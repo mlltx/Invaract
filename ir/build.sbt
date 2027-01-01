@@ -193,7 +193,11 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Cast.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.Cast.this"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.Cast$"),
-  // Not an API change: PropertyAnalysis.Run is private to its object, as Lineage's is (above).
+  // Not an API change: PropertyAnalysis.Run and its Scope are private to their object, as Lineage's are (above).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Scope.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Scope.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Scope.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.ir.PropertyAnalysis$Scope$"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.outputsOfT"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.resolveExprT"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.ir.PropertyAnalysis#Run.this"),

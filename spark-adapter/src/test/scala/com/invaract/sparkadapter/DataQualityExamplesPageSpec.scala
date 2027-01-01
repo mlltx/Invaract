@@ -118,7 +118,7 @@ class DataQualityExamplesPageSpec extends ConnectorSpecBase {
 
   test("every section of the page has its examples read") {
     val sections = examples.groupBy(_.section).map { case (s, es) => s -> es.size }
-    assert(sections.size == 11 && sections.values.forall(_ >= 3), sections)
+    assert(sections.size == 15 && sections.values.forall(_ >= 3), sections)
   }
 }
 

@@ -487,7 +487,7 @@ class ContractValidatorTest extends AnyFunSuite {
 
     val result = ContractValidator.validate(contract)
     assert(result.isValid, "a type mismatch is a Warning, not an Error")
-    assert(result.warnings.exists(_.message.contains("not a numeric type")))
+    assert(result.warnings.exists(_.message.contains("'string', not a number or a date")))
   }
 
   test("validate should warn when a fieldRange constraint references its own field") {
@@ -541,7 +541,7 @@ class ContractValidatorTest extends AnyFunSuite {
 
     val result = ContractValidator.validate(contract)
     assert(result.isValid, "a referenced-type mismatch is a Warning, not an Error")
-    assert(result.warnings.exists(w => w.message.contains("field 'label'") && w.message.contains("not a numeric type")))
+    assert(result.warnings.exists(w => w.message.contains("field 'label' of type 'string', not one to compare with 'long'")))
   }
 
   test("validate should warn when a fieldRange constraint is declared on a nested field") {
@@ -776,9 +776,9 @@ class ContractValidatorTest extends AnyFunSuite {
   }
 
   test("validate warns of a constraint type nothing checks, and says which are") {
-    val issues = issuesOf(Field("status", "string", constraints = List(of("pattern", "regex" -> "A.*"))))
+    val issues = issuesOf(Field("status", "string", constraints = List(of("freshness", "within" -> "1d"))))
     assert(issues.map(_.severity) == List(ValidationSeverity.Warning))
-    assert(issues.head.message == "Unrecognized constraint type 'pattern'. Invaract does not check it: it checks equals, fieldRange, length, oneOf, range")
+    assert(issues.head.message == "Unrecognized constraint type 'freshness'. Invaract does not check it: it checks equals, fieldRange, length, noneOf, oneOf, pattern, range, unique")
   }
 
   test("validate knows a number whichever way its type is written") {
@@ -786,10 +786,67 @@ class ContractValidatorTest extends AnyFunSuite {
       val bound = Field("low", fieldType)
       assert(issuesOf(bound, Field("high", fieldType, constraints = List(of("fieldRange", "gte" -> "low"), of("equals", "value" -> 5)))).isEmpty, fieldType)
     }
-    List("string", "date", "boolean").foreach { fieldType =>
+    List("date", "timestamp").foreach { fieldType =>
+      assert(issuesOf(Field("low", fieldType), Field("high", fieldType, constraints = List(of("fieldRange", "gte" -> "low")))).isEmpty, fieldType)
+    }
+    List("string", "boolean").foreach { fieldType =>
       val issues = issuesOf(Field("low", fieldType), Field("high", fieldType, constraints = List(of("fieldRange", "gte" -> "low"))))
       assert(issues.map(_.severity) == List(ValidationSeverity.Warning, ValidationSeverity.Warning), fieldType)
       assert(issues.forall(_.message.contains("only where the job's own filter or join compares the two fields")), issues)
     }
+  }
+
+  test("validate warns of a fieldRange between two fields whose values are not compared with each other") {
+    List("long" -> "date", "date" -> "long", "date" -> "timestamp", "timestamp" -> "date").foreach { case (low, high) =>
+      val issues = issuesOf(Field("low", low), Field("high", high, constraints = List(of("fieldRange", "gte" -> "low"))))
+      assert(issues.map(_.severity) == List(ValidationSeverity.Warning), s"$low, $high")
+      assert(issues.head.message.contains(s"field 'low' of type '$low', not one to compare with '$high'"), issues)
+    }
+    assert(issuesOf(Field("low", "int"), Field("high", "decimal(10,2)", constraints = List(of("fieldRange", "gte" -> "low")))).isEmpty, "numbers of any two types are")
+  }
+
+  private def onlyWarning(issues: List[ValidationIssue], saying: String): Unit = {
+    assert(issues.map(_.severity) == List(ValidationSeverity.Warning), issues)
+    assert(issues.head.message.contains(saying), issues)
+  }
+  private def onlyError(issues: List[ValidationIssue], saying: String): Unit = {
+    assert(issues.map(_.severity) == List(ValidationSeverity.Error), issues)
+    assert(issues.head.message.contains(saying), issues)
+  }
+
+  test("validate: a range of dates is of a date field, and a date field's range is of dates") {
+    def ranged(fieldType: String, bound: Any) = issuesOf(Field("day", fieldType, constraints = List(of("range", "gte" -> bound))))
+    assert(ranged("date", "2024-01-01").isEmpty)
+    onlyWarning(ranged("string", "2024-01-01"), "a range of dates is declared but the field's own declared type is 'string', not 'date'")
+    assert(!ranged("string", "2024-01-01").head.message.contains("time zone"))
+    onlyWarning(ranged("timestamp", "2024-01-01"), "which day a timestamp is in depends on the time zone")
+    onlyWarning(ranged("date", 20240101), "write each bound as a date, such as 2024-01-31")
+    assert(ranged("long", 20240101).isEmpty)
+    onlyError(ranged("date", "2024-13-01"), "all numbers or all dates such as 2024-01-31")
+  }
+
+  test("validate: noneOf's values are of the field's type, and there is one") {
+    def without(fieldType: String, values: Any*) = issuesOf(Field("status", fieldType, constraints = List(of("noneOf", "values" -> java.util.Arrays.asList(values: _*)))))
+    assert(without("string", "UNKNOWN", "N/A").isEmpty)
+    onlyWarning(without("long", "UNKNOWN"), "constraint declares values of type 'string' but the field's own declared type is 'long'")
+    onlyError(without("string"), "expected a non-empty 'values' list")
+  }
+
+  test("validate: a pattern is a valid regular expression, of a text field") {
+    def matching(fieldType: String, regex: String) = issuesOf(Field("code", fieldType, constraints = List(of("pattern", "regex" -> regex))))
+    assert(matching("string", "^[A-Z]{2}$").isEmpty && matching("String", "^[A-Z]{2}$").isEmpty)
+    onlyWarning(matching("long", "^[0-9]+$"), "a pattern constraint is declared but the field's own declared type is 'long', not 'string'")
+    onlyError(matching("string", "^[A-Z{2}$"), "expected a 'regex' property holding a valid regular expression")
+  }
+
+  test("validate: unique is of a top-level field, with other fields the output has") {
+    val line = Field("line_no", "integer")
+    def unique(properties: (String, Any)*) = Field("order_id", "string", constraints = List(of("unique", properties: _*)))
+    def names(n: String*) = "with" -> java.util.Arrays.asList(n: _*)
+    assert(issuesOf(unique()).isEmpty && issuesOf(line, unique(names("line_no"))).isEmpty)
+    onlyWarning(issuesOf(unique(names("line_no"))), "references field 'line_no', which does not exist in this dataset's schema")
+    onlyWarning(issuesOf(line, unique(names("line_no", "order_id"))), "references its own field 'order_id'")
+    onlyWarning(issuesOf(Field("address", "struct", properties = List(unique()))), "only a top-level field can be unique")
+    onlyError(issuesOf(line, unique("with" -> "line_no")), "'with', a list of the other fields of the key")
   }
 }

@@ -119,10 +119,32 @@ case class FieldConstraint(constraintType: String, properties: Map[String, Any])
       if (properties.keySet != Set("values")) None
       else FieldConstraint.valueSet(properties.get("values")).map(vs => InterpretedFieldConstraint.OneOf(vs, FieldConstraint.literalTypeOf(vs.head)))
 
+    case FieldConstraintType.NoneOf =>
+      if (properties.keySet != Set("values")) None
+      else FieldConstraint.valueSet(properties.get("values")).map(vs => InterpretedFieldConstraint.NoneOf(vs, FieldConstraint.literalTypeOf(vs.head)))
+
+    case FieldConstraintType.Pattern =>
+      if (properties.keySet != Set("regex")) None
+      else properties.get("regex").collect { case s: String if s.nonEmpty && scala.util.Try(java.util.regex.Pattern.compile(s)).isSuccess => InterpretedFieldConstraint.Pattern(s) }
+
+    case FieldConstraintType.Unique =>
+      if (properties.keySet.diff(Set("with")).nonEmpty) None
+      else properties.get("with") match {
+        case None                       => Some(InterpretedFieldConstraint.Unique(Nil))
+        case Some(l: java.util.List[_]) =>
+          val names = l.asScala.toList.map(FieldConstraint.fieldNameRef(_))
+          if (names.nonEmpty && names.forall(_.isDefined)) Some(InterpretedFieldConstraint.Unique(names.flatten.distinct)) else None
+        case _                          => None
+      }
+
     case FieldConstraintType.Range =>
       val knownKeys = Set("gte", "gt", "lte", "lt")
       if (properties.keySet.diff(knownKeys).nonEmpty) None
-      else {
+      else if (properties.nonEmpty && properties.values.forall(FieldConstraint.date(_).isDefined)) {
+        val days = properties.mapValues(FieldConstraint.date(_).get)
+        if (Set("gte", "gt").forall(days.contains) || Set("lte", "lt").forall(days.contains)) None // pick one
+        else Some(InterpretedFieldConstraint.DateRange(days.get("gte"), days.get("gt"), days.get("lte"), days.get("lt")))
+      } else {
         val parsed: Map[String, Option[BigDecimal]] = knownKeys.flatMap(k => properties.get(k).map(k -> FieldConstraint.numeric(_))).toMap
         if (parsed.values.exists(_.isEmpty)) None // a declared bound that failed to parse as numeric
         else {
@@ -207,6 +229,17 @@ object FieldConstraint {
     case _                => None
   }
 
+  private val IsoDate = """\d{4}-\d{2}-\d{2}""".r.pattern
+
+  /** A day, written as 2024-01-31: quoted, or not, which YAML reads as the start of that day in UTC. */
+  private def date(raw: Any): Option[java.time.LocalDate] = raw match {
+    case s: String if IsoDate.matcher(s.trim).matches() => scala.util.Try(java.time.LocalDate.parse(s.trim)).toOption
+    case d: java.util.Date =>
+      val at = java.time.Instant.ofEpochMilli(d.getTime).atOffset(java.time.ZoneOffset.UTC)
+      if (at.toLocalTime == java.time.LocalTime.MIDNIGHT) Some(at.toLocalDate) else None
+    case _ => None
+  }
+
   private def nonNegativeInt(raw: Any): Option[Int] = numeric(raw).flatMap { bd =>
     if (bd.isValidInt && bd >= 0) Some(bd.toInt) else None
   }
@@ -228,8 +261,11 @@ object FieldConstraintType {
   val Range = "range"
   val Length = "length"
   val FieldRange = "fieldRange"
+  val NoneOf = "noneOf"
+  val Pattern = "pattern"
+  val Unique = "unique"
 
-  val All: Set[String] = Set(Equals, OneOf, Range, Length, FieldRange)
+  val All: Set[String] = Set(Equals, OneOf, NoneOf, Range, Length, Pattern, FieldRange, Unique)
 }
 
 /** A `FieldConstraint`, decoded into one of the shapes
@@ -242,6 +278,20 @@ object InterpretedFieldConstraint {
   case class Equals(value: Any, literalType: String) extends InterpretedFieldConstraint
   case class OneOf(values: Set[Any], literalType: String) extends InterpretedFieldConstraint
   case class Range(gte: Option[BigDecimal], gt: Option[BigDecimal], lte: Option[BigDecimal], lt: Option[BigDecimal]) extends InterpretedFieldConstraint
+
+  /** A `range` whose bounds are dates (`gte: 2024-01-01`), of a date field. */
+  case class DateRange(gte: Option[java.time.LocalDate], gt: Option[java.time.LocalDate], lte: Option[java.time.LocalDate], lt: Option[java.time.LocalDate])
+      extends InterpretedFieldConstraint
+
+  /** Values the field never holds: a placeholder such as `UNKNOWN`, a code no longer used. */
+  case class NoneOf(values: Set[Any], literalType: String) extends InterpretedFieldConstraint
+
+  /** A regular expression, in Java's syntax, each value has a match of anywhere in it, as SQL's `RLIKE`: `^` and `$` make it the whole value. */
+  case class Pattern(regex: String) extends InterpretedFieldConstraint
+
+  /** No two rows one write writes have the same value of the field: or, with `withFields`, of it and those fields together. Rows where one of
+    * them is null are not compared, as for SQL's `UNIQUE`. Rows an earlier write left in the same place are not known of. */
+  case class Unique(withFields: List[String]) extends InterpretedFieldConstraint
 
   /** A string-valued field's length: either an `exact` length, or a
     * `min`/`max` (inclusive) range — never both `exact` and a `min`/`max`

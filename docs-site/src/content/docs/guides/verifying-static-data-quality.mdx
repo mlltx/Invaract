@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-A contract can say what an output's values must be: never null, one of a list, within a range.
+A contract can say what an output's values must be: never null, one of a list, within a range, one row for each customer.
 Invaract reads the job's own logic and tells you, for each rule, whether the code **guarantees** it,
 **breaks** it, or does neither. It reads no data, so it costs the same for ten rows as for ten billion,
 and the answer holds for every run of that code, not only today's.
@@ -34,6 +34,11 @@ outputs:
           type: string
           constraints:
             - { type: equals, value: GBP }
+        - name: country
+          type: string
+          constraints:
+            - { type: pattern, regex: '^[A-Z]{2}$' }
+            - { type: noneOf, values: [XX] }
         - name: status
           type: string
           constraints:
@@ -46,16 +51,20 @@ outputs:
           type: string
           constraints:
             - { type: length, exact: 10 }
+            - { type: unique }
         - name: start_day
-          type: long
+          type: date
+          constraints:
+            - { type: range, gte: 2020-01-01 }
         - name: end_day
-          type: long
+          type: date
           constraints:
             - { type: fieldRange, gte: start_day }
 ```
 
 [Contract Format](/reference/contract-format/#static-data-quality-constraints) has every constraint and its
-properties. A null breaks none of them, as with SQL's `CHECK`; `nullable: false` is the rule about nulls.
+properties, and [Which rule do I need?](/guides/data-quality-rule-examples/#which-rule-do-i-need) goes from what you want to
+say to the rule. A null breaks none of them, as with SQL's `CHECK`; `nullable: false` is the rule about nulls.
 
 ## What happens to a write
 
@@ -82,7 +91,7 @@ spark-submit \
   --conf spark.invaract.contract=/path/to/contract.yaml \
   --conf spark.invaract.requireProvenConstraints=false \
   --conf spark.invaract.staticDataQuality=true \
-  --jars invaract-spark-adapter-0.14.0.jar \
+  --jars invaract-spark-adapter-0.15.0.jar \
   my-real-job.jar
 ```
 
@@ -91,7 +100,7 @@ This is the way to start with an existing job: see what the code already guarant
 ## What proves a rule
 
 Write the job as you normally would. These are understood, in SQL and in the DataFrame API alike.
-[Data Quality Rule Examples](/guides/data-quality-rule-examples/) has about a hundred queries, each with the rule it guarantees or breaks:
+[Data Quality Rule Examples](/guides/data-quality-rule-examples/) has nearly two hundred queries, each with the rule it guarantees or breaks:
 
 | The job has | So it is known that |
 |---|---|
@@ -104,7 +113,12 @@ Write the job as you normally would. These are understood, in SQL and in the Dat
 | `sum`, `avg`, `min`, `max`, `first` of a column | what follows from the column's own range: a sum of amounts that are not negative is not negative |
 | `+`, `-`, `*`, `/` by a constant, `abs`, `round`, `floor`, `ceil`, numeric casts | the range moves with the values |
 | `WHERE length(code) = 2`, `lpad(id, 10, '0')`, `substring(x, 1, 3)`, `md5(x)`, `sha2(x, 256)`, `concat` | the length |
-| `WHERE end_day >= start_day` | a `fieldRange` between the two |
+| `WHERE upper(status) IN (...)` and `SELECT upper(status)` | the same expression, written again, holds what the condition says of it |
+| `WHERE country RLIKE '^[A-Z]{2}$'` | a `pattern` with that same expression |
+| `WHERE ordered_on >= '2024-01-01'`, `year(ordered_on) = 2024`, `date_add(ordered_on, 30)` | a date's bounds |
+| `month(d)`, `hour(t)`, `sqrt(x)`, `x * x`, `pmod(id, 10)`, `length(s)`, `percent_rank()` | the range such a function always has |
+| `WHERE end_day >= start_day`, `date_add(start_day, 30)`, `greatest(end_day, start_day)`, `min(x)` beside `max(x)` | a `fieldRange` between the two |
+| `GROUP BY customer_id`, `SELECT DISTINCT`, `UNION`, `row_number() OVER (PARTITION BY order_id ...)` with `WHERE n = 1`, `uuid()` | `unique`, while later steps repeat no row |
 | `GROUP BY`, `DISTINCT`, `UNION`, `explode`, subqueries, renames | what was known of each column still is |
 
 ### Rules on inputs are trusted
@@ -200,7 +214,7 @@ out, but a dry run has no contract to say which those are.
 - **Make the job establish it**: a filter, a clamp or a fallback. This also protects you from bad data.
 - **Declare it on the input**, if it is already true there.
 - **Check it on the data** with a tool made for that, if it is a fact about the data and not about the code: a null
-  rate, a uniqueness, a freshness, a row count.
+  rate, a freshness, a row count, a key that only the data keeps unique.
 
 <Aside type="note" title="nullable: false">
 Spark marks every column read from a file as one that may be null, and still does after `WHERE customer_id IS NOT NULL`.
@@ -214,13 +228,25 @@ changes are held to the table's schema alone.
 - **Look inside** a UDF, `lag`/`lead`, or a function it has no rule for. A function it does not know is not even
   assumed to keep a value that is not null: many return null for bad input (`to_date('x')`, `CAST('x' AS INT)`, a
   division by zero).
-- **Bound dates.** `range` is for numbers. A date column can have `equals`, `oneOf`, and a `fieldRange` that a filter or
-  a join of the job's compares.
+- **Bound timestamps.** `range` is for numbers and dates: which day a timestamp is in depends on the time zone. Cast it to a
+  date in the job (`CAST(created_at AS DATE)`) and filter on that, or compare two timestamps with a `fieldRange`.
 - **Follow a struct read from an input** into its fields. A nested field's rule is proven when the job builds the struct
   itself (`struct(...)`), and is `NotStaticallyVerifiable` otherwise. A `fieldRange` works between top-level fields only.
-- **Match patterns.** There is no regular-expression rule. A constraint type Invaract does not know is reported when the
-  job starts, and listed as `not a constraint Invaract checks`; a misspelt one (`oneof`) makes the contract invalid.
-- **Relate columns by a formula** (`total = quantity * price`).
+- **Compare patterns.** `WHERE email RLIKE '^[^@]+@[^@]+$'` does not prove `{ type: pattern, regex: '@' }`, although
+  it implies it. Use one expression in both.
+- **Prove exact text from a comparison that ignores case.** On Spark 4, `WHERE status = 'OPEN'` on a column with
+  `COLLATE UTF8_LCASE` also keeps `open`, so it proves no `oneOf`. Filter by the exact text
+  and write that: `SELECT status COLLATE UTF8_BINARY AS status ... WHERE status COLLATE UTF8_BINARY = 'OPEN'`.
+- **See rows already in the table.** `unique` is about the rows of one write. After an `append`, a key may also be in
+  what was there before; a `MERGE` on the key prevents that
+  ([DML rules](/guides/enforcing-dml-rules/) can require one).
+- **Know which rows a rule applies to** ("when `status` is `SHIPPED`, `shipped_on` is not null"), or **relate columns by a
+  formula** (`total = quantity * price`).
+- **Follow a comparison through a null** it lets in: with `WHERE shipped_on >= ordered_on OR shipped_on IS NULL`,
+  `coalesce(shipped_on, ordered_on)` is not before `ordered_on`, and Invaract does not see it. `greatest(shipped_on, ordered_on)`
+  says the same, and is proven.
+- **Check a rule it has never heard of.** A constraint type Invaract does not know is reported when the job starts, and
+  listed as `not a constraint Invaract checks`; a misspelt one (`oneof`) makes the contract invalid.
 
 Two things are assumed of the arithmetic: it does not overflow, and a double's rounding is ignored. If a sum can overflow
 an `INT`, turn on Spark's ANSI mode, which makes that an error.

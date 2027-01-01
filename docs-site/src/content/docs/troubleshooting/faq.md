@@ -70,8 +70,9 @@ how.
 
 ### Do I still need Pandera, Great Expectations, Soda or Deequ?
 
-If you use them to check values (null rates, uniqueness, freshness), yes. On Spark, Invaract
-checks what a job is about to do, not the rows. See
+If you use them to check the data itself (null rates, freshness, row counts, a key only the data keeps unique), yes. On
+Spark, Invaract checks what a job is about to do, not the rows: it shows that a rule holds where the job's own code makes
+it hold ([examples](/guides/data-quality-rule-examples/)). See
 [How Invaract Compares](/introduction/how-it-compares/).
 
 ### Does it slow my jobs down?

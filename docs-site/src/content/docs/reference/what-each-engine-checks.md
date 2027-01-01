@@ -339,7 +339,7 @@ Where an engine does not do it: If your contract relies on it, the job is refuse
 
 ### Written values meet their constraints
 
-Checks every row a job writes against the constraints its contract declares for the output's columns (a range, a set of allowed values, a length, a comparison with another column), before the output is published. Turned on with the `runtimeDataQuality` setting.
+Checks every row a job writes against the constraints its contract declares for the output's columns (a range of numbers or dates, a set of allowed or forbidden values, a length, a pattern, a comparison with another column, no two rows alike), before the output is published. Turned on with the `runtimeDataQuality` setting.
 
 Where an engine does not do it: If you turn on `runtimeDataQuality` and an output's columns declare constraints, the job is refused before it writes anything (`UNSUPPORTED_CONTRACT_FEATURE`), rather than run with that part unchecked. [Read more](/guides/checking-data-values-at-run-time/)
 
@@ -363,7 +363,7 @@ Where an engine does not do it: If your contract relies on it, the job is refuse
 
 ### Proves value constraints
 
-Proves from the job's own logic that a column always meets its declared constraint (never null, one of a set of values, in a range), before any row is written. Turned on with the `staticDataQuality` setting.
+Proves from the job's own logic that a column always meets its declared constraint (never null, one of a set of values, in a range, unique), before any row is written. Turned on with the `staticDataQuality` setting.
 
 Where an engine does not do it: If you turn on `staticDataQuality`, the job is refused before it writes anything (`UNSUPPORTED_CONTRACT_FEATURE`), rather than run with that part unchecked. [Read more](/guides/verifying-static-data-quality/)
 

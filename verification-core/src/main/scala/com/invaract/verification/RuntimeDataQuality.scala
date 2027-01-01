@@ -4,14 +4,15 @@
 package com.invaract.verification
 
 import com.invaract.contract.{Dataset, InterpretedFieldConstraint}
-import com.invaract.contract.InterpretedFieldConstraint.{Equals, FieldRange, Length, OneOf, Range}
+import com.invaract.ir.TextPatterns
+import com.invaract.contract.InterpretedFieldConstraint.{DateRange, Equals, FieldRange, Length, NoneOf, OneOf, Pattern, Range, Unique}
 
 /** One check of the values a write puts in an output field: one of the field's declared `constraints`, for an adapter that
   * sees the data before it is published to evaluate (`RuntimeDataQuality`).
   *
   * A check judges each row on its own and never fails a row whose value is null, as SQL's `CHECK` does: whether a field may
   * hold nulls is its `nullable`/`required` declaration, checked with the schema. A `fieldRange` row passes when either field
-  * is null.
+  * is null. `unique` alone is judged over all the rows of a write (`RuntimeDataQuality.evaluate`).
   */
 final case class DataCheck(field: String, constraint: InterpretedFieldConstraint) {
 
@@ -19,19 +20,29 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
   def describe: String = constraint match {
     case Equals(value, _)  => s"equals ${DataCheck.show(value)}"
     case OneOf(values, _)  => s"oneOf [${DataCheck.sorted(values).map(DataCheck.show).mkString(", ")}]"
+    case NoneOf(values, _) => s"noneOf [${DataCheck.sorted(values).map(DataCheck.show).mkString(", ")}]"
     case r: Range          => s"range ${DataCheck.bounds(r.gte, r.gt, r.lte, r.lt)}"
+    case r: DateRange      => s"range ${DataCheck.bounds(r.gte, r.gt, r.lte, r.lt)}"
+    case Pattern(regex)    => s"pattern '$regex'"
+    case Unique(Nil)       => "unique"
+    case Unique(others)    => s"unique with ${others.mkString(", ")}"
     case l: Length         => s"length ${List("exact" -> l.exact, "min" -> l.min, "max" -> l.max).collect { case (k, Some(v)) => s"$k $v" }.mkString(", ")}"
     case f: FieldRange     => s"fieldRange ${DataCheck.bounds(f.gte, f.gt, f.lte, f.lt)}"
   }
 
   /** The check as an adapter outside the JVM receives it: `field`, `type` (the contract's constraint type) and the
-    * constraint's own properties, spelled as in the contract (`value`, `values`, `gte`/`gt`/`lte`/`lt`, `exact`/`min`/`max`). */
+    * constraint's own properties, spelled as in the contract (`value`, `values`, `gte`/`gt`/`lte`/`lt`, `exact`/`min`/`max`, `regex`, `with`). */
   def toMap: Map[String, Any] = {
     val properties: Map[String, Any] = constraint match {
       case Equals(value, _) => Map("type" -> "equals", "value" -> value)
       case OneOf(values, _) => Map("type" -> "oneOf", "values" -> DataCheck.sorted(values))
       case r: Range =>
         Map("type" -> "range") ++ List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (k, Some(v)) => k -> v }
+      case r: DateRange =>
+        Map("type" -> "range") ++ List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (k, Some(v)) => k -> v.toString }
+      case NoneOf(values, _) => Map("type" -> "noneOf", "values" -> DataCheck.sorted(values))
+      case Pattern(regex)    => Map("type" -> "pattern", "regex" -> regex)
+      case Unique(others)    => Map("type" -> "unique") ++ (if (others.isEmpty) Nil else List("with" -> others))
       case l: Length => Map("type" -> "length") ++ List("exact" -> l.exact, "min" -> l.min, "max" -> l.max).collect { case (k, Some(v)) => k -> v }
       case f: FieldRange =>
         Map("type" -> "fieldRange") ++ List("gte" -> f.gte, "gt" -> f.gt, "lte" -> f.lte, "lt" -> f.lt).collect { case (k, Some(v)) => k -> v }
@@ -46,6 +57,10 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
       constraint match {
         case Equals(expected, _) => !DataCheck.same(value, expected)
         case OneOf(allowed, _)   => !allowed.exists(DataCheck.same(value, _))
+        case NoneOf(forbidden, _) => forbidden.exists(DataCheck.same(value, _))
+        case r: DateRange        => DataCheck.day(value).forall(d => !DataCheck.within(d, r.gte.map(DataCheck.dayOf), r.gt.map(DataCheck.dayOf), r.lte.map(DataCheck.dayOf), r.lt.map(DataCheck.dayOf)))
+        case Pattern(regex)      => !TextPatterns.matches(regex, value.toString)
+        case Unique(_)           => false
         case r: Range            => DataCheck.number(value).forall(n => !DataCheck.within(n, r.gte, r.gt, r.lte, r.lt))
         case l: Length =>
           val s = value.toString
@@ -53,8 +68,10 @@ final case class DataCheck(field: String, constraint: InterpretedFieldConstraint
           l.exact.exists(_ != n) || l.min.exists(n < _) || l.max.exists(n > _)
         case f: FieldRange =>
           // a null on the other side is no bound at all, so it passes, as a null on this side does
-          def other(name: Option[String]): Option[BigDecimal] = name.flatMap(n => row.get(n).filter(_ != null).flatMap(DataCheck.number))
-          DataCheck.number(value).forall(n => !DataCheck.within(n, other(f.gte), other(f.gt), other(f.lte), other(f.lt)))
+          DataCheck.ordered(value).forall { case (kind, n) =>
+            def other(name: Option[String]) = name.flatMap(row.get).filter(_ != null).flatMap(DataCheck.ordered).collect { case (`kind`, v) => v }
+            !DataCheck.within(n, other(f.gte), other(f.gt), other(f.lte), other(f.lt))
+          }
       }
   }
 }
@@ -78,6 +95,21 @@ private object DataCheck {
     case _                       => None
   }
 
+  def dayOf(d: java.time.LocalDate): BigDecimal = BigDecimal(d.toEpochDay)
+
+  def day(value: Any): Option[BigDecimal] = value match {
+    case d: java.time.LocalDate => Some(dayOf(d))
+    case d: java.sql.Date       => Some(dayOf(d.toLocalDate))
+    case _                      => None
+  }
+
+  /** What two fields are compared by, each only with its own kind: a number, a date as the day it is, an instant as its nanoseconds. */
+  def ordered(value: Any): Option[(String, BigDecimal)] = value match {
+    case t: java.sql.Timestamp => ordered(t.toInstant)
+    case t: java.time.Instant  => Some("instant" -> (BigDecimal(t.getEpochSecond) * 1000000000 + t.getNano))
+    case _                     => number(value).map("number" -> _).orElse(day(value).map("date" -> _))
+  }
+
   /** Numbers compare by value whatever their types (`1`, `1L` and `1.0` are the same), anything else by equality. */
   def same(a: Any, b: Any): Boolean = (number(a), number(b)) match {
     case (Some(x), Some(y)) => x.compare(y) == 0
@@ -96,7 +128,7 @@ final case class DataCheckResult(check: DataCheck, failed: Long, examples: List[
   * engine (or with `evaluate`, over rows it holds in memory) and hands the results over as `CheckedWrite.dataChecks`; the
   * pipeline turns every check with a failing row into a `RUNTIME_DATA_QUALITY_VIOLATION`.
   *
-  * Only the five constraint types the contract format interprets are checked; a `constraints` entry of another type is an
+  * Only the constraint types the contract format interprets are checked; a `constraints` entry of another type is an
   * extension nothing in Invaract interprets (`ContractValidator` accepts it), here as in static analysis. Only top-level fields
   * are checked: a constraint on a field inside a struct is not, which an adapter's declaration says (`partial`).
   */
@@ -112,9 +144,19 @@ object RuntimeDataQuality {
   /** Evaluates `checks` over `rows` in memory, one result per check, in order. */
   def evaluate(checks: List[DataCheck], rows: Iterable[Map[String, Any]]): List[DataCheckResult] =
     checks.map { check =>
-      val failing = rows.filter(check.fails)
+      val failing = check.constraint match {
+        case Unique(others) => repeated(check.field :: others, rows)
+        case _              => rows.filter(check.fails)
+      }
       DataCheckResult(check, failing.size.toLong, failing.flatMap(_.get(check.field)).map(String.valueOf).toList.distinct.take(MaxExamples))
     }
+
+  /** The rows whose values of `fields` an earlier one has; one with a null among them is compared with none. */
+  private def repeated(fields: List[String], rows: Iterable[Map[String, Any]]): List[Map[String, Any]] =
+    rows.foldLeft((Set.empty[List[Any]], List.empty[Map[String, Any]])) { case ((seen, again), row) =>
+      val key = fields.flatMap(f => row.get(f).filter(_ != null)).map(v => DataCheck.number(v).map(_.bigDecimal.stripTrailingZeros).getOrElse(v))
+      if (key.size < fields.size) (seen, again) else if (seen(key)) (seen, row :: again) else (seen + key, again)
+    }._2.reverse
 
   /** One violation per result with a failing row; `location` is the write's. */
   def violations(results: List[DataCheckResult], location: Option[String]): List[Violation] =

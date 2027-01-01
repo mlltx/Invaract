@@ -114,4 +114,24 @@ class ConstantValuesSpec extends AnyFunSuite {
     assert(keeps("decimal(15,2)", "double") && !keeps("decimal(16,2)", "double") && keeps("decimal(6,2)", "float") && !keeps("decimal(7,2)", "float"))
     assert(keeps("decimal(4,1)", "decimal(9,3)") && !keeps("decimal(9,3)", "decimal(9,2)") && keeps("tinyint", "smallint") && !keeps("smallint", "tinyint"))
   }
+
+  test("the day an ISO date is; of an expression, only where it is a date") {
+    assert(ConstantValues.dayOf("1970-01-02").contains(BigDecimal(1)) && ConstantValues.dayOf("1969-12-31").contains(BigDecimal(-1)))
+    List("2024-02-30", "2024-1-1", "2024-01-01 ", "x", "2024-01-01T00:00:00").foreach(t => assert(ConstantValues.dayOf(t).isEmpty, t))
+    val text = Literal("1970-01-02", "string")
+    assert(ConstantValues.dayIn(Literal(1, "date")).contains(BigDecimal(1)) && ConstantValues.dayIn(Alias("d", Cast(text, "DATE", Some("string")))).contains(BigDecimal(1)))
+    assert(ConstantValues.dayIn(text).isEmpty && ConstantValues.dayIn(Cast(text, "string", Some("string"))).isEmpty && ConstantValues.dayIn(ColumnReference(ColumnRef("d"))).isEmpty)
+  }
+
+  test("a pattern matches any part of a text, and what is no pattern matches nothing") {
+    assert(TextPatterns.matches("b", "abc") && !TextPatterns.matches("^b", "abc") && TextPatterns.matches("^a.c$", "abc") && !TextPatterns.matches("[", "["))
+    assert(!TextPatterns.matches("^(a|b)*$", "ab" * 200000 + "c"))
+    (0 to 1100).foreach(i => assert(TextPatterns.matches(s"^$i$$", i.toString)))
+  }
+
+  test("the days of a day interval are a number; of an interval that is no constant, or held otherwise, nothing is known") {
+    def days(e: Expr) = ConstantValues.of(Function("EXTRACTANSIINTERVALDAYS", List(e)))
+    assert(days(Literal(30L * 86400000000L, "interval day")).contains(BigDecimal(30)) && days(Literal(-86400000000L, "interval day")).contains(BigDecimal(-1)))
+    assert(days(ColumnReference(ColumnRef("i"))).isEmpty && days(Literal("30", "string")).isEmpty)
+  }
 }

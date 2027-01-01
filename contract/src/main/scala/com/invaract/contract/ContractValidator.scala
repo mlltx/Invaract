@@ -432,6 +432,32 @@ object ContractValidator {
           path,
           s"constraint declares values of type '$literalType' but the field's own declared type is '${field.fieldType}'"
         )
+      case (FieldConstraintType.NoneOf, Some(InterpretedFieldConstraint.NoneOf(_, literalType))) if !typesCompatible(field.fieldType, literalType) =>
+        issues += ValidationIssue(
+          ValidationSeverity.Warning,
+          path,
+          s"constraint declares values of type '$literalType' but the field's own declared type is '${field.fieldType}'"
+        )
+      case (FieldConstraintType.Range, Some(InterpretedFieldConstraint.DateRange(_, _, _, _))) if !isDate(field.fieldType) =>
+        issues += ValidationIssue(
+          ValidationSeverity.Warning,
+          path,
+          s"a range of dates is declared but the field's own declared type is '${field.fieldType}', not 'date'" +
+            (if (LogicalType.parse(field.fieldType).exists(t => t == LogicalType.TimestampType || t == LogicalType.TimestampNtzType)) ": which day a timestamp is in depends on the time zone" else "")
+        )
+      case (FieldConstraintType.Range, Some(InterpretedFieldConstraint.Range(_, _, _, _))) if isDate(field.fieldType) =>
+        issues += ValidationIssue(ValidationSeverity.Warning, path, "a range of numbers is declared but the field's own declared type is 'date': write each bound as a date, such as 2024-01-31")
+      case (FieldConstraintType.Pattern, Some(_)) if field.fieldType.toLowerCase(Locale.ROOT) != "string" =>
+        issues += ValidationIssue(ValidationSeverity.Warning, path, s"a pattern constraint is declared but the field's own declared type is '${field.fieldType}', not 'string'")
+      case (FieldConstraintType.Unique, Some(InterpretedFieldConstraint.Unique(others))) =>
+        siblingFields match {
+          case None =>
+            issues += ValidationIssue(ValidationSeverity.Warning, path, "a unique constraint on a nested field is never checked: only a top-level field can be unique")
+          case Some(known) =>
+            others.filterNot(name => name == field.name || known.contains(name)).foreach(name =>
+              issues += ValidationIssue(ValidationSeverity.Warning, path, s"unique constraint references field '$name', which does not exist in this dataset's schema"))
+            if (others.contains(field.name)) issues += ValidationIssue(ValidationSeverity.Warning, path, s"unique constraint references its own field '${field.name}': 'with' names the others")
+        }
       case (FieldConstraintType.Length, Some(InterpretedFieldConstraint.Length(_, _, _))) if field.fieldType.toLowerCase(Locale.ROOT) != "string" =>
         issues += ValidationIssue(
           ValidationSeverity.Warning,
@@ -448,12 +474,12 @@ object ContractValidator {
 
   /** `fieldRange`'s own checks beyond "well-formed shape" (already covered
     * above by the generic malformed-properties check): the constrained
-    * field's own declared type should be numeric (a bound between two dates
-    * is proven only by a condition of the job's that compares them, and is
-    * not checked on the rows — see
+    * field's own declared type should be a number, a date or a timestamp
+    * (a bound between two texts is proven only by a condition of the job's
+    * that compares them, and is not checked on the rows — see
     * docs/STATIC_DATA_QUALITY_VERIFICATION.md), each referenced field
     * must actually exist as a *sibling* (same dataset, same nesting level)
-    * and must itself be numeric, and a field referencing itself is
+    * and must itself be one too, and a field referencing itself is
     * degenerate (never a meaningful comparison). `siblingFields = None`
     * (a nested field) can't be resolved at all — see this constraint's own
     * doc for why cross-field comparison is scoped to top-level fields.
@@ -471,11 +497,11 @@ object ContractValidator {
   ): List[ValidationIssue] = {
     val issues = List.newBuilder[ValidationIssue]
 
-    if (!isNumeric(field.fieldType)) {
+    if (comparedAs(field.fieldType).isEmpty) {
       issues += ValidationIssue(
         ValidationSeverity.Warning,
         path,
-        s"a fieldRange constraint is declared but the field's own declared type is '${field.fieldType}', not a numeric type$OnlyByCondition"
+        s"a fieldRange constraint is declared but the field's own declared type is '${field.fieldType}', not a number or a date$OnlyByCondition"
       )
     }
 
@@ -496,11 +522,11 @@ object ContractValidator {
             bySiblingName.get(name) match {
               case None =>
                 issues += ValidationIssue(ValidationSeverity.Warning, path, s"fieldRange constraint references field '$name', which does not exist in this dataset's schema")
-              case Some(other) if !isNumeric(other.fieldType) =>
+              case Some(other) if comparedAs(other.fieldType).isEmpty || comparedAs(field.fieldType).exists(k => !comparedAs(other.fieldType).contains(k)) =>
                 issues += ValidationIssue(
                   ValidationSeverity.Warning,
                   path,
-                  s"fieldRange constraint references field '$name' of type '${other.fieldType}', not a numeric type$OnlyByCondition"
+                  s"fieldRange constraint references field '$name' of type '${other.fieldType}', not one to compare with '${field.fieldType}'$OnlyByCondition"
                 )
               case _ => ()
             }
@@ -523,6 +549,13 @@ object ContractValidator {
       case _                                                                                            => false
     }
 
+  private def isDate(fieldType: String): Boolean = LogicalType.parse(fieldType).exists(t => t == LogicalType.DateType)
+
+  /** What a `fieldRange` compares fields of the type as, each only with its own kind: numbers, dates, timestamps. */
+  private def comparedAs(fieldType: String): Option[String] =
+    if (isNumeric(fieldType)) Some("number")
+    else LogicalType.parse(fieldType).collect { case t @ (LogicalType.DateType | LogicalType.TimestampType | LogicalType.TimestampNtzType) => t.toString }
+
   /** Loose on purpose: only flags a clear mismatch (a numeric constraint
     * value against a declared string field, or vice versa) rather than
     * requiring an exact type match (an `integer` constraint value against a
@@ -537,7 +570,10 @@ object ContractValidator {
   private def fieldConstraintHint(constraintType: String): String = constraintType match {
     case FieldConstraintType.Equals => " (expected a 'value' property)"
     case FieldConstraintType.OneOf  => " (expected a non-empty 'values' list)"
-    case FieldConstraintType.Range  => " (expected at least one of gte/gt/lte/lt, and not both gte+gt or both lte+lt)"
+    case FieldConstraintType.NoneOf => " (expected a non-empty 'values' list)"
+    case FieldConstraintType.Range  => " (expected at least one of gte/gt/lte/lt, all numbers or all dates such as 2024-01-31, and not both gte+gt or both lte+lt)"
+    case FieldConstraintType.Pattern => " (expected a 'regex' property holding a valid regular expression)"
+    case FieldConstraintType.Unique => " (expected no property, or 'with', a list of the other fields of the key)"
     case FieldConstraintType.Length => " (expected 'exact', or at least one of 'min'/'max' with min <= max, and not 'exact' combined with 'min'/'max')"
     case FieldConstraintType.FieldRange => " (expected at least one of gte/gt/lte/lt naming another field in the same schema, and not both gte+gt or both lte+lt)"
     case _                           => ""

@@ -40,10 +40,12 @@ private[invaract] object StaticDataQualityVerifier {
     lazy val classified = classifiedOutputs(contract, facts)
 
     /** The input columns with a rule that give a result its value (or, for a `fieldRange`, either field): what it may rest on. */
-    def candidatesOf(judgement: Judged): Set[ColumnRef] = {
+    def candidatesOf(judgement: Judged): Set[ColumnRef] = if (judgement.unique) keys else {
       val fields = judgement.result.field.takeWhile(_ != '.') :: judgement.comparedWith
       fields.flatMap(f => sources.getOrElse(f.toLowerCase(Locale.ROOT), Nil)).toSet.flatMap((s: ColumnRef) => trustedAs.getOrElse((s.qualifier, s.name.toLowerCase(Locale.ROOT)), Nil))
     }
+    // a key of any input can be what keeps a join from repeating rows
+    lazy val keys = trusted.collect { case (c, t) if t.state.keyWith.nonEmpty => c }.toSet
     lazy val trustedAs = trusted.keys.toList.groupBy(c => (c.qualifier, c.name.toLowerCase(Locale.ROOT)))
     lazy val restOnInputs = all.filter(j => j.result.verdict == DataQualityVerdict.Guaranteed && !byCodeAlone(j.key)).map(j => j.key -> candidatesOf(j)).toMap
     lazy val needed = new Needed(restOnInputs, without => guaranteedIn(judged(contract, facts, states -- without)))
@@ -112,25 +114,29 @@ private[invaract] object StaticDataQualityVerifier {
 
   /** One check, with what it was judged on: `named` are the constants the constraint lists, `bad` those the job writes that it does not
     * allow, and `comparedWith` the other fields a `fieldRange` names. */
-  private final case class Judged(result: DataQualityCheckResult, state: ColumnPropertyState, named: Set[Any], bad: Set[Any], comparedWith: List[String]) {
+  private final case class Judged(result: DataQualityCheckResult, state: ColumnPropertyState, named: Set[Any], bad: Set[Any], comparedWith: List[String], unique: Boolean = false) {
     def key: Key = result.field -> result.constraint
-    def reason(classified: Boolean): Option[String] = Evidence.of(result, state, named, bad, comparedWith.nonEmpty, classified)
+    def reason(classified: Boolean): Option[String] = Evidence.of(result, state, named, bad, comparedWith.nonEmpty, classified, unique)
   }
 
   private def judged(contract: Contract, facts: PlanFacts, axioms: Map[ColumnRef, ColumnPropertyState]): List[Judged] =
     writtenOutput(contract, facts).toList.flatMap { case (plan, output) =>
       val fields = output.schema.fields
       val states = fields.map(_.name).zip(PropertyAnalysis.analyzeColumns(plan, fields.map(_.name), axioms)).toMap
-      val others = new Others(states, plan)
+      val others = new Others(states, plan, axioms)
       fields.flatMap(f => checksForField(f, f.name, states(f.name), PropertyAnalysis.definingExpr(plan, f.name), axioms, Some(others)))
     }
 
-  /** The output's other columns, for a constraint between two (`fieldRange`). */
-  private final class Others(states: Map[String, ColumnPropertyState], plan: Plan) {
+  /** The output's other columns, for a constraint between two (`fieldRange`), or on several together (`unique`). */
+  private final class Others(states: Map[String, ColumnPropertyState], plan: Plan, axioms: Map[ColumnRef, ColumnPropertyState]) {
+    private lazy val ordering = new PropertyAnalysis.Ordering(plan, axioms)
     def state(name: String): Option[ColumnPropertyState] = states.get(name)
 
-    /** Whether the job's conditions keep `left` at least (`strictly`: above) `right`. */
-    def ordered(left: String, right: String, strictly: Boolean): Boolean = PropertyAnalysis.provesOrder(plan, left, right, strictly)
+    /** Whether the job keeps `left` at least (`strictly`: above) `right`. */
+    def ordered(left: String, right: String, strictly: Boolean): Boolean = ordering.proves(left, right, strictly)
+
+    /** Whether the job writes one row for each value of `fields`. */
+    def unique(fields: List[String]): Boolean = PropertyAnalysis.uniqueKey(plan, fields, axioms).isDefined
   }
 
   /** The checks of `field`, whose values have `state`, then of the fields nested in it. `path` is its dotted path, which names it in a result
@@ -219,13 +225,17 @@ private[invaract] object StaticDataQualityVerifier {
       case InterpretedFieldConstraint.OneOf(vs, t)            => ColumnPropertyState(oneOf = Some(Property.OneOf(vs, t)))
       case InterpretedFieldConstraint.Range(gte, gt, lte, lt) => ColumnPropertyState(range = Some(Property.Range(gte, gt, lte, lt)))
       case InterpretedFieldConstraint.Length(exact, min, max) => ColumnPropertyState(length = Some(Property.Length(exact, min, max)))
+      case InterpretedFieldConstraint.NoneOf(vs, _)           => ColumnPropertyState(excluded = vs.map(ConstantValues.canonical))
+      case r: InterpretedFieldConstraint.DateRange            => ColumnPropertyState(dates = Some(inDays(r)))
+      case InterpretedFieldConstraint.Pattern(regex)          => ColumnPropertyState(patterns = Set(regex))
+      case InterpretedFieldConstraint.Unique(others)          => ColumnPropertyState(keyWith = Set(others.toSet))
     }
     ColumnPropertyState.merge(ColumnPropertyState(notNull = if (field.nullable) NullabilityFact.Unknown else NullabilityFact.Proven) :: declared)
   }
 
   private def checksFor(field: Field, path: String, state: ColumnPropertyState, others: Option[Others]): List[Judged] = {
-    def check(constraint: String, verdict: DataQualityVerdict, named: Set[Any] = Set.empty, bad: Any => Boolean = _ => false, comparedWith: List[String] = Nil) =
-      Judged(DataQualityCheckResult(path, constraint, verdict), state, named, state.written.filter(bad), comparedWith)
+    def check(constraint: String, verdict: DataQualityVerdict, named: Set[Any] = Set.empty, bad: Any => Boolean = _ => false, comparedWith: List[String] = Nil, unique: Boolean = false) =
+      Judged(DataQualityCheckResult(path, constraint, verdict), state, named, state.written.filter(bad), comparedWith, unique)
     val notNullCheck = if (!field.nullable) List(check(NotNull, notNullVerdict(state))) else Nil
     // a column that is always null has no value to break a constraint with
     def verdict(judged: => Option[DataQualityVerdict]): DataQualityVerdict =
@@ -237,7 +247,21 @@ private[invaract] object StaticDataQualityVerifier {
         check(s"IN (${vs.mkString(", ")})", verdict(ofSet(state, vs)), vs, outside(vs))
       case InterpretedFieldConstraint.Range(gte, gt, lte, lt) =>
         val required = Property.Range(gte, gt, lte, lt)
-        check(describeRange(required), verdict(ofRange(state, required, isIntegral(field))), bad = outside(asHeld(required, isIntegral(field))))
+        val bad = outside(asHeld(required, isIntegral(field))) _
+        check(describeRange(required), verdict(ofRange(state.range, required, isIntegral(field), state.written.exists(bad))), bad = bad)
+      case r: InterpretedFieldConstraint.DateRange =>
+        val required = inDays(r)
+        def bad(value: Any) = value match { case s: String => ConstantValues.dayOf(s).exists(!required.contains(_)); case _ => false }
+        check(describeDates(r), verdict(ofRange(state.dates, required, integral = true, state.written.exists(bad))), bad = bad)
+      case InterpretedFieldConstraint.NoneOf(vs, _) =>
+        val forbidden = vs.map(ConstantValues.canonical)
+        check(s"NOT IN (${vs.mkString(", ")})", verdict(ofForbidden(state, forbidden)), vs, forbidden)
+      case InterpretedFieldConstraint.Pattern(regex) =>
+        def bad(value: Any) = value match { case s: String => !TextPatterns.matches(regex, s); case _ => false }
+        check(s"MATCHES '$regex'", verdict(ofPattern(state, regex, bad)), Set(regex), bad)
+      case InterpretedFieldConstraint.Unique(withFields) =>
+        val byDesign = others.map(o => if (o.unique(field.name :: withFields)) DataQualityVerdict.Guaranteed else undecided(state.unsupported))
+        check(describeUnique(withFields), verdict(byDesign.orElse(Some(DataQualityVerdict.NotStaticallyVerifiable))), unique = true)
       case InterpretedFieldConstraint.Length(exact, min, max) =>
         val required = Property.Length(exact, min, max)
         check(describeLength(required), verdict(ofLength(state, required)), bad = outside(required))
@@ -252,6 +276,17 @@ private[invaract] object StaticDataQualityVerifier {
 
   private[verification] def isIntegral(field: Field): Boolean =
     LogicalType.parse(field.fieldType).exists(Set[LogicalType](LogicalType.ByteType, LogicalType.ShortType, LogicalType.IntegerType, LogicalType.LongType))
+
+  /** A range of dates as `ColumnPropertyState.dates` has one. */
+  private def inDays(r: InterpretedFieldConstraint.DateRange): Property.Range = {
+    def day(d: Option[java.time.LocalDate]) = d.map(v => BigDecimal(v.toEpochDay))
+    Property.Range(day(r.gte), day(r.gt), day(r.lte), day(r.lt))
+  }
+
+  private def describeDates(r: InterpretedFieldConstraint.DateRange): String =
+    List(r.gte.map(v => s">= $v"), r.gt.map(v => s"> $v"), r.lte.map(v => s"<= $v"), r.lt.map(v => s"< $v")).flatten.mkString(" and ")
+
+  private def describeUnique(withFields: List[String]): String = if (withFields.isEmpty) "UNIQUE" else s"UNIQUE WITH (${withFields.mkString(", ")})"
 
   private def describeRange(r: Property.Range): String =
     List(r.gte.map(v => s">= $v"), r.gt.map(v => s"> $v"), r.lte.map(v => s"<= $v"), r.lt.map(v => s"< $v")).flatten.mkString(" and ")
@@ -301,15 +336,27 @@ private[invaract] object StaticDataQualityVerifier {
     )
   }
 
+  private def ofForbidden(state: ColumnPropertyState, forbidden: Set[Any]): Option[DataQualityVerdict] = judge(
+    guaranteed = forbidden.forall(state.rulesOut),
+    noneAllowed = state.values.exists(vs => vs.nonEmpty && vs.subsetOf(forbidden)),
+    writesBad = state.written.exists(forbidden)
+  )
+
+  private def ofPattern(state: ColumnPropertyState, regex: String, bad: Any => Boolean): Option[DataQualityVerdict] = judge(
+    guaranteed = state.allMatch(regex),
+    noneAllowed = state.values.exists(vs => vs.nonEmpty && vs.forall(bad)),
+    writesBad = state.written.exists(bad)
+  )
+
   /** In whole numbers where the field holds them, so that `quantity > 0` is `quantity >= 1`. A column that can only meet the constraint by
     * being exactly at its bound counts as breaking it: `-amount`, which is at most 0, where the contract wants at least 0. */
-  private def ofRange(state: ColumnPropertyState, declared: Property.Range, integral: Boolean): Option[DataQualityVerdict] = {
+  private def ofRange(known: Option[Property.Range], declared: Property.Range, integral: Boolean, writesBad: Boolean): Option[DataQualityVerdict] = {
     val required = asHeld(declared, integral)
-    val proven = state.range.map(asHeld(_, integral))
+    val proven = known.map(asHeld(_, integral))
     judge(
       guaranteed = proven.exists(p => p.tighten(required) == p),
       noneAllowed = proven.exists { p => val shared = p.tighten(required); shared.isEmpty || (shared.only.isDefined && required.only.isEmpty) },
-      writesBad = state.written.exists(outside(required))
+      writesBad = writesBad
     )
   }
 
@@ -358,19 +405,15 @@ private[invaract] object StaticDataQualityVerifier {
     * (`fieldRangeVerdict` below) rather than two more near-duplicate
     * functions — `field <= other` is exactly `other >= field`.
     */
-  private def gteClause(left: ColumnPropertyState, right: ColumnPropertyState): FieldRangeClause = {
-    val holds = for { ll <- left.range.flatMap(_.least); ru <- right.range.flatMap(_.greatest) } yield ll >= ru
-    val violated = for { lu <- left.range.flatMap(_.greatest); rl <- right.range.flatMap(_.least) } yield lu < rl
-    if (holds.contains(true)) FieldRangeClause.Holds
-    else if (violated.contains(true)) FieldRangeClause.Violated
-    else FieldRangeClause.Unknown
-  }
+  private def gteClause(left: ColumnPropertyState, right: ColumnPropertyState): FieldRangeClause = clause(left, right)(_ >= _, _ < _)
 
-  private def gtClause(left: ColumnPropertyState, right: ColumnPropertyState): FieldRangeClause = {
-    val holds = for { ll <- left.range.flatMap(_.least); ru <- right.range.flatMap(_.greatest) } yield ll > ru
-    val violated = for { lu <- left.range.flatMap(_.greatest); rl <- right.range.flatMap(_.least) } yield lu <= rl
-    if (holds.contains(true)) FieldRangeClause.Holds
-    else if (violated.contains(true)) FieldRangeClause.Violated
+  private def gtClause(left: ColumnPropertyState, right: ColumnPropertyState): FieldRangeClause = clause(left, right)(_ > _, _ <= _)
+
+  /** From the ranges of two numbers, or of two dates. */
+  private def clause(left: ColumnPropertyState, right: ColumnPropertyState)(above: (BigDecimal, BigDecimal) => Boolean, below: (BigDecimal, BigDecimal) => Boolean): FieldRangeClause = {
+    val pairs = (for (l <- left.range; r <- right.range) yield l -> r).toList ++ (for (l <- left.dates; r <- right.dates) yield l -> r)
+    if (pairs.exists { case (l, r) => l.least.exists(a => r.greatest.exists(above(a, _))) }) FieldRangeClause.Holds
+    else if (pairs.exists { case (l, r) => l.greatest.exists(a => r.least.exists(below(a, _))) }) FieldRangeClause.Violated
     else FieldRangeClause.Unknown
   }
 

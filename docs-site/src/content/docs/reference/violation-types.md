@@ -132,20 +132,19 @@ logs what went unchecked. A constraint the logic *proves* broken is refused
 
 | Type | Meaning |
 |---|---|
-| `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp or literal in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
+| `DATA_QUALITY_UNPROVEN` | An output field declares a constraint that the job's logic neither proves nor disproves, and nothing checks the data. The values may well be valid: Invaract cannot show it. A filter, clamp, literal or `GROUP BY` in the job, or the same constraint declared on the input the column comes from (which Invaract trusts), proves it. |
 | `DATA_QUALITY_VIOLATION` | The job's own code breaks a constraint the field declares: it writes a constant the constraint does not allow (`ELSE 'UNKNOWN'`), or the column can hold no value that meets it (`WHERE amount < 0`, for `>= 0`). Values that merely *may* fall outside are `DATA_QUALITY_UNPROVEN`. |
 
 ## Runtime data-quality violations
 
 Produced when `runtimeDataQuality` is enabled and the rows a write puts in an output
-break one of its fields' declared constraints (`equals`, `oneOf`, `range`, `length`,
-`fieldRange`). Where a static violation is a proof about every run, this is what one
+break one of its fields' declared [constraints](/reference/contract-format/#static-data-quality-constraints). Where a static violation is a proof about every run, this is what one
 run's data held. Only engines that see the data before it is published check it; see
 [Check Data Values at Run Time](/guides/checking-data-values-at-run-time/).
 
 | Type | Meaning |
 |---|---|
-| `RUNTIME_DATA_QUALITY_VIOLATION` | Rows of this write hold a value the field's declared constraint rules out. `expected` is the constraint (`range gte 0`); `actual` is how many rows broke it, with up to five of their values (`2 row(s), for example -5, -1`). Null values never break a constraint; whether a field may be null is its `nullable`/`required` declaration. |
+| `RUNTIME_DATA_QUALITY_VIOLATION` | Rows of this write hold a value the field's declared constraint rules out. `expected` is the constraint (`range gte 0`); `actual` is how many rows broke it, with up to five of their values (`2 row(s), for example -5, -1`). For `unique`, it is how many rows repeat an earlier one. Null values never break a constraint; whether a field may be null is its `nullable`/`required` declaration. |
 
 ## Role-consistency violations
 

@@ -1,0 +1,23 @@
+id: orders_report
+version: "1.0.0"
+outputs:
+  - name: report
+    type: DATA_ASSET
+    location: data/out/report
+    format: parquet
+    schema:
+      fields:
+        - name: region
+          type: string
+          constraints:
+            - { type: pattern, regex: '^[A-Z]{2}$' }
+            - { type: noneOf, values: [XX, ZZ] }
+        - name: day
+          type: date
+          constraints:
+            - { type: range, gte: 2024-01-01, lt: '2025-01-01' }
+        - name: order_id
+          type: long
+          constraints:
+            - { type: unique }
+            - { type: unique, with: [day, region] }

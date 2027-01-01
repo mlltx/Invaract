@@ -34,6 +34,13 @@ class PredicateFactsSpec extends AnyFunSuite {
     assert(falseFacts(b).notNull == NullabilityFact.Refuted)
   }
 
+  test("AND and OR of more than two, as a join USING several columns has") {
+    val c = ColumnRef("c")
+    val isThere = List("a", "b", "c").map(n => Function("ISNOTNULL", List(col(n))))
+    assert(List(a, b, c).forall(PredicateFacts.requiredFacts(BooleanExpr("AND", isThere))(_).notNull == NullabilityFact.Proven) && PredicateFacts.requiredFacts(BooleanExpr("AND", isThere), negated = true).isEmpty)
+    assert(List(a, b, c).forall(PredicateFacts.requiredFacts(BooleanExpr("OR", isThere), negated = true)(_).notNull == NullabilityFact.Refuted) && PredicateFacts.requiredFacts(BooleanExpr("OR", isThere)).isEmpty)
+  }
+
   test("NOT flips polarity, including a double negation resolving back to the original") {
     val inner = Function("ISNOTNULL", List(col("a")))
     assert(PredicateFacts.requiredFacts(BooleanExpr("NOT", List(inner))) == PredicateFacts.requiredFacts(inner, negated = true))
@@ -208,5 +215,101 @@ class PredicateFactsSpec extends AnyFunSuite {
     only(Comparison("=", Cast(length, "tinyint", Some("int")), lit(2)))
     assert(facts(Comparison("<=", length, lit(0)))(a).length.contains(Property.Length(exact = None, max = Some(0))))
     assert(facts(Comparison(">=", length, lit(1)))(a).length.contains(Property.Length(min = Some(1))))
+  }
+
+  private def lit(v: Any, t: String = "integer") = Literal(v, t)
+  private def is(op: String, e: Expr, v: Any) = Comparison(op, e, v match { case s: String => lit(s, "string"); case n => lit(n) })
+  private def factsOf(e: Expr, negated: Boolean = false) = PredicateFacts.requiredFacts(e, negated)
+  private def range(gte: Any = null, gt: Any = null, lte: Any = null, lt: Any = null) = {
+    def bound(v: Any) = Option(v).map(x => BigDecimal(x.toString))
+    Some(Property.Range(bound(gte), bound(gt), bound(lte), bound(lt)))
+  }
+  private def day(s: String) = ConstantValues.dayOf(s).get
+
+  test("IN (subquery) true keeps nulls out; NOT IN says nothing, for an empty subquery keeps every row") {
+    val in = Function("INSUBQUERY", List(col("a"), Function("LISTQUERY", List(col("b")))))
+    assert(factsOf(in).get(a).map(_.notNull).contains(NullabilityFact.Proven) && !factsOf(in).contains(b))
+    assert(factsOf(in, negated = true).isEmpty && factsOf(BooleanExpr("NOT", List(in))).isEmpty && factsOf(Function("INSUBQUERY", Nil)).isEmpty)
+  }
+
+  test("a date's bounds, from a constant that is a date; a text that looks like one is a text") {
+    val from = Cast(lit("2024-01-01", "string"), "date", Some("string"))
+    def dates(op: String, c: Expr, negated: Boolean = false) = factsOf(Comparison(op, col("a"), c), negated).get(a).flatMap(_.dates)
+    assert(dates(">=", from) == range(gte = day("2024-01-01")) && dates("<", Literal(19723, "date")) == range(lt = 19723))
+    assert(factsOf(Comparison("<", from, col("a")))(a).dates == range(gt = day("2024-01-01")), "the constant on the left")
+    assert(dates(">=", from, negated = true) == range(lt = day("2024-01-01")))
+    assert(factsOf(Comparison(">=", col("a"), lit("2024-01-01", "string")))(a).dates.isEmpty)
+    assert(dates("=", from) == range(gte = day("2024-01-01"), lte = day("2024-01-01")) && factsOf(Comparison("!=", col("a"), from))(a).excluded == Set("2024-01-01"))
+  }
+
+  test("a year's bounds are days'") {
+    def dates(op: String, y: Any) = factsOf(Comparison(op, Function("YEAR", List(col("a"))), lit(y))).get(a).flatMap(_.dates)
+    assert(dates(">=", 2024) == range(gte = day("2024-01-01")) && dates(">", 2024) == range(gte = day("2025-01-01")))
+    assert(dates("<", 2024) == range(lte = day("2023-12-31")) && dates("=", 2024) == range(gte = day("2024-01-01"), lte = day("2024-12-31")))
+    assert(dates(">=", 20240).isEmpty && dates(">=", 0).isEmpty && dates("<=", 9999) == range(lte = day("9999-12-31")) && dates(">=", 1) == range(gte = day("0001-01-01")))
+  }
+
+  test("a default that would not have passed is not what passed: the column is there, and passes itself") {
+    def coalesced(x: Any, op: String, v: Any, negated: Boolean = false) = factsOf(is(op, Function("COALESCE", List(col("a"), x match { case s: String => lit(s, "string"); case n => lit(n) })), v), negated).get(a)
+    val kept = coalesced(-1, ">=", 0).get
+    assert(kept.notNull == NullabilityFact.Proven && kept.range == range(gte = 0))
+    assert(coalesced(0, ">=", 0).isEmpty && coalesced("", "!=", "").exists(s => s.notNull == NullabilityFact.Proven && s.excluded == Set("")) && coalesced("x", "!=", "").isEmpty)
+    assert(coalesced(5, ">=", 3, negated = true).isEmpty, "not at least 3, or null")
+    assert(factsOf(BooleanExpr("NOT", List(is(">=", Function("NVL", List(Function("COALESCE", List(col("a"), lit(5))))), 3))))(a) == ColumnPropertyState(NullabilityFact.Proven, range = range(lt = 3)))
+  }
+
+  test("a CASE or IF as a condition: what every branch that can be true says") {
+    val t = lit(true, "boolean"); val f = lit(false, "boolean")
+    def when(c: Expr, v: Expr, otherwise: Expr*) = Conditional(List(c -> v), otherwise.headOption)
+    val big = is(">=", col("a"), 5)
+    assert(factsOf(when(big, t, f))(a) == ColumnPropertyState(NullabilityFact.Proven, range = range(gte = 5)))
+    assert(factsOf(when(is("<", col("a"), 0), f, t))(a).range == range(gte = 0) && factsOf(when(is("<", col("a"), 0), f, t))(a).notNull == NullabilityFact.Unknown)
+    assert(factsOf(when(big, t)).contains(a) && factsOf(when(big, t, t)).get(a).forall(s => s.notNull == NullabilityFact.Unknown && s.range.forall(r => r.least.isEmpty && r.greatest.isEmpty)))
+    assert(factsOf(when(big, is("=", col("b"), 1), f)).keySet == Set(a, b), "a branch's own condition counts too")
+    assert(factsOf(when(big, f, f)).isEmpty && factsOf(when(big, lit(null, "void"), is("=", col("b"), 1)))(b).notNull == NullabilityFact.Proven)
+    val two = Conditional(List(is(">", col("a"), 9) -> t, is(">", col("a"), 3) -> t), Some(f))
+    assert(factsOf(two)(a).range == range(gt = 3) && factsOf(when(big, f, t), negated = true)(a).range == range(gte = 5))
+  }
+
+  test("array_contains of constants is IN; RLIKE keeps its pattern and keeps nulls out") {
+    val listed = Function("ARRAY_CONTAINS", List(Function("ARRAY", List(lit("A", "string"), lit("B", "string"))), col("a")))
+    assert(factsOf(listed)(a).values.contains(Set("A", "B")) && factsOf(listed, negated = true).isEmpty)
+    assert(factsOf(Function("ARRAY_CONTAINS", List(col("b"), col("a")))).isEmpty)
+    val like = Function("RLIKE", List(col("a"), lit("^A", "string")))
+    assert(factsOf(like)(a) == ColumnPropertyState(NullabilityFact.Proven, patterns = Set("^A")) && !factsOf(like, negated = true).get(a).exists(_.patterns.nonEmpty))
+  }
+
+  test("a condition written with another spelling of a function says the same") {
+    val upTo = (name: String) => factsOf(is("=", Function(name, List(col("a"))), 2))
+    assert(List("LEN", "CHAR_LENGTH", "CHARACTER_LENGTH").forall(f => upTo(f) == upTo("LENGTH")) && upTo("LENGTH")(a).length.contains(Property.Length(exact = Some(2))))
+    val like = (name: String) => factsOf(Function(name, List(col("a"), lit("^A", "string"))))
+    assert(List("REGEXP", "REGEXP_LIKE").forall(f => like(f) == like("RLIKE")) && like("RLIKE")(a).patterns == Set("^A"))
+    assert(factsOf(is("=", Function("SUBSTR", List(col("a"), lit(1), lit(2))), "AB")).get(a).map(_.notNull).contains(NullabilityFact.Proven))
+  }
+
+  test("ofExpressions: what a condition says of a value that is no column") {
+    val up = Function("UPPER", List(col("a")))
+    val in = Function("IN", List(up, lit("A", "string"), lit("B", "string")))
+    def of(e: Expr, negated: Boolean = false) = PredicateFacts.ofExpressions(e, negated)
+    val List((value, state)) = of(BooleanExpr("AND", List(in, is(">", col("b"), 1))))
+    assert(value == up && state.notNull == NullabilityFact.Proven && state.values.contains(Set("A", "B")))
+    assert(of(in, negated = true) == List(up -> ColumnPropertyState(excluded = Set("A", "B"))), "it may be null")
+    assert(of(BooleanExpr("OR", List(in, in))).isEmpty && of(BooleanExpr("OR", List(in, in)), negated = true).size == 2 && of(BooleanExpr("AND", List(in, in)), negated = true).isEmpty)
+    assert(of(Function("ISNOTNULL", List(up))) == List(up -> ColumnPropertyState(NullabilityFact.Proven)) && of(Function("ISNOTNULL", List(up)), negated = true).isEmpty)
+    assert(of(is("<=>", up, "A")).isEmpty && of(is("=", Function("UUID", Nil), "A")).isEmpty && of(is("=", UDF(Some("f"), Nil), "A")).isEmpty, "a random value is another the next time")
+    assert(of(is("=", up, "A")).head._2.values.contains(Set("A")) && of(Comparison("<", lit(3), Arithmetic("-", List(col("a"), col("b"))))).head._2.range == range(gt = 3))
+    val long = of(is("=", Function("LENGTH", List(up)), 2)).toMap
+    assert(long(up).length.contains(Property.Length(exact = Some(2))) && long(Function("LENGTH", List(up))).range == range(gte = 2, lte = 2))
+    assert(of(Function("RLIKE", List(up, lit("^A", "string")))).head._2.patterns == Set("^A") && of(Function("RLIKE", List(up, lit("^A", "string"))), negated = true).isEmpty)
+    assert(of(Comparison(">=", Function("DATE_ADD", List(col("a"), lit(1))), Literal(19723, "date"))).head._2.dates == range(gte = 19723))
+  }
+
+  test("relative: what being at least, above or equal to a value of known bounds gives") {
+    import PredicateFacts.relative
+    val known = ColumnPropertyState(NullabilityFact.Unknown, range = range(gt = 1, lte = 9), dates = range(gte = 5, lt = 8), written = Set("x"), keyWith = Set(Set.empty), patterns = Set("p"), unsupported = true)
+    assert(relative(">=", known) == ColumnPropertyState(range = range(gt = 1), dates = range(gte = 5)) && relative(">", known) == ColumnPropertyState(range = range(gt = 1), dates = range(gt = 5)))
+    assert(relative("<=", known) == ColumnPropertyState(range = range(lte = 9), dates = range(lt = 8)) && relative("<", known) == ColumnPropertyState(range = range(lt = 9), dates = range(lt = 8)))
+    assert(relative("=", known) == ColumnPropertyState(NullabilityFact.Proven, range = range(gt = 1, lte = 9), dates = range(gte = 5, lt = 8), patterns = Set("p")))
+    assert(relative("<=>", known).notNull == NullabilityFact.Unknown && relative("LIKE", known) == ColumnPropertyState.Unknown && relative(">", ColumnPropertyState.Unknown) == ColumnPropertyState.Unknown)
   }
 }

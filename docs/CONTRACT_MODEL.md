@@ -216,7 +216,7 @@ no entry here at all — `nullable: false` already states it, and
 `spark-adapter`'s static data-quality verifier attempts to prove that
 existing declaration directly, the same as any other constraint. Each
 constraint is `{type, ...type-specific properties}`, decoded by
-`FieldConstraint.interpret` into one of five closed shapes
+`FieldConstraint.interpret` into one of the closed shapes below
 (`FieldConstraintType`/`InterpretedFieldConstraint`). An output field's
 constraints are held to account two ways: proved from the transformation
 (required by default, `requireProvenConstraints`), or checked on the rows each write
@@ -228,9 +228,12 @@ docs/STATIC_DATA_QUALITY_VERIFICATION.md §12):
 |---|---|---|
 | `equals` | `value` | The field must always equal this exact value. |
 | `oneOf` | `values` (non-empty list) | The field's value must always be one of these. |
-| `range` | any of `gte`/`gt`/`lte`/`lt` (numeric; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's numeric value must always fall within these bounds. |
+| `noneOf` | `values` (non-empty list) | The field's value must never be one of these. |
+| `range` | any of `gte`/`gt`/`lte`/`lt` (all numbers, decoded as `Range`, or all ISO dates, as `DateRange`; at least one required; `gte`+`gt` or `lte`+`lt` together is malformed) | The field's value must always fall within these bounds. |
 | `length` | `exact`, or either or both of `min`/`max` | The text's length. |
+| `pattern` | `regex`, in Java's syntax | The text has a match of it anywhere, as `RLIKE`. |
 | `fieldRange` | any of `gte`/`gt`/`lte`/`lt`, each naming another field of the schema | The value's order relative to that field's, on the same row. |
+| `unique` | none, or `with`: other fields of the schema | No two rows of one write have the same value (of them all together). |
 
 ```yaml
 outputs:

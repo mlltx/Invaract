@@ -694,6 +694,14 @@ object Scenarios {
       Expectation.Reject(Set(ViolationType.DataQualityUnproven))
     ),
     Scenario(
+      "static-data-quality-proves-a-key-from-the-grouping",
+      "with staticDataQuality, a column the job groups by is proven to be unique in what it writes, and the proof is reported",
+      "The contract says no two rows have the same id, and the job writes one row for each id by grouping on it. Invaract can prove that from the job alone, and says so.",
+      Set(Capability.AnalysisStaticDataQuality),
+      contract(outputFields = dqOutputFields("\n          constraints:\n            - type: unique", "", totalRequired = false)), groupedJob(keyedBy = "id"), staticDq, Expectation.Pass,
+      analysis = Analysis(dataQuality = Some(Set("id" -> "Guaranteed")))
+    ),
+    Scenario(
       "static-data-quality-violation-blocks",
       "with staticDataQuality, a constant the declared range provably excludes blocks the write",
       "The job sets a column to a fixed value the contract's range rules out, such as -5 where 0 to 100 is allowed. Invaract proves it can never be valid and stops it.",
@@ -715,6 +723,14 @@ object Scenarios {
       "The contract says total must be 0 or more, and one of the rows the job writes has a total of -3. Invaract finds that row as it is written and stops the output from being published.",
       Set(Capability.CheckRuntimeDataQuality),
       runtimeDqContract, runtimeDqJob(amounts(7L, -3L)), runtimeDq, Expectation.Reject(Set(ViolationType.RuntimeDataQualityViolation))
+    ),
+    Scenario(
+      "runtime-data-quality-repeated-key-blocks",
+      "with runtimeDataQuality, a value that two rows share in a column declared unique blocks the write: the check is of the whole write, not of each row",
+      "The contract says no two rows have the same total, and two of the rows the job writes do. Neither is wrong alone. Invaract compares the rows of the whole write and stops the output from being published.",
+      Set(Capability.CheckRuntimeDataQuality),
+      contract(outputFields = dqOutputFields("", "\n          constraints:\n            - type: unique", totalRequired = false)), runtimeDqJob(amounts(7L, 5L, null, 7L, null)), runtimeDq,
+      Expectation.Reject(Set(ViolationType.RuntimeDataQualityViolation))
     ),
     Scenario(
       "role-source-contributing-conforms",

@@ -992,6 +992,42 @@ class ContractParserTest extends AnyFunSuite {
     assert(fields(2).constraints.head.interpret.contains(InterpretedFieldConstraint.Range(gte = Some(BigDecimal(0)), gt = None, lte = None, lt = None)))
   }
 
+  /** The one constraint of a field declared with `constraint`, as YAML writes it. */
+  private def interpreted(constraint: String): Option[InterpretedFieldConstraint] =
+    ContractParser.parse(
+      s"""id: c
+         |version: "1.0.0"
+         |outputs:
+         |  - name: out
+         |    location: gold.out
+         |    schema:
+         |      fields:
+         |        - name: f
+         |          type: string
+         |          constraints:
+         |            - $constraint
+         |""".stripMargin
+    ).outputs.head.schema.fields.head.constraints.head.interpret
+
+  test("interpret: a range of dates, quoted or not, and never of dates and numbers together") {
+    def day(s: String) = Some(java.time.LocalDate.parse(s))
+    assert(interpreted("{ type: range, gte: 2024-01-01, lt: 2025-01-01 }").contains(InterpretedFieldConstraint.DateRange(day("2024-01-01"), None, None, day("2025-01-01"))))
+    assert(interpreted("{ type: range, gt: '2023-12-31', lte: '2024-12-31' }").contains(InterpretedFieldConstraint.DateRange(None, day("2023-12-31"), day("2024-12-31"), None)))
+    List("{ type: range, gte: 2024-01-01, gt: 2024-01-02 }", "{ type: range, lte: 2024-01-01, lt: 2024-01-02 }", "{ type: range, gte: 2024-01-01, lt: 5 }",
+      "{ type: range, gte: '2024-02-30' }", "{ type: range, gte: 2024-01-01T10:00:00Z }", "{ type: range, gte: '2024-1-1' }", "{ type: range, gte: 2024-01-01, until: 2025-01-01 }")
+      .foreach(written => assert(interpreted(written).isEmpty, written))
+  }
+
+  test("interpret: noneOf, pattern and unique, and each written wrong") {
+    assert(interpreted("{ type: noneOf, values: [UNKNOWN, 'N/A'] }").contains(InterpretedFieldConstraint.NoneOf(Set("UNKNOWN", "N/A"), "string")))
+    assert(interpreted("{ type: pattern, regex: '^[A-Z]{2}$' }").contains(InterpretedFieldConstraint.Pattern("^[A-Z]{2}$")))
+    assert(interpreted("{ type: unique }").contains(InterpretedFieldConstraint.Unique(Nil)))
+    assert(interpreted("{ type: unique, with: [line_no, day, line_no] }").contains(InterpretedFieldConstraint.Unique(List("line_no", "day"))))
+    List("{ type: noneOf, values: [] }", "{ type: noneOf }", "{ type: noneOf, values: [A], except: B }", "{ type: pattern }", "{ type: pattern, regex: '' }", "{ type: pattern, regex: '[' }",
+      "{ type: pattern, regex: 5 }", "{ type: pattern, regex: 'A', flags: i }", "{ type: unique, with: [] }", "{ type: unique, with: line_no }", "{ type: unique, with: [[a]] }", "{ type: unique, per: day }")
+      .foreach(written => assert(interpreted(written).isEmpty, written))
+  }
+
   test("interpret should be None for a field constraint with malformed properties") {
     val yaml =
       """id: dq_contract

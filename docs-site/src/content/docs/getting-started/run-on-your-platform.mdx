@@ -57,7 +57,7 @@ job's test data.
    sha256sum -c "invaract-spark-adapter-$VERSION.jar.sha256"
    ```
 
-   It must print `invaract-spark-adapter-0.14.0.jar: OK`. Then copy the jar into your own
+   It must print `invaract-spark-adapter-0.15.0.jar: OK`. Then copy the jar into your own
    artifact store and use that copy from now on. A `spark-v` release is never changed once
    published. (The `jars-latest` release is, on every build: don't run production on it.)
 
@@ -78,7 +78,7 @@ job's test data.
 
    ```bash
    spark-submit \
-     --jars /invaract/jars/invaract-spark-adapter-0.14.0.jar \
+     --jars /invaract/jars/invaract-spark-adapter-0.15.0.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.dryRun=true \
      --conf spark.invaract.notifyConfig=/invaract/dry-run.properties \
@@ -158,7 +158,7 @@ job's test data.
 
    ```bash
    spark-submit \
-     --jars /invaract/jars/invaract-spark-adapter-0.14.0.jar \
+     --jars /invaract/jars/invaract-spark-adapter-0.15.0.jar \
      --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
      --conf spark.invaract.contract=/invaract/contracts/orders.yaml \
      orders_job.py /data

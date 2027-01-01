@@ -89,3 +89,22 @@ object FunctionAliases {
   /** An engine whose function names already are the catalog's, or that has none of them. */
   def identity(engine: String): FunctionAliases = FunctionAliases(engine, Map.empty)
 }
+
+/** A function call by the one name the value analysis knows it under, whichever of an engine's spellings the job used (`len`, `char_length`
+  * and `length` are one function). Only the analysis reads names so: the IR, and a fingerprint, keep the job's own. */
+private[ir] object KnownCall {
+  private val MainName: Map[String, String] = Map(
+    "LEN" -> "LENGTH", "CHAR_LENGTH" -> "LENGTH", "CHARACTER_LENGTH" -> "LENGTH", "SUBSTR" -> "SUBSTRING", "UCASE" -> "UPPER", "LCASE" -> "LOWER",
+    "REGEXP" -> "RLIKE", "REGEXP_LIKE" -> "RLIKE", "CEILING" -> "CEIL", "POW" -> "POWER", "SIGNUM" -> "SIGN", "CARDINALITY" -> "SIZE", "SHA1" -> "SHA",
+    "DATE_DIFF" -> "DATEDIFF", "DAYOFMONTH" -> "DAY", "DATEPART" -> "DATE_PART", "IFNULL" -> "NVL",
+    "MEAN" -> "AVG", "STD" -> "STDDEV", "STDDEV_SAMP" -> "STDDEV", "VAR_SAMP" -> "VARIANCE", "FIRST_VALUE" -> "FIRST", "LAST_VALUE" -> "LAST",
+    "ARRAY_AGG" -> "COLLECT_LIST", "APPROX_PERCENTILE" -> "PERCENTILE_APPROX"
+  )
+
+  def nameOf(name: String): String = MainName.getOrElse(name, name)
+
+  def unapply(expr: Expr): Option[(String, List[Expr])] = expr match {
+    case Function(name, args) => Some(nameOf(name) -> args)
+    case _                    => None
+  }
+}

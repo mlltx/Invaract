@@ -42,6 +42,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       outputsWritten: Boolean = true,
       extraWrites: Boolean = true,
       dataValues: Boolean = true,
+      wholeWrite: Boolean = true,
       attachable: Boolean = true,
       bundles: Boolean = false,
       rewriteSettings: Map[String, String] => Map[String, String] = identity,
@@ -55,7 +56,8 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     override protected def checksOutputsWritten: Boolean = outputsWritten
     override protected def checksExtraWrites: Boolean = extraWrites
     override protected def dataChecks(contract: Contract, job: ScenarioJob, options: VerificationOptions): List[com.invaract.verification.DataCheckResult] =
-      if (dataValues) super.dataChecks(contract, job, options) else Nil
+      if (!dataValues) Nil
+      else super.dataChecks(contract, job, options).filter(r => wholeWrite || !r.check.constraint.isInstanceOf[com.invaract.contract.InterpretedFieldConstraint.Unique])
     override protected def checkedWrite(job: ScenarioJob): CheckedWrite = {
       val c = super.checkedWrite(job)
       rewriteChecked(c.copy(plan = rewritePlan(job, c.plan), lineageBoundaryTypes = boundaryTypes))
@@ -197,7 +199,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       Set("forbid-cross-join-blocks-a-cartesian-product")),
     Mistake("loses the aggregation in translation",
       new Variant(rewritePlan = (_, p) => rewrite(p) { case a: Aggregate => a.input }),
-      Set("required-group-by-present")),
+      Set("required-group-by-present", "static-data-quality-proves-a-key-from-the-grouping")),
     Mistake("reports a grouping column under the name the output gives it",
       new Variant(rewritePlan = (job, p) => rewrite(p) {
         case a: Aggregate =>
@@ -255,6 +257,8 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       Set("an-undeclared-second-write-is-blocked")),
     Mistake("never looks at the values a job writes", new Variant(dataValues = false),
       Set("runtime-data-quality-violation-blocks")),
+    Mistake("looks at the values a job writes a row at a time", new Variant(wholeWrite = false),
+      Set("runtime-data-quality-repeated-key-blocks")),
     Mistake("never reports how a write is partitioned", new Variant(rewriteChecked = _.copy(partitioning = None)),
       Set("partitioned-output-written-unpartitioned", "partition-overwrite-mode-mismatch")),
     Mistake("reports the partitioning the contract declares, whatever the write does",

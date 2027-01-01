@@ -45,36 +45,55 @@ private[invaract] object GuaranteedRules {
       field <- fields
       rules <- found.get(field.name).toList
       rule  <- (if (field.nullable && rules.neverNull) List("nullable: false") else Nil) ++
-                 (if (classified(field.name)) Nil else rules.constraints.filterNot(c => alreadyRuled(field, c)).map(asYaml))
+                 rules.constraints.filterNot(c => alreadyRuled(field, c) || (c.constraintType != FieldConstraintType.Unique && classified(field.name))).map(asYaml)
     } yield GuaranteedRule(field.name, rule)
   }
 
   /** A declared set of values rules a column's range and length too. */
   private def alreadyRuled(field: Field, found: FieldConstraint): Boolean = {
     val declared = field.constraints.map(_.constraintType).toSet
-    declared(FieldConstraintType.Equals) || declared(FieldConstraintType.OneOf) || declared(found.constraintType)
+    if (found.constraintType == FieldConstraintType.Unique) declared(FieldConstraintType.Unique)
+    else declared(FieldConstraintType.Equals) || declared(FieldConstraintType.OneOf) || declared(found.constraintType)
   }
 
   def of(plan: Plan, fields: List[Field]): Map[String, OfField] = plan match {
     case write: Write =>
       val names = fields.map(_.name)
+      val key = uniqueKey(write, names)
       names.zip(PropertyAnalysis.analyzeColumns(write, names, Map.empty[ColumnRef, ColumnPropertyState])).zip(fields).map { case ((name, state), field) =>
-        name -> OfField(state.notNull == NullabilityFact.Proven, constraintsOf(state, field).toList)
+        name -> OfField(state.notNull == NullabilityFact.Proven, constraintsOf(state, field) ++ key.filter(_.head == name).map(uniqueOf))
       }.toMap
     case _ => Map.empty
   }
 
-  /** The one constraint that says the most: the values, else the range, else the length. None for a column that is always null, or that no
-    * row can reach. */
-  private def constraintsOf(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
-    if (state.notNull == NullabilityFact.Refuted) None
-    else state.values match {
-      case Some(values) if values.isEmpty                 => None
+  /** The fields that by design tell the rows written apart, in the output's order; not more of them than make a key. */
+  private def uniqueKey(write: Write, names: List[String]): Option[List[String]] =
+    PropertyAnalysis.uniqueKey(write, names, Map.empty).map(key => names.filter(key)).filter(k => k.nonEmpty && k.size <= MostKeyFields)
+  private val MostKeyFields = 5
+
+  private def uniqueOf(key: List[String]): FieldConstraint =
+    FieldConstraint(FieldConstraintType.Unique, if (key.size == 1) Map.empty else Map("with" -> key.tail.asJava))
+
+  /** The one constraint that says the most (the values, else the range, else the pattern, else the length), and the values kept out that it
+    * does not rule out itself. None for a column that is always null, or that no row can reach. */
+  private def constraintsOf(state: ColumnPropertyState, field: Field): List[FieldConstraint] =
+    if (state.notNull == NullabilityFact.Refuted || state.values.exists(_.isEmpty)) Nil
+    else within(state, field).toList ++ keptOut(state)
+
+  private def keptOut(state: ColumnPropertyState): Option[FieldConstraint] = {
+    val otherwise = state.copy(excluded = Set.empty)
+    val left = if (state.values.isDefined) Set.empty[Any] else state.excluded.filterNot(otherwise.rulesOut)
+    if (left.isEmpty || left.size > MostValues || left.exists(plain(_).isEmpty)) None
+    else Some(FieldConstraint(FieldConstraintType.NoneOf, Map("values" -> left.toList.sortBy(sortKey).flatMap(plain).asJava)))
+  }
+
+  private def within(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
+    state.values match {
       case Some(values) if values == Set[Any](true, false) => None
       case Some(values) if values.size <= MostValues && values.forall(plain(_).isDefined) =>
         val spelt = values.toList.sortBy(sortKey).flatMap(plain)
         Some(if (spelt.size == 1) FieldConstraint(FieldConstraintType.Equals, Map("value" -> spelt.head)) else FieldConstraint(FieldConstraintType.OneOf, Map("values" -> spelt.asJava)))
-      case _                                              => ranged(state, field).orElse(measured(state))
+      case _                                              => ranged(state, field).orElse(dated(state, field)).orElse(matched(state)).orElse(measured(state))
     }
 
   private def ranged(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
@@ -83,6 +102,15 @@ private[invaract] object GuaranteedRules {
         .collect { case (name, Some(v)) => name -> v }
       if (bounds.isEmpty) None else Some(FieldConstraint(FieldConstraintType.Range, bounds.toMap))
     }
+
+  private def dated(state: ColumnPropertyState, field: Field): Option[FieldConstraint] =
+    state.dates.filter(r => !r.isEmpty && field.fieldType.equalsIgnoreCase("date")).flatMap { r =>
+      val bounds = List("gte" -> r.gte, "gt" -> r.gt, "lte" -> r.lte, "lt" -> r.lt).collect { case (name, Some(v)) => name -> java.time.LocalDate.ofEpochDay(v.toLong).toString }
+      if (bounds.isEmpty) None else Some(FieldConstraint(FieldConstraintType.Range, bounds.toMap))
+    }
+
+  private def matched(state: ColumnPropertyState): Option[FieldConstraint] =
+    state.patterns.toList.sorted.headOption.map(p => FieldConstraint(FieldConstraintType.Pattern, Map("regex" -> p)))
 
   private def measured(state: ColumnPropertyState): Option[FieldConstraint] = state.length.flatMap { l =>
     val bounds = List("exact" -> l.exact, "min" -> l.min.filter(_ > 0), "max" -> l.max).collect { case (name, Some(n)) => name -> (n: Any) }
@@ -103,7 +131,7 @@ private[invaract] object GuaranteedRules {
     case other         => (BigDecimal(0), other.toString)
   }
 
-  private val Order = List("value", "values", "exact", "min", "max", "gte", "gt", "lte", "lt")
+  private val Order = List("value", "values", "exact", "min", "max", "gte", "gt", "lte", "lt", "regex", "with")
 
   /** `constraint` on one line, to paste into a contract. */
   def asYaml(constraint: FieldConstraint): String =

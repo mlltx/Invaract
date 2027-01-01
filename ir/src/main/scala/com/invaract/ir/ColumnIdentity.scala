@@ -28,6 +28,9 @@ private[ir] object ColumnIdentity {
     case _                  => a.name.equalsIgnoreCase(b.name) && a.qualifier.isDefined && a.qualifier == b.qualifier
   }
 
+  /** Whether two references to columns of `plan` are to one: the same column, or the only one of that name. */
+  def areSame(a: ColumnRef, b: ColumnRef, plan: Plan): Boolean = same(a, b) || (a.name.equalsIgnoreCase(b.name) && isOnly(b.name, plan))
+
   /** Whether `plan` surely has the very column `ref` is: it reads it, or passes it on. */
   def has(ref: ColumnRef, plan: Plan): Boolean = {
     def passes(columns: List[NamedExpr]) = columns.exists {
@@ -68,67 +71,4 @@ private[ir] object ColumnIdentity {
     }
     go(List(plan), 0)
   }
-}
-
-/** Which of two columns is the larger, from the conditions a plan's rows have passed. */
-private[ir] object ColumnOrder {
-
-  @tailrec
-  def proves(plan: Plan, left: ColumnRef, right: ColumnRef, strictly: Boolean): Boolean = plan match {
-    case Write(_, input, _, _, _) => proves(input, left, right, strictly)
-    case Sort(input, _)           => proves(input, left, right, strictly)
-    case Limit(input, _, _)       => proves(input, left, right, strictly)
-    case Project(input, columns)  =>
-      (passed(columns, left), passed(columns, right)) match {
-        case (Some(l), Some(r)) => if (l == r) !strictly else proves(input, l, r, strictly)
-        case _                  => false
-      }
-    case Aggregate(input, _, columns) =>
-      // a plain column of an aggregation is one of its keys
-      (passed(columns, left), passed(columns, right)) match {
-        case (Some(l), Some(r)) => proves(input, l, r, strictly)
-        case _                  => false
-      }
-    case Filter(input, condition) => compares(condition, left, right, strictly, input) || proves(input, left, right, strictly)
-    case Join(l, r, joinType, condition) =>
-      val matched = joinType == JoinType.Inner || joinType == JoinType.LeftSemi
-      if (matched && condition.exists(compares(_, left, right, strictly, plan))) true
-      else if (ColumnIdentity.has(left, l) && ColumnIdentity.has(right, l)) proves(l, left, right, strictly)
-      else if (ColumnIdentity.has(left, r) && ColumnIdentity.has(right, r)) proves(r, left, right, strictly)
-      else false
-    case _ => false
-  }
-
-  /** The column of the node below that `ref` is, unchanged. */
-  private def passed(columns: List[NamedExpr], ref: ColumnRef): Option[ColumnRef] =
-    new ByName[NamedExpr](columns, _.name)(ref.name) match {
-      case List(NamedExpr(_, expr)) => plainColumn(expr)
-      case _                        => None
-    }
-
-  private def plainColumn(expr: Expr): Option[ColumnRef] = expr match {
-    case ColumnReference(c) => Some(c)
-    case Alias(_, inner)    => plainColumn(inner)
-    case Cast(inner, target, source) if ValueCasts.keepsValues(source, target) => plainColumn(inner)
-    case _                  => None
-  }
-
-  /** Whether `condition`, true, makes `left` at least (`strictly`: more than) `right`, both columns of `plan`. */
-  private def compares(condition: Expr, left: ColumnRef, right: ColumnRef, strictly: Boolean, plan: Plan): Boolean = {
-    def is(expr: Expr, ref: ColumnRef) = plainColumn(expr).exists(c =>
-      ColumnIdentity.same(c, ref) || (c.name.equalsIgnoreCase(ref.name) && ColumnIdentity.isOnly(ref.name, plan)))
-    @tailrec def go(conditions: List[Expr]): Boolean = conditions match {
-      case Nil                                   => false
-      case BooleanExpr("AND", operands) :: rest  => go(operands ++ rest)
-      case BooleanExpr("NOT", List(Comparison(op, a, b))) :: rest if Negated.contains(op) => go(Comparison(Negated(op), a, b) :: rest)
-      case Comparison(op, a, b) :: rest =>
-        val wanted = if (strictly) Set(">") else Set(">", ">=", "=")
-        if ((wanted(op) && is(a, left) && is(b, right)) || (Flipped.get(op).exists(wanted) && is(a, right) && is(b, left))) true else go(rest)
-      case _ :: rest => go(rest)
-    }
-    go(List(condition))
-  }
-
-  private val Negated = Map(">" -> "<=", ">=" -> "<", "<" -> ">=", "<=" -> ">")
-  private val Flipped = Map(">" -> "<", ">=" -> "<=", "<" -> ">", "<=" -> ">=", "=" -> "=")
 }

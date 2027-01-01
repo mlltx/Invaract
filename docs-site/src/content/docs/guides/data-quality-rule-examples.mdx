@@ -29,7 +29,26 @@ Write a rule under the output field's `constraints`, as it is in the first colum
 ```
 
 They are written in SQL because it is short. The same job written with DataFrames gets the same verdict:
-[one is at the end](#a-whole-job).
+[one is at the end](#a-whole-job). Invaract's tests run every query on this page, and check that it gets the verdict shown.
+
+## Which rule do I need?
+
+| You want to say | Declare | Examples |
+|---|---|---|
+| "It always has a value." | `nullable: false` | [Never null](#never-null) |
+| "It is always GBP." | `{ type: equals, value: GBP }` | [One fixed value](#one-fixed-value) |
+| "It is OPEN or CLOSED." | `{ type: oneOf, values: [OPEN, CLOSED] }` | [One of a list](#one-of-a-list) |
+| "It is never N/A or TEST." | `{ type: noneOf, values: [N/A, TEST] }` | [None of these](#none-of-these) |
+| "It is never negative." | `{ type: range, gte: 0 }` | [Never negative, at least, at most](#never-negative-at-least-at-most) |
+| "It is from 2024 on." | `{ type: range, gte: 2024-01-01 }` | [Dates](#dates) |
+| "It is two capital letters." | `{ type: pattern, regex: '^[A-Z]{2}$' }` | [Patterns](#patterns) |
+| "It is 10 characters long." | `{ type: length, exact: 10 }` | [The length of a text](#the-length-of-a-text) |
+| "It is never before the order date." | `{ type: fieldRange, gte: ordered_on }` | [One column against another](#one-column-against-another) |
+| "There is one row for each order." | `{ type: unique }` | [One row for each](#one-row-for-each) |
+| "There is one row for each customer and day." | `{ type: unique, with: [day] }` | [One row for each](#one-row-for-each) |
+
+A null breaks none of them but `nullable: false`, as with SQL's `CHECK` and `UNIQUE`. Declare both when a value must be
+there and be right.
 
 ## One fixed value
 
@@ -61,9 +80,27 @@ Statuses, codes, tiers, flags.
 | `flag` `{ type: oneOf, values: [Y, N] }` | `SELECT IF(discount > 0, 'Y', 'N') AS flag FROM orders` |
 | `flag` `{ type: oneOf, values: [0, 1] }` | `SELECT CASE WHEN coupon IS NULL THEN 0 ELSE 1 END AS flag FROM orders` |
 | `status` `{ type: oneOf, values: [OPEN, CLOSED, UNKNOWN] }` | `SELECT CASE WHEN status IN ('OPEN', 'CLOSED') THEN status ELSE 'UNKNOWN' END AS status FROM orders` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT CASE status WHEN 'O' THEN 'OPEN' WHEN 'C' THEN 'CLOSED' ELSE 'OPEN' END AS status FROM orders` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT nvl2(shipped_on, 'CLOSED', 'OPEN') AS status FROM orders` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT upper(status) AS status FROM orders WHERE upper(status) IN ('OPEN', 'CLOSED')` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT o.status FROM orders o JOIN (SELECT 'OPEN' AS code UNION ALL SELECT 'CLOSED') l ON o.status = l.code` |
 | `source` `{ type: oneOf, values: [ORDER, REFUND] }` | `SELECT 'ORDER' AS source FROM orders UNION ALL SELECT 'REFUND' AS source FROM refunds` |
 | `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status, count(*) AS n FROM orders WHERE status IN ('OPEN', 'CLOSED') GROUP BY status` |
 | `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT DISTINCT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+
+## None of these
+
+Placeholders, test data, a status that must not reach this table. Use it when you cannot list what is allowed.
+
+| The rule | The job |
+|---|---|
+| `status` `{ type: noneOf, values: [UNKNOWN, TEST] }` | `SELECT status FROM orders WHERE status NOT IN ('UNKNOWN', 'TEST')` |
+| `status` `{ type: noneOf, values: [UNKNOWN, TEST] }` | `SELECT status FROM orders WHERE status <> 'UNKNOWN' AND status <> 'TEST'` |
+| `coupon` `{ type: noneOf, values: [''] }` | `SELECT nullif(coupon, '') AS coupon FROM orders` |
+| `status` `{ type: noneOf, values: [TEST] }` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
+| `country` `{ type: noneOf, values: [XX] }` | `SELECT CASE WHEN country = 'XX' THEN NULL ELSE country END AS country FROM orders` |
+| `quantity` `{ type: noneOf, values: [0] }` | `SELECT quantity FROM orders WHERE quantity > 0` |
+| `amount` `{ type: noneOf, values: [-1, 999999] }` | `SELECT amount FROM orders WHERE amount BETWEEN 0 AND 10000` |
 
 ## Never negative, at least, at most
 
@@ -84,6 +121,25 @@ Amounts, quantities, percentages.
 | `amount` `{ type: range, gte: 0 }` | `SELECT abs(amount) AS amount FROM orders` |
 | `amount` `{ type: range, gte: 0 }` | `SELECT coalesce(amount, 0) AS amount FROM orders WHERE amount >= 0 OR amount IS NULL` |
 | `score` `{ type: range, gte: 0, lte: 10 }` | `SELECT CASE WHEN amount > 1000 THEN 10 WHEN amount > 100 THEN 5 ELSE 0 END AS score FROM orders` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount >= discount AND discount >= 0` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount >= 0 AND (status = 'OPEN' OR country = 'GB')` |
+| `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE coalesce(amount, -1) >= 0` |
+
+## Dates
+
+`range` takes dates for a field of type `date`, and `gte`, `gt`, `lte` and `lt` mean what they do for numbers.
+
+| The rule | The job |
+|---|---|
+| `ordered_on` `{ type: range, gte: 2024-01-01 }` | `SELECT ordered_on FROM orders WHERE ordered_on >= '2024-01-01'` |
+| `ordered_on` `{ type: range, gte: 2024-01-01, lt: 2025-01-01 }` | `SELECT ordered_on FROM orders WHERE ordered_on BETWEEN DATE'2024-01-01' AND DATE'2024-12-31'` |
+| `ordered_on` `{ type: range, gte: 2024-01-01, lt: 2025-01-01 }` | `SELECT ordered_on FROM orders WHERE year(ordered_on) = 2024` |
+| `ordered_on` `{ type: range, gte: 2024-01-01 }` | `SELECT greatest(ordered_on, DATE'2024-01-01') AS ordered_on FROM orders` |
+| `shipped_on` `{ type: range, lte: 2099-12-31 }` | `SELECT CASE WHEN shipped_on > DATE'2099-12-31' THEN NULL ELSE shipped_on END AS shipped_on FROM orders` |
+| `due_on` `{ type: range, gte: 2024-01-31 }` | `SELECT date_add(ordered_on, 30) AS due_on FROM orders WHERE ordered_on >= '2024-01-01'` |
+| `first_order` `{ type: range, gte: 2020-01-01 }` | `SELECT customer_id, min(ordered_on) AS first_order FROM orders WHERE ordered_on >= '2020-01-01' GROUP BY customer_id` |
+| `month` `{ type: range, gte: 1, lte: 12 }` | `SELECT month(ordered_on) AS month FROM orders` |
+| `weekday` `{ type: range, gte: 1, lte: 7 }` | `SELECT dayofweek(ordered_on) AS weekday FROM orders` |
 
 ## Calculated from other columns
 
@@ -98,6 +154,11 @@ What is known of a column follows it through arithmetic, rounding and casts.
 | `amount` `{ type: range, gte: 0 }` | `SELECT CAST(amount AS DECIMAL(18,2)) AS amount FROM orders WHERE amount >= 0` |
 | `percent` `{ type: range, gte: 0, lte: 100 }` | `SELECT discount * 100 AS percent FROM orders WHERE discount BETWEEN 0 AND 1` |
 | `half` `{ type: range, gte: 0 }` | `SELECT amount / 2 AS half FROM orders WHERE amount >= 0` |
+| `net` `{ type: range, gte: 0 }` | `SELECT amount - discount AS net FROM orders WHERE amount >= discount` |
+| `net` `{ type: range, gte: 0 }` | `SELECT amount - discount AS net FROM orders WHERE amount - discount >= 0` |
+| `squared` `{ type: range, gte: 0 }` | `SELECT amount * amount AS squared FROM orders` |
+| `bucket` `{ type: range, gte: 0, lte: 9 }` | `SELECT pmod(order_id, 10) AS bucket FROM orders` |
+| `characters` `{ type: range, gte: 0 }` | `SELECT length(email) AS characters FROM orders` |
 
 ## Counts, sums and windows
 
@@ -110,6 +171,12 @@ What is known of a column follows it through arithmetic, rounding and casts.
 | `average` `{ type: range, gte: 0 }` | `SELECT country, avg(amount) AS average FROM orders WHERE amount >= 0 GROUP BY country` |
 | `largest` `{ type: range, gte: 0, lte: 500 }` | `SELECT country, max(amount) AS largest FROM orders WHERE amount BETWEEN 0 AND 500 GROUP BY country` |
 | `orders` `{ type: range, gte: 5 }` | `SELECT customer_id, count(*) AS orders FROM orders GROUP BY customer_id HAVING count(*) >= 5` |
+| `open_orders` `{ type: range, gte: 0 }` | `SELECT country, sum(CASE WHEN status = 'OPEN' THEN 1 ELSE 0 END) AS open_orders FROM orders GROUP BY country` |
+| `spread` `{ type: range, gte: 0 }` | `SELECT country, stddev(amount) AS spread FROM orders GROUP BY country` |
+| `median` `{ type: range, gte: 0 }` | `SELECT country, percentile_approx(amount, 0.5) AS median FROM orders WHERE amount >= 0 GROUP BY country` |
+| `quarter` `{ type: range, gte: 1, lte: 4 }` | `SELECT ntile(4) OVER (ORDER BY amount) AS quarter FROM orders` |
+| `previous` `{ type: range, gte: 0 }` | `SELECT lag(amount) OVER (PARTITION BY customer_id ORDER BY ordered_on) AS previous FROM (SELECT * FROM orders WHERE amount >= 0)` |
+| `share` `{ type: range, gte: 0 }` | `SELECT amount / sum(amount) OVER (PARTITION BY country) AS share FROM orders WHERE amount >= 0` |
 | `position` `{ type: range, gte: 1 }` | `SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders` |
 | `position` `{ type: equals, value: 1 }` | `SELECT position FROM (SELECT row_number() OVER (PARTITION BY customer_id ORDER BY ordered_on) AS position FROM orders) WHERE position = 1` |
 | `position` `{ type: range, gte: 1, lte: 10 }` | `SELECT position FROM (SELECT rank() OVER (ORDER BY amount DESC) AS position FROM orders) WHERE position <= 10` |
@@ -124,10 +191,26 @@ Codes, keys, hashes, and columns a target system cuts off.
 | `row_hash` `{ type: length, exact: 64 }` | `SELECT sha2(email, 256) AS row_hash FROM orders` |
 | `row_hash` `{ type: length, exact: 32 }` | `SELECT md5(email) AS row_hash FROM orders` |
 | `initials` `{ type: length, max: 3 }` | `SELECT substring(name, 1, 3) AS initials FROM customers` |
+| `coupon` `{ type: length, max: 12 }` | `SELECT left(coupon, 12) AS coupon FROM orders` |
 | `country` `{ type: length, exact: 2 }` | `SELECT country FROM orders WHERE length(country) = 2` |
 | `coupon` `{ type: length, min: 4, max: 12 }` | `SELECT coupon FROM orders WHERE length(coupon) BETWEEN 4 AND 12` |
 | `currency` `{ type: length, exact: 3 }` | `SELECT currency FROM orders WHERE currency IN ('GBP', 'EUR', 'USD')` |
 | `label` `{ type: length, exact: 10 }` | `SELECT concat('C-', lpad(CAST(customer_id AS STRING), 8, '0')) AS label FROM orders` |
+
+## Patterns
+
+A regular expression, as Spark's `rlike` reads it: it is looked for anywhere in the text, so start it with `^` and end it
+with `$` to mean the whole. It is proven by the **same** expression in the job, or by values that all match it. Invaract
+does not work out that one expression implies another.
+
+| The rule | The job |
+|---|---|
+| `country` `{ type: pattern, regex: '^[A-Z]{2}$' }` | `SELECT country FROM orders WHERE country RLIKE '^[A-Z]{2}$'` |
+| `email` `{ type: pattern, regex: '@' }` | `SELECT email FROM orders WHERE email RLIKE '@'` |
+| `email` `{ type: pattern, regex: '@' }` | `SELECT regexp_like(email, '@') AS ok, email FROM orders WHERE regexp_like(email, '@')` |
+| `coupon` `{ type: pattern, regex: '^SAVE[0-9]+$' }` | `SELECT CASE WHEN coupon RLIKE '^SAVE[0-9]+$' THEN coupon END AS coupon FROM orders` |
+| `currency` `{ type: pattern, regex: '^[A-Z]{3}$' }` | `SELECT currency FROM orders WHERE currency IN ('GBP', 'EUR', 'USD')` |
+| `size` `{ type: pattern, regex: '^[A-Z]+$' }` | `SELECT CASE WHEN amount > 100 THEN 'LARGE' ELSE 'SMALL' END AS size FROM orders` |
 
 ## One column against another
 
@@ -138,6 +221,40 @@ Codes, keys, hashes, and columns a target system cuts off.
 | `amount` `{ type: fieldRange, gte: discount }` | `SELECT amount, discount FROM orders WHERE amount >= discount` |
 | `amount` `{ type: fieldRange, lte: credit_limit }` | `SELECT o.amount, c.credit_limit FROM orders o JOIN customers c ON o.customer_id = c.customer_id AND o.amount <= c.credit_limit` |
 | `amount` `{ type: fieldRange, gte: discount }` | `SELECT amount, discount FROM orders WHERE amount >= 1 AND discount <= 1` |
+| `due_on` `{ type: fieldRange, gt: ordered_on }` | `SELECT ordered_on, date_add(ordered_on, 30) AS due_on FROM orders` |
+| `due_on` `{ type: fieldRange, gt: ordered_on }` | `SELECT ordered_on, ordered_on + INTERVAL 30 DAYS AS due_on FROM orders` |
+| `shipped_on` `{ type: fieldRange, gte: ordered_on }` | `SELECT ordered_on, greatest(shipped_on, ordered_on) AS shipped_on FROM orders` |
+| `last_order` `{ type: fieldRange, gte: first_order }` | `SELECT customer_id, min(ordered_on) AS first_order, max(ordered_on) AS last_order FROM orders GROUP BY customer_id` |
+| `average` `{ type: fieldRange, lte: largest }` | `SELECT country, avg(amount) AS average, max(amount) AS largest FROM orders GROUP BY country` |
+| `customers` `{ type: fieldRange, lte: orders }` | `SELECT country, count(DISTINCT customer_id) AS customers, count(*) AS orders FROM orders GROUP BY country` |
+| `gross` `{ type: fieldRange, gte: amount }` | `SELECT amount, amount * 1.2D AS gross FROM orders WHERE amount >= 0` |
+| `net` `{ type: fieldRange, lte: amount }` | `SELECT amount, amount - discount AS net FROM orders WHERE discount >= 0` |
+| `capped` `{ type: fieldRange, lte: amount }` | `SELECT amount, CASE WHEN amount > 100 THEN 100 ELSE amount END AS capped FROM orders` |
+
+The two are compared as they are: two numbers, two dates, or two timestamps.
+
+## One row for each
+
+`unique` says that no two rows of the write have the same value. With `with`, that no two have the same values of all
+those fields together. It is proven by how the query shapes its rows:
+
+| The rule | The job | Why |
+|---|---|---|
+| `customer_id` `{ type: unique }` | `SELECT customer_id, sum(amount) AS spent FROM orders GROUP BY customer_id` | A group is one row. |
+| `customer_id` `{ type: unique, with: [ordered_on] }` | `SELECT customer_id, ordered_on, count(*) AS orders FROM orders GROUP BY customer_id, ordered_on` | So is a group of two columns, for the two together. |
+| `country` `{ type: unique }` | `SELECT DISTINCT country FROM orders` | `DISTINCT` on that column alone. |
+| `country` `{ type: unique }` | `SELECT country FROM orders UNION SELECT country FROM customers` | `UNION` without `ALL` drops repeats. |
+| `order_id` `{ type: unique }` | `SELECT order_id, status FROM (SELECT *, row_number() OVER (PARTITION BY order_id ORDER BY ordered_on DESC) AS n FROM orders) WHERE n = 1` | The usual way to keep the latest row of each order. |
+| `position` `{ type: unique, with: [country] }` | `SELECT country, row_number() OVER (PARTITION BY country ORDER BY amount DESC) AS position FROM orders` | Rows are numbered within a country. |
+| `row_id` `{ type: unique }` | `SELECT uuid() AS row_id, amount FROM orders` | Each row gets its own. |
+| `customer_id` `{ type: unique }` | `SELECT o.customer_id, o.spent, c.name FROM (SELECT customer_id, sum(amount) AS spent FROM orders GROUP BY customer_id) o LEFT JOIN (SELECT customer_id, max(name) AS name FROM customers GROUP BY customer_id) c ON o.customer_id = c.customer_id` | Each side has one row for a customer, so the join repeats none. |
+
+A join to a table with several rows for a key is the usual way a unique key stops being one. Invaract finds that from the
+query, before the data has such a row. [Rules a job does not prove](#rules-a-job-does-not-prove) has one, and
+[Rules carried over from an input](#rules-carried-over-from-an-input) says how to declare that an input has one row for each key.
+
+It is about one write. `mode("append")` adds rows to those already there, which the query says nothing of.
+
 
 ## Never null
 
@@ -161,6 +278,9 @@ A filter or an inner join counts too, although Spark's own schema goes on saying
 | `amount` `nullable: false` | `SELECT amount FROM orders WHERE amount > 0` |
 | `status` `nullable: false` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
 | `customer_id` `nullable: false` | `SELECT o.customer_id FROM orders o JOIN customers c ON o.customer_id = c.customer_id` |
+| `customer_id` `nullable: false` | `SELECT customer_id FROM orders JOIN customers USING (customer_id)` |
+| `email` `nullable: false` | `SELECT email FROM orders WHERE email LIKE '%@%'` |
+| `amount` `nullable: false` | `SELECT CAST(amount_text AS DOUBLE) AS amount FROM orders WHERE CAST(amount_text AS DOUBLE) IS NOT NULL` |
 
 ## Rules carried over from an input
 
@@ -177,6 +297,10 @@ your job makes of that column:
 | `customers.tier` `{ type: oneOf, values: [GOLD, SILVER] }` | `SELECT c.tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | `tier` `{ type: oneOf, values: [GOLD, SILVER] }` |
 | `customers.tier` `{ type: oneOf, values: [GOLD, SILVER] }` | `SELECT coalesce(c.tier, 'NONE') AS tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | `tier` `{ type: oneOf, values: [GOLD, SILVER, NONE] }` |
 | `orders.country` `{ type: length, exact: 2 }` | `SELECT DISTINCT country FROM orders` | `country` `{ type: length, exact: 2 }` |
+| `orders.ordered_on` `{ type: range, gte: 2020-01-01 }` | `SELECT customer_id, max(ordered_on) AS last_order FROM orders GROUP BY customer_id` | `last_order` `{ type: range, gte: 2020-01-01 }` |
+| `orders.email` `{ type: pattern, regex: '@' }` | `SELECT email FROM orders WHERE status = 'OPEN'` | `email` `{ type: pattern, regex: '@' }` |
+| `orders.order_id` `{ type: unique }` | `SELECT order_id, amount FROM orders WHERE amount > 0` | `order_id` `{ type: unique }` |
+| `orders.order_id` `{ type: unique }` | `SELECT order_id, count(*) AS n FROM orders GROUP BY order_id, status` | `order_id` `{ type: unique }` |
 
 ## Rules a job breaks
 
@@ -192,6 +316,10 @@ today's data holds:
 | `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount < 0` | The filter is the wrong way round. |
 | `amount` `{ type: range, gte: 0 }` | `SELECT coalesce(amount, -1) AS amount FROM orders` | `-1` stands for "missing". |
 | `order_key` `{ type: length, exact: 10 }` | `SELECT lpad(CAST(order_id AS STRING), 8, '0') AS order_key FROM orders` | Padded to 8, not 10. |
+| `status` `{ type: noneOf, values: [UNKNOWN] }` | `SELECT coalesce(status, 'UNKNOWN') AS status FROM orders` | The fallback is the value that is not allowed. |
+| `shipped_on` `{ type: range, gte: 2000-01-01 }` | `SELECT coalesce(shipped_on, DATE'1900-01-01') AS shipped_on FROM orders` | 1900 stands for "not shipped". |
+| `country` `{ type: pattern, regex: '^[A-Z]{2}$' }` | `SELECT CASE WHEN country = 'GB' THEN 'GB' ELSE 'other' END AS country FROM orders` | `other` is not two capitals. |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT lower(status) AS status FROM orders WHERE status IN ('OPEN', 'CLOSED')` | What was right is changed afterwards. |
 
 ## Rules a job does not prove
 
@@ -203,18 +331,26 @@ Nothing is known to be wrong, but the code does not rule it out. By default the 
 | `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders` | Nothing says what `amount` holds. | `SELECT amount FROM orders WHERE amount >= 0` |
 | `discount` `{ type: range, gte: 0, lte: 1 }` | `SELECT discount FROM orders WHERE discount >= 0` | Only one end is bounded. | `SELECT discount FROM orders WHERE discount BETWEEN 0 AND 1` |
 | `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED', 'HELD')` | `HELD` gets through. | `SELECT status FROM orders WHERE status IN ('OPEN', 'CLOSED')` |
-| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT upper(status) AS status FROM orders` | Any text can be in upper case. | `SELECT status FROM (SELECT upper(status) AS status FROM orders) WHERE status IN ('OPEN', 'CLOSED')` |
+| `status` `{ type: oneOf, values: [OPEN, CLOSED] }` | `SELECT upper(status) AS status FROM orders` | Any text can be in upper case. | `SELECT upper(status) AS status FROM orders WHERE upper(status) IN ('OPEN', 'CLOSED')` |
 | `amount` `{ type: range, gte: 0 }` | `SELECT amount FROM orders WHERE amount >= 0 UNION ALL SELECT amount FROM refunds` | One side of the union has no filter. | `SELECT amount FROM orders WHERE amount >= 0 UNION ALL SELECT amount FROM refunds WHERE amount >= 0` |
 | `net` `{ type: range, gte: 0 }` | `SELECT amount - discount AS net FROM orders WHERE amount >= 0 AND discount >= 0` | The difference of two positive numbers can be negative. | `SELECT greatest(amount - discount, 0) AS net FROM orders` |
-| `country` `{ type: length, exact: 2 }` | `SELECT trim(country) AS country FROM orders` | Trimming does not fix the length. | `SELECT country FROM (SELECT trim(country) AS country FROM orders) WHERE length(country) = 2` |
+| `country` `{ type: length, exact: 2 }` | `SELECT trim(country) AS country FROM orders` | Trimming does not fix the length. | `SELECT trim(country) AS country FROM orders WHERE length(trim(country)) = 2` |
+| `status` `{ type: noneOf, values: [UNKNOWN, TEST] }` | `SELECT status FROM orders WHERE status <> 'UNKNOWN'` | `TEST` gets through. | `SELECT status FROM orders WHERE status NOT IN ('UNKNOWN', 'TEST')` |
+| `ordered_on` `{ type: range, gte: 2024-01-01 }` | `SELECT to_date(amount_text) AS ordered_on FROM orders` | A text can be any date. | `SELECT to_date(amount_text) AS ordered_on FROM orders WHERE to_date(amount_text) >= '2024-01-01'` |
+| `email` `{ type: pattern, regex: '@' }` | `SELECT email FROM orders WHERE email RLIKE '^[^@]+@[^@]+$'` | It does match, but the job's expression is another one. | `SELECT email FROM orders WHERE email RLIKE '^[^@]+@[^@]+$' AND email RLIKE '@'` |
+| `due_on` `{ type: fieldRange, gte: ordered_on }` | `SELECT ordered_on, date_add(ordered_on, quantity) AS due_on FROM orders` | A negative number of days goes back. | `SELECT ordered_on, greatest(date_add(ordered_on, quantity), ordered_on) AS due_on FROM orders` |
+| `customer_id` `{ type: unique }` | `SELECT o.customer_id, c.name FROM (SELECT DISTINCT customer_id FROM orders) o LEFT JOIN customers c ON o.customer_id = c.customer_id` | `customers` can have a customer twice. | `SELECT o.customer_id, c.name FROM (SELECT DISTINCT customer_id FROM orders) o LEFT JOIN (SELECT customer_id, max(name) AS name FROM customers GROUP BY customer_id) c ON o.customer_id = c.customer_id` |
+| `order_id` `{ type: unique }` | `SELECT order_id FROM (SELECT *, rank() OVER (PARTITION BY order_id ORDER BY ordered_on DESC) AS n FROM orders) WHERE n = 1` | Two rows of one day are both first. `row_number()` picks one. | `SELECT order_id FROM (SELECT *, row_number() OVER (PARTITION BY order_id ORDER BY ordered_on DESC) AS n FROM orders) WHERE n = 1` |
+| `country` `{ type: unique }` | `SELECT DISTINCT country, currency FROM orders` | A country can have two currencies. | `SELECT country, min(currency) AS currency FROM orders GROUP BY country` |
+| `country` `{ type: unique }` | `SELECT upper(country) AS country FROM orders GROUP BY country` | `gb` and `GB` are two groups, and one text. | `SELECT upper(country) AS country FROM orders GROUP BY upper(country)` |
 | `quantity` `nullable: false` | `SELECT CAST(amount_text AS INT) AS quantity FROM orders` | A text that is no number becomes null. | `SELECT coalesce(CAST(amount_text AS INT), 0) AS quantity FROM orders` |
 | `ratio` `nullable: false` | `SELECT coalesce(amount, 0) / coalesce(quantity, 0) AS ratio FROM orders` | A division by zero gives null. | `SELECT coalesce(amount / quantity, 0) AS ratio FROM orders` |
 | `tier` `nullable: false` | `SELECT c.tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` | An order with no customer has no tier. | `SELECT coalesce(c.tier, 'NONE') AS tier FROM orders o LEFT JOIN customers c ON o.customer_id = c.customer_id` |
 | `size` `nullable: false` | `SELECT CASE WHEN amount > 100 THEN 'LARGE' END AS size FROM orders` | No `ELSE`: the other rows get null. | `SELECT CASE WHEN amount > 100 THEN 'LARGE' ELSE 'SMALL' END AS size FROM orders` |
 
-<Aside type="tip" title="Clean first, then filter">
-Filter on the cleaned column, not on the expression that cleans it: `WHERE upper(status) IN (...)` says nothing about the
-`status` column selected beside it. In SQL that takes a subquery, as above. With DataFrames it is one more step:
+<Aside type="tip" title="Filter on what you write">
+`WHERE upper(status) IN (...)` says something of `upper(status)`, and nothing of a `status` column selected as it is. Select
+the same expression you filter on, as above, or clean the column first and filter on the result. With DataFrames that is
 `.withColumn("status", upper("status")).filter(col("status").isin("OPEN", "CLOSED"))`.
 </Aside>
 
@@ -284,7 +420,7 @@ it starts.
 
 ## What no query proves
 
-A fact about the data as a whole, rather than about each value, is not a rule Invaract has: that a key is unique, that a
-table is not empty, that fewer than 1% of emails are missing, that yesterday's orders arrived. Check those on the data, with
-a tool made for that. [What it does not do](/guides/verifying-static-data-quality/#what-it-does-not-do) has the limits
-within a row: patterns, bounds on dates, and formulas between columns.
+A fact about how much data there is, or about other data, is not a rule Invaract has: that a table is not empty, that fewer
+than 1% of emails are missing, that yesterday's orders arrived, that every `customer_id` is in `customers`. Check those on
+the data, with a tool made for that. [What it does not do](/guides/verifying-static-data-quality/#what-it-does-not-do) has the
+limits within a row, such as formulas between columns.

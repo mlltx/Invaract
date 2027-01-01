@@ -1146,10 +1146,10 @@ class StaticDataQualityVerifierSpec extends AnyFunSuite {
   }
 
   test("a constraint of a type nothing checks is reported as not checked, and is not one a job must prove") {
-    val pattern = FieldConstraint("pattern", Map("regex" -> "A.*"))
-    val contract = contractWith(Nil, List(dataset("out", "gold.out", Field("x", "string", constraints = List(pattern, oneOfConstraint("A"))))))
+    val freshness = FieldConstraint("freshness", Map("within" -> "1d"))
+    val contract = contractWith(Nil, List(dataset("out", "gold.out", Field("x", "string", constraints = List(freshness, oneOfConstraint("A"))))))
     val results = StaticDataQualityVerifier.verify(contract, Write(DatasetRef("gold.out"), project(Read(DatasetRef("raw.orders")), "x", lit("A"))))
-    assert(results.map(r => (r.constraint, r.verdict)) == List("IN (A)" -> Guaranteed, "pattern (not a constraint Invaract checks)" -> NotStaticallyVerifiable))
+    assert(results.map(r => (r.constraint, r.verdict)) == List("IN (A)" -> Guaranteed, "freshness (not a constraint Invaract checks)" -> NotStaticallyVerifiable))
     assert(StaticDataQualityVerifier.unproven(contract, "gold.out", results).isEmpty && StaticDataQualityVerifier.unproven(contract, "gold.out", Nil) == List("x" -> "IN (A)"))
   }
 }

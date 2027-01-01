@@ -248,6 +248,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.InferredWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$"),
+  // Not an API change: StaticDataQualityVerifier's Judged and Others are `private` to it (Scala's `private` compiles to public
+  // bytecode, so MiMa sees them).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.StaticDataQualityVerifier$Judged$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Others.this"),
   // Deliberate break: what an OpenLineage run holds for its end keeps one facet of a name, so its `endFacets` is a map. The
   // mapper and its run state are private[openlineage]: nothing outside that package can name them.
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.openlineage.OpenLineageMapper#RunState.endFacets"),

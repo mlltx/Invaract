@@ -47,9 +47,11 @@ static-data-quality-proves-a-constant
 a-filter-that-rules-nulls-out-meets-a-required-column
 static-data-quality-cannot-prove-a-passthrough
 an-unproven-constraint-is-blocked-by-default
+static-data-quality-proves-a-key-from-the-grouping
 static-data-quality-violation-blocks
 runtime-data-quality-passes
 runtime-data-quality-violation-blocks
+runtime-data-quality-repeated-key-blocks
 role-source-contributing-conforms
 role-control-contributing-contradicts
 untranslatable-write-fails-closed
