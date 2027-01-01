@@ -11,7 +11,7 @@ provider are out (D2).
 **Built.** `dataLocationPolicies` in the organizational policy and `dataLocationPolicy: <id>@<version>` in the contract
 (`contract`); `DataLocationCheck`, `ExecutionEnvironment` and `DataLocationCommand` (`verification-core`); the check at driver
 start and at session start (`SparkDataLocation`, `spark-adapter`); `policy.dataLocation` declared `supported` by Spark and
-`unsupported` by Beam and Python, which therefore refuse such a contract; `dev/regression` cases 11 and 12.
+`unsupported` by Beam and Python, which therefore refuse such a contract; `dev/regression` cases 16 and 17.
 
 **Different from the plan below.**
 
