@@ -4,7 +4,8 @@
 package com.invaract.verification
 
 import com.invaract.contract.{ContractParser, Dataset}
-import com.invaract.contract.InterpretedFieldConstraint.{Equals, FieldRange, Length, OneOf, Range}
+import com.invaract.contract.InterpretedFieldConstraint.{DateRange, Equals, FieldRange, Length, NoneOf, OneOf, Pattern, Range, Unique}
+import java.time.{Instant, LocalDate}
 
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -135,6 +136,61 @@ class RuntimeDataQualitySpec extends AnyFunSuite {
     assert(atLeastStart.fails(Map("end" -> "x", "start" -> 5)), "a value that is not a number fails it")
   }
 
+  test("fieldRange: two dates, and two instants, are compared as they are; two of different kinds are not") {
+    val after = DataCheck("end", FieldRange(None, Some("start"), None, None))
+    def broken(end: Any, start: Any) = after.fails(Map("end" -> end, "start" -> start))
+    val (day, next) = (LocalDate.of(2024, 2, 28), LocalDate.of(2024, 2, 29))
+    assert(!broken(next, day) && broken(day, day) && broken(day, next) && broken(java.sql.Date.valueOf("2024-02-28"), next) && !broken(java.sql.Date.valueOf("2024-02-29"), day))
+    val t = Instant.parse("2024-01-01T00:00:00.000000001Z")
+    assert(!broken(t.plusNanos(1), t) && broken(t, t) && broken(t, t.plusNanos(1)) && broken(t, t.plusSeconds(1)) && broken(java.sql.Timestamp.from(t), t) && !broken(java.sql.Timestamp.from(t.plusNanos(1)), t))
+    val local = java.time.LocalDateTime.of(2024, 1, 1, 12, 0)
+    assert(!broken(local.plusNanos(1), local) && broken(local, local) && broken(local, local.plusNanos(1)) && !broken(local, t) && !broken(t, local.minusYears(1)))
+    assert(!broken(day, t) && !broken(5, next) && !broken(next, 5), "nothing says which of a day and an instant is first")
+  }
+
+  test("equals, oneOf and noneOf compare a date with the text a contract writes it as") {
+    val (day, other) = (LocalDate.of(1900, 1, 1), LocalDate.of(2024, 1, 31))
+    for (d <- List[Any](day, java.sql.Date.valueOf(day))) {
+      assert(!fails(DataCheck("v", Equals("1900-01-01", "string")), d) && fails(DataCheck("v", Equals("1900-01-02", "string")), d))
+      assert(!fails(DataCheck("v", OneOf(Set("1900-01-01", "x"), "string")), d) && fails(DataCheck("v", NoneOf(Set("1900-01-01"), "string")), d))
+    }
+    assert(fails(DataCheck("v", OneOf(Set("1900-01-01"), "string")), other) && !fails(DataCheck("v", NoneOf(Set("1900-01-01", "never", 5), "string")), other))
+  }
+
+  test("noneOf: fails on each of its values, numbers by value") {
+    val rule = DataCheck("v", NoneOf(Set(0, 9), "integer"))
+    assert(fails(rule, 0L) && fails(rule, 9.0) && !fails(rule, 1) && !fails(rule, "0"))
+    val text = DataCheck("v", NoneOf(Set("N/A"), "string"))
+    assert(fails(text, "N/A") && !fails(text, "n/a") && !fails(text, "") && !text.fails(Map("v" -> null)))
+  }
+
+  test("pattern: looks for the expression anywhere in the text, as Spark's rlike does") {
+    val rule = DataCheck("v", Pattern("[0-9]{2}"))
+    assert(!fails(rule, "a12b") && fails(rule, "a1b2") && !fails(rule, 123) && !rule.fails(Map("v" -> null)))
+    assert(fails(DataCheck("v", Pattern("^[0-9]{2}$")), "a12b"))
+  }
+
+  test("range of dates: each bound at its day, and what is not a date fails it") {
+    val day = LocalDate.of(2024, 1, 31)
+    def bound(r: DateRange) = List(-1, 0, 1).map(n => fails(DataCheck("v", r), day.plusDays(n.toLong)))
+    assert(bound(DateRange(Some(day), None, None, None)) == List(true, false, false) && bound(DateRange(None, Some(day), None, None)) == List(true, true, false))
+    assert(bound(DateRange(None, None, Some(day), None)) == List(false, false, true) && bound(DateRange(None, None, None, Some(day))) == List(false, true, true))
+    val from = DataCheck("v", DateRange(Some(day), None, None, None))
+    assert(!fails(from, java.sql.Date.valueOf("2024-01-31")) && fails(from, java.sql.Date.valueOf("2024-01-30")) && fails(from, "2024-02-01") && !from.fails(Map("v" -> null)))
+  }
+
+  test("unique: a row whose value an earlier one has; over several fields, all of them; a null is like no other") {
+    def failing(rule: Unique, rows: Map[String, Any]*) = { val List(r) = RuntimeDataQuality.evaluate(List(DataCheck("v", rule)), rows); (r.failed, r.examples) }
+    def v(values: Any*) = values.map(x => Map[String, Any]("v" -> x))
+    assert(failing(Unique(Nil), v(1, 2, 1, 1, 3, 2): _*) == ((3L, List("1", "2"))) && failing(Unique(Nil), v(1, 2, 3): _*) == ((0L, Nil)))
+    assert(failing(Unique(Nil), v(1, 1L, BigDecimal("1.0"), new java.math.BigDecimal("1.00")): _*)._1 == 3 && failing(Unique(Nil), v("1", 1): _*)._1 == 0)
+    assert(failing(Unique(Nil), v(null, null) :+ Map.empty[String, Any] :+ Map.empty[String, Any]: _*)._1 == 0)
+    def pair(a: Any, b: Any) = Map[String, Any]("v" -> a, "w" -> b)
+    assert(failing(Unique(List("w")), pair(1, 1), pair(1, 2), pair(2, 1)) == ((0L, Nil)) && failing(Unique(List("w")), pair(1, 1), pair(1, 2), pair(1, 2)) == ((1L, List("1"))))
+    assert(failing(Unique(List("w")), pair(1, null), pair(1, null), pair(null, 1), pair(1, null))._1 == 0 && failing(Unique(List("w")), pair(1, 2), pair(2, 1))._1 == 0)
+    assert(!DataCheck("v", Unique(Nil)).fails(Map("v" -> 1)), "no row breaks it alone")
+  }
+
   // --- how a check is described and sent -------------------------------------------------------
 
   test("describe spells each constraint as the contract does") {
@@ -147,6 +203,9 @@ class RuntimeDataQualitySpec extends AnyFunSuite {
     assert(DataCheck("v", Length(Some(3), None, None)).describe == "length exact 3")
     assert(DataCheck("v", FieldRange(Some("a"), None, None, Some("b"))).describe == "fieldRange gte a, lt b")
     assert(DataCheck("v", FieldRange(None, Some("a"), Some("b"), None)).describe == "fieldRange gt a, lte b")
+    assert(DataCheck("v", NoneOf(Set("b", "a"), "string")).describe == "noneOf ['a', 'b']" && DataCheck("v", Pattern("^a$")).describe == "pattern '^a$'")
+    assert(DataCheck("v", DateRange(Some(LocalDate.of(2024, 1, 1)), None, None, Some(LocalDate.of(2025, 1, 1)))).describe == "range gte 2024-01-01, lt 2025-01-01")
+    assert(DataCheck("v", Unique(Nil)).describe == "unique" && DataCheck("v", Unique(List("a", "b"))).describe == "unique with a, b")
   }
 
   test("toMap gives the field, the contract's constraint type and its properties, and nothing else") {
@@ -158,6 +217,10 @@ class RuntimeDataQualitySpec extends AnyFunSuite {
     assert(DataCheck("v", Length(None, Some(1), Some(5))).toMap == Map("field" -> "v", "type" -> "length", "min" -> 1, "max" -> 5))
     assert(DataCheck("v", FieldRange(Some("a"), None, None, Some("b"))).toMap == Map("field" -> "v", "type" -> "fieldRange", "gte" -> "a", "lt" -> "b"))
     assert(DataCheck("v", FieldRange(None, Some("a"), Some("b"), None)).toMap == Map("field" -> "v", "type" -> "fieldRange", "gt" -> "a", "lte" -> "b"))
+    assert(DataCheck("v", NoneOf(Set(3, 1), "integer")).toMap == Map("field" -> "v", "type" -> "noneOf", "values" -> List(1, 3)))
+    assert(DataCheck("v", Pattern("^a$")).toMap == Map("field" -> "v", "type" -> "pattern", "regex" -> "^a$"))
+    assert(DataCheck("v", DateRange(None, Some(LocalDate.of(2024, 1, 1)), Some(LocalDate.of(2025, 1, 1)), None)).toMap == Map("field" -> "v", "type" -> "range", "gt" -> "2024-01-01", "lte" -> "2025-01-01"))
+    assert(DataCheck("v", Unique(Nil)).toMap == Map("field" -> "v", "type" -> "unique") && DataCheck("v", Unique(List("a"))).toMap == Map("field" -> "v", "type" -> "unique", "with" -> List("a")))
   }
 
   // --- evaluate and violations -----------------------------------------------------------------

@@ -103,6 +103,7 @@ export default defineConfig({
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
 								{ label: 'Restrict Where a Job Runs', slug: 'guides/restricting-where-a-job-runs' },
 								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
+								{ label: 'Manage Data Quality Rules Across Teams', slug: 'guides/managing-data-quality-rules' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },
 								{ label: 'Use a Contract Registry', slug: 'guides/using-a-contract-registry' },
 							],
@@ -145,6 +146,7 @@ export default defineConfig({
 					items: [
 						{ label: 'What Each Engine Checks', slug: 'reference/what-each-engine-checks' },
 						{ label: 'Contract Format', slug: 'reference/contract-format' },
+						{ label: 'What Proves a Rule', slug: 'reference/what-proves-a-rule' },
 						{ label: 'Configuration Settings', slug: 'reference/configuration' },
 						{ label: 'Python Package API', slug: 'reference/python-api' },
 						{ label: 'Python Formats and Storage', slug: 'reference/python-storage' },

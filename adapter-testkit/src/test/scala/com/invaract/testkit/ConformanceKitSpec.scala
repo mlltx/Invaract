@@ -11,7 +11,7 @@ import org.scalatest.funsuite.AnyFunSuite
   * every scenario - which proves the scenarios are consistent - and deliberately dishonest adapters
   * must be caught, which proves the kit can fail.
   */
-class ConformanceKitSpec extends AnyFunSuite {
+class ConformanceKitSpec extends AnyFunSuite with QuickLineageRetries {
 
   // --- the catalogue itself -----------------------------------------------------------------------
 

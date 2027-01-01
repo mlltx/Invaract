@@ -117,6 +117,12 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.of"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.copy"),
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.VerificationResult.this"),
+  // No break: types and a method that are `private` in the source, and public only in the bytecode, changed shape.
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Judged*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Others*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier#Trusted*"),
+  ProblemFilters.exclude[Problem]("com.invaract.verification.StaticDataQualityVerifier$Trusted$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.DataCheck.bounds"),
   // Deliberate break, per-column indirect lineage for consumers that read only each column's (DataHub): OpenLineageSettings
   // gained a trailing `columnLineageDatasetLineage` (`columnLineage.datasetLineageEnabled`, docs/OPENLINEAGE.md section 3).
   // A new case class field changes `apply`/`copy`/the constructor; an overload of `copy` would stop Scala generating the
@@ -248,6 +254,13 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.InferredWrite.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.InferredWrite.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.InferredWrite$"),
+  // Not an API change: StaticDataQualityVerifier's Judged and Others are `private` to it (Scala's `private` compiles to public
+  // bytecode, so MiMa sees them).
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Judged.this"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.StaticDataQualityVerifier$Judged$"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.StaticDataQualityVerifier#Others.this"),
   // Deliberate break: what an OpenLineage run holds for its end keeps one facet of a name, so its `endFacets` is a map. The
   // mapper and its run state are private[openlineage]: nothing outside that package can name them.
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.openlineage.OpenLineageMapper#RunState.endFacets"),

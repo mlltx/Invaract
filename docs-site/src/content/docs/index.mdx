@@ -77,6 +77,8 @@ How to correct it:
 
 ## What you can rely on
 
+- **It checks values without reading them.** On Spark, it works out from the code whether `amount` can be negative or an
+  order appear twice: see [Verify Static Data Quality](/guides/verifying-static-data-quality/).
 - **It checks the real job.** Invaract reads the plan the engine is about to run, not a
   description of it.
 - **It stops the write.** A refused write never happens: see

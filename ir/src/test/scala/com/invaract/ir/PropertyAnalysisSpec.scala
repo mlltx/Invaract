@@ -330,11 +330,12 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(!state.unsupported)
   }
 
-  test("Window: a row's number is at least 1 and never null; another row's value is not reasoned about") {
+  test("Window: a row's number is at least 1 and never null; another row's value is the column's, or null where there is no such row") {
     val windowed = Window(read(), windowExprs = List(NamedExpr("rn", Function("ROW_NUMBER", Nil))))
     assert(analyzeOne(project(windowed, "rn", col("rn"))) == ColumnPropertyState(notNull = NullabilityFact.Proven, range = Some(Property.Range(gte = Some(1)))))
-    val lag = Window(read(), windowExprs = List(NamedExpr("before", Function("LAG", List(Literal(1, "integer"))))))
-    assert(analyzeOne(project(lag, "before", col("before"))) == ColumnPropertyState.Unsupported)
+    val lag = Window(read(), windowExprs = List(NamedExpr("before", Function("LAG", List(Literal(1, "integer"), Literal(-1, "integer"), Literal(null, "void"))))))
+    val before = analyzeOne(project(lag, "before", col("before")))
+    assert(before.notNull == NullabilityFact.Unknown && before.values.contains(Set(BigDecimal(1))))
   }
 
   // --- Unsupported-construct propagation (§3.7) --------------------------------
@@ -533,9 +534,9 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     assert(state.range.contains(Property.Range(gte = Some(1), lte = Some(50))))
   }
 
-  test("Length: LENGTH(...) proves no Range at all when its argument's own length is unknown") {
+  test("Length: LENGTH(...) is never negative, whatever its argument") {
     val state = analyzeOne(project(read(), "x", Function("LENGTH", List(col("identifier")))))
-    assert(state.range.isEmpty)
+    assert(state.range.contains(Property.Range(gte = Some(0))))
     assert(!state.unsupported, "LENGTH is still a recognized, understood construct even with no length rule to apply")
   }
 
@@ -826,9 +827,9 @@ class PropertyAnalysisSpec extends AnyFunSuite {
     def over(op: String, d: Expr) = named(select(read(), "x" -> Arithmetic(op, List(col("a", Some(at)), d))), "x", states)
     assert(over("/", Literal(4, "integer")) == ColumnPropertyState(NullabilityFact.Proven, range = Some(Property.Range(gte = Some(0)))))
     assert(over("/", Literal(-4, "integer")).range.contains(Property.Range(lte = Some(0))))
-    assert(over("/", Literal(0, "integer")) == ColumnPropertyState.Unknown && over("/", col("a", Some(at))) == ColumnPropertyState.Unknown)
+    assert(over("/", Literal(0, "integer")).notNull == NullabilityFact.Unknown && over("/", col("a", Some(at))) == ColumnPropertyState(range = Some(Property.Range(gte = Some(0)))))
     assert(over("%", Literal(4, "integer")).notNull == NullabilityFact.Proven && over("%", Literal(0, "integer")).notNull == NullabilityFact.Unknown)
-    assert(over("/", Literal(3, "integer")).range.isEmpty, "a third is no exact decimal")
+    assert(over("/", Literal(3, "integer")).range.contains(Property.Range(gte = Some(0))), "a third is no exact decimal, and has a sign")
     assert(over("+", Literal(0, "integer")).notNull == NullabilityFact.Proven && over("*", col("a", Some(at))).range.contains(Property.Range(gte = Some(0))))
   }
 
@@ -875,5 +876,96 @@ class PropertyAnalysisSpec extends AnyFunSuite {
 
   test("null-safe equality with something opaque is still never null, and still opaque") {
     assert(named(select(read(), "x" -> Comparison("<=>", UDF(None, Nil), Literal(1, "integer"))), "x") == proven.copy(unsupported = true))
+  }
+
+  private def bounds(gte: Any = null, gt: Any = null, lte: Any = null, lt: Any = null) = {
+    def b(v: Any) = Option(v).map(x => BigDecimal(x.toString))
+    Property.Range(b(gte), b(gt), b(lte), b(lt))
+  }
+  private def ranged(gte: Any = null, gt: Any = null, lte: Any = null, lt: Any = null) = ColumnPropertyState(range = Some(bounds(gte, gt, lte, lt)))
+  private def number(n: Any) = Literal(n, if (n.isInstanceOf[Int]) "integer" else "decimal")
+
+  test("a remainder is smaller than what it divides by, and has the sign of what is divided") {
+    def of(op: String, by: Any, a: ColumnPropertyState) = named(project(read(), "x", Arithmetic(op, List(col("a"), number(by)))), "x", given("a" -> a)).range
+    assert(of("%", 5, ranged(gte = 0)).contains(bounds(gte = 0, lt = 5)) && of("%", -5, ranged(gte = 3)).contains(bounds(gte = 0, lt = 5)))
+    assert(of("%", 5, ranged(gte = -1)).contains(bounds(gt = -5, lt = 5)) && of("%", 5, ranged(lte = 9)).contains(bounds(gt = -5, lt = 5)) && of("%", 5, proven).contains(bounds(gt = -5, lt = 5)))
+    assert(of("%", 0, ranged(gte = 0)).isEmpty)
+    assert(of("pmod", 5, ranged(lte = -1)).contains(bounds(gte = 0, lt = 5)) && of("pmod", -5, proven).isEmpty && of("pmod", 0, proven).isEmpty)
+  }
+
+  test("a quotient's bounds, where dividing them is exact, and otherwise only its sign") {
+    def of(a: ColumnPropertyState, b: Expr, bs: ColumnPropertyState = ColumnPropertyState.Unknown) =
+      named(project(read(), "x", Arithmetic("/", List(col("a"), b))), "x", given("a" -> a, "b" -> bs)).range
+    assert(of(ranged(gte = 4, lte = 8), number(4)).contains(bounds(gte = 1, lte = 2)) && of(ranged(gte = 4), number(-4)).contains(bounds(lte = -1)))
+    assert(of(ranged(gte = 4), number(3)).contains(bounds(gte = 0)), "4/3 is no decimal number")
+    assert(of(ranged(gte = -4), number(3)).isEmpty && of(ranged(gte = 4), number(0)).forall(_ == bounds(gte = 0)))
+    val (plus, minus, either) = (ranged(gte = 0), ranged(lte = 0), ranged(gte = -1, lte = 1))
+    assert(of(plus, col("b"), plus).contains(bounds(gte = 0)) && of(minus, col("b"), minus).contains(bounds(gte = 0)))
+    assert(of(plus, col("b"), minus).contains(bounds(lte = 0)) && of(minus, col("b"), plus).contains(bounds(lte = 0)))
+    List(plus -> either, either -> plus, minus -> either, either -> minus, either -> either, ranged(gte = -1) -> plus, ranged(lte = 1) -> minus)
+      .foreach { case (a, b) => assert(of(a, col("b"), b).isEmpty, s"$a / $b") }
+  }
+
+  test("a number times itself, and the difference of two in order, are not negative") {
+    def of(e: Expr, input: Plan = read()) = named(project(input, "x", e), "x").range
+    assert(of(Arithmetic("*", List(col("a"), col("a")))).contains(bounds(gte = 0)) && of(Arithmetic("*", List(col("a"), col("b")))).isEmpty)
+    val inOrder = Filter(read(), Comparison(">=", col("a"), col("b")))
+    assert(of(Arithmetic("-", List(col("a"), col("b"))), inOrder).contains(bounds(gte = 0)) && of(Arithmetic("-", List(col("b"), col("a"))), inOrder).isEmpty)
+    assert(of(Function("DATE_DIFF", List(col("a"), col("b"))), inOrder).contains(bounds(gte = 0)) && of(Function("DATEDIFF", List(col("b"), col("a"))), inOrder).isEmpty)
+  }
+
+  test("a filter that compares two columns gives each the other's bounds, whether the filter or what is below it set them") {
+    def of(c: String, condition: Expr, input: Plan = read(), axioms: Map[ColumnRef, ColumnPropertyState] = Map.empty) = named(select(Filter(input, condition), c -> col(c)), c, axioms)
+    def and(es: Expr*) = BooleanExpr("AND", es.toList)
+    val atLeastB = Comparison(">=", col("a"), col("b"))
+    assert(of("a", and(atLeastB, atLeast(col("b"), 3))).range.contains(bounds(gte = 3)))
+    assert(of("a", atLeastB, Filter(read(), atLeast(col("b"), 3))).range.contains(bounds(gte = 3)) && of("a", atLeastB, axioms = given("b" -> ranged(gte = 3))).range.contains(bounds(gte = 3)))
+    assert(of("a", Comparison(">", col("a"), col("b")), axioms = given("b" -> ranged(gte = 3))).range.contains(bounds(gt = 3)))
+    assert(of("b", atLeastB, axioms = given("a" -> ranged(gte = 3))).range.isEmpty, "b is at most a, which has no top")
+    assert(of("b", atLeastB, axioms = given("a" -> ranged(lte = 3))).range.contains(bounds(lte = 3)))
+    assert(of("a", Comparison("!=", col("a"), col("b")), axioms = given("b" -> ranged(gte = 3))).range.isEmpty)
+    assert(of("c", atLeastB, axioms = given("b" -> ranged(gte = 3))).range.isEmpty, "another column is not compared")
+    assert(of("a", BooleanExpr("OR", List(atLeastB, atLeast(col("c"), 0))), axioms = given("b" -> ranged(gte = 3))).range.isEmpty)
+  }
+
+  test("a filter above a join reaches a column through the one it was matched on") {
+    val (l, r) = (read(Some("l")), read(Some("r")))
+    val on = Comparison("=", col("k", Some("l")), col("k", Some("r")))
+    def of(join: JoinType, side: String = "l", condition: Expr = on, through: Plan => Plan = identity) =
+      named(select(Filter(through(Join(l, r, join, Some(condition))), atLeast(col("k", Some("r")), 3)), "x" -> col("k", Some(side))), "x").range
+    assert(of(JoinType.Inner).contains(bounds(gte = 3)) && of(JoinType.Inner, side = "r").contains(bounds(gte = 3)))
+    assert(of(JoinType.Inner, through = Sort(_, Nil)).contains(bounds(gte = 3)) && of(JoinType.Inner, through = Limit(_, 5)).contains(bounds(gte = 3)))
+    assert(of(JoinType.Inner, through = Filter(_, atLeast(col("v", Some("l")), 0))).contains(bounds(gte = 3)))
+    assert(of(JoinType.FullOuter).isEmpty, "a row with no match has one of the two null")
+    assert(of(JoinType.Inner, condition = Comparison(">=", col("k", Some("l")), col("v", Some("r")))).isEmpty)
+    def own(c: String) = col(c, Some(at))
+    val filtered = Filter(Filter(read(), Comparison("=", own("a"), own("b"))), atLeast(own("b"), 3))
+    assert(named(select(filtered, "a" -> own("a")), "a").range.contains(bounds(gte = 3)))
+  }
+
+  test("a join's comparison of two columns bounds them in the rows that match, and in no others") {
+    val (l, r) = (Read(DatasetRef("l"), Some("l")), Read(DatasetRef("r"), Some("r")))
+    val axioms = Map(ColumnRef("v", Some("r")) -> ranged(gte = 3))
+    def of(join: JoinType) = named(select(Join(l, r, join, Some(Comparison(">=", col("a", Some("l")), col("v", Some("r"))))), "x" -> col("a", Some("l"))), "x", axioms).range
+    assert(of(JoinType.Inner).contains(bounds(gte = 3)) && of(JoinType.LeftSemi).contains(bounds(gte = 3)))
+    List(JoinType.LeftOuter, JoinType.RightOuter, JoinType.FullOuter, JoinType.LeftAnti).foreach(j => assert(of(j).isEmpty, j))
+  }
+
+  test("what a filter says of an expression is true of that expression written again, while the rows are the same") {
+    val up = Function("UPPER", List(col("s")))
+    def isOpen(e: Expr) = Comparison("=", e, Literal("OPEN", "string"))
+    val open = Some(Set[Any]("OPEN"))
+    def of(input: Plan, e: Expr = up) = named(project(input, "x", e), "x").values
+    val filtered = Filter(read(), isOpen(up))
+    assert(of(filtered) == open && of(Sort(filtered, Nil)) == open && of(Limit(filtered, 5)) == open && of(Filter(filtered, atLeast(col("a"), 0))) == open)
+    assert(of(filtered, Function("LOWER", List(col("s")))).isEmpty && of(filtered, Function("UPPER", List(col("t")))).isEmpty)
+    assert(of(project(filtered, "s", col("t"))).isEmpty, "s is another column by then")
+    val random = Function("RAND", List(Literal(1L, "long")))
+    assert(named(project(Filter(read(), atLeast(random, 1)), "x", random), "x").range.contains(bounds(gte = 0, lt = 1)), "a new number each time")
+    val kept = Conditional(List(isOpen(up) -> up), None)
+    assert(of(read(), kept) == open)
+    assert(of(read(), Conditional(List(BooleanExpr("NOT", List(isOpen(up))) -> Literal("OPEN", "string")), Some(Literal("OPEN", "string")))) == open)
+    assert(named(project(read(), "x", Conditional(List(Comparison("<", Arithmetic("+", List(col("a"), col("b"))), Literal(0, "integer")) -> Literal(0, "integer")), Some(Arithmetic("+", List(col("a"), col("b")))))), "x").range.contains(bounds(gte = 0)),
+      "where the condition is not true the sum is at least 0, or null")
   }
 }

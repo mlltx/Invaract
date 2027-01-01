@@ -123,7 +123,7 @@ capabilities:
 
   analysis.staticDataQuality:
     status: supported
-    note: Opt-in. Only a proven violation blocks; everything else is reported.
+    note: By default a constraint nothing proves refuses the write (requireProvenConstraints). With staticDataQuality on, every verdict is reported, and a broken rule refuses the write.
     docs: STATIC_DATA_QUALITY_VERIFICATION.md
   analysis.roleConsistency:
     status: supported

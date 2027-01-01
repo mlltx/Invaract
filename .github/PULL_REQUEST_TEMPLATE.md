@@ -66,6 +66,7 @@ How did you test this change?
 - [ ] I have commented my code, particularly in hard-to-understand areas
 - [ ] I have made corresponding changes to documentation
 - [ ] My changes generate no new warnings
+- [ ] Every new finding in the SAST and FOSS scan comment is fixed or has its reason in the baseline, Low included
 - [ ] I have added tests that prove my fix/feature works
 - [ ] New and existing unit tests passed locally
 

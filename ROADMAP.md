@@ -3688,6 +3688,20 @@ first written: one field's value compared against *another field on the same row
       [Contract Format](docs-site/src/content/docs/reference/contract-format.mdx)
       reference gained a `fieldRange` row/example.
 
+#### Sub-phase: Static data-quality — hardening, and rules for patterns, forbidden values, dates and keys (done)
+
+What holds today, and how it is held: docs/STATIC_DATA_QUALITY_VERIFICATION.md, "What holds today".
+
+- [x] First pass (0.13.0): false proofs and false violations removed, each verdict given its reason, and every example of the user
+      guide run by a test
+- [x] `guaranteedRules` (0.13.0): the rules a job guarantees and its contract does not declare, in events, the driver's log and a dry run's
+      draft; in OpenLineage too since 0.14.0
+- [x] Second pass (0.15.0): `pattern`, `noneOf`, `range` of dates and `unique`; expressions filtered on and then written; columns bounded
+      by one another; the spellings of a function read as one; collated text on Spark 4 never taken as exact text
+- [x] Random queries run on Spark 3.5 and 4.1, with every claim held to every row (`ValueClaimsSoundnessSpec`)
+- [ ] Rules for some rows only ("when `status` is `SHIPPED`, `shipped_on` is not null"), and formulas between columns
+- [ ] What one version of a job guaranteed and the next no longer does
+
 ### Input and Output Types (DATA_ASSET / SOURCE / CONTROL)
 
 - [x] **Contract model**: `DatasetType` (`ContractModel.scala`) — a closed

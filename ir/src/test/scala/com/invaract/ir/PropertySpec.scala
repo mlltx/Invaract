@@ -338,4 +338,33 @@ class PropertySpec extends AnyFunSuite {
     assert(five.unionWith(ColumnPropertyState.Unknown).equalsConstant.isEmpty && ColumnPropertyState.Unknown.unionWith(five).equalsConstant.isEmpty)
     assert(five.unionWith(ColumnPropertyState(equalsConstant = Some(Property.EqualsConstant(5L, "long")))).equalsConstant.isDefined)
   }
+
+  private def dated(from: Int, to: Int) = Some(Property.Range(gte = Some(from), lte = Some(to)))
+
+  test("dates and patterns: both of two that hold, and only what is true of either of two that may") {
+    val (x, y) = (ColumnPropertyState(dates = dated(1, 9), patterns = Set("a", "b")), ColumnPropertyState(dates = dated(5, 20), patterns = Set("b", "c")))
+    assert(x.tightenWith(y).dates == dated(5, 9) && x.tightenWith(y).patterns == Set("a", "b", "c") && x.tightenWith(ColumnPropertyState.Unknown) == x)
+    assert(x.unionWith(y).dates == dated(1, 20) && x.unionWith(y).patterns == Set("b"))
+    assert(x.unionWith(ColumnPropertyState.Unknown) == ColumnPropertyState.Unknown)
+    val values = ColumnPropertyState(oneOf = Some(Property.OneOf(Set("ab", "b"), "string")))
+    assert(x.unionWith(values).patterns == Set("b") && values.unionWith(x).patterns == Set("b"), "known texts that match")
+  }
+
+  test("values: a text outside the dates, or without the pattern, is none of them; and days as texts bound the dates") {
+    def of(vs: String*) = ColumnPropertyState(oneOf = Some(Property.OneOf(vs.toSet, "string")))
+    val year = Some(Property.Range(gte = ConstantValues.dayOf("2024-01-01")))
+    assert(of("2023-12-31", "2024-01-01", "x").copy(dates = year).values.contains(Set("2024-01-01", "x")) && of("ab", "b").copy(patterns = Set("^a")).values.contains(Set("ab")))
+    assert(of("2024-01-01", "2024-01-03").withBoundsOfValues.dates == Some(Property.Range(gte = ConstantValues.dayOf("2024-01-01"), lte = ConstantValues.dayOf("2024-01-03"))))
+    assert(of("2024-01-01", "x").withBoundsOfValues.dates.isEmpty && of("2024-01-01", "x").withBoundsOfValues.length.isDefined)
+    assert(ColumnPropertyState(NullabilityFact.Proven, dates = dated(9, 1)).isImpossible && !ColumnPropertyState(dates = dated(9, 1)).isImpossible)
+  }
+
+  test("rulesOut and allMatch: what no value is, and what every value has") {
+    val state = ColumnPropertyState(range = Some(Property.Range(gte = Some(0))), excluded = Set("x"), length = Some(Property.Length(max = Some(2))), patterns = Set("^a"))
+    List[Any](BigDecimal(-1), "x", "abc", "b").foreach(v => assert(state.rulesOut(v), v))
+    List[Any](BigDecimal(0), "a", "ab", true).foreach(v => assert(!state.rulesOut(v), v))
+    val values = ColumnPropertyState(oneOf = Some(Property.OneOf(Set("ab", "ac"), "string")))
+    assert(values.rulesOut("x") && !values.rulesOut("ab") && values.allMatch("^a") && !values.allMatch("b") && state.allMatch("^a") && !state.allMatch("a"))
+    assert(!ColumnPropertyState(oneOf = Some(Property.OneOf(Set(BigDecimal(1)), "decimal"))).allMatch("1") && !ColumnPropertyState(oneOf = Some(Property.OneOf(Set.empty, "string"))).allMatch("a"))
+  }
 }

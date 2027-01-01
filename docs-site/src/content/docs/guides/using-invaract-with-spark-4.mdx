@@ -34,7 +34,7 @@ says what beta means for upgrades.
 It is in the same release as the Spark 3.5 jar, with Spark's and Scala's versions in its name:
 
 ```bash
-VERSION=0.14.0
+VERSION=0.15.0
 JAR="invaract-spark-adapter-4.1_2.13-$VERSION.jar"
 curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/$JAR"
 curl -fLO "https://github.com/mlltx/Invaract/releases/download/spark-v$VERSION/$JAR.sha256"
@@ -108,7 +108,7 @@ clients install nothing, and see a refused write's full message as an error.
 
 ```bash
 $SPARK_HOME/sbin/start-connect-server.sh \
-  --jars invaract-spark-adapter-4.1_2.13-0.14.0.jar \
+  --jars invaract-spark-adapter-4.1_2.13-0.15.0.jar \
   --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
   --conf spark.invaract.contract=/invaract/contracts/server.yaml \
   --conf spark.invaract.notifyConfig=/invaract/notify.properties

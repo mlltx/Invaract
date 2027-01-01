@@ -35,9 +35,9 @@ capability the suite has no scenario for yet is listed by the suite as unverifie
 
 | Capability | What it means | Suite check | beam | beam-python | pythonio | spark |
 |---|---|---|---|---|---|---|
-| `read.batch` | A batch read is recognized as one of the contract's inputs. | verified (70) | ✅ | ✅ | ✅ | ✅ |
+| `read.batch` | A batch read is recognized as one of the contract's inputs. | verified (72) | ✅ | ✅ | ✅ | ✅ |
 | `read.streaming` | A streaming read is recognized as one of the contract's inputs. | verified (2) | ✅ | ◐ | ✖ | ✅ |
-| `write.batch` | A batch write is recognized and checked against the contract before it executes. | verified (71) | ✅ | ✅ | ✅ | ✅ |
+| `write.batch` | A batch write is recognized and checked against the contract before it executes. | verified (73) | ✅ | ✅ | ✅ | ✅ |
 | `write.streaming` | A streaming write is recognized and checked against the contract. | verified (2) | ✅ | ✅ | ✖ | ◐ |
 | `write.rowLevelDml` | Row-level MERGE / UPDATE / DELETE is recognized as a write. | verified (5) | — | — | — | ✅ |
 | `write.stateChange` | A non-write operation that commits a schema change at a location (for example a snapshot rollback) is checked. | attested | — | — | — | ✅ |
@@ -57,7 +57,7 @@ capability the suite has no scenario for yet is listed by the suite as unverifie
 | `check.partitioning` | An output's declared partitioning is checked: its partition keys, in order, and, for an overwrite, its partitionOverwriteMode (OUTPUT_PARTITIONING_MISMATCH). *(blocks if unsupported)* | verified (3) | ◐ | ✖ | ◐ | ◐ |
 | `check.csvOptions` | A dataset's declared CSV options (delimiter, header, encoding, quote, escape, nullValue, dateFormat, timestampFormat) are checked against the options its reads and writes use (INPUT_CSV_OPTIONS_MISMATCH, OUTPUT_CSV_OPTIONS_MISMATCH). *(blocks if unsupported)* | verified (3) | ◐ | ◐ | ✅ | ◐ |
 | `check.catalogRegistration` | A declared catalog requirement is checked for inputs and outputs. *(blocks if unsupported)* | verified (2) | ◐ | ◐ | ◐ | ✅ |
-| `check.runtimeDataQuality` | With runtimeDataQuality on, the values a write puts in each output field are checked against the field's declared constraints (equals, oneOf, range, length, fieldRange) before the write is published (RUNTIME_DATA_QUALITY_VIOLATION). *(blocks if unsupported)* | verified (2) | ✖ | ✖ | ◐ | ✖ |
+| `check.runtimeDataQuality` | With runtimeDataQuality on, the values a write puts in each output field are checked against the field's declared constraints (equals, oneOf, noneOf, range, length, pattern, fieldRange, unique) before the write is published (RUNTIME_DATA_QUALITY_VIOLATION). *(blocks if unsupported)* | verified (3) | ✖ | ✖ | ◐ | ✖ |
 
 ### Rules
 
@@ -71,7 +71,7 @@ capability the suite has no scenario for yet is listed by the suite as unverifie
 
 | Capability | What it means | Suite check | beam | beam-python | pythonio | spark |
 |---|---|---|---|---|---|---|
-| `analysis.staticDataQuality` | Static data-quality proof of nullable and constraint declarations (required of constraints by default). *(blocks if unsupported)* | verified (5) | ✖ | ✖ | ✖ | ✅ |
+| `analysis.staticDataQuality` | Static data-quality proof of nullable and constraint declarations (required of constraints by default). *(blocks if unsupported)* | verified (6) | ✖ | ✖ | ✖ | ✅ |
 | `analysis.roleConsistency` | A dataset's declared role (SOURCE / CONTROL / DATA_ASSET) is checked against its observed use (opt-in). *(blocks if unsupported)* | verified (2) | ✖ | ✖ | ✖ | ✅ |
 | `analysis.fingerprint` | A semantic fingerprint of the transformation is computed (opt-in). | verified (2) | ✖ | ✖ | ✖ | ✅ |
 | `analysis.functionCatalog` | Engine-native function names are mapped onto the canonical function catalog, so non-determinism is classified - and fingerprints stay comparable - the same on every engine. | verified (2) | ✖ | ✖ | ✖ | ✅ |
@@ -127,14 +127,14 @@ Attested:
 
 ## Conformance results
 
-The suite has 78 scenarios. For each adapter, the scenarios it is held to conform to: its checked-in baseline, which its own test run must match exactly (a scenario that stops conforming fails the build, and one that starts must be added).
+The suite has 80 scenarios. For each adapter, the scenarios it is held to conform to: its checked-in baseline, which its own test run must match exactly (a scenario that stops conforming fails the build, and one that starts must be added).
 
 | Adapter | Scenarios conforming | Of |
 |---|---|---|
-| `beam` | 66 | 78 |
-| `beam-python` | 66 | 78 |
-| `pythonio` | 64 | 78 |
-| `spark` | 78 | 78 |
+| `beam` | 68 | 80 |
+| `beam-python` | 68 | 80 |
+| `pythonio` | 66 | 80 |
+| `spark` | 80 | 80 |
 
 ## Notes
 
@@ -228,7 +228,7 @@ The suite has 78 scenarios. For each adapter, the scenarios it is held to confor
 - `check.partitioning` — partial: The package writes Hive-style folders (every file format) or the table's own partitioning (Delta, Iceberg) and reports the columns and overwrite mode it used. A dynamic overwrite of an existing Delta table is one commit that adds the new files and removes the replaced partitions' old ones, which needs deltalake's RemoveAction; a release without it does not check the write (and writes nothing) rather than do it in pieces. A table already partitioned otherwise is not written.
 - `check.csvOptions` — supported: The package reads and writes a CSV dataset with the options its contract declares (a job may give its own with csv=, as a migrating job says how it read the file), and reports the options it used; the checker compares them with the declared ones.
 - `check.catalogRegistration` — partial: An Iceberg dataset's location names its catalog, namespace and table, and the package sends them with each read and write (technology iceberg; the catalog service's own address is not sent, since a catalog URI can hold credentials). A PostgreSQL table is in the jdbc catalog under its database, schema and table; a SQLite table under its file's name (without its extension), main and the table. Files and Delta tables are addressed by path, so a contract requiring a registration sees them as unregistered.
-- `check.runtimeDataQuality` — partial: The package evaluates each constraint (equals, oneOf, range, length, fieldRange) on the data it stages and reports how many rows broke it; a run with any is refused and publishes nothing. Only top-level fields are checked.
+- `check.runtimeDataQuality` — partial: The package evaluates each constraint (equals, oneOf, noneOf, range, length, pattern, fieldRange, unique) on the data it stages and reports how many rows broke it; a run with any is refused and publishes nothing. Only top-level fields are checked.
 - `rules.dml` — not-applicable: No row-level MERGE, UPDATE or DELETE exists to judge.
 - `rules.planShape` — unsupported: The transformation is the team's own pandas, Polars or DuckDB code; the checker sees only reads and writes.
 - `rules.custom` — unsupported: Custom rules judge the translated plan or row-level changes, and neither exists for a Python job.
@@ -268,7 +268,7 @@ The suite has 78 scenarios. For each adapter, the scenarios it is held to confor
 - `check.catalogRegistration` — supported: Hive, Delta and Iceberg catalog registrations are recognized. ([details](https://github.com/mlltx/Invaract/blob/main/docs/SPARK_ADAPTER.md))
 - `check.runtimeDataQuality` — unsupported: The check rule judges the write's plan before any row is computed; checking values would mean a check inside the write itself. Use staticDataQuality, which proves constraints from the plan, instead. ([details](https://github.com/mlltx/Invaract/blob/main/docs/SPARK_ADAPTER.md))
 - `rules.dml` — partial: Fully verified for Delta and for Iceberg copy-on-write. Iceberg merge-on-read UPDATE cannot have its changed columns extracted, so allowed_update_columns on it fails closed (RULE_UNVERIFIABLE_DML) rather than passing. ([details](https://github.com/mlltx/Invaract/blob/main/docs/connectors/iceberg.md))
-- `analysis.staticDataQuality` — supported: Opt-in. Only a proven violation blocks; everything else is reported. ([details](https://github.com/mlltx/Invaract/blob/main/docs/STATIC_DATA_QUALITY_VERIFICATION.md))
+- `analysis.staticDataQuality` — supported: By default a constraint nothing proves refuses the write (requireProvenConstraints). With staticDataQuality on, every verdict is reported, and a broken rule refuses the write. ([details](https://github.com/mlltx/Invaract/blob/main/docs/STATIC_DATA_QUALITY_VERIFICATION.md))
 - `analysis.roleConsistency` — supported: Opt-in. Only a high-confidence contradiction blocks.
 - `analysis.fingerprint` — supported: Opt-in. Disclosed when it crosses a lineage boundary it could not see through. ([details](https://github.com/mlltx/Invaract/blob/main/docs/SEMANTIC_LINEAGE_FINGERPRINTING.md))
 - `lineage.columnLevel` — partial: A user-defined function body is opaque; it is translated to an explicit UDF node over its declared arguments, and constructs the translator has no case for degrade to an UnknownPlan with a diagnostic. ([details](https://github.com/mlltx/Invaract/blob/main/docs/TRANSFORMATION_IR.md))

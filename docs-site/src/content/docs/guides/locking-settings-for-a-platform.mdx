@@ -49,7 +49,7 @@ promise:
 
    ```bash
    spark-submit \
-     --jars invaract-spark-adapter-0.14.0.jar \
+     --jars invaract-spark-adapter-0.15.0.jar \
      --conf spark.plugins.defaultList=com.invaract.sparkadapter.InvaractSparkPlugin \
      my-job.py
    ```
@@ -130,4 +130,6 @@ location. The job must still fail, and the log must hold the warning above.
 
 - [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/): put
   `spark.invaract.orgPolicy` in the pinned file, so that every job is held to it
+- [Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/): the settings to lock while teams prove
+  their rules, and after
 - [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/)

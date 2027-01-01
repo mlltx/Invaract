@@ -7,7 +7,6 @@ import com.invaract.contract.{Contract, LogicalType}
 import com.invaract.ir.{Aggregate, CatalogIdentity, ColumnRef, ColumnReference, Comparison, DatasetRef, Filter, Function, Join, JoinType, Literal, NamedExpr, Plan, Project, Read, Union, UnknownPlan, Write}
 import com.invaract.verification.{CheckedWrite, InvaractConf, VerificationOptions, ViolationType}
 
-import org.scalatest.BeforeAndAfterAll
 import org.scalatest.funsuite.AnyFunSuite
 
 /** Proves the kit can fail: a scenario that no broken adapter can make diverge says nothing about a real one.
@@ -18,7 +17,7 @@ import org.scalatest.funsuite.AnyFunSuite
   * them, and fails if a scenario is not the target of any variant (or explicitly exempt, with the reason), so a
   * scenario added later has to come with the mistake it is there to catch.
   */
-class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
+class BrokenAdapterSpec extends AnyFunSuite with QuickLineageRetries {
 
   // the reference adapter ends its runs before `attached` returns: a short wait is only spent on the one that never does.
   // Only while this suite runs: every suite shares the forked JVM, and a suite after this one (ConformanceKitSpec's
@@ -26,11 +25,15 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
   private var fullWaitMs = OpenLineageConformance.WaitMs
 
   override protected def beforeAll(): Unit = {
+    super.beforeAll()
     fullWaitMs = OpenLineageConformance.WaitMs
     OpenLineageConformance.WaitMs = 3000L
   }
 
-  override protected def afterAll(): Unit = OpenLineageConformance.WaitMs = fullWaitMs
+  override protected def afterAll(): Unit = {
+    OpenLineageConformance.WaitMs = fullWaitMs
+    super.afterAll()
+  }
 
   /** The reference adapter with one thing wrong: a plan rewrite, a change to what is handed to the pipeline, or a
     * change to what is reported back. */
@@ -42,6 +45,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       outputsWritten: Boolean = true,
       extraWrites: Boolean = true,
       dataValues: Boolean = true,
+      wholeWrite: Boolean = true,
       attachable: Boolean = true,
       bundles: Boolean = false,
       rewriteSettings: Map[String, String] => Map[String, String] = identity,
@@ -55,7 +59,8 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
     override protected def checksOutputsWritten: Boolean = outputsWritten
     override protected def checksExtraWrites: Boolean = extraWrites
     override protected def dataChecks(contract: Contract, job: ScenarioJob, options: VerificationOptions): List[com.invaract.verification.DataCheckResult] =
-      if (dataValues) super.dataChecks(contract, job, options) else Nil
+      if (!dataValues) Nil
+      else super.dataChecks(contract, job, options).filter(r => wholeWrite || !r.check.constraint.isInstanceOf[com.invaract.contract.InterpretedFieldConstraint.Unique])
     override protected def checkedWrite(job: ScenarioJob): CheckedWrite = {
       val c = super.checkedWrite(job)
       rewriteChecked(c.copy(plan = rewritePlan(job, c.plan), lineageBoundaryTypes = boundaryTypes))
@@ -197,7 +202,7 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       Set("forbid-cross-join-blocks-a-cartesian-product")),
     Mistake("loses the aggregation in translation",
       new Variant(rewritePlan = (_, p) => rewrite(p) { case a: Aggregate => a.input }),
-      Set("required-group-by-present")),
+      Set("required-group-by-present", "static-data-quality-proves-a-key-from-the-grouping")),
     Mistake("reports a grouping column under the name the output gives it",
       new Variant(rewritePlan = (job, p) => rewrite(p) {
         case a: Aggregate =>
@@ -255,6 +260,8 @@ class BrokenAdapterSpec extends AnyFunSuite with BeforeAndAfterAll {
       Set("an-undeclared-second-write-is-blocked")),
     Mistake("never looks at the values a job writes", new Variant(dataValues = false),
       Set("runtime-data-quality-violation-blocks")),
+    Mistake("looks at the values a job writes a row at a time", new Variant(wholeWrite = false),
+      Set("runtime-data-quality-repeated-key-blocks")),
     Mistake("never reports how a write is partitioned", new Variant(rewriteChecked = _.copy(partitioning = None)),
       Set("partitioned-output-written-unpartitioned", "partition-overwrite-mode-mismatch")),
     Mistake("reports the partitioning the contract declares, whatever the write does",

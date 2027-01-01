@@ -281,8 +281,10 @@ FIX_HINTS = {
                                  "baseline that it only listens on the loopback interface, or in a test.",
     "CRLF_INJECTION_LOGS": "A logged value can contain line breaks and forge log lines. Strip or escape CR and LF in values "
                            "that come from outside the job before logging them.",
-    "IMPROPER_UNICODE": "`toLowerCase`, `toUpperCase` and `equalsIgnoreCase` change meaning with the default locale (the Turkish "
-                        "dotted i). Use `toLowerCase(Locale.ROOT)` for identifiers and keys.",
+    "IMPROPER_UNICODE": "Different characters can count as one letter when case is ignored (`ı` and `i`). That matters where the "
+                        "comparison is a check: who may do something, or which file. `toLowerCase` and `toUpperCase` also follow "
+                        "the machine's language unless given `Locale.ROOT`; `equalsIgnoreCase` never does. For a column or type "
+                        "name, say in the baseline that it guards nothing.",
     "USO_UNSAFE_METHOD_SYNCHRONIZATION": "A method synchronizes on an object other code can also lock, which can deadlock the job. "
                                          "Synchronize on a private lock object.",
 }

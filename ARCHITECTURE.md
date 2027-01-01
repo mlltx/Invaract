@@ -119,7 +119,7 @@ even though the harness itself is not the thing being changed.
    └─> fingerprint/target/scala-2.12/invaract-fingerprint-0.4.0.jar
 
 3. Build spark-adapter (needs contract, ir, fingerprint published locally)
-   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.14.0.jar
+   └─> spark-adapter/target/scala-2.12/invaract-spark-adapter-0.15.0.jar
        (already bundles fingerprint's compiled classes via sbt-assembly —
        a consumer installing only this jar gets fingerprinting for free)
 
@@ -495,10 +495,9 @@ except `plugin` (harness-only, never published), which stays on
 `unmanagedJars` pointing at its assembled jar directly. Either way, there is still no aggregating root `build.sbt` —
 each module remains an independent sbt project — so `dev/build`'s build
 order —
-`contract`/`ir`/`plugin` concurrently (with `contract`/`ir` also
-`publishLocal`ed), then `fingerprint` (also `publishLocal`ed), then
-`spark-adapter` (also `publishLocal`ed), then
-`runner` — is load-bearing, not incidental. See `dev/build`'s own comments
+`contract`/`ir`/`plugin`, `fingerprint`, `verification-core`, `adapter-testkit`,
+`spark-adapter`/`beam-adapter`, `runner`, each started once the ones it depends on
+have been `publishLocal`ed, while their tests still run — is load-bearing, not incidental. See `dev/build`'s own comments
 for the exact dependency graph.
 
 ## API Contracts

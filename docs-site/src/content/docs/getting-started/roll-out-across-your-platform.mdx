@@ -47,7 +47,7 @@ policy in a Git repository, and copy them there when a change is merged.
    then copy it into the `jars/` folder of the Spark installation your jobs use:
 
    ```bash
-   cp invaract-spark-adapter-0.14.0.jar "$SPARK_HOME/jars/"
+   cp invaract-spark-adapter-0.15.0.jar "$SPARK_HOME/jars/"
    ```
 
    If you have more than one Spark version, each gets
@@ -173,7 +173,7 @@ Check it against the drafts from Phase 2 to see how much work it asks of your te
 command is in the jar you already have, and takes under a second:
 
 ```bash
-java -cp "invaract-spark-adapter-0.14.0.jar:$SPARK_HOME/jars/*" \
+java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
   com.invaract.contract.cli.OrgPolicyLintCli org-policy.yaml drafts/
 ```
 
@@ -277,6 +277,7 @@ rather than leaving the rule at `warn` for everyone.
 | A job must run now, whatever its contract says | Remove `INVARACT_PINNED_CONF` from that job. It goes back to dry run. Decide beforehand who may do this |
 | A new version of Invaract | Try it in dry run on a test cluster, then replace the jar in the image |
 | A new version of Spark | Check [the tested versions](/reference/spark-version-support/) first |
+| Teams want their tables' values held to rules (never negative, one row for each order) | [Manage data quality rules across teams](/guides/managing-data-quality-rules/) |
 | A new job | It starts in dry run by default. Give it a contract before it reaches production |
 | Contracts should move out of files | [Use a contract registry](/guides/using-a-contract-registry/) |
 | Locations differ between test and production | [Resolve dataset locations at run time](/guides/resolving-dataset-locations/) |
@@ -284,6 +285,8 @@ rather than leaving the rule at `warn` for everyone.
 ## Next
 
 - [Enforce an Organizational Policy](/guides/enforcing-organizational-policy/)
+- [Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/): what the values in
+  each table must be, and a report of which jobs make sure of it
 - [Configure a Notification Sink](/guides/notification-sinks/), to send events to an endpoint
   or Kafka rather than a folder
 - [Publish Lineage to OpenLineage](/guides/openlineage/), from the same installation

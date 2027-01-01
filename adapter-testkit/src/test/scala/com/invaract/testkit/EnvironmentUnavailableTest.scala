@@ -45,7 +45,7 @@ class ExposesStrictness extends AdapterConformanceSpec {
   def strict: Boolean = strictEnvironment
 }
 
-class EnvironmentUnavailableTest extends AnyFunSuite {
+class EnvironmentUnavailableTest extends AnyFunSuite with QuickLineageRetries {
 
   private val first = Scenarios.all.head
   private val translated = Scenarios.all.find(_.analysis.needsTranslation).get

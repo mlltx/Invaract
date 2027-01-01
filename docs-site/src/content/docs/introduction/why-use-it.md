@@ -28,6 +28,9 @@ before. On Spark the check happens while the query is analyzed; on Beam, before 
 handed to its runner. A plain Python job's outputs are held back until the whole run has
 passed.
 
+This goes for values too. On Spark, Invaract reads from the job's code whether `amount` can ever be
+negative, or an order appear twice, [without reading a row](/guides/verifying-static-data-quality/).
+
 ## Why check the job, not just the schema
 
 Comparing two schemas can't show **how** the data was made: that a `MERGE` missed a key, a
@@ -54,7 +57,7 @@ You don't need to have contracts already. A dry run drafts them.
 ## When it isn't (yet)
 
 - **You need to know the numbers are right.** Invaract doesn't check business logic.
-- **You need checks on the rows themselves**, on Spark or Beam. Use a data quality tool,
+- **You need checks on the rows themselves**, on Spark or Beam, such as how many are missing. Use a data quality tool,
   alongside Invaract if it helps: see [How Invaract Compares](/introduction/how-it-compares/).
 - **You use another engine**, such as Flink's own API, dbt or a warehouse's SQL. There is no
   adapter for those.

@@ -114,7 +114,7 @@ Inputs](/guides/mapping-outputs-to-inputs/).
 | `nullable` | `!required` | The field's values may be null. |
 | `properties` | — | Nested fields, for a `struct` type. |
 | `sensitivityTags` | none | Governance labels (e.g. `[pii, financial]`) — see [Reference → Contract Format](/reference/contract-format/)'s "Sensitivity tags". Declared on an *input* field, propagated to every output column derived from it — reporting only, not enforced. |
-| `constraints` | none | Static data-quality requirements (`equals`/`oneOf`/`range`) — see [Verify Static Data Quality](/guides/verifying-static-data-quality/). Unlike `sensitivityTags`, this *is* enforced, by default: a write is refused unless each constraint is proven from the transformation's logic or checked on the data ([`requireProvenConstraints`](/reference/configuration/#making-the-checks-stricter)). With `runtimeDataQuality`, a Python job's written rows are checked against them too ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)). |
+| `constraints` | none | Rules about the field's values: never negative, one of a list, one row for each. A write is refused unless each is kept: see [below](#say-what-the-values-must-be). |
 
 <Aside type="caution">
 `required` is about the column, `nullable` about its values. `required: true` on its own also means
@@ -123,6 +123,23 @@ often refused with `OUTPUT_FIELD_NULLABILITY_MISMATCH`. Write `required: true, n
 unless the job itself rules nulls out, with a filter, an inner join or a `coalesce`
 ([examples](/guides/data-quality-rule-examples/#never-null)).
 </Aside>
+
+## Say what the values must be
+
+A field's `constraints` say what its values may be:
+
+```yaml
+- name: amount
+  type: double
+  nullable: true
+  constraints:
+    - { type: range, gte: 0 }   # never negative
+```
+
+On Spark, Invaract works out [from the job's code](/guides/verifying-static-data-quality/) whether the rule always holds, and
+refuses a write when nothing makes sure of it. For a Python job, it
+[checks each row](/guides/checking-data-values-at-run-time/). [Which rule do I
+need?](/guides/data-quality-rule-examples/#which-rule-do-i-need) goes from what you want to say to the line to write.
 
 ## Add rules (optional)
 

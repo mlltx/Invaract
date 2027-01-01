@@ -45,13 +45,13 @@ Invaract is worth adding when one of these is true:
 
 ## When to keep what you have
 
-- **Checks on values.** Keep Pandera, Great Expectations, Soda or Deequ for null rates, uniqueness,
+- **Checks on values.** Keep Pandera, Great Expectations, Soda or Deequ for null rates,
   freshness, row counts and anything statistical. On Spark, Invaract can only show that a value
   rule holds when the job's own code guarantees it
   ([Verify Static Data Quality](/guides/verifying-static-data-quality/)). On Beam it makes no value
   checks. It doesn't scan rows on either.
-  In a plain Python job it can check each row against simple rules, such as a range or a list of
-  values ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)).
+  In a plain Python job it can check each row against simple rules, such as a range, a list of
+  values or a unique key ([Check Data Values at Run Time](/guides/checking-data-values-at-run-time/)).
 - **dbt projects.** Invaract has no dbt adapter. Keep dbt's contracts for dbt models, and use
   Invaract for the Spark, Beam and Python jobs around them.
 - **A schema registry.** It protects every message from every producer, including ones Invaract never

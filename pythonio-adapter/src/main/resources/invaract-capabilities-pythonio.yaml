@@ -109,7 +109,7 @@ capabilities:
     status: partial
     summary: "Every row a job writes is checked against its output fields' declared constraints before anything is published. Constraints on fields nested in a struct are not checked."
     note: >-
-      The package evaluates each constraint (equals, oneOf, range, length, fieldRange) on the data it stages and reports
+      The package evaluates each constraint (equals, oneOf, noneOf, range, length, pattern, fieldRange, unique) on the data it stages and reports
       how many rows broke it; a run with any is refused and publishes nothing. Only top-level fields are checked.
   rules.dml:
     status: not-applicable

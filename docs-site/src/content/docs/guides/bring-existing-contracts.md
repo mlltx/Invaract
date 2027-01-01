@@ -42,6 +42,10 @@ that reads it:
 | `schema[].properties[]` | `schema.fields[]` |
 | `physicalType: bigint` | `type: bigint` (or `long`): use the physical type, which is what Spark reports |
 | `required: true` | `required: true` **and** `nullable: false`: see the note below |
+| `primaryKey: true`, `unique: true` | `constraints: [{ type: unique }]`; for a key of several columns, on one of them, with `with: [the others]` |
+| `logicalTypeOptions`: `minimum`, `maximum` | `constraints: [{ type: range, gte: ..., lte: ... }]` |
+| `logicalTypeOptions`: `minLength`, `maxLength` | `constraints: [{ type: length, min: ..., max: ... }]` |
+| `logicalTypeOptions`: `pattern` | `constraints: [{ type: pattern, regex: '...' }]` |
 | `partitioned`, `partitionKeyPosition` | the same keys |
 | `classification`, `tags` on a property | `sensitivityTags`, on the input field |
 | `team`, `slaProperties`, `support`, ... | keep them at the top level. Invaract carries them and ignores them |
@@ -126,7 +130,9 @@ models.
 | a column being listed | `required: true` |
 | constraint `not_null` | `nullable: false` (see the note above) |
 | constraint `check` | sometimes `constraints`: see below |
-| constraints `primary_key`, `unique`, `foreign_key` | no equivalent: keep testing them on the data |
+| constraint `unique` | `constraints: [ { type: unique } ]`, with `with: [other, columns]` for a key of several |
+| constraint `primary_key` | the same, with `nullable: false` on each column |
+| constraint `foreign_key` | no equivalent: keep testing it on the data |
 | `materialized: incremental` with `unique_key` | a [`merge_condition` rule](/guides/enforcing-dml-rules/) on those columns, if the job uses `MERGE` |
 
 ## From a Pandera schema
@@ -170,6 +176,11 @@ outputs:
 | `strict=True` | `INVARACT_REJECT_UNDECLARED_FIELDS=true` |
 | `Check.isin([...])` | `constraints: [{ type: oneOf, values: [...] }]` |
 | `Check.ge(0)`, `Check.le(100)` | `constraints: [{ type: range, gte: 0, lte: 100 }]` |
+| `Check.notin([...])` | `constraints: [{ type: noneOf, values: [...] }]` |
+| `Check.str_length(2, 10)` | `constraints: [{ type: length, min: 2, max: 10 }]` |
+| `Check.str_matches(r"[A-Z]{2}$")` | `constraints: [{ type: pattern, regex: '^[A-Z]{2}$' }]`, with a `^`, as Pandera looks from the start of the text |
+| `unique=True` | `constraints: [{ type: unique }]` |
+| `DataFrameSchema(unique=["id", "day"])` | on `id`, `constraints: [{ type: unique, with: [day] }]` |
 | `Check.unique_values_eq`, hypothesis tests, your own function | no equivalent: keep Pandera for these |
 
 `schema.validate(df)` becomes `invaract.check(df, "report", contract="contract.yaml")` in a test or a notebook, and
@@ -196,8 +207,13 @@ they are, unless the job's own code guarantees them.
 | the exact set of columns | Nothing to add: on Spark, a column the contract doesn't list is refused. Move it. |
 | `ExpectColumnValuesToNotBeNull` | `nullable: false` if the job guarantees it. Otherwise keep it. |
 | `ExpectColumnValuesToBeInSet` | a `oneOf` constraint if the job guarantees it (a `CASE` with fixed results). Otherwise keep it. |
+| `ExpectColumnValuesToNotBeInSet` | a `noneOf` constraint if the job guarantees it (a filter). Otherwise keep it. |
 | `ExpectColumnValuesToBeBetween` | a `range` constraint if the job guarantees it (a clamp). Otherwise keep it. |
-| anything with `mostly`, uniqueness, row counts, freshness, distributions | Keep it. |
+| `ExpectColumnValueLengthsToBeBetween`, `...ToEqual` | a `length` constraint if the job guarantees it (a `substring`). Otherwise keep it. |
+| `ExpectColumnValuesToMatchRegex` | a `pattern` constraint if the job filters on the same expression. Otherwise keep it. |
+| `ExpectColumnValuesToBeUnique`, `ExpectCompoundColumnsToBeUnique` | a `unique` constraint if the job guarantees it (a `GROUP BY` on the key). Otherwise keep it. |
+| `ExpectColumnPairValuesAToBeGreaterThanB` | a `fieldRange` constraint if the job guarantees it. Otherwise keep it. |
+| anything with `mostly`, row counts, freshness, distributions | Keep it. |
 
 Soda and Deequ checks divide the same way.
 

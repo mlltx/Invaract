@@ -1,116 +1,210 @@
 ---
 title: Verify Static Data Quality
-description: See which data-quality rules your job's own code guarantees, which it breaks, and which nothing shows, before a row is written and without reading any data.
+description: Find out whether your job's own code keeps your data-quality rules, before it writes a row and without reading any data. What the check is for, how to use it, and how to fix a rule it can't prove.
 sidebar:
   order: 4.6
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, Steps } from '@astrojs/starlight/components';
 
-A contract can say what an output's values must be: never null, one of a list, within a range.
-Invaract reads the job's own logic and tells you, for each rule, whether the code **guarantees** it,
-**breaks** it, or does neither. It reads no data, so it costs the same for ten rows as for ten billion,
-and the answer holds for every run of that code, not only today's.
+Write down what your output's values must be, and Invaract tells you whether your job's code
+makes sure of it. It checks before the job writes anything, and it never reads your data.
+
+You need a Spark job and [Invaract's jar](/getting-started/run-on-your-platform/#get-it-running).
+Do you look after Spark for other teams? This page explains the check, and
+[Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/) explains how to run it.
+
+## Why it is useful
+
+A sales job adds up the amounts of yesterday's orders. One day a refund arrives as an order of `-4.00`.
+The job runs, the total is wrong, and nobody notices for a week.
+
+You could look at every row after each run. That costs time on every run, and it only tells you
+about that run. But the real problem was in the code from the first day: **nothing in the job said what to do with a
+negative amount**. You can see that by reading the code, without any data at all.
+
+That is what Invaract does for you, on every run:
+
+- **Before the write.** A job that breaks a rule is stopped, and the table stays as it was.
+- **At no cost per row.** Ten rows or ten billion, the check takes the same time.
+- **For every future run.** If the code guarantees a rule, it holds for tomorrow's data too.
+- **When someone edits the job.** Remove the filter that kept bad rows out, and the next run is refused.
+
+## What it is
+
+*Static* means "from the code, not from the data". Think of a recipe: you can tell that a cake has no nuts in it by
+reading the recipe, without tasting a slice. Invaract reads your job the same way, as Spark's own plan of it.
+
+You write **rules** in the job's [contract](/concepts/data-contracts/), such as "`amount` is never negative". For each
+rule, Invaract gives one of three answers:
+
+| Answer | What it means | Example, for "`amount` is at least 0" |
+|---|---|---|
+| **Guaranteed** | Whatever the data holds, this code keeps the rule. | `SELECT amount FROM orders WHERE amount >= 0` |
+| **Violated** | This code breaks the rule. | `SELECT -1.0 AS amount FROM orders` |
+| **Not guaranteed** | The code does neither. The data may be fine, but nothing in the job makes sure. | `SELECT amount FROM orders` |
+
+By default a write goes ahead only when every rule is guaranteed.
 
 <Aside type="note" title="Spark only">
-This needs the expressions a job computes each column with, which Spark's plan gives and Beam's pipeline graph
-doesn't. On Beam, turning `staticDataQuality` on refuses the pipeline with `UNSUPPORTED_CONTRACT_FEATURE` before it
-runs. A Python job's rows can be held to the same rules as it writes them instead: see
-[Check Data Values at Run Time](/guides/checking-data-values-at-run-time/).
+Invaract needs to see how each column is worked out, and only Spark's plan shows that. On Beam, turning
+`staticDataQuality` on refuses the pipeline with `UNSUPPORTED_CONTRACT_FEATURE`. For Python jobs, use
+[Check Data Values at Run Time](/guides/checking-data-values-at-run-time/), which holds each row to the same rules.
 </Aside>
 
-## Declare the rules
+## Try it
 
-```yaml
-outputs:
-  - name: payments
-    location: gold/payments
-    schema:
-      fields:
-        - name: customer_id
-          type: long
-          nullable: false          # never null: no separate constraint needed
-        - name: currency
-          type: string
-          constraints:
-            - { type: equals, value: GBP }
-        - name: status
-          type: string
-          constraints:
-            - { type: oneOf, values: [ACTIVE, INACTIVE] }
-        - name: amount
-          type: double
-          constraints:
-            - { type: range, gte: 0 }
-        - name: identifier
-          type: string
-          constraints:
-            - { type: length, exact: 10 }
-        - name: start_day
-          type: long
-        - name: end_day
-          type: long
-          constraints:
-            - { type: fieldRange, gte: start_day }
-```
+This small job gets all three answers at once. Put the files in an empty folder, beside the jar.
 
-[Contract Format](/reference/contract-format/#static-data-quality-constraints) has every constraint and its
-properties. A null breaks none of them, as with SQL's `CHECK`; `nullable: false` is the rule about nulls.
+<Steps>
 
-## What happens to a write
+1. ### Make some data and a job
 
-| Verdict | Meaning | The write, by default |
-|---|---|---|
-| `Guaranteed` | Every value the code can write meets the rule. | goes ahead |
-| `Violated` | The code breaks the rule: it writes a constant the rule does not allow (`ELSE 'UNKNOWN'`), or can produce no value that meets it. | refused: `DATA_QUALITY_VIOLATION` |
-| `NotGuaranteed` | The code neither guarantees nor breaks it. The data may well be fine; nothing in the job shows it. | refused: `DATA_QUALITY_UNPROVEN` |
-| `NotStaticallyVerifiable` | The same, because the column comes from something Invaract does not look inside, such as a UDF. | refused: `DATA_QUALITY_UNPROVEN` |
+   `data/orders.csv`, with a refund in the last row:
 
-To let through what is only unproven, set `spark.invaract.requireProvenConstraints=false`. The driver's log then names
-what was not checked:
+   ```csv
+   order_id,country,amount
+   1,GB,20.0
+   2,FR,135.5
+   3,GB,-4.0
+   ```
 
-```
-Invaract: NOT CHECKED: the write to /data/out goes ahead although nothing shows it meets amount (<= 5), as requireProvenConstraints is false.
-```
+   `sales.py`:
 
-With that off, also set `spark.invaract.staticDataQuality=true` to keep refusing what the code breaks, and to have
-every verdict reported:
+   ```python
+   from pyspark.sql import SparkSession
 
-```bash
-spark-submit \
-  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
-  --conf spark.invaract.contract=/path/to/contract.yaml \
-  --conf spark.invaract.requireProvenConstraints=false \
-  --conf spark.invaract.staticDataQuality=true \
-  --jars invaract-spark-adapter-0.14.0.jar \
-  my-real-job.jar
-```
+   spark = SparkSession.builder.getOrCreate()
+   spark.read.csv("data/orders.csv", header=True, schema="order_id LONG, country STRING, amount DOUBLE").createOrReplaceTempView("orders")
 
-This is the way to start with an existing job: see what the code already guarantees, then turn enforcement on.
+   spark.sql("""
+       SELECT order_id,
+              'GBP' AS currency,
+              amount,
+              CASE WHEN amount >= 100 THEN 'LARGE'
+                   WHEN amount >= 0   THEN 'SMALL'
+                   ELSE 'UNKNOWN' END AS size
+       FROM orders
+   """).write.mode("overwrite").parquet("out/sales")
+   ```
 
-## What proves a rule
+2. ### Write the rules
 
-Write the job as you normally would. These are understood, in SQL and in the DataFrame API alike.
-[Data Quality Rule Examples](/guides/data-quality-rule-examples/) has about a hundred queries, each with the rule it guarantees or breaks:
+   `sales.yaml`. Each rule is one line under its field's `constraints`:
 
-| The job has | So it is known that |
+   ```yaml
+   id: daily_sales
+   version: "1.0.0"
+   inputs:
+     - name: orders
+       location: data/orders.csv
+   outputs:
+     - name: sales
+       location: out/sales
+       schema:
+         fields:
+           - name: order_id
+             type: long
+             nullable: true
+           - name: currency
+             type: string
+             nullable: true
+             constraints:
+               - { type: equals, value: GBP }              # always GBP
+           - name: amount
+             type: double
+             nullable: true
+             constraints:
+               - { type: range, gte: 0 }                   # never negative
+           - name: size
+             type: string
+             nullable: true
+             constraints:
+               - { type: oneOf, values: [SMALL, LARGE] }   # nothing else
+   ```
+
+3. ### Run it
+
+   ```bash
+   spark-submit \
+     --jars invaract-spark-adapter-0.15.0.jar \
+     --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+     --conf spark.invaract.contract=sales.yaml \
+     sales.py
+   ```
+
+   The write is refused, and `out/sales` is not created:
+
+   ```
+   Why it violates the contract (2 violations):
+     1. [DATA_QUALITY_VIOLATION] the job's own code breaks the constraint the contract declares for output field 'size' (IN (SMALL, LARGE)): it writes a value the constraint does not allow, or can write none that meets it: the job writes a hidden text of 7 characters
+     2. [DATA_QUALITY_UNPROVEN] the contract requires output field 'amount' to meet its declared constraint (>= 0), but nothing shows that it does: nothing in the job limits its values
+
+   How to correct it:
+     1. Look at how the job computes 'size': a constant in a CASE or a fallback, a sign, a filter. If the constraint is no longer right, change it in the contract.
+     2. Make the job's logic establish it (a filter, clamp or literal on 'amount'), or declare the same constraint on the input it comes from, if the data there is known to meet it. To write without checking it, set requireProvenConstraints to false.
+   ```
+
+   Read it against the code:
+
+   - `currency` isn't mentioned. The job writes the constant `'GBP'`, so that rule is **guaranteed**.
+   - `size` is **violated**. The text of 7 characters is `UNKNOWN`. Invaract hides it because your rule doesn't
+     name it, and a text in a job's code can be private.
+   - `amount` is **not guaranteed**. The rows come from a file, and no step keeps negative ones out.
+
+4. ### Fix the job
+
+   Keep the refund out, and the `ELSE` is no longer needed for it:
+
+   ```sql
+   SELECT order_id,
+          'GBP' AS currency,
+          amount,
+          CASE WHEN amount >= 100 THEN 'LARGE'
+               ELSE 'SMALL' END AS size
+   FROM orders
+   WHERE amount >= 0
+   ```
+
+   Run it again. The write goes ahead, and the two rows it writes meet every rule. So will every row it ever writes.
+
+</Steps>
+
+To see the check work the other way, delete the `WHERE` line and run it once more: the write is refused again.
+
+## Choose your rules
+
+| You want to say | Declare |
 |---|---|
-| `WHERE amount >= 0`, `BETWEEN`, `IN (...)`, `<>`, `AND`, `OR`, `NOT` | the rows kept meet it, and the columns compared are not null |
-| `JOIN ... ON a.id = b.id` | both keys are not null. An outer join's other side may be null, and keeps its other rules |
-| `CASE WHEN amount < 0 THEN 0 ELSE amount END` | the result is never below 0 |
-| `greatest(amount, 0)`, `least(x, 100)`, `coalesce(x, 0)`, `nvl` | the clamp, or the fallback, holds |
-| `lit("GBP")`, `CASE ... THEN 'ACTIVE' ELSE 'INACTIVE' END` | the column holds only those values |
-| `count(*)`, `row_number()`, `rank()` | never null; at least 1 in a group or window |
-| `sum`, `avg`, `min`, `max`, `first` of a column | what follows from the column's own range: a sum of amounts that are not negative is not negative |
-| `+`, `-`, `*`, `/` by a constant, `abs`, `round`, `floor`, `ceil`, numeric casts | the range moves with the values |
-| `WHERE length(code) = 2`, `lpad(id, 10, '0')`, `substring(x, 1, 3)`, `md5(x)`, `sha2(x, 256)`, `concat` | the length |
-| `WHERE end_day >= start_day` | a `fieldRange` between the two |
-| `GROUP BY`, `DISTINCT`, `UNION`, `explode`, subqueries, renames | what was known of each column still is |
+| "It always has a value." | `nullable: false` on the field |
+| "It is always GBP." | `{ type: equals, value: GBP }` |
+| "It is SMALL or LARGE." | `{ type: oneOf, values: [SMALL, LARGE] }` |
+| "It is never negative." | `{ type: range, gte: 0 }` |
+| "There is one row for each order." | `{ type: unique }` |
+
+There are nine kinds. [Which rule do I need?](/guides/data-quality-rule-examples/#which-rule-do-i-need) lists them all, and the
+rest of that page has nearly two hundred queries with the rule each one guarantees or breaks. For the exact spelling, see
+[Contract Format](/reference/contract-format/#static-data-quality-constraints).
+
+An empty (null) value breaks none of them except `nullable: false`, as with SQL's `CHECK`. If a value must be there *and* be
+right, declare both.
+
+## When a rule is not proven
+
+`DATA_QUALITY_UNPROVEN` doesn't say your data is bad. It says nothing in the job makes sure that it's good. Choose
+the line that fits:
+
+| What is true | What to do | For "`amount` is at least 0" |
+|---|---|---|
+| Bad rows should be left out | Filter them | `WHERE amount >= 0` |
+| Bad values should be changed | Clamp them, or fall back to a default | `greatest(amount, 0)`, `coalesce(amount, 0)` |
+| The team that makes the input already promises it | [Declare the rule on the input](#rules-on-inputs-are-trusted) | `orders.amount` with the same `range` |
+| The job does keep the rule, in a way Invaract can't read | Say it in SQL or the DataFrame API instead of a UDF | see [What Proves a Rule](/reference/what-proves-a-rule/) |
+| It's a fact about the data, not the code | Remove the rule, and check the rows with a data quality tool | "fewer than 1% are missing" |
 
 ### Rules on inputs are trusted
 
-A rule on an **input** field is taken as true, and followed through the job. Declare it there when the team that owns
-the input already guarantees it:
+A rule on an **input** field is taken as true, and followed through the job:
 
 ```yaml
 inputs:
@@ -120,107 +214,125 @@ inputs:
       fields:
         - name: amount
           type: double
+          nullable: true
           constraints:
             - { type: range, gte: 0 }
 ```
 
-A job that copies `amount` then guarantees `amount >= 0` in its output. Invaract does not check the input's data: the
-guarantee is as good as the declaration.
+A job that copies `amount` now guarantees it in its output too. Invaract **doesn't check** the input's data, so only declare
+what its owner has agreed to. If that team breaks the promise, your job writes bad data and nothing warns you.
+
+## Try rules without blocking a write
+
+In a job that already runs, you may want to see the answers before they can stop anything:
+
+```bash
+spark-submit \
+  --jars invaract-spark-adapter-0.15.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.contract=sales.yaml \
+  --conf spark.invaract.requireProvenConstraints=false \
+  --conf spark.invaract.staticDataQuality=true \
+  sales.py
+```
+
+The first setting lets a write go ahead although a rule isn't proven. The second keeps Invaract working out the answers, so
+that what the code **breaks** is still refused:
+
+| The rule is | The write |
+|---|---|
+| Guaranteed | goes ahead |
+| Not guaranteed | goes ahead, and the driver's log names the rule |
+| Violated | is refused |
+
+With `requireProvenConstraints=false` alone, no rule is worked out: every write goes ahead, and the log names all of its rules.
+
+The log line starts with `NOT CHECKED`:
+
+```
+Invaract: NOT CHECKED: the write to /data/out goes ahead although nothing shows it meets amount (<= 5), as requireProvenConstraints is false.
+```
+
+Once each rule is proven, take both settings away. The default is the strict one.
 
 ## Read the results
 
-Every verdict is in the `dataQuality` list of the `CONTRACT_VALIDATION` event, if you have a
-[notification sink](/guides/notification-sinks/), whether the check passed or failed. Each says why, and a guarantee says
-whose it is:
+Every answer, good or bad, is in the `dataQuality` list of the `CONTRACT_VALIDATION` event, if you have a
+[notification sink](/guides/notification-sinks/). This is the job from [Try it](#try-it), before the fix:
 
 ```json
 "dataQuality": [
-  {"field": "amount", "constraint": ">= 0", "verdict": "Guaranteed", "reason": "the job lets it hold only values >= 0", "guaranteedBy": "input", "inputs": ["orders.amount"]},
-  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Guaranteed", "reason": "the job lets it hold only one of: LARGE, SMALL", "guaranteedBy": "job"},
-  {"field": "discount", "constraint": ">= 0 and <= 1", "verdict": "NotGuaranteed", "reason": "the job lets it hold only values >= 0"}
+  {"field": "currency", "constraint": "= GBP", "verdict": "Guaranteed", "reason": "the job lets it hold only GBP", "guaranteedBy": "job"},
+  {"field": "amount", "constraint": ">= 0", "verdict": "NotGuaranteed", "reason": "nothing in the job limits its values"},
+  {"field": "size", "constraint": "IN (SMALL, LARGE)", "verdict": "Violated", "reason": "the job writes a hidden text of 7 characters"}
 ]
 ```
 
-| `guaranteedBy` | Whose guarantee |
+| `verdict` | By default, the write is |
 |---|---|
-| `job` | The job's own code ensures it, whatever its inputs hold. |
-| `input` | It holds only because the contract declares a rule on an input, which Invaract trusts and does not check. `inputs` names the columns: if the team that owns one breaks its promise, this job writes bad data without a word. |
+| `Guaranteed` | let through |
+| `Violated` | refused: `DATA_QUALITY_VIOLATION` |
+| `NotGuaranteed` | refused: `DATA_QUALITY_UNPROVEN` |
+| `NotStaticallyVerifiable`: as `NotGuaranteed`, because the column comes from something Invaract doesn't look inside, such as a UDF | refused: `DATA_QUALITY_UNPROVEN` |
 
-A refusal gives the same reason, in the exception and in the event's `violations`:
+`guaranteedBy` says whose guarantee it is:
 
-```
-the job's own code breaks the constraint the contract declares for output field 'amount' (>= 0): it writes a value the
-constraint does not allow, or can write none that meets it: the job writes -1
-```
+- `job`: your code makes sure of it, whatever the inputs hold.
+- `input`: it rests on a rule declared on an input, which is trusted and not checked. `inputs` names the columns, such as
+  `["orders.amount"]`.
 
-A reason shows numbers from the job's code. It shows a text only when your rule names it (otherwise `a hidden text of 7
-characters`), and nothing of a column the contract tags with `sensitivityTags`.
-
-The list is empty when the contract declares no rules of this kind. In code, it is `VerificationResult.dataQuality`.
+A `reason` shows numbers from your code. It shows a text only when your rule names it, and nothing about a column tagged with
+[`sensitivityTags`](/reference/contract-format/#sensitivity-tags). The list is empty when the contract has no rules of this kind. In code, it is
+`VerificationResult.dataQuality`.
 
 ## Find the rules you haven't declared
 
-A job's code often guarantees more than its contract says. To see what, set `spark.invaract.guaranteedRules=true`:
+Your code often guarantees more than your contract says. To see what, set `spark.invaract.guaranteedRules=true`. For the
+fixed job above, the event then also has:
 
-- **With a contract**, each `CONTRACT_VALIDATION` event lists them in `undeclaredRules`, written as a contract declares them:
+```json
+"undeclaredRules": [
+  {"field": "currency", "rule": "nullable: false"},
+  {"field": "amount", "rule": "nullable: false"},
+  {"field": "size", "rule": "nullable: false"}
+]
+```
 
-  ```json
-  "undeclaredRules": [
-    {"field": "orders", "rule": "nullable: false"},
-    {"field": "orders", "rule": "{ type: range, gte: 1 }"},
-    {"field": "currency", "rule": "{ type: equals, value: GBP }"}
-  ]
-  ```
+Each is written as a contract declares it. Copy the ones you want to keep into the contract, and from then on a change to the
+job that drops one is refused. The setting itself refuses nothing.
 
-  Copy one into the field's `constraints` (or set its `nullable: false`), and from then on a change to the job that drops
-  the guarantee is refused.
+Where you find them depends on how the job runs:
 
-- **With [OpenLineage](/guides/openlineage/#data-quality-assertions)**, each is an assertion on the output, named
-  `invaract_undeclared_rule`.
+| The job has | They are in |
+|---|---|
+| a notification sink | each `CONTRACT_VALIDATION` event, as above |
+| [OpenLineage](/guides/openlineage/#data-quality-assertions) | an assertion on the output for each, named `invaract_undeclared_rule` |
+| neither | the driver's log, on one line |
+| a [dry run](/guides/dry-run-mode/) and no contract | the contract it drafts, already declared |
 
-- **With a contract and no sink**, they are in the driver's log, on one line, once for the same rules of the same output:
-
-  ```
-  Invaract: the job's code guarantees rules that contract ruled@1.0.0 does not declare for /data/out: id: { type: range, gte: 1 }; currency: { type: equals, value: GBP }
-  ```
-
-- **In a [dry run](/guides/dry-run-mode/)**, the contract it drafts already declares them.
-
-Only what the code ensures by itself is listed, not what rests on an input's declaration. A field with a rule of the same kind,
-or with a list of allowed values, gets no second one. The setting refuses nothing.
+Only what the code ensures by itself is listed, not what rests on an input. A field with a rule of the same kind, or with a list
+of allowed values, gets no second one.
 
 <Aside type="caution" title="It shows values from the job's code">
 A job that filters on `email = 'ada@example.com'` guarantees `{ type: equals, value: "ada@example.com" }`, and that is what
-the event, the log and the draft would say. That is why it is off by default. Columns the contract tags with `sensitivityTags` are left
+the event, the log and the draft would say. That is why it is off by default. Columns tagged with `sensitivityTags` are left
 out, but a dry run has no contract to say which those are.
-</Aside>
-
-## When a rule is not proven
-
-- **Make the job establish it**: a filter, a clamp or a fallback. This also protects you from bad data.
-- **Declare it on the input**, if it is already true there.
-- **Check it on the data** with a tool made for that, if it is a fact about the data and not about the code: a null
-  rate, a uniqueness, a freshness, a row count.
-
-<Aside type="note" title="nullable: false">
-Spark marks every column read from a file as one that may be null, and still does after `WHERE customer_id IS NOT NULL`.
-Invaract accepts the column when either Spark's schema or the job's logic rules nulls out, and otherwise refuses the write with
-`OUTPUT_FIELD_NULLABILITY_MISMATCH`, whatever `requireProvenConstraints` says. The rows a `MERGE`, `UPDATE` or `DELETE`
-changes are held to the table's schema alone.
 </Aside>
 
 ## What it does not do
 
-- **Look inside** a UDF, `lag`/`lead`, or a function it has no rule for. A function it does not know is not even
-  assumed to keep a value that is not null: many return null for bad input (`to_date('x')`, `CAST('x' AS INT)`, a
-  division by zero).
-- **Bound dates.** `range` is for numbers. A date column can have `equals`, `oneOf`, and a `fieldRange` that a filter or
-  a join of the job's compares.
-- **Follow a struct read from an input** into its fields. A nested field's rule is proven when the job builds the struct
-  itself (`struct(...)`), and is `NotStaticallyVerifiable` otherwise. A `fieldRange` works between top-level fields only.
-- **Match patterns.** There is no regular-expression rule. A constraint type Invaract does not know is reported when the
-  job starts, and listed as `not a constraint Invaract checks`; a misspelt one (`oneof`) makes the contract invalid.
-- **Relate columns by a formula** (`total = quantity * price`).
+- **Look at your data.** It can't say how many rows are bad, or that yesterday's file arrived.
+- **Look inside a UDF.** A column a UDF makes can't be proven.
+- **See rows already in the table.** `unique` is about the rows of one write.
+- **Relate columns by a formula** (`total = quantity * price`), or **apply a rule to some rows only** ("when `status` is
+  `SHIPPED`, `shipped_on` isn't null").
+- **Bound a timestamp.** `range` is for numbers and dates.
 
-Two things are assumed of the arithmetic: it does not overflow, and a double's rounding is ignored. If a sum can overflow
-an `INT`, turn on Spark's ANSI mode, which makes that an error.
+[What Proves a Rule](/reference/what-proves-a-rule/) has the full list, with a way around each where there is one.
+
+## Next
+
+- [Data Quality Rule Examples](/guides/data-quality-rule-examples/): find your rule, and a query that guarantees it.
+- [What Proves a Rule](/reference/what-proves-a-rule/): the SQL and functions Invaract understands.
+- [Manage Data Quality Rules Across Teams](/guides/managing-data-quality-rules/): for a platform team with many jobs.
+- [Check Data Values at Run Time](/guides/checking-data-values-at-run-time/): the same rules, for Python jobs.
