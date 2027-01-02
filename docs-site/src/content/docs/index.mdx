@@ -1,53 +1,189 @@
 ---
 title: Invaract
-description: Check Spark, Apache Beam and Python jobs against data contracts, and stop a bad write before it happens.
+description: Execution assurance for data jobs. Invaract checks what a Spark, Apache Beam or Python job is about to read and write against a contract, and refuses a write that doesn't match.
 template: splash
 hero:
-  tagline: Stop a data job from writing the wrong thing, before the write happens. On Spark and Beam, without changing the job's code.
+  title: Stop a data job from writing the wrong thing
+  tagline: Invaract is an execution assurance layer for data jobs. A contract says what a job should do. Invaract checks what it is about to do, and refuses a write that doesn't match. On Spark and Beam, without changing the job's code.
   # These links are frontmatter data consumed directly by Starlight's
   # Hero component, which passes them straight through as a literal href —
   # unlike the rest of this site's content links, they are NOT rewritten by
   # remark-base-links.mjs (that plugin only sees markdown link syntax in
   # page bodies, not YAML frontmatter). So they always point at production,
   # even when this page is built for a PR preview. Left as-is rather than
-  # hand-rolling a preview-aware hero: the CardGrid below duplicates the
+  # hand-rolling a preview-aware hero: the cards at the end of the page duplicate the
   # destinations with links that DO stay inside the preview.
   actions:
-    - text: Start with Spark
+    - text: Try it on a Spark job
       link: /getting-started/run-on-your-platform/
       icon: right-arrow
       variant: primary
-    - text: Start with Beam
+    - text: Beam
       link: /getting-started/run-on-beam/
       icon: right-arrow
       variant: secondary
-    - text: Start with Python
+    - text: Python
       link: /getting-started/python-quick-start/
       icon: right-arrow
       variant: secondary
-    - text: What is Invaract?
-      link: /introduction/what-is-this/
-      icon: rocket
+    - text: See three writes it stops
+      link: /introduction/three-bad-writes/
       variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## Find out before the write, not from a broken dashboard
+## The job succeeded. The data was gone.
 
-Say in a contract what a job may read and write. Invaract compares it with what the job is
-**about to do**, and refuses a write that doesn't match. Nothing lands, and the error says what to
-fix:
+A backfill job rebuilds daily revenue in a staging folder. One day its launch command names the live
+folder instead. The code is correct and the rows are correct. The job overwrites twelve rows of
+finance history with the two it was given, and exits with status 0.
 
+- A **data quality check** reads the rows that were written. These are valid: right columns, no blanks.
+- A **lineage tool** records which folder the job wrote to, after it has.
+- A **table format's schema check** compares columns, and the columns match.
+
+Each of those did its work. None was asked whether *this job* was meant to write *there*.
+
+## With Invaract, the write never starts
+
+The job's contract says where it may write:
+
+```yaml
+outputs:
+  - name: backfill
+    location: /data/staging/daily_revenue
+    format: parquet
+    saveMode: overwrite
 ```
-Contract violation: 'invaract_demo_output@1.0.0' rejected this transformation. Write aborted.
+
+The same job, launched with the same mistake, now stops before the write:
+
+```text wrap
+Contract violation: 'revenue_backfill@1.0.0' rejected this transformation. Write aborted.
 ...
 Why it violates the contract (1 violation):
-  1. [MISSING_OUTPUT_FIELD] required field 'customer_name' is absent from the actual OUTPUT schema
-
-How to correct it:
-  1. Add a 'customer_name' column (type 'string') to the output, or mark it optional in the contract if it isn't always produced.
+  1. [OUTPUT_LOCATION_MISMATCH] contract declares output location '/data/staging/daily_revenue' but the plan writes to 'file:/data/finance/daily_revenue'
 ```
+
+The finance folder still holds its twelve rows. That is a real run: see
+[its code, and two more like it](/introduction/three-bad-writes/).
+
+## Try it on a job you have
+
+You don't start by writing a contract. Run your Spark job once in **dry run**, which blocks nothing:
+
+```bash
+spark-submit \
+  --jars invaract-spark-adapter-0.15.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  --conf spark.invaract.dryRun=true \
+  your_job.py
+```
+
+When the job ends, its driver log holds a draft contract, built from what the job read and wrote.
+Review it, save it as a file, and replace the last setting to enforce it:
+
+```bash
+  --conf spark.invaract.contract=/path/to/contract.yaml \
+```
+
+[Run Invaract on your Spark platform](/getting-started/run-on-your-platform/) has every step,
+including where to download the jar. Start on [Beam](/getting-started/run-on-beam/) or
+[Python](/getting-started/python-quick-start/) instead if that is what you run.
+
+## How it works
+
+```
+ contract            your job
+ what it may do      what it is
+     │               about to do
+     │                   │
+     │              engine adapter
+     │                   │
+     │              common form
+     │                   │
+     └────► compare ◄────┘
+               │
+       ┌───────┴───────┐
+    matches      doesn't match,
+       │         or can't tell
+       ▼               ▼
+  write runs     write refused
+```
+
+1. **A contract declares what the job may do.** It is a YAML file about one job: the datasets it may
+   read, the ones it may write, and how. It is more than a schema for one table.
+2. **An adapter finds out what the job is about to do.** On Spark and Beam it reads the engine's own
+   plan of the job, so it checks the code that will run, not a description someone wrote.
+3. **The plan is put in a common form.** Every engine's jobs become the same
+   [intermediate representation](/concepts/transformation-ir/), so one contract format and one set of
+   checks serve them all.
+4. **Invaract compares the two.** A match runs as usual. A mismatch is refused, with the reason and the fix.
+
+If a write is of a kind Invaract doesn't recognize, or the contract asks for a check that engine can't
+make, the answer is also no. It [refuses what it can't check](/concepts/fail-closed/) rather than
+passing it.
+
+## What it can stop
+
+| A job that... | Is refused because the contract says |
+|---|---|
+| writes to the wrong folder or table, or appends where it should overwrite | where each output is, and its save mode |
+| starts reading a dataset nobody approved | which inputs it may read |
+| drops a column, changes a type, or adds a column that shouldn't be there | the output's columns |
+| runs a `MERGE` without the full key, or a `DELETE` with no filter (Spark) | [rules for row-level changes](/guides/enforcing-dml-rules/) |
+| joins without a key, or skips a required filter (Spark, partly Beam Java) | [rules for the transformation](/guides/enforcing-transformation-rules/) |
+| might write a negative amount, going by its code (Spark) | [rules for values](/guides/verifying-static-data-quality/) |
+| runs in the wrong country or region (Spark) | [where the job may run](/guides/restricting-where-a-job-runs/) |
+
+Reads and added columns the contract doesn't list are refused by default on Spark. On Beam and Python you
+[turn that on](/reference/configuration/#making-the-checks-stricter).
+
+## One contract format, three kinds of job
+
+The same contract format works on every engine. What Invaract can see, and when it steps in, differ:
+
+| | Apache Spark | Apache Beam | Plain Python |
+|---|---|---|---|
+| **To attach it** | launch settings | launch settings | the job uses our package to read and write |
+| **It checks** | each write, just before it runs | the whole pipeline, before it reaches its runner | each read and write, as the job makes it |
+| **If refused** | that write stops; earlier ones stand | nothing runs | no output is published |
+| **Between read and write** | sees joins, filters and grouping | sees some Java steps, no Python ones | doesn't see your code |
+| **Status** | Spark 3.5; 4.1 in beta | Java and Python SDKs | early: not on PyPI yet |
+
+[What Each Engine Checks](/reference/what-each-engine-checks/) has every check on every engine.
+
+## It works with what you have
+
+Invaract adds the check those tools don't make, and leaves the rest to them:
+
+- **Data quality tools** (Great Expectations, Soda, Pandera, Deequ) measure the rows: how many are blank,
+  whether volumes look normal. Keep them.
+- **Lineage and catalogs** record what happened. Invaract
+  [publishes OpenLineage events](/guides/openlineage/), with the contract's verdict on each write.
+- **Delta and Iceberg** protect a table from every writer. Invaract protects it from what one job
+  shouldn't do, such as writing to it at all.
+
+[How Invaract Compares](/introduction/how-it-compares/) goes tool by tool.
+
+## What it doesn't do
+
+- **It doesn't prove your logic is right.** It can show that a job wrote the revenue table, with the right
+  columns, from the right inputs. It can't show that the revenue is correct.
+- **It doesn't see everything.** A Spark job can write without a query plan, through `rdd.saveAsTextFile` or its
+  own file code, and Invaract won't know. [The limits](/concepts/what-invaract-cannot-see/) are written down.
+- **It guards against mistakes, not against someone determined to get around it.** Keep your storage permissions.
+
+## Where it could go next
+
+None of these has been built. The [roadmap](https://github.com/mlltx/Invaract/blob/main/ROADMAP.md) says what is planned.
+
+- **More engines.** SQL warehouses and dbt are next to be studied. Each needs its own adapter; contracts stay the same.
+- **Jobs written by AI.** Invaract already checks what a job does, whoever wrote it. What is missing is a way for
+  an AI agent to ask about a contract, and read a refusal, directly.
+- **Machine learning and unstructured data.** Training jobs, documents and images would need contracts that
+  describe more than tables. That is an idea, not a plan.
 
 ## Start here
 
@@ -56,41 +192,21 @@ How to correct it:
 		Download a jar, run your job once in dry run to get a draft contract, then enforce it. No code
 		change, no build. [Run it on your platform →](/getting-started/run-on-your-platform/)
 	</Card>
-	<Card title="I run a data platform" icon="setting">
-		Watch every job without blocking any, see which are ready, set organization-wide rules, then
-		enforce job by job. [Roll out across your platform →](/getting-started/roll-out-across-your-platform/)
-	</Card>
-	<Card title="I already use another tool" icon="random">
-		Pandera, Great Expectations, Soda, Deequ, dbt contracts, Delta constraints, OpenLineage or Spline: what
-		overlaps and what to keep. [How it compares →](/introduction/how-it-compares/)
-	</Card>
 	<Card title="I have a Beam pipeline" icon="puzzle">
 		Draft a contract from your Java or Python pipeline, then block a bad write before it reaches its
-		runner. [Run it on Beam →](/getting-started/run-on-beam/) For many pipelines: [roll out on Beam
-		→](/guides/rolling-out-on-beam/)
+		runner. [Run it on Beam →](/getting-started/run-on-beam/)
 	</Card>
 	<Card title="I have a plain Python job" icon="seti:python">
-		The same contracts for [pandas, Polars or DuckDB jobs](/getting-started/python-quick-start/).
-		Running them for other teams? [Set up a Python platform →](/guides/python-platform-setup/)
+		The same contracts for pandas, Polars, DuckDB or pyarrow jobs. For now you build the package
+		yourself. [Quick start for Python →](/getting-started/python-quick-start/)
+	</Card>
+	<Card title="I run a data platform" icon="setting">
+		Watch every job without blocking any, set organization-wide rules, then enforce job by job.
+		[On Spark →](/getting-started/roll-out-across-your-platform/) · [On Beam →](/guides/rolling-out-on-beam/) ·
+		[For Python →](/guides/python-platform-setup/)
 	</Card>
 </CardGrid>
 
-## What you can rely on
-
-- **It checks values without reading them.** On Spark, it works out from the code whether `amount` can be negative or an
-  order appear twice: see [Verify Static Data Quality](/guides/verifying-static-data-quality/).
-- **It checks the real job.** Invaract reads the plan the engine is about to run, not a
-  description of it.
-- **It stops the write.** A refused write never happens: see
-  [Verification vs. Enforcement](/concepts/verification-vs-enforcement/).
-- **It refuses what it can't check.** A kind of write it doesn't recognize is rejected, not waved
-  through: see [Fail-Closed by Default](/concepts/fail-closed/).
-- **It says what it can't see.** [The limits](/concepts/what-invaract-cannot-see/) are written
-  down, and worth reading before you depend on it.
-
-## Look something up
-
-[Contract format](/reference/contract-format/) · [Settings](/reference/configuration/) ·
-[Organizational policy format](/reference/org-policy-format/) ·
+Looking something up? [Contract format](/reference/contract-format/) · [Settings](/reference/configuration/) ·
 [Connectors](/reference/connector-support/) · [Violations](/reference/violation-types/) ·
-[Common problems](/troubleshooting/common-problems/)
+[Organizational policy format](/reference/org-policy-format/) · [Common problems](/troubleshooting/common-problems/)

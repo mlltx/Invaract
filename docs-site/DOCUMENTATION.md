@@ -51,7 +51,7 @@ it:
 | Has one Spark job | `getting-started/run-on-your-platform` |
 | Runs Spark for other teams | `getting-started/roll-out-across-your-platform` |
 | Uses another tool today | `introduction/how-it-compares`, then `guides/bring-existing-contracts` |
-| Wants to see it first | `getting-started/quick-start` (needs a clone) |
+| Wants to see what it stops | `introduction/three-bad-writes`, then `getting-started/quick-start` (needs a clone) |
 
 A new page's placement should be obvious from this list. If it isn't, that's a sign the
 page is trying to do two things — split it, don't force a bad fit.
@@ -73,6 +73,25 @@ time of writing. Don't add a placeholder page "for completeness," and don't docu
 planned or roadmap feature as if it exists today — check `ROADMAP.md` if you're unsure
 whether something has shipped. A stub page that says "coming soon" is worse than no page:
 it wastes a reader's click and erodes trust in every other page on the site.
+
+There is one exception: the homepage's "Where it could go next" section. It opens by saying that none of
+it exists, and links to `ROADMAP.md`. Remove an item from it when the feature ships, and don't add
+future plans to any other page.
+
+## Words to use
+
+One word for each thing, on every page. [docs/POSITIONING.md](../docs/POSITIONING.md) has the reasons.
+
+| Say | For | Don't say |
+|---|---|---|
+| **job** (on Beam, **pipeline**) | the thing Invaract checks | workload, application, process |
+| **contract** | the YAML file about one job | schema, spec, data product |
+| **dataset**, **input**, **output** | what a job reads and writes | asset, data product |
+| **check** | comparing a job with its contract | validate (that is for the contract file itself) |
+| **refuse** | stopping a write, or a job, that fails the check | flag, catch, alert |
+| **violation** | one way the job and the contract disagree | error, issue, anomaly |
+| **organizational policy** | rules every contract must meet | policy on its own, where a contract's rules could be meant |
+| **execution assurance** | the category, once, where a page introduces Invaract | in instructions |
 
 ## Writing style
 

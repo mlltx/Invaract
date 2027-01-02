@@ -33,6 +33,13 @@ const PAGES = [
     order: 2,
   },
   {
+    src: 'docs/POSITIONING.md',
+    slug: 'project/positioning',
+    section: 'Project',
+    label: 'Positioning and Messaging',
+    order: 3,
+  },
+  {
     src: 'docs/CONTRACT_MODEL.md',
     slug: 'design/contract-model',
     section: 'Design Docs',

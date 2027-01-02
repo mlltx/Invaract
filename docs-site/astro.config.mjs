@@ -18,7 +18,7 @@ export default defineConfig({
 		starlight({
 			title: 'Invaract',
 			description:
-				'Check Spark, Apache Beam and Python jobs against data contracts, and stop a bad write before it happens.',
+				'Execution assurance for data jobs: check what a Spark, Apache Beam or Python job is about to read and write against a contract, and stop a bad write before it happens.',
 			logo: {
 				light: './src/assets/invaract-mark-light.svg',
 				dark: './src/assets/invaract-mark-dark.svg',
@@ -38,6 +38,7 @@ export default defineConfig({
 					label: 'Introduction',
 					items: [
 						{ label: 'What is Invaract?', slug: 'introduction/what-is-this' },
+						{ label: 'Three Bad Writes, Stopped', slug: 'introduction/three-bad-writes' },
 						{ label: 'Why use it?', slug: 'introduction/why-use-it' },
 						{ label: 'How It Compares', slug: 'introduction/how-it-compares' },
 					],

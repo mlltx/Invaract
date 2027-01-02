@@ -5,9 +5,19 @@ sidebar:
   order: 1
 ---
 
-A data contract, in Invaract, is a plain YAML document describing what a transformation
-is supposed to produce: an identity, a version, one or more input/output datasets with
-physical locations, and per-dataset schemas made of typed, nullable fields.
+A contract, in Invaract, is a YAML file that says what **one job** is expected and allowed to do:
+which datasets it may read, which it must write, where they are, and what their columns are. It can
+also hold rules about how the job does it, such as which columns a `MERGE` must match on.
+
+That makes it more than either of the things it is often taken for:
+
+| | Says | Can it tell you a job wrote to the wrong place? |
+|---|---|---|
+| A schema | what columns a dataset has | No |
+| A set of data quality rules | what the values in a dataset should be | No |
+| An Invaract contract | what a job may read and write, and how | Yes |
+
+A contract contains schemas, and can contain rules for values. But its subject is the job.
 
 ## Relationship to ODCS
 
@@ -26,9 +36,6 @@ What carries over:
 
 [Bring Contracts from ODCS, dbt or a Data Quality Tool](/guides/bring-existing-contracts/) shows
 how to turn one into the other.
-
-An ODCS file is not itself an Invaract contract, though: Invaract lists a job's datasets under `inputs` and `outputs`
-([what to change](/troubleshooting/faq/#can-i-use-my-existing-odcs-contracts-as-is)).
 
 ## Parsing is not validation
 

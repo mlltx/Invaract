@@ -5,7 +5,8 @@ sidebar:
   order: 1
 ---
 
-Invaract stops a data job from writing something it wasn't supposed to write.
+Invaract stops a data job from writing something it wasn't supposed to write. It is an **execution
+assurance** layer: it checks that a job does what was agreed, at the moment the job runs.
 
 You describe what a job may read and write in a **data contract**, a YAML file. Invaract checks
 each write against it **before the write happens**. If they disagree, the write is refused, the
@@ -33,6 +34,8 @@ the job's code doesn't change. A Python job makes one change: it reads and write
    Why it violates the contract (1 violation):
      1. [OUTPUT_LOCATION_MISMATCH] contract declares output location '/data/paid_orders_wrong' but the plan writes to 'file:/data/paid_orders'
    ```
+
+[Three Bad Writes, Stopped](/introduction/three-bad-writes/) shows complete jobs, with and without Invaract.
 
 ## What it checks
 

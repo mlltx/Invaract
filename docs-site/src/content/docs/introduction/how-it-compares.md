@@ -10,6 +10,16 @@ need to replace it. Invaract answers a different question, at a different moment
 
 > Is this job about to read and write what its contract says?
 
+We call that **execution assurance**. Put beside its neighbours:
+
+| | The question it answers | Looks at |
+|---|---|---|
+| Data quality | Are these values good? | rows |
+| Observability and lineage | What happened? | past runs |
+| Governance and catalogs | What is this data, and who owns it? | descriptions |
+| Table constraints | May this row or column go into this table? | one table |
+| **Execution assurance** | May *this job* do what it is about to do? | the job |
+
 It reads the plan of the job, not the rows, and it answers **before** the write runs. Tools
 that look at rows answer questions Invaract can't, such as "are 2% of these emails blank
 today?"
