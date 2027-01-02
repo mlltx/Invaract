@@ -92,6 +92,37 @@ class PlanFactsSpec extends AnyFunSuite {
     assert(PlanFacts.of(Join(a, b, JoinType.Cross, None)).conditionReferences.isEmpty)
   }
 
+  test("definitions: every column a step gives a name to, with its expression, a shared step's once, and none for a step that computes nothing") {
+    def ref(name: String): Expr = ColumnReference(ColumnRef(name))
+    val read = Read(DatasetRef("raw.orders"))
+    assert(PlanFacts.of(Filter(read, Comparison(">", ref("a"), Literal(1, "integer")))).definitions.isEmpty)
+    val projected = Project(read, List(NamedExpr("p", ref("a"))))
+    val plan = Union(List(
+      Aggregate(Generate(projected, ref("g"), List("x", "y")), List(ref("k")), List(NamedExpr("total", ref("v")))),
+      Expand(Window(projected, List(NamedExpr("w", ref("r")))), List(List(ref("one"), ref("two")), List(ref("three"), ref("four"))), List("e", "f"))))
+    assert(PlanFacts.of(plan).definitions == List(
+      "total" -> ref("v"), "x" -> ref("g"), "y" -> ref("g"), "p" -> ref("a"),
+      "e" -> ref("one"), "f" -> ref("two"), "e" -> ref("three"), "f" -> ref("four"), "w" -> ref("r")))
+  }
+
+  test("computedFrom: the columns computed from a source, whatever step computes the next one, by name without regard to case, and no other") {
+    def ref(name: String): Expr = ColumnReference(ColumnRef(name))
+    def raw(name: String): Expr = ColumnReference(ColumnRef(name, Some("raw.staff")))
+    val first = Project(Read(DatasetRef("raw.staff")), List(
+      NamedExpr("Pay", Arithmetic("*", List(raw("salary"), raw("hours")))), NamedExpr("key", raw("id")), NamedExpr("one", Literal(1, "integer"))))
+    val grouped = Aggregate(first, List(ref("key")), List(NamedExpr("top", AggregateCall("max", ref("PAY"))), NamedExpr("key", ref("key"))))
+    val facts = PlanFacts.of(Project(grouped, List(NamedExpr("band", ref("top")), NamedExpr("next", ref("key")))))
+    assert(facts.computedFrom(_ == ColumnRef("salary", Some("raw.staff")), Set.empty) == Set("pay", "top", "band"))
+    assert(facts.computedFrom(_ => false, Set("KEY")) == Set("key", "next"), "a column named is itself one")
+    assert(facts.computedFrom(_ => false, Set.empty).isEmpty)
+  }
+
+  test("computedFrom: two columns computed from each other's name end, and a name no step gives is kept") {
+    def ref(name: String): Expr = ColumnReference(ColumnRef(name))
+    val inner = Project(Read(DatasetRef("raw.staff")), List(NamedExpr("a", ref("secret")), NamedExpr("b", ref("a")), NamedExpr("c", ref("z"))))
+    assert(PlanFacts.of(Project(inner, List(NamedExpr("a", ref("b"))))).computedFrom(_ => false, Set("Secret")) == Set("secret", "a", "b"))
+  }
+
   test("locationResolver maps an alias to its location, an unaliased scope to itself, and leaves an ambiguous scope alone") {
     val facts = PlanFacts.of(
       Union(List(Read(DatasetRef("one"), alias = Some("t")), Read(DatasetRef("two"), alias = Some("t")), Read(DatasetRef("three"), alias = Some("u")), Read(DatasetRef("four"))))

@@ -602,6 +602,26 @@ class VerificationPipelineSpec extends AnyFunSuite {
     assert(VerificationPipeline.explain(contract, plan, result).contains("Filter(in/orders.amount > 250000)"), "nothing classified, a number is shown")
   }
 
+  test("explain: a value next to a column computed from a classified one is hidden too, through any number of steps, and one next to any other column is not") {
+    val tagged = contract.copy(inputs = contract.inputs.map(d => d.copy(schema = d.schema.copy(fields =
+      d.schema.fields.map(f => if (f.name == "amount") f.copy(sensitivityTags = Set("financial")) else f)))))
+    def ref(name: String) = ColumnReference(ColumnRef(name))
+    def above(name: String, value: Int) = com.invaract.ir.Comparison(">", ref(name), Literal(value, "integer"))
+    val doubled = Project(Read(DatasetRef(orders)), List(
+      NamedExpr("id", col("id")), NamedExpr("Doubled", com.invaract.ir.Arithmetic("*", List(col("amount"), Literal(2, "integer")))),
+      NamedExpr("next", com.invaract.ir.Arithmetic("+", List(col("id"), Literal(1, "integer"))))))
+    val band = Project(com.invaract.ir.Filter(doubled, above("doubled", 250000)), List(
+      NamedExpr("id", ref("id")), NamedExpr("next", ref("next")), NamedExpr("band", com.invaract.ir.Arithmetic("/", List(ref("DOUBLED"), Literal(1000, "integer"))))))
+    val plan = Write(DatasetRef("out/report"), com.invaract.ir.Filter(com.invaract.ir.Filter(band, above("band", 77)), above("next", 42)))
+    val result = VerificationResult.of("pipe@1.0.0", List(Violations.missingInput(contract.inputs.head, nudgeTowardDerivedFrom = false)))
+    val text = VerificationPipeline.explain(tagged, plan, result)
+    assert(text.contains("Filter(doubled > <hidden integer>)"), text)
+    assert(text.contains("Filter(band > <hidden integer>)"), text)
+    assert(text.contains("band = (DOUBLED / <hidden integer>)"), text)
+    assert(text.contains("Filter(next > 42)") && text.contains(s"next = (in/orders.id + 1)"), "computed from a column no one classified: " + text)
+    assert(VerificationPipeline.explain(contract, plan, result).contains("Filter(band > 77)"), "nothing classified, a number is shown")
+  }
+
   test("explain: a fingerprint with no per-output entries prints only the overall hash") {
     val noOutputs = com.invaract.fingerprint.TransformationFingerprinter.fingerprint(Write(DatasetRef("out/report"), Read(DatasetRef(orders))), None)
     val result = VerificationResult.of("pipe@1.0.0", List(Violations.missingInput(contract.inputs.head, nudgeTowardDerivedFrom = false)), fingerprints = Some(noOutputs))

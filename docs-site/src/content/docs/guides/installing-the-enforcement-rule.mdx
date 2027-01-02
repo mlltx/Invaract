@@ -214,7 +214,9 @@ The message reaches the driver's log, the Spark UI and whatever runs the job, so
 the plan contains" it never shows the values the job's code works with when they could be
 sensitive: a number or `true`/`false` is shown as written, but text, a date, a time or bytes
 reads `<hidden string>`, `<hidden date>` and so on, and so does every value in an expression
-that touches a field the contract tags with `sensitivityTags`. A step Invaract can't translate
+that touches a field the contract tags with `sensitivityTags`, or a column computed from one
+through any number of steps: with `salary` tagged and `doubled` computed as `salary * 2`, a
+filter `doubled > 200000` reads `doubled > <hidden integer>`. A step Invaract can't translate
 is named by its kind and column count (`UnknownPlan(Range (1 column(s)))`), not by Spark's own
 description of it, which can quote values too.
 

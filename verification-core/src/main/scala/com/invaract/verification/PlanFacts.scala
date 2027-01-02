@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.ir.{Aggregate, ColumnRef, Filter, Join, Plan, Read, UnknownPlan}
+import com.invaract.ir.{Aggregate, ColumnRef, Expand, Expr, Filter, Generate, Join, Plan, Project, Read, UnknownPlan, Window}
 
 import scala.collection.mutable
 
@@ -49,6 +49,43 @@ private[invaract] final class PlanFacts private (
     (filterRefs ++ joinRefs).toSet
   }
 
+  /** Every column a step of the plan computes or passes on under a name, with the expression it holds: a name several steps
+    * give, or several branches of an `Expand`, is listed once for each. */
+  lazy val definitions: List[(String, Expr)] = {
+    val found = List.newBuilder[(String, Expr)]
+    PlanFacts.foreachNode(plan) {
+      case Project(_, columns)              => found ++= columns.map(c => c.name -> c.expr)
+      case Aggregate(_, _, aggregates)      => found ++= aggregates.map(c => c.name -> c.expr)
+      case Window(_, windowExprs, _, _)     => found ++= windowExprs.map(c => c.name -> c.expr)
+      case Generate(_, generator, names, _) => found ++= names.map(_ -> generator)
+      case Expand(_, projections, names)    => found ++= projections.flatMap(names.zip(_))
+      case _                                => ()
+    }
+    found.result()
+  }
+
+  /** The names, in lower case, of the columns in `named` and of every column a step computes from one of those or from a
+    * reference `isSource` picks, through any number of steps. Columns are followed by name, without regard to case, so
+    * another column that happens to have such a name counts too: the rule a fingerprint's manifest hides literals by
+    * (`FingerprintManifest.Classified`). */
+  def computedFrom(isSource: ColumnRef => Boolean, named: Set[String]): Set[String] = {
+    def lower(name: String): String = name.toLowerCase(java.util.Locale.ROOT)
+    val found = mutable.HashSet.empty[String]
+    val toFollow = mutable.Queue.empty[String]
+    def add(name: String): Unit = if (found.add(name)) toFollow.enqueue(name)
+
+    val usedBy = mutable.HashMap.empty[String, mutable.Set[String]]
+    definitions.foreach { case (defined, expr) =>
+      val name = lower(defined)
+      val references = expr.references
+      if (references.exists(isSource)) add(name)
+      references.foreach(ref => usedBy.getOrElseUpdate(lower(ref.name), mutable.HashSet.empty[String]) += name)
+    }
+    named.foreach(name => add(lower(name)))
+    while (toFollow.nonEmpty) usedBy.get(toFollow.dequeue()).foreach(_.foreach(add))
+    found.toSet
+  }
+
   /** Every name the dataset at a read location answers to (`LocationMatching.namesOf`): the location itself and the table
     * name of each read there that resolved to a catalog table. A location no read reports answers to itself only - a
     * qualifier that `locationResolver` could not resolve, say. */
@@ -82,6 +119,19 @@ private[invaract] object PlanFacts {
     val joins = List.newBuilder[Join]
     val filters = List.newBuilder[Filter]
 
+    foreachNode(plan) {
+      case r: Read        => reads += r
+      case u: UnknownPlan => unknownPlans += u
+      case a: Aggregate   => aggregates += a
+      case j: Join        => joins += j
+      case f: Filter      => filters += f
+      case _              => ()
+    }
+    new PlanFacts(plan, reads.result(), unknownPlans.result(), aggregates.result(), joins.result(), filters.result())
+  }
+
+  /** Calls `visit` with each node object of `plan`, once. */
+  private def foreachNode(plan: Plan)(visit: Plan => Unit): Unit = {
     // Pre-order with children visited left to right: push a node's children in
     // reverse so the leftmost is popped first. A node with children already
     // visited (shared with a parent walked earlier) is skipped.
@@ -90,17 +140,9 @@ private[invaract] object PlanFacts {
     while (stack.nonEmpty) {
       val node = stack.pop()
       if (node.children.isEmpty || visited.add(node)) {
-        node match {
-          case r: Read        => reads += r
-          case u: UnknownPlan => unknownPlans += u
-          case a: Aggregate   => aggregates += a
-          case j: Join        => joins += j
-          case f: Filter      => filters += f
-          case _              => ()
-        }
+        visit(node)
         node.children.reverseIterator.foreach(stack.push)
       }
     }
-    new PlanFacts(plan, reads.result(), unknownPlans.result(), aggregates.result(), joins.result(), filters.result())
   }
 }
