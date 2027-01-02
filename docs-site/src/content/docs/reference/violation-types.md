@@ -58,6 +58,8 @@ that sets them, so a consumer can group or route findings without special-casing
 | `RULE_*` | write | — | the rule's own columns / what the plan has | rule type |
 | `RULE_UNVERIFIABLE_DML` | write | — | — / operation kind | — |
 | `ORG_POLICY_VIOLATION` | dataset, when named | — | — | policy id |
+| `DATA_LOCATION_MISMATCH` | — | — | permitted values / where the job runs | policy, `id@version` |
+| `DATA_LOCATION_UNVERIFIABLE` | — | — | — | policy, `id@version` |
 | `UNVERIFIABLE_WRITE` | — | — | — / command class | — |
 | `UNGOVERNED_DATA_ACCESS` (Python jobs) | — | — | — / where the call is and what it says | the scanner's code (`IVR001` to `IVR006`) |
 | `UNSUPPORTED_CONTRACT_FEATURE` | — | — | capability / `unsupported by <adapter>` | — |
@@ -169,6 +171,8 @@ policy rule depends only on the contract's own declared shape:
 | Type | Meaning |
 |---|---|
 | `ORG_POLICY_VIOLATION` | The contract doesn't satisfy an `enforce`-mode organizational policy rule (e.g. every output must be catalog-registered). `message`/`remediation` name the specific policy rule (by `id`) and dataset involved — there's no further sub-vocabulary the way structural violations have one per check, since the policy document's own `id`/`description` already carry that specificity. |
+| `DATA_LOCATION_MISMATCH` | The job runs somewhere the data location policy its contract names does not permit. One violation for each of the hosting environment, jurisdiction and processing region that is not permitted. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/). |
+| `DATA_LOCATION_UNVERIFIABLE` | The contract names a data location policy, and whether it is met can't be established: no organizational policy the job is given defines it, or the platform has not said where the job runs. Refused as a mismatch is. |
 
 ## Fail-closed violations
 

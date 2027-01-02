@@ -2367,7 +2367,12 @@ target against source) was wrongly accepted as satisfying
       version constraints are not modeled
 - [ ] Transformation checks beyond structural (join/aggregation/filter
       semantics against contract expectations)
-- [ ] Governance checks (restricted field propagation, residency, purpose)
+- [ ] Governance checks (restricted field propagation, storage location, purpose); the first two
+      are planned in docs/CROSS_BORDER_POLICY_PLAN.md
+- [x] Where a Spark job may run: a contract's `dataLocationPolicy`, defined by the
+      organizational policy and judged against an environment file the platform pins
+      (`policy.dataLocation`; docs/DATA_LOCATION_POLICY_PLAN.md says what the first
+      version leaves out)
 - [ ] Compatibility checks (classify a contract change against
       downstream consumers) — note `contract`'s `ContractCompatibility`
       already does this for two contract *versions*; this is the

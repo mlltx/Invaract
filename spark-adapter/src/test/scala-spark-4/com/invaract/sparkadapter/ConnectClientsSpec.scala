@@ -1,6 +1,7 @@
 package com.invaract.sparkadapter
 
-import com.invaract.contract.ContractParser
+import com.invaract.contract.{ContractParser, DataLocationPolicyRef}
+import com.invaract.verification.ContractViolationException
 import com.invaract.verification.notification.{ContractValidationEvent, DryRunSummaryEvent, JobInfo, TestNotificationSink}
 import org.apache.spark.TestListenerBus
 import org.apache.spark.sql.SparkSession
@@ -58,6 +59,16 @@ class ConnectClientsSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(server.runId.contains(application) && server.name.contains("the server") && server.user.contains(spark.sparkContext.sparkUser))
     assert(!server.engineDetails.contains("connectServer"))
     assert(DryRunReporter.jobInfoOf(connect("", "s-2", "x")).user.contains(spark.sparkContext.sparkUser), "a client that names no user")
+  }
+
+  test("a client refused for where it may run does not decide how the server exits; the server's own session does") {
+    val restricted = contract("restricted").copy(dataLocationPolicy = Some(DataLocationPolicyRef("uk-cloud", 1)))
+    def refused(session: SparkSession): Boolean = {
+      intercept[ContractViolationException](SparkDataLocation.atSessionStart(session, restricted, None, None, None)(()))
+      SparkDataLocation.forgetRefusal()
+    }
+    assert(!refused(connect("ana", "s-9", "x")), "one client, with a contract of its own")
+    assert(refused(spark))
   }
 
   test("a client is still known once the server has forgotten its session: its last events come after that") {

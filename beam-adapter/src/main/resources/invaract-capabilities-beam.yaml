@@ -166,6 +166,10 @@ capabilities:
     note: A Beam pipeline is an immutable graph; there is no checkpoint or cache that erases what produced a collection.
   policy.organizational:
     status: supported
+  policy.dataLocation:
+    status: unsupported
+    summary: "A contract that names a data location policy is refused, because where a job runs is checked only on Spark so far."
+    note: Where a job runs is judged only on Spark so far; a contract that names a data location policy is refused here rather than run unchecked.
   config.zeroCodeInstall:
     status: partial
     summary: "Turned on with `--runner` and the `--invaract...` options on the job's command line. A job that sets its runner in its own code bypasses it."

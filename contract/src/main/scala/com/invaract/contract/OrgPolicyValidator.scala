@@ -173,6 +173,8 @@ object OrgPolicyValidator {
       )
     }
 
+    issues ++= duplicateDataLocationPolicies(policy.dataLocationPolicies, "dataLocationPolicies")
+
     // controlTables is a catalogue independent of enforcement (see its own
     // doc) - a non-empty one with no require_control_registration rule
     // anywhere in this document (built-in type, so a customPolicyTypes
@@ -255,8 +257,19 @@ object OrgPolicyValidator {
           "but violation messages won't distinguish which layer produced them; consider a per-layer id prefix"
       )
     }
-    ValidationResult(perLayer ++ crossLayerWarnings)
+    // Within one layer already reported by `validate`, so each layer counts a version once here.
+    val acrossLayers = duplicateDataLocationPolicies(
+      layers.flatMap { case (_, layer) => layer.dataLocationPolicies.groupBy(_.ref).values.map(_.head) }, "layers"
+    )
+    ValidationResult(perLayer ++ crossLayerWarnings ++ acrossLayers)
   }
+
+  /** One version of a data location policy defined twice is an error, in one document or across layers, even when the two
+    * agree: a layer could otherwise widen what another one permits. */
+  private def duplicateDataLocationPolicies(policies: List[DataLocationPolicy], path: String): List[ValidationIssue] =
+    duplicateNames(policies.map(_.ref.toString)).toList.sorted.map { ref =>
+      ValidationIssue(ValidationSeverity.Error, path, s"Data location policy '$ref' is defined more than once - which one a contract means is ambiguous")
+    }
 
   /** A Warning for each key on a built-in rule that its type does not read. A custom type gets the whole rule and reads
     * what it likes, and an unknown type is never evaluated, so neither is checked.
@@ -286,6 +299,7 @@ object OrgPolicyValidator {
     case PolicyType.ForbidControlSensitivityTags => " (if 'tags' is set, expected a non-empty list of strings - omit 'tags' entirely to use the default pii/financial set)"
     case PolicyType.RequireControlRegistration => " (if 'requireRegistration' is set, expected a boolean - omit it entirely to default to true)"
     case PolicyType.RequireAbsoluteLocation => " (if 'catalogs' is set, expected a non-empty list of catalog names - omit it entirely to allow none)"
+    case PolicyType.RequireDataLocationPolicy => " (it takes no properties - remove the rule to turn it off, or set 'mode: warn' to report without blocking)"
     case _                                 => ""
   }
 

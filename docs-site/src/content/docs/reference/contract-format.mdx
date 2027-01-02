@@ -57,6 +57,7 @@ extensions:
 | `id` | yes | Stable contract identifier. |
 | `version` | yes | `MAJOR.MINOR[.PATCH]`, e.g. `"1.0.0"` or `"1.0"`. |
 | `status` | no | Defaults to `active`. Free-form (e.g. `active`, `deprecated`, `draft`). |
+| `dataLocationPolicy` | no | Where the job may run: `<id>@<version>` of a policy your organization defines. Spark refuses to start the job anywhere else. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/). |
 | `inputs` | no | List of datasets the transformation reads. |
 | `outputs` | yes | List of datasets the transformation produces. At least one required. |
 | `rules` | no | List of `{type, ...properties}`. Seven types are enforced: three [row-level DML rules](/guides/enforcing-dml-rules/) and four [transformation shape rules](/guides/enforcing-transformation-rules/). Any other type is kept and not checked. |
@@ -539,7 +540,7 @@ engine-only.
 
 - **Compatibility mode, quality expectations**, and anything else `rules` can carry
   beyond the three interpreted types — recorded, not yet enforced.
-- **Governance rules** (masking, residency, purpose limitation, or any policy that
+- **Governance rules** (masking, where data may be stored, purpose limitation, or any policy that
   would *reject* a write based on where sensitive data ends up) — `sensitivityTags`
   (above) gives a field-level labeling vocabulary and propagates it through lineage for
   reporting, but there is no rule type yet that turns a tag into an enforced constraint.

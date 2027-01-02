@@ -679,6 +679,9 @@ object ContractRule extends scala.runtime.AbstractFunction2[String, Map[String, 
   *   actually resolves; `spark-adapter`'s `ContractEnforcementRule` does
   *   that eagerly, the same moment it already runs `ContractValidator`.
   *   See docs/SPARK_ADAPTER.md's "Custom rule types" section.
+  * @param dataLocationPolicy the organization's policy on where a job
+  *   governed by this contract may run (`DataLocationPolicy`), by
+  *   reference. Last, as every added field is, for binary compatibility.
   */
 case class Contract(
   id: String,
@@ -688,7 +691,8 @@ case class Contract(
   outputs: List[Dataset],
   rules: List[ContractRule],
   extensions: Map[String, Any],
-  customRuleTypes: Map[String, String] = Map.empty
+  customRuleTypes: Map[String, String] = Map.empty,
+  dataLocationPolicy: Option[DataLocationPolicyRef] = None
 ) {
   def input(name: String): Option[Dataset] = inputs.find(_.name == name)
   def output(name: String): Option[Dataset] = outputs.find(_.name == name)

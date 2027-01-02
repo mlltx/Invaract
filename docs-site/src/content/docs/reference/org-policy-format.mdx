@@ -82,6 +82,7 @@ controlTables:
 | `customPolicyTypes` | no | Maps a `type:` name outside the built-in set to a `CustomPolicyEvaluator` class — see [Custom policy types](#custom-policy-types). |
 | `typeGuarantees` | no | Configures cross-contract type guarantee checks (`data_asset_schema_consistency`/`data_asset_downstream_consumption`, and any registered custom check) — see [Type guarantees](#type-guarantees). Unlike every other field here, only `CrossContractLintCli --org-policy` consults this one; `OrgPolicyEvaluator`/`ContractEnforcementRule` never do, since it governs a check across many contracts, not one contract at a time. |
 | `controlTables` | no | The org-owned catalogue of known `CONTROL`-declared datasets, checked by `require_control_registration` and `require_registered_control_type` — see [Keep a CONTROL table honest](#keep-a-control-table-honest). |
+| `dataLocationPolicies` | no | Policies on where a job may run. Each applies to the contracts that name it, not to all of them. See [Data location policies](#data-location-policies-datalocationpolicies). |
 
 ## Policy rule fields (`policies[]`)
 
@@ -119,6 +120,7 @@ and in the log of each job the policy governs:
 | `require_registered_control_type` | *(none)* | The other direction of `require_control_registration`: a dataset whose `location` matches an active `controlTables` entry must be declared `type: CONTROL`. Declared `DATA_ASSET` or `SOURCE`, or with no `type`, it is a violation. A dataset at a location the catalogue doesn't hold is never in scope. See [The catalogue decides in both directions](#the-catalogue-decides-in-both-directions) below. |
 | `require_absolute_location` | `catalogs` (optional) | The dataset's `location` names one place on its own: a URL (`s3://bucket/orders`) or a path from the root (`/data/orders`), not a relative location (`orders`, `sales/orders`) that matches any location ending in it. With `catalogs` (a single name or a list, e.g. `spark_catalog`), a table named in full from one of them (`spark_catalog/gold/orders`) is allowed too. See [Allow only absolute locations](#allow-only-absolute-locations) below. |
 | `require_extension_if` | `ifKey` (required), `ifValue` (optional), `thenKey` (required), `thenValue` (optional) | A conditional `require_extension`: only once the **contract itself** already satisfies `ifKey` (optionally `=ifValue`) must it also satisfy `thenKey` (optionally `=thenValue`). A contract not satisfying the `if` condition at all produces no violation. |
+| `require_data_location_policy` | *(none)* | The **contract itself** names a [`dataLocationPolicy`](#data-location-policies-datalocationpolicies), so none can leave out where its job may run. Any extra property is an error, so an `enabled: false` can't look like it turned the rule off: remove the rule, or set `mode: warn`. See [Make every contract name a policy](/guides/restricting-where-a-job-runs/#make-every-contract-name-a-policy). |
 
 A policy `type` matching neither this set nor a [`customPolicyTypes`](#custom-policy-types)
 entry is recorded but never checked — the same permissive behavior an unrecognized contract
@@ -134,13 +136,13 @@ the last one, which would overwrite the rule's own kind rather than raise anythi
 type pin therefore uses the distinct key `fieldType`.
 </Aside>
 
-<Aside type="note" title="require_extension and require_extension_if check the whole contract, not a dataset">
+<Aside type="note" title="Three types check the whole contract, not a dataset">
 `require_catalog`, `require_field`, `field_naming_convention`, `require_format`,
 `require_dataset_description`, `require_dataset_type`, `forbid_control_sensitivity_tags`,
 `require_control_registration` and `require_absolute_location` each check one dataset at a
 time, honoring `scope`/`when`.
-`require_extension` and `require_extension_if` are different: they check the contract
-document as a whole, exactly once, so `scope`/`when` have no effect on either — setting
+`require_extension`, `require_extension_if` and `require_data_location_policy` are different:
+they check the contract document as a whole, exactly once, so `scope`/`when` have no effect on them — setting
 either produces an `OrgPolicyValidator` Warning (not an Error; the rule still evaluates
 correctly), since it's likely not what the author intended.
 </Aside>
@@ -323,6 +325,33 @@ every control table your organization has approved — owner, purpose, and expec
 all in one place — independent of whether you've turned on enforcement yet.
 </Aside>
 
+## Data location policies (`dataLocationPolicies[]`)
+
+```yaml
+dataLocationPolicies:
+  - id: uk-cloud-restricted
+    version: 1
+    description: UK customer data, processed in the UK, in the cloud.
+    hostingEnvironments: [CLOUD]
+    jurisdictions: [UK]
+    processingRegions: [europe-west2]
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Letters, digits, `.`, `_` and `-`. |
+| `version` | yes | A whole number from 1. A contract names an exact one (`uk-cloud-restricted@1`). |
+| `description` | no | For people. |
+| `hostingEnvironments` | yes | One or both of `CLOUD` and `ON_PREMISES`. |
+| `jurisdictions` | yes | The jurisdictions permitted. Quote `"NO"`: YAML reads it as false. |
+| `processingRegions` | yes | The regions permitted, as your platform's environment files name them. |
+
+Any other key is an error, so an entry can't appear to restrict something Invaract doesn't
+check. So is the same `id` and `version` defined twice, in one document or across layers.
+There is no `warn` mode and no exemption: a contract that names a policy is held to it. To
+require every contract to name one, add a `require_data_location_policy` rule, which has both. See
+[Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/).
+
 ## Custom policy types
 
 `customPolicyTypes` maps a `type:` name your document uses to the fully-qualified class
@@ -346,7 +375,7 @@ trait CustomPolicyEvaluator {
 }
 ```
 
-`OrgPolicyEvaluator` only consults `customPolicyTypes` for a `type:` outside the twelve
+`OrgPolicyEvaluator` only consults `customPolicyTypes` for a `type:` outside the thirteen
 built-in ones — a `customPolicyTypes` key matching a built-in `type` is dead (the built-in
 always wins; `OrgPolicyValidator` warns on this). `PolicyExemption` coverage and `mode:
 enforce`/`warn` splitting still apply automatically to a custom type's violations, exactly

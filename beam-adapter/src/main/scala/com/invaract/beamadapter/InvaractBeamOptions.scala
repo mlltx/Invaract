@@ -160,11 +160,12 @@ private[beamadapter] object InvaractBeamOptions {
 }
 
 /** The engine-neutral settings a Beam pipeline can be given: every one but `failOnMissingOutput`, which is for an adapter that finds a
-  * missing output only once the job has ended, where Beam's adapters refuse the job before it starts. `BeamConfigSource` and the
+  * missing output only once the job has ended, where Beam's adapters refuse the job before it starts, and `executionEnvironment`,
+  * since they do not judge where a job runs (they refuse a contract that asks for it: `policy.dataLocation`). `BeamConfigSource` and the
   * Python package's flags (`PythonConfigSource`) are each checked against this list in tests, so a new setting cannot be left
   * unreachable on either. */
 private[beamadapter] object BeamSettings {
-  val Names: List[String] = InvaractConf.All.filterNot(_ == InvaractConf.FailOnMissingOutput)
+  val Names: List[String] = InvaractConf.All.filterNot(Set(InvaractConf.FailOnMissingOutput, InvaractConf.ExecutionEnvironment))
 }
 
 /** The Beam spelling of the engine-neutral settings: `--invaract<Name>`, read off the pipeline's own options. */

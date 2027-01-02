@@ -96,7 +96,7 @@ Set expectations correctly rather than assuming full coverage:
 - **Connectors without row-level DML support.** Parquet, CSV, JDBC, and similar don't
   support `MERGE`/`UPDATE`/`DELETE` via Spark SQL at all — Spark rejects them before any
   plan reaches Invaract.
-- **Governance rules** (field-level masking, residency, purpose limitation) — no rule
+- **Governance rules** (field-level masking, where data may be stored, purpose limitation) — no rule
   vocabulary exists for these yet; `rules` entries of other types are recorded on the
   contract but not interpreted.
 - **Transformation-shape rules** (join, aggregation and filter shape) are a separate rule

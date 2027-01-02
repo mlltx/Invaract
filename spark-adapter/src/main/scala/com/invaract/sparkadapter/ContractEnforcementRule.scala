@@ -172,7 +172,9 @@ object ContractEnforcementRule {
       val applicationId = sink.map(_ => session.sparkContext.applicationId)
       // Which engine and job these events come from - the same identity dry-run mode reports (DryRunReporter.jobInfoOf).
       val job = sink.map(_ => DryRunReporter.jobInfoOf(session))
-      val (governedContract, governedOptions) = enforceOrgPolicy(resolvedContract, resolvedOptions, session, sink, applicationId, job)
+      val (governedContract, governedOptions) = SparkDataLocation.atSessionStart(session, resolvedContract, sink, applicationId, job) {
+        enforceOrgPolicy(resolvedContract, resolvedOptions, session, sink, applicationId, job)
+      }
       val checkpointRegistry = Some(CheckpointRegistry.forSession(session))
       // every write checked is recorded, so a declared output never written is reported when the job ends
       val outputs = DeclaredOutputs.forJob(session, governedContract, sink, applicationId, job)

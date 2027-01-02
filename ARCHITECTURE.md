@@ -586,14 +586,15 @@ Testing Requirement." Summary:
 - **`./dev/regression`**: the pass/fail pair proving `ContractEnforcementRule`
   actually enforces something, not just that a harness run completes, and
   that the jar users install does so attached the way the docs say. Cases
-  1/2 are the pair above, installed in the job's own code; Cases 3 to 15
+  1/2 are the pair above, installed in the job's own code; Cases 3 to 17
   attach the shipped jar with `--jars` and `spark.plugins` to a job with no
   Invaract code: static data quality (3/4,
   docs/STATIC_DATA_QUALITY_VERIFICATION.md), role consistency (5/6), a
   checkpoint between reading and writing (7/8), `derivedFrom` (9/10), a
   refused overwrite keeping the previous output (11), a dry run's draft
-  enforced (12/13), a job that swallows the refusal (14), and executors in a
-  process of their own (15, Linux). Which violations are found is not its
+  enforced (12/13), a job that swallows the refusal (14), executors in a
+  process of their own (15, Linux), and where a job may run (`dataLocationPolicy`,
+  16/17, with the settings pinned). Which violations are found is not its
   business: the conformance scenarios hold those.
   Runs twice in CI: directly, once per OS/Java combination in the `test`
   job's matrix, and again via Docker in the separate `docker-regression` job

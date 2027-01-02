@@ -84,6 +84,7 @@ capability the suite has no scenario for yet is listed by the suite as unverifie
 | Capability | What it means | Suite check | beam | beam-python | pythonio | spark |
 |---|---|---|---|---|---|---|
 | `policy.organizational` | Organizational policy layers are enforced on the contract itself. | attested | ✅ | ✅ | ✅ | ✅ |
+| `policy.dataLocation` | A job whose contract names a data location policy is refused before it starts unless the environment its platform describes is permitted by it. *(blocks if unsupported)* | attested | ✖ | ✖ | ✖ | ✅ |
 
 ### Attaching it to a job
 
@@ -120,6 +121,7 @@ Attested:
 - `write.stateChange` — a state change is not a read-transform-write job; each engine has its own
 - `rules.custom` — a custom rule type is a class resolved by the engine's own classpath; no neutral way to supply one
 - `policy.organizational` — applied to the contract at session start, not part of a job
+- `policy.dataLocation` — where a job runs is decided before the job does anything, from a description of the platform that no job gives
 - `config.zeroCodeInstall` — how an adapter attaches to a job is engine-specific, not a job
 - `reporting.dryRunInference` — dry-run mode is a mode of installing, not a job
 
@@ -165,6 +167,7 @@ The suite has 80 scenarios. For each adapter, the scenarios it is held to confor
 - `analysis.sensitivityPropagation` — unsupported: Needs column-level lineage.
 - `lineage.columnLevel` — unsupported: Needs to see how each output column is computed, which opaque functions hide.
 - `lineage.boundaryResolution` — not-applicable: A Beam pipeline is an immutable graph; there is no checkpoint or cache that erases what produced a collection.
+- `policy.dataLocation` — unsupported: Where a job runs is judged only on Spark so far; a contract that names a data location policy is refused here rather than run unchecked.
 - `config.zeroCodeInstall` — partial: --runner names the wrapper and the Invaract settings are Beam options registered through ServiceLoader (both shown to work). A job that sets its runner in its own code bypasses it.
 - `config.locationRefs` — supported: Resolved from --invaractLocationMap (a .properties file) and --invaractLocationUrl (a location service), the map first.
 - `reporting.dryRunInference` — partial: Every located read and write is in the draft, with columns where the graph states them; one with none (a text write of strings) is drafted without columns, and the draft says so. Each draft, self-checked against its own write, then one job summary merging them, is published before the pipeline runs.
@@ -200,6 +203,7 @@ The suite has 80 scenarios. For each adapter, the scenarios it is held to confor
 - `analysis.sensitivityPropagation` — unsupported: Needs column-level lineage.
 - `lineage.columnLevel` — unsupported: Needs to see how each output column is computed, which pickled functions hide.
 - `lineage.boundaryResolution` — not-applicable: A Beam pipeline is an immutable graph; there is no checkpoint or cache that erases what produced a collection.
+- `policy.dataLocation` — unsupported: Where a job runs is judged only on Spark so far; a contract that names a data location policy is refused here rather than run unchecked.
 - `config.zeroCodeInstall` — partial: --runner=invaract_beam.InvaractRunner and the --invaract_* flags on the job's command line, with the invaract-beam package installed where the job is submitted (its wheels for Linux and macOS carry the checker as a native program; the one for other systems needs Java 11 or later). A job that sets its runner in its own code, or does not pass its command line to Beam, bypasses it; a job submitted without the package does not start.
 - `config.locationRefs` — supported: Resolved from --invaract_location_map (a .properties file) and --invaract_location_url (a location service), the map first.
 - `reporting.dryRunInference` — partial: Every located read and write is in the draft, with columns where the pipeline states them; one whose columns cannot be told (a ReadFromParquet of dictionaries) is drafted without columns, and the draft says so. Each draft, self-checked against its own write, then one job summary merging them, is published before the pipeline runs.
@@ -236,6 +240,7 @@ The suite has 80 scenarios. For each adapter, the scenarios it is held to confor
 - `lineage.columnLevel` — unsupported: Column lineage needs the transformation; the checker sees only reads and writes.
 - `lineage.boundaryResolution` — not-applicable: No checkpoint or cache stands between a read and a write in the package.
 - `policy.organizational` — supported: Set with INVARACT_ORG_POLICY, applied when the run opens.
+- `policy.dataLocation` — unsupported: Where a job runs is judged only on Spark so far; a contract that names a data location policy is refused here rather than run unchecked.
 - `config.zeroCodeInstall` — partial: The wheel's start-up hook (00_invaract_attach.pth) attaches Invaract before the job's first line once an INVARACT_* variable asks for it, and INVARACT_AUTO_RUN opens the run the job never opens (docs/PYTHONIO_ATTACH_DESIGN.md); `python -m invaract job.py` does the same for a platform that owns the start command. Partial: only reads and writes through the package are checked against the contract; one the job makes itself (pandas, open, ...) is refused or reported by strict mode, whatever its shape, and one strict mode cannot see (another program, compiled code) is missed. Strict mode needs the lint extra (invaract[lint]); without it a job Invaract opens the run for ends not checked. A job started with `python -S` (no site processing), or where the package is not installed, is not reached. Shown by PythonIoAttachSpec on real jobs, attached at start-up by the .pth file's own line.
 - `config.locationRefs` — supported: Resolved when the run opens, from INVARACT_LOCATION_MAP (a .properties file) and INVARACT_LOCATION_URL (a location service), the map first.
 - `config.contractRegistry` — supported: INVARACT_CONTRACT may name a registry:// reference, resolved with INVARACT_REGISTRY_URL.
@@ -268,6 +273,7 @@ The suite has 80 scenarios. For each adapter, the scenarios it is held to confor
 - `analysis.fingerprint` — supported: Opt-in. Disclosed when it crosses a lineage boundary it could not see through. ([details](https://github.com/mlltx/Invaract/blob/main/docs/SEMANTIC_LINEAGE_FINGERPRINTING.md))
 - `lineage.columnLevel` — partial: A user-defined function body is opaque; it is translated to an explicit UDF node over its declared arguments, and constructs the translator has no case for degrade to an UnknownPlan with a diagnostic. ([details](https://github.com/mlltx/Invaract/blob/main/docs/TRANSFORMATION_IR.md))
 - `lineage.boundaryResolution` — partial: .checkpoint() and cached relations are resolved back to the work behind them when the enforcement rule saw it; a boundary created before the rule was installed, or an evicted or ambiguous one, stays opaque and is reported as unverifiable. ([details](https://github.com/mlltx/Invaract/blob/main/docs/SPARK_ADAPTER.md))
+- `policy.dataLocation` — supported: The environment is the one spark.invaract.executionEnvironment describes, believed only from the file INVARACT_PINNED_CONF names. Attached by InvaractSparkPlugin, the application is refused before it asks for an executor; attached any other way, before its first query is planned. Invaract takes the platform's description as given; it does not ask the cloud.
 - `config.zeroCodeInstall` — supported: spark.plugins.defaultList (or spark.plugins)=com.invaract.sparkadapter.InvaractSparkPlugin with spark.invaract.* settings, no change to the job; the job fails if Invaract cannot be loaded, and Invaract stays installed when the job sets its own spark.sql.extensions (and, through spark.plugins.defaultList, its own spark.plugins). spark.sql.extensions=com.invaract.sparkadapter.InvaractSparkSessionExtension works too. While the INVARACT_PINNED_CONF environment variable names a file, Invaract reads its settings from that file alone, so the job's Spark configuration cannot change them.
 - `config.locationRefs` — supported: Resolved from spark.invaract.locationMap (a .properties file) and spark.invaract.locationUrl (a location service), the map first.
 - `config.contractRegistry` — supported: Needs the registry client on the classpath and spark.invaract.registryUrl; a job that does neither is unaffected. ([details](https://github.com/mlltx/Invaract/blob/main/docs/CONTRACT_REGISTRY.md))

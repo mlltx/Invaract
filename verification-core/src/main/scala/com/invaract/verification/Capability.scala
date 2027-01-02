@@ -86,6 +86,7 @@ object Capability {
 
   // --- governance -------------------------------------------------------------------------------
   val PolicyOrganizational = Capability("policy.organizational", Governance, "Organizational policy layers are enforced on the contract itself.", enforcesContract = false)
+  val PolicyDataLocation = Capability("policy.dataLocation", Governance, "A job whose contract names a data location policy is refused before it starts unless the environment its platform describes is permitted by it.", enforcesContract = true)
 
   // --- attaching it to a job --------------------------------------------------------------------
   val ConfigZeroCodeInstall = Capability("config.zeroCodeInstall", Attachment, "Installed on a job through the engine's own configuration, with no change to the job's source.", enforcesContract = false)
@@ -106,7 +107,7 @@ object Capability {
     CheckInputExistence, CheckLocation, CheckOutputsWritten, CheckSchema, CheckNestedTypes, CheckFormat, CheckInputFormat, CheckSaveMode, CheckPartitioning, CheckCsvOptions, CheckCatalogRegistration, CheckRuntimeDataQuality,
     RulesDml, RulesPlanShape, RulesCustom,
     AnalysisStaticDataQuality, AnalysisRoleConsistency, AnalysisFingerprint, AnalysisFunctionCatalog, AnalysisSensitivityPropagation, LineageColumnLevel, LineageBoundaryResolution,
-    PolicyOrganizational,
+    PolicyOrganizational, PolicyDataLocation,
     ConfigZeroCodeInstall, ConfigLocationRefs, ConfigContractRegistry,
     ReportingNotifications, ReportingDryRun, ReportingOpenLineage,
     FailClosedUnverifiableWrites

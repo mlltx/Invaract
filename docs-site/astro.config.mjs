@@ -101,6 +101,7 @@ export default defineConfig({
 							items: [
 								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
+								{ label: 'Restrict Where a Job Runs', slug: 'guides/restricting-where-a-job-runs' },
 								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
 								{ label: 'Manage Data Quality Rules Across Teams', slug: 'guides/managing-data-quality-rules' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },

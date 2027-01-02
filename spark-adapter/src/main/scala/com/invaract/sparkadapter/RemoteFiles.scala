@@ -5,6 +5,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.InvaractConf
 import org.apache.hadoop.fs.Path
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 
 import java.nio.file.{Files, StandardCopyOption}
@@ -36,14 +37,14 @@ private[sparkadapter] object RemoteFiles {
   def isRemote(value: String): Boolean =
     UrlScheme.pattern.matcher(value).matches() && !value.startsWith("registry://") && !value.startsWith("ref://")
 
-  /** A local copy of `value`, read with `session`'s Hadoop configuration; `value` itself if it is a plain path.
+  /** A local copy of `value`, read with `sc`'s Hadoop configuration; `value` itself if it is a plain path.
     * @param setting the setting's name, for the error when the file cannot be read */
-  def localize(setting: String, value: String, session: SparkSession): String =
+  def localize(setting: String, value: String, sc: SparkContext): String =
     if (!isRemote(value)) value
     else
       try {
         val path = new Path(value)
-        val fs = path.getFileSystem(session.sparkContext.hadoopConfiguration)
+        val fs = path.getFileSystem(sc.hadoopConfiguration)
         val copy = Files.createTempFile("invaract-", "-" + path.getName)
         copy.toFile.deleteOnExit()
         val in = fs.open(path)
@@ -54,14 +55,18 @@ private[sparkadapter] object RemoteFiles {
         case NonFatal(e) => throw new IllegalArgumentException(s"'$setting' names '$value', which could not be read: $e", e)
       }
 
-  // Each session's copies, by the value that named them, so a file is fetched once per session.
-  private val copies = java.util.Collections.synchronizedMap(new java.util.WeakHashMap[SparkSession, ConcurrentHashMap[String, String]]())
+  // Each session's copies (or, before there is one, each application's), by the value that named them, so a file is fetched once.
+  private val copies = java.util.Collections.synchronizedMap(new java.util.WeakHashMap[AnyRef, ConcurrentHashMap[String, String]]())
 
   /** `value` of the setting `name` (a neutral name, `InvaractConf`), with every file it names made local. */
-  def localizeSetting(name: String, key: String, value: String, session: SparkSession): String = {
+  def localizeSetting(name: String, key: String, value: String, session: SparkSession): String =
+    localizeSetting(name, key, value, session, session.sparkContext)
+
+  /** @param owner what the copies are kept for: a file is fetched once for each */
+  def localizeSetting(name: String, key: String, value: String, owner: AnyRef, sc: SparkContext): String = {
     def local(one: String): String =
       if (!isRemote(one)) one
-      else copies.computeIfAbsent(session, _ => new ConcurrentHashMap[String, String]()).computeIfAbsent(one, v => localize(key, v, session))
+      else copies.computeIfAbsent(owner, _ => new ConcurrentHashMap[String, String]()).computeIfAbsent(one, v => localize(key, v, sc))
     if (FileSettings.contains(name)) local(value.trim)
     else if (name == FileListSetting) value.split(',').map(_.trim).filter(_.nonEmpty).map(local).mkString(",")
     else value

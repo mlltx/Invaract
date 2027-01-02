@@ -24,6 +24,8 @@ class SparkAttestedClaimsSpec extends AttestedClaimsSpec {
   override protected def attestations: Map[Capability, Attestation] = Map(
     Capability.PolicyOrganizational ->
       Attestation("com.invaract.sparkadapter.ContractEnforcementRuleOrgPolicySpec", "enforce mode: a contract violating org policy throws before any plan is ever analyzed"),
+    Capability.PolicyDataLocation ->
+      Attestation("com.invaract.sparkadapter.SparkDataLocationSpec", "a job runs where its policy permits, and is refused elsewhere and where nobody has said where it runs"),
     Capability.ConfigZeroCodeInstall ->
       Attestation("com.invaract.sparkadapter.InvaractSparkSessionExtensionSpec", "a write violating its conf-attached contract is aborted before any data is written"),
     Capability.ReportingDryRun ->
