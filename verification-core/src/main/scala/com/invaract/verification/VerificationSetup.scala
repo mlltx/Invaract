@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator}
+import com.invaract.contract.{Contract, OrgPolicy, OrgPolicyParseException, OrgPolicyParser, OrgPolicyValidator, ValidationIssue}
 import com.invaract.ir
 import com.invaract.verification.location.{
   ContractLocationResolution, HttpLocationResolver, LocationRef, LocationResolutionException, LocationResolver, StaticMapLocationResolver
@@ -205,16 +205,26 @@ object VerificationSetup {
     }
   }
 
-  /** The configured layers, each known to be usable: refused (`OrgPolicyParseException`) when the layers are invalid or name a
-    * verification option this engine does not know. A rule that is not doing what it looks as if it does (a misplaced property,
-    * a type nothing evaluates) is logged where the job runs too, not only in the lint. */
-  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): OrgPolicyLayers = {
+  /** The configured layers, and what is worth a warning in them: refused (`OrgPolicyParseException`) when they are invalid. */
+  private def validOrgPolicyLayers(config: ConfigSource): (List[(String, OrgPolicy)], List[ValidationIssue]) = {
     val layers = resolveOrgPolicyLayers(config)
     val validation = OrgPolicyValidator.validateLayers(layers)
     if (!validation.isValid) {
       throw new OrgPolicyParseException(s"Organizational policy layers are invalid: ${validation.errors.mkString("; ")}")
     }
-    validation.warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
+    (layers, validation.warnings)
+  }
+
+  /** The layers a data location policy is looked up in: the same refusals, with the warnings left to `checkedOrgPolicyLayers`,
+    * which reads them for the same job. */
+  private[verification] def dataLocationLayers(config: ConfigSource): List[OrgPolicy] = validOrgPolicyLayers(config)._1.map(_._2)
+
+  /** The configured layers, each known to be usable: refused (`OrgPolicyParseException`) when the layers are invalid or name a
+    * verification option this engine does not know. A rule that is not doing what it looks as if it does (a misplaced property,
+    * a type nothing evaluates) is logged where the job runs too, not only in the lint. */
+  private[verification] def checkedOrgPolicyLayers(config: ConfigSource): OrgPolicyLayers = {
+    val (layers, warnings) = validOrgPolicyLayers(config)
+    warnings.foreach(w => logger.warn(LogText.oneLine(s"Invaract: organizational policy $w")))
     layers.foreach { case (path, layer) => requireKnownMinVerificationOptionKeys(layer, path) }
     OrgPolicyLayers(layers.map(_._2))
   }

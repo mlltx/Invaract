@@ -105,13 +105,15 @@ private[invaract] object StaticDataQualityVerifier {
     case _            => None
   }
 
-  /** The output columns whose values nothing may show: declared with a `sensitivityTags`, or made from an input column that is. */
-  private[verification] def classifiedOutputs(contract: Contract, facts: PlanFacts): Set[String] = {
-    val declared = writtenOutput(contract, facts).toList.flatMap(_._2.schema.fields.filter(_.sensitivityTags.nonEmpty).map(_.name))
+  /** Whether nothing may show the values of an output column, by its name in any case: declared with a `sensitivityTags`, or
+    * made from an input column that is, either of them on the column or on a field inside it. */
+  private[verification] def classifiedOutputs(contract: Contract, facts: PlanFacts): String => Boolean = {
+    val declared = writtenOutput(contract, facts).toList.flatMap(_._2.schema.fields.filter(SensitivityLineage.allTags(_).nonEmpty).map(_.name))
     val traced =
-      if (contract.inputs.forall(_.schema.fields.forall(_.sensitivityTags.isEmpty))) Nil
-      else SensitivityLineage.propagate(facts.plan, contract).filter(_.sensitivityTags.nonEmpty).map(_.lineage.output.name)
-    (declared ++ traced).toSet
+      if (!SensitivityLineage.tagsAnInput(contract)) Nil
+      else SensitivityLineage.classify(facts, contract, Lineage.NoReadColumns).filter(_.tags.nonEmpty).map(_.output)
+    val names = (declared ++ traced).map(_.toLowerCase(Locale.ROOT)).toSet
+    name => names(name.toLowerCase(Locale.ROOT))
   }
 
   /** One check, with what it was judged on: the contract's rule (none for `NOT NULL`, or for one that is not checked), and the constants the

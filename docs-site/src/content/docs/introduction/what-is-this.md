@@ -57,7 +57,8 @@ The checks above are about the **shape** of a job, not whether its answers are r
 - On Spark it doesn't scan rows, so it can't find that 2% of a column is blank. Use a data
   quality tool for that; [How Invaract Compares](/introduction/how-it-compares/) shows how they
   fit together.
-- It doesn't enforce masking or data residency.
+- It doesn't enforce masking, or where data is stored. Where a Spark job may *run* it does check:
+  [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/).
 - It can't see data written outside a Spark query, such as `rdd.saveAsTextFile`:
   [What Invaract on Spark Cannot See](/concepts/what-invaract-cannot-see/).
 

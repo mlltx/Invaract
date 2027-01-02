@@ -64,7 +64,8 @@ object CapabilityCheck {
           "unchecked, or turn runtimeDataQuality on where the engine has it)").getOrElse("")),
       when(options.roleConsistency, Capability.AnalysisRoleConsistency, "roleConsistency is enabled"),
       when(options.fingerprintRequested, Capability.AnalysisFingerprint, "computeFingerprint is enabled"),
-      when(firstSensitive.isDefined, Capability.AnalysisSensitivityPropagation, firstSensitive.map(f => s"field '${f.name}' carries sensitivity tags").getOrElse(""))
+      when(firstSensitive.isDefined, Capability.AnalysisSensitivityPropagation, firstSensitive.map(f => s"field '${f.name}' carries sensitivity tags").getOrElse("")),
+      when(contract.dataLocationPolicy.isDefined, Capability.PolicyDataLocation, s"it names data location policy '${contract.dataLocationPolicy.mkString}'")
     ).flatten
   }
 

@@ -84,7 +84,10 @@ class BeamConformanceAdapter extends ConformanceAdapter {
     Some(new BeamConfigSource(PipelineOptionsFactory.fromArgs(BeamConformanceAdapter.flags(settings): _*).create().as(classOf[InvaractBeamOptions])))
 
   override def inapplicableSettings: Map[String, String] =
-    Map(InvaractConf.FailOnMissingOutput -> "Beam sees a job's whole graph before it runs, so a declared output it never writes is refused then")
+    Map(
+      InvaractConf.FailOnMissingOutput -> "Beam sees a job's whole graph before it runs, so a declared output it never writes is refused then",
+      InvaractConf.ExecutionEnvironment -> "where a job runs is not judged here: a contract that names a data location policy is refused (policy.dataLocation)"
+    )
 }
 
 private[beamadapter] object BeamConformanceAdapter {

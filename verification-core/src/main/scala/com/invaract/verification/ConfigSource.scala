@@ -138,6 +138,10 @@ object InvaractConf {
     * (`EVENT_NOT_DELIVERED`), so a sink that is down or blocked cannot leave allowed writes unrecorded. Off, events are
     * best-effort and never stop a write. */
   val RequireEventDelivery = "requireEventDelivery"
+  /** Path to the `.properties` file in which the platform describes where the job runs (`ExecutionEnvironment`): what a
+    * contract's `dataLocationPolicy` is judged against. Only as trustworthy as whoever can set it, so an adapter reads it from
+    * a source the job's author does not control (on Spark, only the pinned settings). */
+  val ExecutionEnvironment = "executionEnvironment"
 
   // What `AttachSetup` reads to decide what a job is attached to, and how.
   /** The contract to enforce: a file path, or a `registry://<id>@<version>` reference (`ContractReference`). */
@@ -178,6 +182,7 @@ object InvaractConf {
   val All: List[String] = List(
     Contract, DryRun, NotifyConfig, RegistryUrl, RegistryClientClass, OpenLineageUrl, OpenLineageConfig, OpenLineageNamespace, LocationMap, LocationUrl, LocationTokenEnv, OrgPolicy, OrgPolicyOverlays, RejectUndeclaredInputs,
     RejectUndeclaredFields, ComputeFingerprint, FingerprintManifest, FingerprintKeyEnv, FingerprintSigningKeyEnv, StaticDataQuality, RoleConsistency, RuntimeDataQuality, FailOnMissingOutput, TrustedSteps,
-    RequireVerifiedVersions, RequireEventDelivery, JobId, JobAttributes, ContractMetadata, RequireProvenConstraints, GuaranteedRules
+    RequireVerifiedVersions, RequireEventDelivery, JobId, JobAttributes, ContractMetadata, RequireProvenConstraints, GuaranteedRules,
+    ExecutionEnvironment
   )
 }

@@ -318,6 +318,7 @@ object ContractDraftMerger {
           required = agreed.required && !sometimes
         ) -> (notes ++ (if (sometimes) List(s"output '$loc' is not required: ${written.count(_(loc))} of ${written.size} runs wrote it") else Nil))
       }
+      val locationPolicies = drafts.flatMap(_.dataLocationPolicy).distinct
       val merged = Contract(
         id = id,
         version = version,
@@ -326,11 +327,12 @@ object ContractDraftMerger {
         outputs = outputs.map(_._1),
         rules = drafts.flatMap(_.rules).distinct,
         extensions = drafts.reverse.foldLeft(Map.empty[String, Any])(_ ++ _.extensions),
-        customRuleTypes = drafts.reverse.foldLeft(Map.empty[String, String])(_ ++ _.customRuleTypes)
+        customRuleTypes = drafts.reverse.foldLeft(Map.empty[String, String])(_ ++ _.customRuleTypes),
+        dataLocationPolicy = locationPolicies.headOption
       )
-      val errors = ContractValidator.validate(merged).errors
-      if (errors.isEmpty) Right(MergedDrafts(merged, (inputs ++ outputs).flatMap(_._2)))
-      else Left(errors.map(e => InvalidResult(s"${e.path}: ${e.message}")))
+      val errors = ContractValidator.validate(merged).errors.map(e => InvalidResult(s"${e.path}: ${e.message}")) ++
+        (if (locationPolicies.size > 1) List(InvalidResult(s"dataLocationPolicy: the drafts name different ones (${locationPolicies.mkString(", ")})")) else Nil)
+      if (errors.isEmpty) Right(MergedDrafts(merged, (inputs ++ outputs).flatMap(_._2))) else Left(errors)
     }
   }
 

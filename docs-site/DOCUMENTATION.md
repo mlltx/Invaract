@@ -182,6 +182,14 @@ example that leaves it out looks as if it worked. Use `spark.plugins`, not `spar
 unless the page is about the difference. Run contract tools from the released jar
 (`java -cp ... com.invaract.contract.cli.<command>`), not with `sbt` from a clone.
 
+**Show the capability on a real job first.** The main example on a page about something that happens
+while a job runs is that job, launched with its engine's own command (`spark-submit` on Spark), with
+Invaract and its settings added from outside: the jar in `--jars`, `spark.plugins`, and the settings in
+`--conf` or a properties file. The job's own code never mentions Invaract. That is how a reader will use
+it, and it proves the page's claim; a command-line check (`java -cp ...`) or a Scala call does not, so those
+come later on the page, for the reader who needs them. In the repository, `com.invaract.plugin.PlainSparkJob`
+is such a job: run the example with it and paste what it prints.
+
 **Claims about other products** (`introduction/how-it-compares`, `guides/bring-existing-contracts`,
 `guides/move-from-openlineage-spark-or-spline`) link to that product's own documentation, say what
 it does better, and are checked again when the page is edited.

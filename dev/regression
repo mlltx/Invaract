@@ -38,6 +38,9 @@
 #   14     a job that catches the refusal and carries on still fails
 #          (spark.invaract.failOnMissingOutput)
 #   15     the executors in a JVM of their own, as on a cluster
+#   16/17  where a job may run (`dataLocationPolicy`), with the settings in the
+#          file INVARACT_PINNED_CONF names, as a platform that locks them has it:
+#          in London the job runs, in Virginia Spark never starts it
 #
 # Usage:
 #   ./dev/regression            # builds jars first, then runs every case
@@ -99,7 +102,7 @@ mkdir -p demo/output
 
 # --- Case 1: contract satisfied -> execute -------------------------------
 echo ""
-echo -e "${YELLOW}Case 1/15: contract satisfied -> transformation executes${NC}"
+echo -e "${YELLOW}Case 1/17: contract satisfied -> transformation executes${NC}"
 echo "  contract: demo/contracts/invaract_output.yaml"
 
 # Output location must match what the contract declares — StructuralVerifier
@@ -148,7 +151,7 @@ check "a JobSummaryEvent (checksPassed=1, checksFailed=0) was published to $PASS
 
 # --- Case 2: contract violated -> abort before write ----------------------
 echo ""
-echo -e "${YELLOW}Case 2/15: contract violated -> write aborted, no output${NC}"
+echo -e "${YELLOW}Case 2/17: contract violated -> write aborted, no output${NC}"
 echo "  contract: demo/contracts/invaract_output_broken_example.yaml"
 
 FAIL_OUTPUT="demo/output/result_broken_example.parquet"
@@ -236,7 +239,7 @@ run_plain_job() {
 start_case() {
   CASE=$((CASE + 1))
   echo ""
-  echo -e "${YELLOW}Case $CASE/15: $1${NC}"
+  echo -e "${YELLOW}Case $CASE/17: $1${NC}"
   echo "  contract: $2"
 }
 
@@ -412,11 +415,34 @@ if [[ "$OSTYPE" == linux* ]] && command -v spark-submit &> /dev/null; then
     run_plain_job separate_executor demo/output/result.parquet "spark.invaract.contract=$CONTRACT"
   expect_written
   expect "the tasks ran in an executor of their own" grep -q "PlainSparkJob: separate executors: 1" "$LOG"
-  RAN="15/15 cases"
+  RAN="17/17 cases"
 else
   echo "  - skipped: needs Linux and spark-submit on PATH"
-  RAN="14/15 cases, 1 skipped,"
+  RAN="16/17 cases, 1 skipped,"
 fi
+
+# --- Cases 16/17: where a job may run --------------------------------------
+# The same job and contract twice; only the environment file the platform pinned differs. The pin file is then the only place
+# Invaract's settings are read from, so it names the events file too.
+CONTRACT="demo/contracts/invaract_output_uk_cloud.yaml"
+run_pinned_job() {
+  rm -rf demo/output/result_uk_cloud.parquet "demo/output/regression_location_$1_events.jsonl"
+  INVARACT_PINNED_CONF="demo/data-location/pins-$2.properties" run_plain_job "location_$1" demo/output/result_uk_cloud.parquet ""
+}
+log_has() { grep -qF "$1" "$LOG"; }
+
+start_case "data location policy - a job in London, where its contract permits -> transformation executes" "$CONTRACT"
+run_pinned_job pass london
+expect_written
+
+start_case "data location policy - the same job in Virginia -> Spark never starts, no output" "$CONTRACT"
+run_pinned_job fail virginia
+expect "spark-submit exits non-zero (got $EXIT)" [ "$EXIT" != "0" ]
+expect "the log says which jurisdiction is permitted, and where the job runs" log_has "permits jurisdiction UK, but this job runs in 'US'"
+expect "the log says which region is permitted, and where the job runs" log_has "permits processing region europe-west2, but this job runs in 'us-east4'"
+expect "a FAILED check was published" grep -q '"status": "FAILED".*DATA_LOCATION_MISMATCH' "$EVENTS"
+expect "no WriteEvent was published (the write never executed)" no_write_event
+expect "no output was written at $OUTPUT" no_output
 
 # --- Summary ---------------------------------------------------------------
 echo ""

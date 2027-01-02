@@ -1126,7 +1126,7 @@ Same three-layer split as the contract model itself, all in `contract/`
   `PolicyMode` into `OrgPolicyEvaluation(enforceViolations,
   warnViolations)`. Every rule — built-in or custom — is evaluated through
   the identical `CustomPolicyEvaluator` interface: `resolveEvaluator`
-  checks `builtinEvaluators` (ten of the twelve built-in types, each an
+  checks `builtinEvaluators` (eleven of the thirteen built-in types, each an
   ordinary `CustomPolicyEvaluator` compiled into this module) before
   falling back to `policy.customPolicyTypes` for a `ruleType` outside that
   set — see "Custom policy types" below for the full mechanism, and its
@@ -1271,9 +1271,13 @@ grow to cover:
   `extensionSatisfies(contract, key, value)` helper for this "does
   `extensions` declare `key`[`=value`]" test, since `require_extension_if`
   needs it applied twice — once for its `if`, once for its `then`.
+- **`require_data_location_policy`** (no properties, and any given is
+  malformed) — the contract must name a `dataLocationPolicy`. Checks the
+  contract as a whole, once. Engines also apply it as the driver starts,
+  through `DataLocationCheck` (docs/DATA_LOCATION_POLICY_PLAN.md).
 
 `PolicyRule.interpret: Option[InterpretedPolicy]` decodes `properties`
-into one of these ten shapes — `None` for an unrecognized `ruleType`
+into one of these shapes — `None` for an unrecognized `ruleType`
 *or* malformed properties for a recognized one, the identical
 total/safe design `ContractRule.interpret` already documents; this is
 what lets `OrgPolicyEvaluator.evaluate` run safely even against a policy
@@ -1306,10 +1310,10 @@ built-in type is, without re-deriving it from each evaluator's own body:
   rule)` (`datasetsInScope(contract, rule.scope)`, further filtered by
   `rule.when`) and checks each dataset independently, producing a
   `PolicyViolation` with `dataset = Some(name)` per offending dataset.
-- **`ContractPolicy`** — `require_extension` and `require_extension_if`
+- **`ContractPolicy`** — `require_extension`, `require_extension_if` and `require_data_location_policy`
   (`PolicyType.ContractLevelTypes`). Each of these types' own
   `builtinEvaluators` entry checks `contract` as a whole, exactly once;
-  neither ever reads `rule.scope`/`.when` at all, and their
+  none ever reads `rule.scope`/`.when` at all, and their
   `PolicyViolation`s always carry `dataset = None`. `OrgPolicyValidator`
   warns — not errors, since the rule still evaluates correctly — if
   `scope`/`when` are set on either rule type anyway, since declaring
@@ -1325,7 +1329,7 @@ that was never about any one dataset.
 
 ### Custom policy types (`CustomPolicyEvaluator`)
 
-The twelve built-in types above are deliberately closed — but an
+The thirteen built-in types above are deliberately closed — but an
 organization's own policy vocabulary isn't limited to them. `OrgPolicy`
 carries a fifth field, `customPolicyTypes: Map[String, String]`, mapping
 a `PolicyRule.ruleType` this document uses to the fully-qualified class
@@ -1354,8 +1358,8 @@ with zero change to any governed job's own source.
 
 There is nothing special about *most* built-in types' evaluation
 mechanism — `OrgPolicyEvaluator.resolveEvaluator` looks `ruleType` up in
-`builtinEvaluators` (a `Map[String, CustomPolicyEvaluator]` covering ten
-of the twelve built-in types, each an ordinary `CustomPolicyEvaluator`, built
+`builtinEvaluators` (a `Map[String, CustomPolicyEvaluator]` covering eleven
+of the thirteen built-in types, each an ordinary `CustomPolicyEvaluator`, built
 via the private `interpreted` helper — see that method's own doc for why —
 compiled into this module) before ever consulting `customPolicyTypes`.
 The other two, `require_control_registration` and `require_registered_control_type`,

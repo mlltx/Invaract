@@ -248,6 +248,12 @@ object ViolationType {
   /** A write (or another change) its check allowed, refused because its validation event could not be delivered, under
     * `requireEventDelivery` (`VerificationOptions.requireEventDelivery`). */
   val EventNotDelivered = "EVENT_NOT_DELIVERED"
+  /** The job runs somewhere its contract's data location policy does not permit (`DataLocationCheck`): one for each attribute
+    * of the environment that is not permitted. */
+  val DataLocationMismatch = "DATA_LOCATION_MISMATCH"
+  /** The contract names a data location policy and whether it is met cannot be established: no such policy is defined, or
+    * where the job runs is not known. Refused as a mismatch is. */
+  val DataLocationUnverifiable = "DATA_LOCATION_UNVERIFIABLE"
 }
 
 /** An operation an adapter cannot check against a contract, as

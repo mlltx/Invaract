@@ -3,6 +3,7 @@
 
 package com.invaract.testkit
 
+import org.scalatest.Assertion
 import org.scalatest.funsuite.AnyFunSuite
 
 import com.invaract.verification.{Capability, CapabilityCategory, InvaractConf, Support}
@@ -55,15 +56,18 @@ trait AdapterConformanceSpec extends AnyFunSuite {
         case None        => Conformance.evaluateOne(adapter, adapter.capabilities, scenario)
       }
       VerdictLog.of(this).put(scenario.id, verdict)
-      verdict match {
-        case ScenarioVerdict.Conforms         => succeed
-        case ScenarioVerdict.Skipped(reason)  => cancel(s"does not apply to this adapter: $reason")
-        case ScenarioVerdict.Diverges(reason) => fail(reason)
-        case ScenarioVerdict.Unavailable(reason) =>
-          if (strictEnvironment) fail(s"the engine's environment is unavailable, and this run requires it: $reason")
-          else cancel(s"the engine's environment is unavailable, so nothing was checked: $reason")
-      }
+      report(verdict)
     }
+  }
+
+  /** A verdict as a test's result: a divergence fails, and what could not be checked is canceled with the reason. */
+  private def report(verdict: ScenarioVerdict): Assertion = verdict match {
+    case ScenarioVerdict.Conforms         => succeed
+    case ScenarioVerdict.Skipped(reason)  => cancel(s"does not apply to this adapter: $reason")
+    case ScenarioVerdict.Diverges(reason) => fail(reason)
+    case ScenarioVerdict.Unavailable(reason) =>
+      if (strictEnvironment) fail(s"the engine's environment is unavailable, and this run requires it: $reason")
+      else cancel(s"the engine's environment is unavailable, so nothing was checked: $reason")
   }
 
   test("conformance: the adapter's claims the kit cannot yet verify are listed, not hidden") {
@@ -74,6 +78,10 @@ trait AdapterConformanceSpec extends AnyFunSuite {
     )
     // A claim on something the kit has no scenario for must at least be one the kit knows it lacks.
     assert(unverified.forall(Scenarios.notCovered.contains))
+  }
+
+  test("data location: an adapter that does not judge where a job runs refuses a contract that says where it may") {
+    report(DataLocationConformance.verdict(adapter, scenarioTimeLimit))
   }
 
   test("settings: every engine-neutral setting set through the engine's own configuration reaches the adapter") {

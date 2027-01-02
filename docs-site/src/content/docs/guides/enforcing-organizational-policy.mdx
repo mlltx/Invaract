@@ -134,7 +134,7 @@ Platform](/guides/python-platform-setup/).
 
 ## Choose your rules
 
-These cover what most organizations start with. All twelve types, with every property, are in
+These cover what most organizations start with. All thirteen types, with every property, are in
 [Organizational Policy Format](/reference/org-policy-format/#policy-types).
 
 | You want | Type | Properties |
@@ -148,6 +148,7 @@ These cover what most organizations start with. All twelve types, with every pro
 | Every dataset described | `require_dataset_description` | none |
 | Exact locations, not `orders` | `require_absolute_location` | optionally `catalogs` |
 | Every dataset labelled as a data asset, a source or control data | `require_dataset_type` | optionally `types` |
+| Every contract to say [where its job may run](/guides/restricting-where-a-job-runs/#make-every-contract-name-a-policy) | `require_data_location_policy` | none |
 
 Rules about datasets take `scope`, and can be narrowed to datasets that hold a column with a
 given [sensitivity tag](/reference/contract-format/#sensitivity-tags):
@@ -160,8 +161,8 @@ given [sensitivity tag](/reference/contract-format/#sensitivity-tags):
     sensitivityTag: pii
 ```
 
-`require_extension` and `require_extension_if` look at the contract as a whole, so `scope` and
-`when` have no effect on them.
+`require_extension`, `require_extension_if` and `require_data_location_policy` look at the
+contract as a whole, so `scope` and `when` have no effect on them.
 
 <Aside type="caution" title="Properties go next to type, not under a key of their own">
 Write `key: owner` at the same level as `type:`. Invaract doesn't read a nested `properties:`

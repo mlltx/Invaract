@@ -76,6 +76,10 @@ def summary(report, width, root="", plan=False):
         say("Where each column comes from:")
         for c in ir.get("lineage") or []:
             say(f"{c.get('output')} <- {', '.join(c.get('sources') or []) or 'no input column'} ({c.get('derivation')})", 2)
+            if c.get("sensitivityTags"):
+                say(f"Carries: {', '.join(c['sensitivityTags'])}", 4)
+            for why in c.get("sensitivityUnknown") or []:
+                say(f"Can't tell if it is sensitive: {why}", 4)
         for d in ir.get("diagnostics") or []:
             say(f"Note: {d}", 2)
     return lines

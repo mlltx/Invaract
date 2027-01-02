@@ -6,10 +6,10 @@ import { remarkBaseLinks } from './remark-base-links.mjs';
 // Overridable so CI can build a PR preview at its own sub-path
 // (/Invaract/pr-preview/pr-<n>/) without changing content — see
 // .github/workflows/deploy-docs.yml and remark-base-links.mjs.
-const base = process.env.DOCS_BASE_PATH ?? '/Invaract';
+const base = process.env.DOCS_BASE_PATH ?? '/';
 
 export default defineConfig({
-	site: 'https://mlltx.github.io',
+	site: 'https://invaract.com',
 	base,
 	markdown: {
 		remarkPlugins: [[remarkBaseLinks, base]],
@@ -101,6 +101,7 @@ export default defineConfig({
 							items: [
 								{ label: 'Lock Settings for a Platform', slug: 'guides/locking-settings-for-a-platform' },
 								{ label: 'Enforce an Organizational Policy', slug: 'guides/enforcing-organizational-policy' },
+								{ label: 'Restrict Where a Job Runs', slug: 'guides/restricting-where-a-job-runs' },
 								{ label: 'Roll Out Across Beam Pipelines', slug: 'guides/rolling-out-on-beam' },
 								{ label: 'Manage Data Quality Rules Across Teams', slug: 'guides/managing-data-quality-rules' },
 								{ label: 'Resolve Dataset Locations at Runtime', slug: 'guides/resolving-dataset-locations' },

@@ -89,7 +89,12 @@ object OrgPolicyParser {
     // OrgPolicyValidator flags these as Errors/Warnings, not this parser,
     // the same split ContractValidator uses for duplicate dataset/field
     // names.
-    OrgPolicy(version, policies, inject, exemptions, customPolicyTypes, typeGuarantees, controlTables)
+    val dataLocationPolicies = raw.get("dataLocationPolicies") match {
+      case Some(value) => parseListOf(value, "orgPolicy.dataLocationPolicies")(parseDataLocationPolicy)
+      case None        => Nil
+    }
+
+    OrgPolicy(version, policies, inject, exemptions, customPolicyTypes, typeGuarantees, controlTables, dataLocationPolicies)
   }
 
   /** Parses an optional `typeGuarantees:` block — absent entirely means
@@ -229,6 +234,37 @@ object OrgPolicyParser {
       val itemContext = s"$context[$idx]"
       parseItem(loadMap(item, itemContext), itemContext)
     }
+
+  private val DataLocationPolicyKeys = List("id", "version", "description", "hostingEnvironments", "jurisdictions", "processingRegions")
+
+  /** Strict throughout, unknown keys included: an entry restricting something Invaract does not check (`cloudProviders`, say)
+    * must not read as one that does. */
+  private def parseDataLocationPolicy(raw: Map[String, Any], context: String): DataLocationPolicy = {
+    def refuse(why: String) = throw new OrgPolicyParseException(s"$why in $context")
+    val unknown = raw.keySet -- DataLocationPolicyKeys
+    if (unknown.nonEmpty)
+      refuse(s"Unknown key(s) ${unknown.toList.sorted.mkString(", ")} (known: ${DataLocationPolicyKeys.mkString(", ")})")
+    val id = requireString(raw, "id", context)
+    if (!DataLocationPolicyRef.isId(id)) refuse(s"'id' must be letters, digits, '.', '_' and '-', not '$id',")
+    val version = requireString(raw, "version", context)
+    def permitted(key: String): List[String] = {
+      val values = requireStringList(raw, key, context).map(_.trim)
+      if (values.contains("")) refuse(s"Blank value in '$key'")
+      values
+    }
+    val hosting = permitted("hostingEnvironments")
+    hosting.find(!DataLocationPolicy.permits(DataLocationPolicy.HostingEnvironments, _)).foreach { h =>
+      refuse(s"Unknown hosting environment '$h' (known: ${DataLocationPolicy.HostingEnvironments.mkString(", ")})")
+    }
+    DataLocationPolicy(
+      id = id,
+      version = DataLocationPolicyRef.version(version).getOrElse(refuse(s"'version' must be a whole number from 1, not '$version',")),
+      hostingEnvironments = hosting,
+      jurisdictions = permitted("jurisdictions"),
+      processingRegions = permitted("processingRegions"),
+      description = optString(raw, "description")
+    )
+  }
 
   private def loadMap(value: Any, context: String): Map[String, Any] = value match {
     case null => throw new OrgPolicyParseException(s"Expected a mapping for '$context', but it was empty")

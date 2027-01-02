@@ -1,8 +1,8 @@
 # Spark Adapter
 
 This is a design document for people changing the adapter. To install or use it, see the user guides:
-[Run Invaract on Your Spark Platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/) for one job, or
-[Roll Out Across Your Platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/) for many.
+[Run Invaract on Your Spark Platform](https://invaract.com/getting-started/run-on-your-platform/) for one job, or
+[Roll Out Across Your Platform](https://invaract.com/getting-started/roll-out-across-your-platform/) for many.
 
 This document describes the Spark adapter: the bridge from Spark's Catalyst
 logical plan into the Invaract [transformation IR](TRANSFORMATION_IR.md).
@@ -374,11 +374,25 @@ columns before this ever runs.
 
 ```scala
 case class SensitiveColumnLineage(lineage: ColumnLineage, sensitivityTags: Set[String])
+case class ColumnSensitivity(output: String, tags: Set[String], unknown: List[String])
 
 object SensitivityLineage {
-  def propagate(lineage: List[ColumnLineage], contract: Contract): List[SensitiveColumnLineage]
+  def propagate(plan: Plan, contract: Contract): List[SensitiveColumnLineage]
+  def classify(plan: Plan, contract: Contract, readColumns: Read => Option[Set[String]]): List[ColumnSensitivity]
 }
 ```
+
+`classify` also says when the tags may not be all there are (`unknown`, a
+reason each, in plain words): a source column the contract does not declare,
+a dataset it does not name, or a place `ir.Lineage.traceOrigins` stopped
+short. A column that comes through a step Invaract cannot see into carries
+the tags of everything read beneath it. An RDD is always such a step, even
+when the files it read are known: the files are what Spark can show, and
+nothing says they are all the RDD used. `propagate` gives the same tags
+without the reasons. Both match names ignoring case whatever
+`spark.sql.caseSensitive` says, and count a tag on a field of a struct: a
+tag too many is a question, one too few is a leak. `StaticDataQualityVerifier`
+hides the values of every output column `classify` finds a tag for.
 
 Matching a traced source to a contract input field is by column name *and*
 by location — reusing `StructuralVerifier.locationsMatch`'s own

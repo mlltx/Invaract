@@ -173,6 +173,7 @@ object ContractParser {
     doc.put("version", contract.version.toString)
     doc.put("status", contract.status)
     if (contract.inputs.nonEmpty) doc.put("inputs", contract.inputs.map(datasetToJava).asJava)
+    contract.dataLocationPolicy.foreach(p => doc.put("dataLocationPolicy", p.toString))
     if (contract.outputs.nonEmpty) doc.put("outputs", contract.outputs.map(datasetToJava).asJava)
     if (contract.rules.nonEmpty) doc.put("rules", contract.rules.map(ruleToJava).asJava)
     if (contract.extensions.nonEmpty) doc.put("extensions", contract.extensions.asJava)
@@ -263,7 +264,7 @@ object ContractParser {
     m
   }
 
-  private val ContractKeys = Set("id", "version", "status", "inputs", "outputs", "rules", "extensions", "customRuleTypes")
+  private val ContractKeys = Set("id", "version", "status", "inputs", "outputs", "rules", "extensions", "customRuleTypes", "dataLocationPolicy")
   private val DatasetKeys = Set("name", "location", "format", "saveMode", "catalog", "description", "type", "derivedFrom", "schema", "partitionOverwriteMode", "csv", "required")
   private val CatalogKeys = Set("required", "technology", "catalogName", "location", "namespace", "table")
   private val SchemaKeys = Set("fields")
@@ -350,8 +351,30 @@ object ContractParser {
       case None => Map.empty[String, String]
     }
 
-    Contract(id, version, status, inputs, outputs, rules, extensions, customRuleTypes)
+    Contract(id, version, status, inputs, outputs, rules, extensions, customRuleTypes, parseDataLocationPolicy(raw, extensions))
   }
+
+  /** The contract's `dataLocationPolicy`. Read strictly where every other unrecognised key is kept as an extension: a
+    * contract that means to restrict where it runs and is silently not restricted is the one mistake this must not allow.
+    * So a value that is not `<id>@<version>` is refused, and so is the key spelt another way, or put under `extensions`
+    * (where a version of Invaract that does not know it would have written it back).
+    */
+  private def parseDataLocationPolicy(raw: Map[String, Any], extensions: Map[String, Any]): Option[DataLocationPolicyRef] = {
+    extensions.keys.toList.sorted.find(k => MeansDataLocationPolicy(k.toLowerCase(java.util.Locale.ROOT).filter(_.isLetter))).foreach { key =>
+      throw new ContractParseException(
+        s"'$key' is not read as the contract's data location policy, so it would restrict nothing: write it as a top-level 'dataLocationPolicy: <id>@<version>'."
+      )
+    }
+    raw.get("dataLocationPolicy").map { value =>
+      DataLocationPolicyRef.parse(String.valueOf(value)).getOrElse(
+        throw new ContractParseException(
+          s"'dataLocationPolicy' must be '<id>@<version>' with a whole-number version, such as 'uk-cloud-restricted@1', not '$value'."
+        )
+      )
+    }
+  }
+
+  private val MeansDataLocationPolicy = Set("datalocationpolicy", "datalocationpolicies")
 
   private def parseDatasets(raw: Option[Any], field: String): List[Dataset] = raw match {
     case None        => Nil

@@ -38,7 +38,7 @@ guarantee on a machine that hasn't set up JDK/sbt/Spark at all. Only Docker is r
 
 ## What it checks
 
-Fifteen real jobs, exiting non-zero if any behaves unexpectedly.
+Seventeen real jobs, exiting non-zero if any behaves unexpectedly.
 
 The first two install Invaract [in the job's own
 code](/guides/installing-the-enforcement-rule/):
@@ -65,6 +65,7 @@ and write nothing.
 | 12, 13 | It runs with no contract, as a [dry run](/guides/dry-run-mode/), then again with the contract the dry run drafted | The dry run writes its output and drafts a contract; enforced as drafted, the same job passes |
 | 14 | It catches the refusal and carries on, with `spark.invaract.failOnMissingOutput=true` | The job still exits non-zero, so nothing after it runs without its output |
 | 15 | Its tasks run in an executor process of their own, as on a cluster | A satisfied contract passes. Linux with `spark-submit` only; skipped elsewhere |
+| 16, 17 | Its contract permits only [the UK, in the cloud](/guides/restricting-where-a-job-runs/), and the platform's [locked settings](/guides/locking-settings-for-a-platform/) say where it runs | In London it passes. In Virginia it is refused before Spark starts: `DATA_LOCATION_MISMATCH` for the jurisdiction and the region |
 
 Each case leaves its settings, the events Invaract published and the driver's log in
 `demo/output/regression_*`.

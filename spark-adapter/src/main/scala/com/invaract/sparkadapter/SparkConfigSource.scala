@@ -6,6 +6,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.LogText
 import com.invaract.verification.{ConfigSource, InvaractConf}
+import org.apache.spark.SparkContext
 import org.apache.spark.sql.SparkSession
 
 /** Spark's spelling of the neutral `InvaractConf` names: every Invaract setting
@@ -25,20 +26,27 @@ private[sparkadapter] object SparkConfigSource {
   /** The session's setting. While a pin file is in force (`PinnedSettings.inForce`), the file's and nothing else;
     * otherwise, in an application launched with a contract, the launch's and nothing else (`LaunchSettings`). A
     * setting that names a file may name it by any Hadoop file system URI: it reads as a local copy (`RemoteFiles`). */
-  def apply(session: SparkSession): ConfigSource = new ConfigSource {
-    private lazy val launched = LaunchSettings.fixed(session)
+  def apply(session: SparkSession): ConfigSource = {
+    lazy val launched = LaunchSettings.fixed(session)
+    source(key => launched.fold(session.conf.getOption(key))(_.get(key)), key => session.conf.getOption(key), session, session.sparkContext)
+  }
 
+  /** The same before any session exists: the application's own configuration, or the pin file. */
+  def apply(sc: SparkContext): ConfigSource = source(sc.getConf.getOption, sc.getConf.getOption, sc, sc)
+
+  /** @param setting reads an Invaract setting, where no pin file is in force
+    * @param conf reads any other key of Spark's configuration
+    * @param owner what a local copy of a remote file is kept for */
+  private def source(setting: String => Option[String], conf: String => Option[String], owner: AnyRef, sc: => SparkContext): ConfigSource = new ConfigSource {
     def get(name: String): Option[String] = {
       val key = Prefix + name
-      val value =
-        if (PinnedSettings.inForce) PinnedSettings.get(key)
-        else launched.fold(session.conf.getOption(key))(_.get(key))
-      value.map(RemoteFiles.localizeSetting(name, key, _, session))
+      val value = if (PinnedSettings.inForce) PinnedSettings.get(key) else setting(key)
+      value.map(RemoteFiles.localizeSetting(name, key, _, owner, sc))
     }
     override def describe(name: String): String = Prefix + name
     override def environment(name: String): Option[String] =
       SparkConfigSource.OrchestratorRuns.get(name).flatMap { case (namespace, job, run) =>
-        List(namespace, job, run).map(k => session.conf.getOption(k).map(_.trim).filter(_.nonEmpty)) match {
+        List(namespace, job, run).map(k => conf(k).map(_.trim).filter(_.nonEmpty)) match {
           case List(Some(n), Some(j), Some(r)) => Some(s"$n/$j/$r")
           case _                               => None
         }

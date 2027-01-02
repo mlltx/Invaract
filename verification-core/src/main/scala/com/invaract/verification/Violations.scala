@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{DatasetType, Dataset}
+import com.invaract.contract.{DataLocationPolicyRef, DatasetType, Dataset}
 import com.invaract.verification.SchemaChecker.Side
 import com.invaract.verification.notification.CodeFinding
 
@@ -53,6 +53,8 @@ import com.invaract.verification.notification.CodeFinding
   * RULE_* (plan and DML rules)             write     -       the rule's columns / what the plan has  rule type
   * RULE_UNVERIFIABLE_DML                  write     -       - / the operation kind         -
   * ORG_POLICY_VIOLATION                   dataset   -       -                              policy id
+  * DATA_LOCATION_MISMATCH                 -         -       permitted values / the environment's  policy id@version
+  * DATA_LOCATION_UNVERIFIABLE             -         -       -                              policy id@version
   * UNVERIFIABLE_WRITE                     -         -       - / the command class          -
   * UNGOVERNED_DATA_ACCESS                 -         -       - / where in the code, and the call  the scan's code (IVR001)
   * INVALID_CONTRACT                       -         -       -                              -
@@ -493,6 +495,29 @@ private[invaract] object Violations {
         "Make the notification sink reachable (its destination, credentials and network access), or configure one if none is, " +
           "then run the job again. Turn requireEventDelivery off only if a write may go unrecorded.",
       actual = Some(why)
+    )
+
+  def dataLocationMismatch(policy: DataLocationPolicyRef, attribute: String, permitted: List[String], actual: String): Violation =
+    Violation(
+      ViolationType.DataLocationMismatch,
+      s"data location policy '$policy' permits $attribute ${permitted.mkString(" or ")}, but this job runs in '$actual'",
+      remediation =
+        s"Run this job where the $attribute is ${permitted.mkString(" or ")}. If '$actual' should be permitted, whoever owns " +
+          "the policy has to publish a version that permits it, and the contract has to name that version.",
+      expected = Some(permitted.mkString(", ")),
+      actual = Some(actual),
+      rule = Some(policy.toString)
+    )
+
+  /** `why`: what could not be established. */
+  def dataLocationUnverifiable(policy: DataLocationPolicyRef, why: String): Violation =
+    Violation(
+      ViolationType.DataLocationUnverifiable,
+      s"whether data location policy '$policy' is met cannot be established: $why",
+      remediation =
+        "The platform that runs the job has to supply both: an organizational policy (orgPolicy) whose dataLocationPolicies " +
+          s"defines '$policy', and an environment file (executionEnvironment) saying where the job runs. What cannot be established is refused.",
+      rule = Some(policy.toString)
     )
 
   /** The adapter's own words for the operation (`UnverifiableOperation`): its `problem`, then that it was not checked; its

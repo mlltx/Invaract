@@ -44,7 +44,7 @@ for a job's configuration to loosen settings a platform has pinned; secrets or d
 appearing in logs, refusal messages or published events; a vulnerability in the released jar.
 
 **Not a vulnerability, by design:** the gaps listed in
-[What Invaract on Spark Cannot See](https://mlltx.github.io/Invaract/concepts/what-invaract-cannot-see/)
+[What Invaract on Spark Cannot See](https://invaract.com/concepts/what-invaract-cannot-see/)
 (RDD actions, code on the executors, data collected to the driver), and code that deliberately
 tampers with Invaract inside the driver. Use storage permissions as the real access control.
 
@@ -53,10 +53,10 @@ tampers with Invaract inside the driver. Use storage permissions as the real acc
 - Use a `spark-v<version>` release, check its `.sha256`, and keep your own copy of the jar.
 - On a platform, attach with `spark.plugins.defaultList` and pin the settings in a file the job
   cannot write:
-  [Lock Settings for a Platform](https://mlltx.github.io/Invaract/guides/locking-settings-for-a-platform/).
+  [Lock Settings for a Platform](https://invaract.com/guides/locking-settings-for-a-platform/).
 - Contracts, events and lineage name your datasets and columns. Restrict who can read them as
   you would a schema catalog. Before publishing fingerprints, read
-  [Fingerprint security](https://mlltx.github.io/Invaract/concepts/fingerprint-security/).
+  [Fingerprint security](https://invaract.com/concepts/fingerprint-security/).
 - Give a notification sink its credentials through the environment or your platform's secret
   store, not in a file that is checked in.
 - Keep Spark and the JDK patched: they are yours, not part of the jar.

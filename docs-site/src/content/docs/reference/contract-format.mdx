@@ -57,6 +57,7 @@ extensions:
 | `id` | yes | Stable contract identifier. |
 | `version` | yes | `MAJOR.MINOR[.PATCH]`, e.g. `"1.0.0"` or `"1.0"`. |
 | `status` | no | Defaults to `active`. Free-form (e.g. `active`, `deprecated`, `draft`). |
+| `dataLocationPolicy` | no | Where the job may run: `<id>@<version>` of a policy your organization defines. Spark refuses to start the job anywhere else. See [Restrict Where a Job Runs](/guides/restricting-where-a-job-runs/). |
 | `inputs` | no | List of datasets the transformation reads. |
 | `outputs` | yes | List of datasets the transformation produces. At least one required. |
 | `rules` | no | List of `{type, ...properties}`. Seven types are enforced: three [row-level DML rules](/guides/enforcing-dml-rules/) and four [transformation shape rules](/guides/enforcing-transformation-rules/). Any other type is kept and not checked. |
@@ -200,20 +201,52 @@ inputs:
           sensitivityTags: [pii, restricted]
 ```
 
-`sensitivityTags` is an open vocabulary — Invaract doesn't define or restrict which
-labels exist, the same way a rule's `type` accepts any string. Declared on an *input*
-field, a tag propagates forward to every *output* column that transitively derives from
-it — directly, or through however many computation steps sit in between — via
-`spark-adapter`'s `SensitivityLineage`, surfaced in `demo/output/report.json`'s
-`transformationIR.lineage[].sensitivityTags` (see
-[Concepts → The Transformation IR](/concepts/transformation-ir/)'s "Column-level
-lineage"), including through an aliased read, a self-join, a temporary or persistent view, a
-`WITH` clause, a plain copy with no `select`, or a `.checkpoint()`
-in the middle of the job. This is reporting, for a human or downstream tooling auditing a
-transformation, not enforcement: a tagged field never causes `StructuralVerifier` to
-reject a write on its own — there is no "forbid this tag from reaching that output"
-rule type yet (see [What isn't part of the contract format](#what-isnt-part-of-the-contract-format)
-below).
+Use any labels you like: Invaract doesn't define or restrict them. Put a tag on an *input* field, and it follows the data to
+every *output* column made from that field, however many steps are in between: a rename, a calculation, a `CASE WHEN` that only
+tests it, an aliased read, a join, a view, a `WITH` clause, a copy with no `select`, or a `.checkpoint()`.
+
+| Your job | What carries the tag |
+|---|---|
+| names the column in another case (`SSN` for `ssn`) | the same as if it had not. Two fields whose names differ only in case both count |
+| reads a tagged field inside a struct (`who.salary`) | the column made from it. So does a copy of all of `who`; a column made from `who.city` alone does not |
+| hashes, masks or counts the column | the result still does: a hash of an account number is made from an account number |
+| takes the data through an RDD | every column that comes out carries every tag of the files that went in |
+
+To tag a field inside a struct, list it under `properties`:
+
+```yaml
+        - name: who
+          type: struct
+          properties:
+            - name: salary
+              type: double
+              sensitivityTags: [pii]
+            - name: city
+              type: string
+```
+
+### When Invaract can't tell
+
+A column with no tag isn't always a safe one. Invaract says why it can't be sure when:
+
+- the column is made from one **the contract doesn't declare**: `the contract does not declare 'note' of customers`
+- it is read from a dataset that **isn't one of the contract's inputs**
+- it comes through **a step Invaract can't see into**, such as an RDD or data the driver supplied:
+  `it comes through RDDRelation, which Invaract cannot see into`. Any tags it lists are then certain, but may not be all of them
+
+What a UDF looks up by itself, rather than being passed, isn't seen: its result carries the tags of its arguments.
+
+### Where the tags show
+
+- **Hidden values.** Where a message, an event or a
+  [fingerprint record](/guides/finding-what-changed/#values-next-to-classified-data-are-always-hidden) would show a value from your code, it is hidden
+  if it belongs to a tagged column, or to one that came through an RDD with tagged data beneath it.
+- **The demo's report.** `./dev/report --plan` lists each column's tags, and anything Invaract can't tell. In your own code, call
+  `SensitivityLineage.classify(plan, contract)`.
+
+Tags are for information. A tagged column never causes a write to be refused, and no rule forbids a tag from reaching an
+output (see [What isn't part of the contract format](#what-isnt-part-of-the-contract-format)). Tags are followed on Spark only: see
+[What Each Engine Checks](/reference/what-each-engine-checks/#tracks-sensitive-columns).
 
 ## Static data-quality constraints
 
@@ -569,7 +602,7 @@ engine-only.
 
 - **Compatibility mode, quality expectations**, and anything else `rules` can carry
   beyond the three interpreted types — recorded, not yet enforced.
-- **Governance rules** (masking, residency, purpose limitation, or any policy that
+- **Governance rules** (masking, where data may be stored, purpose limitation, or any policy that
   would *reject* a write based on where sensitive data ends up) — `sensitivityTags`
   (above) gives a field-level labeling vocabulary and propagates it through lineage for
   reporting, but there is no rule type yet that turns a tag into an enforced constraint.

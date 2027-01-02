@@ -6,7 +6,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.LogText
 import com.invaract.verification.{
-  ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, InferredWrite, StructuralVerifier, VerificationOptions, VerificationSetup, Violation
+  ConfigSource, ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, InferredWrite, StructuralVerifier, VerificationOptions, VerificationSetup, Violation
 }
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -333,13 +333,13 @@ private[sparkadapter] object DryRunReporter {
   val ContractMetadataConfPrefix = "spark.invaract.contract.metadata."
 
   /** Every conf entry under `prefix` with something after it, prefix stripped. */
-  private def withPrefix(session: SparkSession, prefix: String): Map[String, String] =
-    session.conf.getAll.collect {
+  private def withPrefix(conf: Map[String, String], prefix: String): Map[String, String] =
+    conf.collect {
       case (key, value) if key.startsWith(prefix) && key.length > prefix.length => key.stripPrefix(prefix) -> value
     }
 
   def contractMetadataOf(session: SparkSession): Map[String, String] =
-    VerificationSetup.contractMetadata(SparkConfigSource(session)) ++ withPrefix(session, ContractMetadataConfPrefix)
+    VerificationSetup.contractMetadata(SparkConfigSource(session)) ++ withPrefix(session.conf.getAll, ContractMetadataConfPrefix)
 
   def jobInfoOf(session: SparkSession): JobInfo = jobInfoOf(session, SparkJobs.clientOf(session))
 
@@ -347,20 +347,33 @@ private[sparkadapter] object DryRunReporter {
     * it connected with. */
   def jobInfoOf(session: SparkSession, client: Option[ConnectClient]): JobInfo = {
     val sc = session.sparkContext
+    val application = jobInfoOf(sc, session.conf.getAll, SparkConfigSource(session))
+    client.fold(application) { c =>
+      application.copy(
+        runId = Some(s"${sc.applicationId}/${c.session}"),
+        name = session.conf.getOption("spark.app.name").orElse(application.name),
+        engineDetails = application.engineDetails + ("connectServer" -> sc.appName),
+        user = Some(c.user).filter(_.nonEmpty).orElse(application.user),
+        startTimeMs = Some(c.startedMs)
+      )
+    }
+  }
+
+  /** The application, also before it has a session. It has no id until its cluster has given it one. */
+  def jobInfoOf(sc: SparkContext, conf: Map[String, String], config: ConfigSource): JobInfo =
     VerificationSetup.identify(
       JobInfo(
-        runId = Some(client.fold(sc.applicationId)(c => s"${sc.applicationId}/${c.session}")),
-        name = client.flatMap(_ => session.conf.getOption("spark.app.name")).orElse(Some(sc.appName)),
+        runId = Option(sc.applicationId),
+        name = Some(sc.appName),
         engine = Some("spark"),
         engineVersion = Some(sc.version),
-        engineDetails = Map("master" -> sc.master, "deployMode" -> sc.deployMode) ++ client.map(_ => "connectServer" -> sc.appName),
-        user = client.map(_.user).filter(_.nonEmpty).orElse(Some(sc.sparkUser)),
-        startTimeMs = Some(client.fold(sc.startTime)(_.startedMs)),
-        attributes = withPrefix(session, JobMetadataConfPrefix)
+        engineDetails = Map("master" -> sc.master, "deployMode" -> sc.deployMode),
+        user = Some(sc.sparkUser),
+        startTimeMs = Some(sc.startTime),
+        attributes = withPrefix(conf, JobMetadataConfPrefix)
       ),
-      SparkConfigSource(session)
+      config
     )
-  }
 
   /** The reporters of the applications still running: one for each client and set of Invaract settings, shared by the sessions
     * that have both. A server or a notebook starts a session for every user or query; with a reporter each, every one would stay
@@ -376,7 +389,7 @@ private[sparkadapter] object DryRunReporter {
     VersionCompatibilityGuard.check(session)
     val sc = session.sparkContext
     val client = SparkJobs.clientOf(session)
-    val key = (sc, client, withPrefix(session, SparkConfigSource.Prefix))
+    val key = (sc, client, withPrefix(session.conf.getAll, SparkConfigSource.Prefix))
     def made = new DryRunReporter(
       sink,
       jobInfoOf(session),

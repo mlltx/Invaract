@@ -27,6 +27,8 @@ object AttestedClaims {
   val requirements: Map[Capability, String] = Map(
     Capability.PolicyOrganizational ->
       "a contract that breaks an organizational policy is rejected when enforcement is set up, before any job runs; one that satisfies it installs",
+    Capability.PolicyDataLocation ->
+      "a job whose contract names a data location policy is refused before it runs where the policy does not permit, and where the platform has not described the environment; it runs where the policy permits",
     Capability.ConfigZeroCodeInstall ->
       "enforcement is installed on a job through the engine's own configuration alone, with no change to the job's source, and then blocks a violating write",
     Capability.ReportingDryRun ->

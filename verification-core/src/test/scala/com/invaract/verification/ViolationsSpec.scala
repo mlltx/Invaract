@@ -77,7 +77,9 @@ class ViolationsSpec extends AnyFunSuite {
     Violations.ungovernedDataAccess(ViolationsSpec.finding("write")) -> "AR",
     Violations.ungovernedDataAccessOmitted(3) -> "",
     Violations.unsupportedContractFeature("toy", Capability.CheckFormat, "a dataset declares a format", Some("no formats")) -> "EA",
-    Violations.eventNotDelivered("endpoint answered 503") -> "A"
+    Violations.eventNotDelivered("endpoint answered 503") -> "A",
+    Violations.dataLocationMismatch(com.invaract.contract.DataLocationPolicyRef("uk", 1), "jurisdiction", List("UK"), "US") -> "EAR",
+    Violations.dataLocationUnverifiable(com.invaract.contract.DataLocationPolicyRef("uk", 1), "no policy") -> "R"
   )
 
   test("every constructor builds the shape the table in Violations' doc promises") {
