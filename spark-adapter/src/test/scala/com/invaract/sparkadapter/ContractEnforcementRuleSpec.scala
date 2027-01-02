@@ -179,6 +179,50 @@ class ContractEnforcementRuleSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(message.contains("Filter(NOT id = CAST(<hidden string> AS bigint))"), message)
   }
 
+  test("FAIL: the refusal's message hides a number compared with a column computed from a tagged input field") {
+    val inputPath = scratchDir.resolve("staff.parquet").toString
+    val outputPath = scratchDir.resolve("fail_hidden_computed.parquet").toString
+    spark.range(5).select(col("id"), (col("id") * 1000).as("salary")).write.mode("overwrite").parquet(inputPath)
+    val yaml =
+      s"""id: enforcement_demo
+         |version: "1.0.0"
+         |inputs:
+         |  - name: staff
+         |    location: $inputPath
+         |    schema:
+         |      fields:
+         |        - name: id
+         |          type: long
+         |        - name: salary
+         |          type: long
+         |          sensitivityTags: [pii]
+         |outputs:
+         |  - name: out
+         |    location: $outputPath
+         |    schema:
+         |      fields:
+         |        - name: id
+         |          type: long
+         |        - name: missing
+         |          type: string
+         |          required: true
+         |""".stripMargin
+    val ex = withContract(yaml) {
+      val df = spark.read.parquet(inputPath)
+        .withColumn("doubled", col("salary") * 2)
+        .filter(col("doubled") > 171717)
+        .groupBy(col("id")).agg(org.apache.spark.sql.functions.max(col("doubled")).as("top"))
+        .filter(col("top") < 181818)
+        .filter(col("id") > 191919)
+        .select("id")
+      intercept[ContractViolationException](df.write.mode("overwrite").parquet(outputPath))
+    }
+    val message = ex.getMessage
+    assert(!message.contains("171717") && !message.contains("181818"), message)
+    assert(message.contains("<hidden integer>"), message)
+    assert(message.contains("191919"), "a number next to an untagged column is shown: " + message)
+  }
+
   // The notification sink's PASS/FAIL pair for verifyOrThrow's write
   // branch: a ContractValidationEvent must be published for *every* check
   // (mirroring the PASS/FAIL tests above), not just failures - a caller

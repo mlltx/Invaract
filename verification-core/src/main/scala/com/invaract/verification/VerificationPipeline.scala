@@ -721,8 +721,8 @@ object VerificationPipeline {
 
   /** How the plan in a refusal shows a literal: `NULL`, a number or true/false as written, any other value (text, a date,
     * a time, bytes) as `<hidden TYPE>`, and every value in an expression that refers to a column the contract classifies
-    * (`sensitivityTags`: an input's, traced through the plan, or one named as a classified output), or is written as one,
-    * hidden too. A name shared with a classified output is enough: hiding too much costs a clue, showing too much a secret.
+    * (`sensitivityTags`: an input's, one computed from it through any number of steps, or one named as a classified output:
+    * `PlanFacts.computedFrom`), or is written as one, hidden too. A name shared with one of those is enough: hiding too much costs a clue, showing too much a secret.
     * A refusal reaches the driver's log, the Spark UI and whatever runs the job, and the values a job compares or computes
     * with can be personal data or a secret.
     */
@@ -767,7 +767,9 @@ object VerificationPipeline {
     }
 
     sb.append("\nWhat the plan contains:\n")
-    val literal = shownLiteral(SensitivityLineage.sensitiveColumns(plan, contract)) _
+    val facts = PlanFacts.of(plan)
+    val tagged = SensitivityLineage.sensitiveColumns(facts, contract)
+    val literal = shownLiteral(new SensitiveColumns(tagged.column, facts.computedFrom(tagged.column, tagged.outputs))) _
     PlanPrinter.render(plan, literal).linesIterator.foreach(line => sb.append("  ").append(line).append("\n"))
 
     sb.append(s"\nWhy it violates the contract (${result.violations.size} " + (if (result.violations.size == 1) "violation" else "violations") + "):\n")
