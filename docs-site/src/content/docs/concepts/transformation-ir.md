@@ -60,11 +60,10 @@ ColumnLineage(lifetime_value, Set(.../sample.csv.value), Computed, Set(Aggregati
 
 This is structural provenance traced from the plan itself, not business-logic
 verification — it answers "where did this column's value come from," not "is the formula
-correct." A contract can also declare a `sensitivityTags` label on an input field (e.g.
-`pii`, `financial`); `spark-adapter`'s `SensitivityLineage` propagates those tags forward
-through this same traced provenance to every output column that transitively derives from
-the tagged field — see [Reference → Contract Format](/reference/contract-format/)'s
-"Sensitivity tags" section. This is reporting, for audit/governance visibility, not
+correct." A contract can also put a `sensitivityTags` label on an input field (e.g.
+`pii`, `financial`). Invaract follows it through the same trace to every output column made
+from that field, and says so when it can't tell what a column holds: see
+[Sensitivity tags](/reference/contract-format/#sensitivity-tags). This is information, not
 enforcement: a tagged field never causes verification to fail on its own.
 
 ## Checkpoints

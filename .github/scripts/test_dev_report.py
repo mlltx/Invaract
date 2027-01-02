@@ -64,6 +64,15 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("  Write(out)\n  └─ Read(in.csv)", text)
         self.assertIn("tier <- in.csv.id (Computed)", text)
 
+    def test_the_plan_says_which_columns_are_sensitive_and_which_it_cannot_tell(self):
+        columns = [{"output": "pay", "sources": ["a.pay"], "derivation": "Direct", "sensitivityTags": ["internal", "pii"], "sensitivityUnknown": []},
+                   {"output": "note", "sources": [], "derivation": "Direct", "sensitivityTags": [], "sensitivityUnknown": ["it is from a cache"]}]
+        text = self.text({**PASSED, "transformationIR": {"renderedPlan": "", "lineage": columns}}, plan=True)
+        self.assertIn("  pay <- a.pay (Direct)\n    Carries: internal, pii\n  note <-", text)
+        self.assertIn("(Direct)\n    Can't tell if it is sensitive: it is from a cache", text)
+        self.assertEqual(text.count("Carries"), 1)
+        self.assertEqual(text.count("Can't tell"), 1)
+
     def test_lines_fit_a_phone(self):
         for report in (PASSED, REFUSED):
             self.assertLessEqual(max(map(len, dev_report.summary(report, 40, "/repo"))), 40)

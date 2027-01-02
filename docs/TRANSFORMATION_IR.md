@@ -447,13 +447,36 @@ consumer (OpenLineage's column lineage facet) needs to know *how*:
 `values` (the columns whose value reaches it), its per-column `indirect`
 lineage (`IndirectKind.Conditional`: what a `CASE WHEN` tests;
 `IndirectKind.Window`: a window's partitioning and ordering) and the
-sources it holds only `masked` (through a hash, `mask` or a count). Beside
+sources it holds only `masked` (through a hash, a count, or a `mask` whose
+arguments keep neither letters nor digits). Beside
 them, the plan's own indirect lineage: every `Filter`'s, `Join`'s,
 `Aggregate` grouping's and `Sort`'s columns, resolved through the plan to
 the read columns they come from, so a filter on a computed column is a
 filter on what it was computed from. `trace` is `traceDetailed`'s
 `lineage` per column, unchanged by any of this: its `sources` still count a
 `CASE WHEN`'s tests and still leave a window's partitioning out.
+
+### Is that all of it? (`Lineage.traceOrigins`)
+
+`trace` gives a column no source in two very different cases: it is a
+constant, or the trace met something it could not follow. A caller that
+decides something on the answer (is this column sensitive?) must not take
+the second for the first. `traceOrigins` returns, per output column, its
+`sources` and where tracing stopped short, as `UntracedOrigin`s:
+
+- an `UnknownPlan` or `UnknownExpression`, named by its `sourceType`, with
+  the locations of every `Read` beneath an `UnknownPlan`: the column may hold
+  anything they do;
+- a `Union` input that does not give the column, whichever input it is;
+- a bare name that one side of a `Join` has and the other side may hide (an
+  `UnknownPlan`): the name alone does not say whose it is;
+- a name the plan does not have at all (no step is named).
+
+A field read out of a struct a read gives unchanged is named by its path
+(`who.salary`), as `traceDetailed`'s `nestedFields` does. A `UDF` is not
+"untraced": its arguments are its sources, and what its body reads by itself
+is not visible to any front end.
+
 - **`SELECT *` isn't supported.** `Project.columns` and `Aggregate.aggregates`
   are always complete, explicit output lists. A front end translating a
   real engine's plan (future Phase 1b work) is expected to expand any

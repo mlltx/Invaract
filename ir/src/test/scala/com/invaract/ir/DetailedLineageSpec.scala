@@ -286,6 +286,21 @@ class DetailedLineageSpec extends AnyFunSuite {
     assert(one(Function("upper", List(col("email")))).masked.isEmpty)
   }
 
+  test("mask hides its input unless the capitals, the small letters or the digits are kept") {
+    def text(s: String) = Literal(s, "string")
+    val kept = Literal(null, "string")
+    def masked(name: String, replacements: Expr*) = one(Function(name, col("email") :: replacements.toList)).masked(src("email"))
+    assert(masked("mask"), "its defaults replace all three")
+    assert(masked("MASK", text("X"), text("x"), text("n"), kept), "punctuation is kept by default: that alone reveals nothing")
+    assert(masked("mask", Cast(text("X"), "string"), Alias("lower", text("x"))), "a replacement may be cast or named")
+    assert(!masked("mask", kept, kept, kept, kept), "nothing is replaced")
+    assert(!masked("mask", kept), "capitals are kept")
+    assert(!masked("mask", text("X"), kept, text("n")), "small letters are kept")
+    assert(!masked("mask", text("X"), text("x"), Cast(kept, "string")), "digits are kept")
+    assert(!masked("mask", col("status")), "a replacement only the run can tell may be null")
+    assert(masked("sha2", kept), "a hash has no such replacements")
+  }
+
   test("a count masks what it counts; a sum does not") {
     assert(Lineage.MaskingAggregates == Set("count", "approx_count_distinct"))
     assert(one(AggregateCall("COUNT", col("id"))).masked == Set(src("id")))

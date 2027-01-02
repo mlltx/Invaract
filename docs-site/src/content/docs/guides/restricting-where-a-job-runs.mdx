@@ -44,36 +44,64 @@ If even one answer is wrong, or missing, the gate stays shut.
 
 ## See it work
 
-You need a clone of Invaract, [built](/getting-started/installation/) with `./dev/build`. The
-repository comes with a UK-only contract and two pretend clusters, so you can ask the question
-without starting Spark. (`$SPARK_HOME/jars` is there only for the Scala library Invaract
-needs.) First, London:
+You need a clone of Invaract, [built](/getting-started/installation/) with `./dev/build`, and
+`spark-submit`. The repository comes with an ordinary Spark job, a UK-only contract, and two
+pretend clusters.
+
+The job's code never mentions Invaract. Everything comes from outside it: the Invaract jar and
+plugin on the command line, and the settings in a file the platform owner keeps. This is
+London's file:
+
+```properties
+# demo/data-location/pins-london.properties
+spark.invaract.contract=demo/contracts/invaract_output_uk_cloud.yaml
+spark.invaract.orgPolicy=demo/data-location/org-policy.yaml
+spark.invaract.executionEnvironment=demo/data-location/london.properties
+spark.invaract.notifyConfig=demo/regression-notify-location-pass.properties
+```
+
+Start the job in London:
 
 ```bash
-java -cp "spark-adapter/target/scala-2.12/invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
-  com.invaract.verification.DataLocationCommand \
-  --contract demo/contracts/invaract_output_uk_cloud.yaml \
-  --org-policy demo/data-location/org-policy.yaml \
-  --environment demo/data-location/london.properties
+export INVARACT_PINNED_CONF=demo/data-location/pins-london.properties
+spark-submit \
+  --class com.invaract.plugin.PlainSparkJob \
+  --master "local[*]" \
+  --jars spark-adapter/target/scala-2.12/invaract-spark-adapter-0.15.0.jar \
+  --conf spark.plugins=com.invaract.sparkadapter.InvaractSparkPlugin \
+  plugin/target/scala-2.12/invaract-spark-plugin-0.2.0.jar \
+  demo/input/sample.csv demo/output/result_uk_cloud.parquet
 ```
 
-```
-ALLOW: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
-```
-
-Now change `london` to `virginia` and run it again. Before you look at the answer, predict it:
-how many of the three questions will Virginia fail?
+It runs, writes its output and exits with status `0`. Among Spark's own log lines is this one:
 
 ```
-DENY: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
-  [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits jurisdiction UK, but this job runs in 'US'
-    Run this job where the jurisdiction is UK. If 'US' should be permitted, whoever owns the policy has to publish a version that permits it, and the contract has to name that version.
-  [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
-    Run this job where the processing region is europe-west2. If 'us-east4' should be permitted, whoever owns the policy has to publish a version that permits it, and the contract has to name that version.
+Invaract: contract 'invaract_demo_uk_cloud@1.0.0' may run here, under data location policy 'uk-cloud-restricted@1'.
+```
+
+Now send the same job to Virginia. Point at the other file, and run the same `spark-submit`
+command again:
+
+```bash
+export INVARACT_PINNED_CONF=demo/data-location/pins-virginia.properties
+```
+
+Before you look at the answer, predict it: how many of the three questions will Virginia fail?
+
+```
+com.invaract.verification.ContractViolationException: Contract 'invaract_demo_uk_cloud@1.0.0' may not be run here: its data location policy refuses this job.
+...
+Why it violates the contract (2 violations):
+  1. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits jurisdiction UK, but this job runs in 'US'
+  2. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
 ```
 
 Two. Virginia passes the hosting question, because it *is* a cloud. It fails on jurisdiction
-and region, and Invaract names both at once so you don't fix one only to meet the other.
+and region, and Invaract names both at once so you don't fix one only to meet the other. Spark
+never finishes starting, no data is read or written, and `spark-submit` exits with status `1`.
+
+When you've finished, run `unset INVARACT_PINNED_CONF`, so the file doesn't apply to the next
+job you start from this terminal.
 
 ## For platform owners: set it up
 
@@ -242,8 +270,26 @@ contract naming it would change meaning overnight.
 
 3. ### Check before you submit
 
-   Run the command from [See it work](#see-it-work) with your own three files. It's quick
-   enough for a CI step, and its exit status tells a script what happened:
+   You can ask the same question without starting Spark. Give this command your contract, the
+   policy file and the cluster's environment file (`$SPARK_HOME/jars` is there only for the
+   Scala library Invaract needs):
+
+   ```bash
+   java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
+     com.invaract.verification.DataLocationCommand \
+     --contract customer_orders_report.yaml \
+     --org-policy org.yaml \
+     --environment environment.properties
+   ```
+
+   For the demo's contract in London, it prints:
+
+   ```
+   ALLOW: contract 'invaract_demo_uk_cloud@1.0.0' - data location policy 'uk-cloud-restricted@1'
+   ```
+
+   Anywhere else, it prints `DENY` and the same reasons the job would be refused for. It's
+   quick enough for a CI step, and its exit status tells a script what happened:
 
    | Exit status | Meaning |
    |---|---|
@@ -262,17 +308,7 @@ contract naming it would change meaning overnight.
 
 ## When a job is refused
 
-Here is the demo job started for real in "Virginia". Spark never finishes starting, and
-no data is read or written:
-
-```
-com.invaract.verification.ContractViolationException: Contract 'invaract_demo_uk_cloud@1.0.0' may not be run here: its data location policy refuses this job.
-...
-Why it violates the contract (2 violations):
-  1. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits jurisdiction UK, but this job runs in 'US'
-  2. [DATA_LOCATION_MISMATCH] data location policy 'uk-cloud-restricted@1' permits processing region europe-west2, but this job runs in 'us-east4'
-```
-
+The job stops while Spark is starting, with the message you saw in [See it work](#see-it-work).
 Look for the name in square brackets. It tells you what to do next:
 
 | You see | What it means | What to do |
@@ -307,7 +343,7 @@ Know these before you rely on it:
 - **It checks the driver, not each executor.** If a cluster spans regions, describe it as a
   permitted region only when all of it is.
 - **A job's own code runs until it creates its Spark session.** That's the first moment Spark
-  lets a plugin act. To stop a job sooner, run the command before you submit.
+  lets a plugin act. To stop a job sooner, [check before you submit](#check-before-you-submit).
 - **Use the plugin.** Attached through `spark.sql.extensions` or in the job's code instead,
   Invaract checks at the first query, when executors may already be running.
 - **[Dry-run mode](/guides/dry-run-mode/) doesn't check.** It never stops a job.
