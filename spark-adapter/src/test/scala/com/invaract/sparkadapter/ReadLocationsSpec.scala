@@ -62,6 +62,8 @@ class ReadLocationsSpec extends AnyFunSuite {
     assert(ReadLocations.datasetsOf(List("/d/eu.csv"), files) == List("/d/eu.csv") && ReadLocations.datasetsOf(Nil, files) == Nil)
     assert(ReadLocations.datasetsOf(List("/d/a", "/d/b"), files) == List("/d/a", "/d/b"), "folders are datasets of their own")
     assert(ReadLocations.datasetsOf(List("/d/t/dt=1/a.csv", "/d/t/dt=2/b.csv"), files) == List("/d/t"))
+    assert(ReadLocations.datasetsOf(List("/x/d/eu.csv", "/x/d/us.csv"), files) == List("/x/d"), "the folder they are in, not the one above")
+    assert(ReadLocations.datasetsOf(List("/x/2", "/x/3"), files) == List("/x/2", "/x/3"), "a folder is not a piece of another, whatever its name")
     assert(ReadLocations.datasetsOf(List("/a.csv", "/b.csv"), files) == List("/a.csv", "/b.csv"), "no folder to draft")
     assert(ReadLocations.datasetsOf(List("/d/a.csv", "/d/b"), files) == List("/d", "/d/b"))
   }
