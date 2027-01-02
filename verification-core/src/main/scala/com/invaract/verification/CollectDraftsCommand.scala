@@ -12,7 +12,7 @@ import scala.collection.JavaConverters._
 import scala.util.Try
 import scala.util.control.NonFatal
 
-import com.invaract.contract.{Contract, ContractParser, LocationPattern, YamlText}
+import com.invaract.contract.{Contract, ContractDraftMerger, ContractParser, LocationPattern, YamlText}
 import com.invaract.verification.notification.{InferenceStatus, JobInfo, JsonText, MergeStatus, SelfCheckStatus}
 import org.yaml.snakeyaml.{LoaderOptions, Yaml}
 import org.yaml.snakeyaml.constructor.SafeConstructor
@@ -82,7 +82,7 @@ object CollectDraftsCommand {
   val NoWrites = "NO_WRITES"
   private val Worst = List(Blocked, Review, Ready, NoWrites)
 
-  /** What was made of one job: its `verdict`, why it is not `READY` (`reasons`), and what its contract leaves undeclared (`notes`). */
+  /** What was made of one job: its `verdict`, why it is not `READY` (`reasons`), and what to know about its contract (`notes`), as what it leaves undeclared. */
   final case class Job(name: String, contractId: String, verdict: String, runs: Int, reasons: List[String], notes: List[String], yaml: Option[String])
 
   private type Event = Map[String, Any]
@@ -179,13 +179,27 @@ object CollectDraftsCommand {
           case 0 => Nil
           case n => List(s"$n of ${runs.size} runs published no summary: it did not finish, or its last events were lost, so it may write more than was seen")
         })
+    val allNotes = merged.yaml.foldLeft((runs.flatMap(_.notes) ++ merged.notes).distinct)((notes, yaml) => ContractInference.stillUnknown(notes, ContractParser.parse(yaml)))
+    val (fromData, notes) = allNotes.partition(_.startsWith(DryRunSummary.FromData))
+    val unsure =
+      (if (runs.size == 1) fromData.map(_ + "; collect another day's run to see what changes") else Nil) ++
+        (if (nothingShared(runs.flatMap(_.drafts.right.toOption)))
+           List(s"no two of its ${runs.size} runs wrote the same dataset: if they are different jobs under one name, give each a jobId of its own")
+         else Nil)
     val verdict =
       if (blocked.nonEmpty) Blocked
-      else if (review.nonEmpty && merged.yaml.isDefined) Review
+      else if ((review ++ unsure).nonEmpty && merged.yaml.isDefined) Review
       else if (merged.yaml.isDefined) Ready
       else if (review.nonEmpty) Review
       else NoWrites
-    Job(name, id, verdict, runs.size, blocked ++ review, if (merged.yaml.isEmpty) Nil else (runs.flatMap(_.notes) ++ merged.notes).distinct, merged.yaml)
+    Job(name, id, verdict, runs.size, blocked ++ review ++ (if (merged.yaml.isEmpty) Nil else unsure), if (merged.yaml.isEmpty) Nil else notes, merged.yaml)
+  }
+
+  /** Whether `runs`, more than one of which wrote something, have no output in common: a generic name (`ingest`, a notebook's) that many jobs
+    * run under, whose contracts would be one that holds none of them to anything. */
+  private def nothingShared(runs: List[List[Contract]]): Boolean = {
+    val wrote = ContractDraftMerger.aligned(runs.filter(_.nonEmpty), converts = false)._1.map(_.flatMap(_.outputs).map(_.location).toSet).filter(_.nonEmpty)
+    wrote.size > 1 && wrote.flatten.distinct.size == wrote.map(_.size).sum
   }
 
   // ---- reading events
@@ -289,7 +303,7 @@ object CollectDraftsCommand {
     jobs.map { job =>
       val where = files.get(job.contractId).fold("")(s => if (s.kept) s"  kept ${s.file}, which says something else (--overwrite replaces it)" else s"  ${s.file}")
       s"${job.verdict.padTo(9, ' ')} ${LogText.oneLine(job.name)}  (${job.runs} ${if (job.runs == 1) "run" else "runs"})$where\n" + listed(job.reasons) +
-        (if (job.notes.isEmpty) "" else "    left undeclared, because the job's writes or runs differ:\n" + listed(job.notes))
+        (if (job.notes.isEmpty) "" else "    notes:\n" + listed(job.notes))
     }.mkString("", "", s"${jobs.size} ${if (jobs.size == 1) "job" else "jobs"}: $counts\n")
   }
 

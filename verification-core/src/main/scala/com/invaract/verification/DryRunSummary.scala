@@ -18,9 +18,14 @@ import scala.util.{Failure, Success, Try}
   * builds it when the application ends; an adapter that sees the whole job before it runs (Beam) builds it straight away. */
 private[invaract] object DryRunSummary {
 
-  /** `selfChecks` is how many drafts had each `SelfCheckStatus`. */
+  /** What begins a note that says part of the contract is only known from the data of the run it was drafted from, which another day's may
+    * not be like: `collect-drafts` wants a second run of such a job before it calls its contract ready. */
+  val FromData = "known only from the data of one run: "
+
+  /** `selfChecks` is how many drafts had each `SelfCheckStatus`; `notes` what the drafts do not say, or cannot be sure of, for a person to
+    * know. */
   def event(statusCounts: Map[String, Long], drafts: List[Contract], job: JobInfo, timestamp: Long, metadata: Map[String, Any],
-            selfChecks: Map[String, Long] = Map.empty): DryRunSummaryEvent = {
+            selfChecks: Map[String, Long] = Map.empty, notes: Seq[String] = Nil): DryRunSummaryEvent = {
     val merged = merge(List(drafts), mergedContractId(job), namesDatasets(job.engine))
     DryRunSummaryEvent(
       // a job that wrote nothing Invaract recognised reports it here, the only place that outcome is ever visible
@@ -31,7 +36,7 @@ private[invaract] object DryRunSummary {
       job = job,
       timestamp = timestamp,
       metadata = metadata,
-      mergeNotes = merged.notes,
+      mergeNotes = merged.yaml.toList.flatMap(yaml => ContractInference.stillUnknown((notes ++ merged.notes).distinct.toList, ContractParser.parse(yaml))),
       selfCheckCounts = selfChecks
     )
   }
@@ -48,6 +53,8 @@ private[invaract] object DryRunSummary {
     if (drafts.isEmpty) Merged(MergeStatus.NoDrafts, None, Nil, Nil)
     else
       Try {
+        // an engine that reads and writes by name is one that converts to the contract's types (`namesDatasets`)
+        val drafts = ContractDraftMerger.aligned(runs.filter(_.nonEmpty), keepNames)._1.flatten.distinct
         ContractDraftMerger.mergeRuns(runs, id, ContractInference.InferredVersion, keepNames).right.map { merged =>
           val yaml = ContractParser.write(merged.contract)
           val proof = new MergedProof(ContractParser.parse(yaml), ContractDraftMerger.tellsCaseApart(drafts.flatMap(d => d.inputs ++ d.outputs).map(_.schema)))
@@ -140,7 +147,7 @@ private[invaract] object DryRunReporting {
     VerificationPipeline.lineageOf(draft, CheckedWrite(plan, inputs, output, caseSensitive = true, rowMutation, Set.empty, lineagePlan = lineagePlan))
 
   /** The job's summary: `outcomes` is each write's status, with its draft when one was inferred; `metadata` as for `inference`;
-    * `selfChecks` the `SelfCheckStatus` of each draft; `alsoRead` a draft with no outputs, of what the job read that none of its writes
+    * `selfChecks` the `SelfCheckStatus` of each draft; `notes` as for `DryRunSummary.event`; `alsoRead` a draft with no outputs, of what the job read that none of its writes
     * did. */
   def summary(
       sink: Option[NotificationSink],
@@ -149,11 +156,12 @@ private[invaract] object DryRunReporting {
       outcomes: Seq[(String, Option[Contract])],
       metadata: Map[String, String] = Map.empty,
       selfChecks: Seq[String] = Nil,
-      alsoRead: Option[Contract] = None
+      alsoRead: Option[Contract] = None,
+      notes: Seq[String] = Nil
   ): Unit = {
     def counted(all: Seq[String]) = all.groupBy(identity).map { case (status, same) => status -> same.size.toLong }
     val drafts = outcomes.flatMap(_._2).toList
-    val summary = DryRunSummary.event(counted(outcomes.map(_._1)), if (drafts.isEmpty) Nil else drafts ++ alsoRead, job, System.currentTimeMillis(), metadata, counted(selfChecks))
+    val summary = DryRunSummary.event(counted(outcomes.map(_._1)), if (drafts.isEmpty) Nil else drafts ++ alsoRead, job, System.currentTimeMillis(), metadata, counted(selfChecks), notes)
     sink match {
       case Some(s) => s.publish(summary)
       case None =>
@@ -171,7 +179,7 @@ private[invaract] object DryRunReporting {
       s"merge ${summary.mergeStatus}" +
       summary.mergedContractYaml.fold(listed(summary.mergeConflicts)) { yaml =>
         "\nOne contract for the whole job:\n" + yaml +
-          (if (summary.mergeNotes.isEmpty) "" else "Left undeclared, because the job's writes differ:" + listed(summary.mergeNotes))
+          (if (summary.mergeNotes.isEmpty) "" else "Notes:" + listed(summary.mergeNotes))
       }
   }
 

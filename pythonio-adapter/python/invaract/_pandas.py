@@ -149,6 +149,7 @@ def _nested(t):
 def _conform_nested(column, target):
     """A list, map or struct column as ``target``: when Arrow's checked conversion succeeds and gives every value back as it
     was (a list of whole numbers held as floats, as pandas holds them beside a missing one)."""
+    column = _typed(column, target)
     try:
         converted = column.cast(target, safe=True)
         same = converted.cast(column.type).equals(column)
@@ -157,6 +158,27 @@ def _conform_nested(column, target):
     if same:
         return converted, None
     return column, f"its values are not all {target}; convert them in the job"
+
+
+def _typed(column, target):
+    """``column`` with ``target``'s type wherever its own has none (``list<null>``, a day when every list is empty): no value is changed,
+    as there is none."""
+    known = _without_null(column.type, target)
+    try:
+        return column if known == column.type else column.cast(known)
+    except _ARROW_ERRORS:
+        return column
+
+
+def _without_null(source, target):
+    if pa.types.is_null(source):
+        return target
+    if pa.types.is_list(source) and (pa.types.is_list(target) or pa.types.is_large_list(target)):
+        return pa.list_(_without_null(source.value_type, target.value_type))
+    if pa.types.is_struct(source) and pa.types.is_struct(target):
+        of = {f.name: f.type for f in target}
+        return pa.struct([f.with_type(_without_null(f.type, of[f.name])) if f.name in of else f for f in source])
+    return source
 
 
 def _unwritten(name, dtype, field, why):

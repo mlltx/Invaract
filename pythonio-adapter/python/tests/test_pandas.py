@@ -321,6 +321,16 @@ def test_a_list_with_a_fraction_is_not_written_as_a_list_of_integers():
     assert notes == ["'x' (object in pandas) is not written as array<long>: its values are not all list<item: int64>; convert them in the job"]
 
 
+def test_lists_that_are_all_empty_that_day_take_the_declared_type():
+    nested = pa.struct([("n", pa.int64()), ("tags", pa.list_(pa.string()))])
+    for values, target in (([[], []], pa.list_(pa.string())), ([[], None, [[]]], pa.list_(pa.list_(pa.int64()))), ([{"n": 1, "tags": []}, {"n": None, "tags": None}], nested)):
+        converted, note = _pandas._conform_nested(pa.chunked_array([pa.array(values)]), target)
+        assert note is None and converted.type == target and converted.to_pylist() == values
+    for values, target in (([[], []], nested), ([{"n": 1, "more": []}], nested)):
+        column, note = _pandas._conform_nested(pa.chunked_array([pa.array(values)]), target)
+        assert note is not None and column.to_pylist() == values
+
+
 def test_an_empty_list_column_takes_the_declared_type():
     table, _ = _pandas.to_arrow(pd.DataFrame({"x": pd.Series([], dtype=object)}), [{"name": "x", "type": "array<long>"}])
     assert table.schema.field("x").type == pa.list_(pa.int64())

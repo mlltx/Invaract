@@ -64,7 +64,7 @@ class CollectDraftsCommandSpec extends AnyFunSuite {
     val done = collect(List("--out", out.toString, dir.resolve("in").toString))
     assert((done.status, done.err) == ((0, "")))
     assert(done.out == s"READY     orders-{yyyy-MM-dd}  (2 runs)  $out/orders.yaml\n" +
-      "    left undeclared, because the job's writes or runs differ:\n    - output '/out/log' is not required: 1 of 2 runs wrote it\n1 job: 1 READY\n")
+      "    notes:\n    - output '/out/log' is not required: 1 of 2 runs wrote it\n1 job: 1 READY\n")
     val contract = ContractParser.parseFile(out.resolve("orders.yaml").toString)
     assert(contract.id == "orders" && contract.outputs.map(o => o.location -> o.required) == List("/out/orders" -> true, "/out/log" -> false))
     // again: nothing has changed, so nothing is kept back
@@ -91,6 +91,39 @@ class CollectDraftsCommandSpec extends AnyFunSuite {
     val anonymous = lines(whole(job("j"), draft("/o"))).replaceAll("\"eventId\": ?\"[^\"]*\"", "\"eventId\": null")
     assert(!anonymous.contains("\"eventId\": \"") && collect(List(file(dir, "a.jsonl", anonymous).toString)).out == "READY     j  (1 run)\n1 job: 1 READY\n")
     assert(eventsIn("""{"about": "DRY_RUN_SUMMARY"}""") == ((Nil, 0)))
+  }
+
+  test("what only one run's data says waits for another day's run; what its drafts leave out is a note") {
+    val note = DryRunSummary.FromData + "the columns of input '/in'"
+    def run(id: String) = { val j = job("j", id); List(write(j, Some(draft("/o"))), DryRunSummary.event(Map("INFERRED" -> 1L), List(draft("/o")), j, 9L, Map.empty, Map("PASSED" -> 1L), List(note, "plain"))) }
+    val one = collected(run("r1"): _*)
+    assert(one.status == 1 && one.out == s"REVIEW    j  (1 run)\n    - $note; collect another day's run to see what changes\n    notes:\n    - plain\n1 job: 1 REVIEW\n")
+    // one that has no contract at all says only why
+    def blocked(runs: List[String]*) = collected(runs.toList.zipWithIndex.flatMap { case (types, i) =>
+      val (j, drafts) = (job("j", s"b$i"), types.map(t => draft("/o", columnType = t)))
+      drafts.map(d => write(j, Some(d))) :+ DryRunSummary.event(Map("INFERRED" -> 1L), drafts, j, 9L, Map.empty, Map("PASSED" -> 1L), Nil).copy(mergeNotes = List(note, "plain"))
+    }: _*).out
+    List(blocked(List("long", "string")) -> "(1 run)", blocked(List("long"), List("string")) -> "(2 runs)").foreach { case (out, runs) =>
+      assert(out.startsWith(s"BLOCKED   j  $runs\n") && !out.contains("plain") && !out.contains("notes:") && !out.contains(note), out)
+    }
+    val two = collected(run("r1") ++ run("r2"): _*)
+    assert(two.status == 0 && two.out == "READY     j  (2 runs)\n    notes:\n    - plain\n1 job: 1 READY\n")
+  }
+
+  test("a column one run could not tell the type of is no note once another run could") {
+    def run(id: String, yaml: Contract) = { val j = job("j", id); List(write(j, Some(yaml)), DryRunSummary.event(Map("INFERRED" -> 1L), List(yaml), j, 9L, Map.empty, Map("PASSED" -> 1L),
+      List("output '/o' does not declare 'late': with no value in a run, its type is not known"))) }
+    assert(collected(run("r1", draft("/o")): _*).out.contains("'late'"))
+    val typed = draft("/o", columns = List("id", "late"))
+    assert(!collected(run("r1", draft("/o")) ++ run("r2", typed): _*).out.contains("does not declare 'late'"))
+  }
+
+  test("runs of one name that wrote nothing in common may be several jobs") {
+    def runs(outs: List[String]*) = collected(outs.toList.zipWithIndex.flatMap { case (o, i) => whole(job("ingest", s"r$i"), o.map(draft(_)): _*) }: _*)
+    val apart = runs(List("/a"), List("/b"), Nil)
+    assert(apart.status == 1 && apart.out.startsWith("REVIEW    ingest  (3 runs)\n    - no two of its 3 runs wrote the same dataset: if they are different jobs under one name, give each a jobId of its own\n"))
+    List(runs(List("/a", "/b"), List("/b")), runs(List("/a")), runs(List("/a"), Nil), runs(List("/a/v1"), List("/a/v2")), runs(List("/a/t=x"), List("/a/t=y")))
+      .foreach(o => assert(o.status == 0 && !o.out.contains("no two"), o.out))
   }
 
   test("a folder of events given as a link is read") {

@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, ContractDraftMerger, ContractVersion, CsvText, Dataset, Field, LocationPattern, LogicalSchema, Schema}
+import com.invaract.contract.{Contract, ContractDraftMerger, ContractVersion, CsvText, Dataset, Field, LocationPattern, LogicalSchema, LogicalType, Schema}
 import com.invaract.ir.{Lineage, Plan}
 
 
@@ -209,7 +209,45 @@ private[invaract] object ContractInference {
     */
   private def normalizeLocation(location: String): String = StructuralVerifier.normalizeLocation(location)
 
-  /** `required = true` for every field: unlike a hand-authored contract
+  /** What a person reading the draft of this write should know it does not say: each column that had no value in this run, so nobody can
+    * tell its type. Declaring the `null` an engine that takes types from values calls it would refuse the first run that has a value.
+    * Spark's `void` is not one: it is the type the job's code gives the column (`lit(null)`), every run. */
+  def unknownColumns(write: InferredWrite, inputSchemas: List[(String, LogicalSchema)]): List[String] = {
+    def of(role: String, location: String, schema: LogicalSchema) = schema.fields.filterNot(f => isKnown(f.dataType)) match {
+      case Nil     => Nil
+      case unknown => List(untyped(role, LocationPattern.generalize(normalizeLocation(location)), unknown.map(f => s"'${f.name}'")))
+    }
+    (inputSchemas.flatMap { case (location, schema) => of("input", location, schema) } ++ of("output", write.location, write.outputSchema)).distinct
+  }
+
+  private val NoValue = "with no value in a run, its type is not known"
+  private def untyped(role: String, location: String, columns: List[String]): String = s"$role '$location' does not declare ${columns.mkString(", ")}: $NoValue"
+  private val Untyped = s"(?s)(input|output) '(.*)' does not declare ('.*'): $NoValue".r
+
+  /** `notes` without what `contract` does declare, of the columns `unknownColumns` said a draft does not: another write or run had a value. */
+  private[verification] def stillUnknown(notes: List[String], contract: Contract): List[String] = notes.flatMap {
+    case note @ Untyped(role, location, columns) =>
+      val declared = (if (role == "input") contract.inputs else contract.outputs)
+        .filter(d => d.location == location || LocationPattern.matcher(d.location).exists(_(location))).flatMap(_.schema.fields.map(f => s"'${f.name}'")).toSet
+      columns.split("(?<='), (?=')").toList.filterNot(declared) match {
+        case Nil  => None
+        case left => Some(untyped(role, location, left))
+      }
+    case note => Some(note)
+  }
+
+  /** Whether `t` is a type a value can have, all through. */
+  private def isKnown(t: LogicalType): Boolean = t match {
+    case LogicalType.OtherType(name, _)  => !name.equalsIgnoreCase("null")
+    case LogicalType.ArrayType(element)  => isKnown(element)
+    case LogicalType.MapType(key, value) => isKnown(key) && isKnown(value)
+    case LogicalType.StructType(fields)  => fields.forall(f => isKnown(f.dataType))
+    case _                               => true
+  }
+
+  /** A column whose type this run could not tell is left out (`unknownColumns`).
+    *
+    * `required = true` for every field: unlike a hand-authored contract
     * (where "required" expresses intent the author holds independently of
     * any one run), every field here was genuinely present in the schema
     * this write actually produced/consumed — the only fact dry-run mode
@@ -218,7 +256,7 @@ private[invaract] object ContractInference {
     * something the engine already knows precisely, not a guess.
     */
   private def schemaOf(schema: LogicalSchema): Schema =
-    Schema(schema.fields.map { field =>
+    Schema(schema.fields.filter(f => isKnown(f.dataType)).map { field =>
       Field(
         name = field.name,
         fieldType = field.dataType.typeName,

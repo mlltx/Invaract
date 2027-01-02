@@ -362,7 +362,7 @@ outputs:
 
 | Placeholder | Stands for |
 |---|---|
-| `{yyyy-MM-dd}`, `{yyyyMMdd}`, `{yyyyMMddHHmmss}`, or one part a folder: `{yyyy}/{MM}/{dd}` | A date or time. Made of `yyyy`, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `ss` and `SSS`, with `-`, `_`, `.`, `:` or nothing between them. Months and minutes differ only in case: `MM` is the month, `mm` the minute. |
+| `{yyyy-MM-dd}`, `{yyyyMMdd}`, `{yyyyMMddHHmmss}`, or one part a folder: `{yyyy}/{M}/{d}` | A date or time. Made of `yyyy`, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `m`, `ss` and `SSS`, with `-`, `_`, `.`, `:` or nothing between them. Months and minutes differ only in case: `MM` is the month, `mm` the minute. `M`, `d`, `H` and `m` take the number with or without its leading zero: `9` and `09`. |
 | `{uuid}` | A UUID |
 | `{number}` | One or more digits |
 | `{any}` | One or more characters |
@@ -371,7 +371,8 @@ A placeholder never stands for a `/`, and the numbers must be a real month, day 
 `/exports/latest` don't match `/exports/{yyyy-MM-dd}`. Any date does, not only today's. Two locations that name the same
 placeholder don't have to hold the same date.
 
-A [dry run](/guides/dry-run-mode/) writes these for you, for the dates and run ids it finds in a location.
+A [dry run](/guides/dry-run-mode/#what-changes-from-run-to-run) writes these for you, for the dates and run ids it finds in a
+location.
 
 ### Reading part of an input
 

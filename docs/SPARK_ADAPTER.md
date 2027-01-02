@@ -1649,7 +1649,10 @@ unchanged.
 - `DryRunSummaryEvent`, once, from a `SparkListener.onApplicationEnd`: a
   count per status, and every draft merged by `ContractDraftMerger`
   (`mergeStatus` `MERGED`/`CONFLICT`/`NO_DRAFTS`), with the self-check verdicts counted and a note for
-  each thing the contract leaves undeclared ("From dry run to enforcement" in docs/CONTRACT_MODEL.md). That listener is also where the sink
+  each thing the contract leaves undeclared ("From dry run to enforcement" in docs/CONTRACT_MODEL.md).
+  `SchemasFromData` adds to those notes the schemas the job has only from that day's data (`inferSchema`, JSON with no schema, a
+  pivot); they start with `DryRunSummary.FromData`, which `CollectDraftsCommand` turns into `REVIEW` while there is one run. Spark
+  does not keep whether JSON was given a schema, nor whether `pivot` was given its values, so for those two it is a likelihood. That listener is also where the sink
   is `flush`ed.
 
 **Statuses** (`InferenceStatus`). The classification mirrors what

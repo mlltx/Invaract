@@ -80,7 +80,7 @@ class ContractDraftMergerTest extends AnyFunSuite {
     val lax = Schema(List(Field("id", "integer", required = true, nullable = true), Field("region", "string", required = true, nullable = false)))
     val a = draft(List(input("input", "/data/x.parquet", strict)), output("/out/a.parquet", ordersSchema, Some(List("input"))))
     val b = draft(List(input("input", "/data/x.parquet", lax)), output("/out/b.parquet", ordersSchema, Some(List("input"))))
-    val expected = List(Field("id", "integer", required = true, nullable = true), Field("region", "string", required = false, nullable = false))
+    val expected = List(Field("id", "integer", required = true, nullable = true), Field("region", "string", required = false, nullable = true))
 
     assert(merged(a, b).inputs.map(i => i.schema.fields -> i.required) == List(expected -> true))
     assert(merged(b, a).inputs.map(_.schema.fields) == List(expected))
@@ -477,7 +477,7 @@ class ContractDraftMergerTest extends AnyFunSuite {
     assert(merged(c(upper), c(lower)) == Right(List(upper.copy(required = false), lower.copy(required = false, nullable = true, constraints = Nil))))
     assert(merged(c(upper), c(lower.copy(fieldType = "string"))).left.get.map(_.message).exists(_.contains("column 'id' (long and string)")))
     val both = c(upper, lower.copy(fieldType = "string"))
-    assert(merged(both, c(upper)) == Right(List(upper, lower.copy(fieldType = "string", required = false))))
+    assert(merged(both, c(upper)) == Right(List(upper, lower.copy(fieldType = "string", required = false, nullable = true))))
   }
 
   test("what one read or write does not say is not declared, with a note") {
@@ -504,5 +504,101 @@ class ContractDraftMergerTest extends AnyFunSuite {
     }
     assert(names(keep = true) == ((List("orders"), List("report", "report_2"), List(List("orders"), List("orders")))))
     assert(names(keep = false) == ((List("o"), List("r", "r2"), List(List("o"), List("o")))))
+  }
+
+  // ---- what several drafts show that one does not
+
+  private def mergedRuns(converts: Boolean = false)(runs: List[Contract]*): MergedDrafts =
+    ContractDraftMerger.mergeRuns(runs.toList, "merged", ContractVersion(1, 0, 0), converts).fold(c => fail(c.toString), identity)
+  private def from(in: String, out: String, s: Schema = ordersSchema, name: String = "output") =
+    draft(List(input("input", in, s)), output(out, s, Some(List("input")), name))
+
+  test("one write a tenant is one output, which a new tenant is in too") {
+    val c = mergedRuns()(List("acme", "bolt", "core", "dyna").map(t => from("/in", s"/out/region=eu/tenant=$t/dt={yyyy-MM-dd}")))
+    assert(c.contract.outputs.map(o => (o.name, o.location, o.derivedFrom)) == List(("region_eu", "/out/region=eu/tenant={any}/dt={yyyy-MM-dd}", Some(List("in")))))
+    assert(c.notes == List("outputs '/out/region=eu/tenant=acme/dt={yyyy-MM-dd}', '/out/region=eu/tenant=bolt/dt={yyyy-MM-dd}', " +
+      "'/out/region=eu/tenant=core/dt={yyyy-MM-dd}' and 1 more are declared as one, '/out/region=eu/tenant={any}/dt={yyyy-MM-dd}': " +
+      "they have the same columns, and differ only in a partition's value"))
+    // a run for each country, and inputs
+    assert(mergedRuns()(List(from("/in/c=us", "/out/c=us")), List(from("/in/c=de", "/out/c=de"))).contract.inputs.map(_.location) == List("/in/c={any}"))
+    val three = mergedRuns()(List("a", "b", "c").map(t => from("/in", s"/out/t=$t")))
+    assert(three.notes.head.startsWith("outputs '/out/t=a', '/out/t=b', '/out/t=c' are declared as one"))
+  }
+
+  test("partition folders stay apart when one is all there is, or their columns or formats differ, or they are folders of other names") {
+    def outputs(drafts: Contract*) = mergedRuns()(drafts.toList).contract.outputs.map(_.location)
+    assert(outputs(from("/in", "/out/t=a")) == List("/out/t=a"))
+    assert(outputs(from("/in", "/out/t=a"), from("/in2", "/out/t=b", customersSchema)) == List("/out/t=a", "/out/t=b"))
+    assert(outputs(from("/in", "/out/t=a"), from("/in2", "/out/t=b", schema("order_id" -> "integer", "amount" -> "long"))) == List("/out/t=a", "/out/t=b"))
+    assert(outputs(from("/in", "/out/orders"), from("/in", "/out/returns")) == List("/out/orders", "/out/returns"))
+    assert(outputs(from("/in", "/out/t=a"), from("/in", "/out/u=b")) == List("/out/t=a", "/out/u=b") && outputs(from("/in", "/out/=a"), from("/in", "/out/=b")).size == 2)
+    val csv = from("/in", "/out/t=b"); val asCsv = csv.copy(outputs = csv.outputs.map(_.copy(format = Some("csv"))))
+    assert(outputs(from("/in", "/out/t=a"), asCsv) == List("/out/t=a", "/out/t=b"))
+    // two pairs, each with columns of its own, at what would be one place
+    val four = outputs(from("/in", "/out/t=a"), from("/in", "/out/t=b"), from("/in2", "/out/t=c", customersSchema), from("/in2", "/out/t=d", customersSchema))
+    assert(four == List("/out/t=a", "/out/t=b", "/out/t=c", "/out/t=d"))
+  }
+
+  test("a location with another number every run is one, and so is what reads it back") {
+    val c = mergedRuns()(List(from("s3://b1/in", "s3://b1/state/v17")), List(draft(List(input("input_1", "s3://b1/in", ordersSchema), input("input_2", "s3://b1/state/v17", ordersSchema)),
+      output("s3://b1/state/v18", ordersSchema, Some(List("input_1", "input_2"))))))
+    assert(c.contract.outputs.map(o => (o.name, o.location, o.required)) == List(("v", "s3://b1/state/v{number}", true)))
+    assert(c.contract.inputs.map(i => i.location -> i.required) == List("s3://b1/in" -> true, "s3://b1/state/v{number}" -> false))
+    assert(c.notes.head == "outputs 's3://b1/state/v17', 's3://b1/state/v18' are declared as one, 's3://b1/state/v{number}': no run has two of them, and they differ only in a number")
+    assert(mergedRuns()(List(from("/in", "/out/7/v3/a1")), List(from("/in", "/out/8/v3/a22"))).contract.outputs.map(_.location) == List("/out/{number}/v3/a{number}"), "only the numbers that differ")
+  }
+
+  test("numbered locations stay apart when one run has two of them, their types differ, or the number is a host's") {
+    def outputs(runs: List[Contract]*) = mergedRuns()(runs: _*).contract.outputs.map(_.location)
+    val (one, two) = (from("/in", "/out/part1"), from("/in", "/out/part2"))
+    assert(outputs(List(one, two)) == List("/out/part1", "/out/part2") && outputs(List(one, two), List(one)) == List("/out/part1", "/out/part2"))
+    assert(outputs(List(one), List(one)) == List("/out/part1"))
+    assert(outputs(List(one), List(from("/in2", "/out/part2", schema("order_id" -> "string")))) == List("/out/part1", "/out/part2"))
+    assert(outputs(List(from("/in", "s3://b1/x")), List(from("/in", "s3://b2/x"))) == List("s3://b1/x", "s3://b2/x"))
+    assert(outputs(List(from("/in", "jdbc:db1/T")), List(from("/in", "jdbc:db2/T"))) == List("jdbc:db1/T", "jdbc:db2/T"))
+  }
+
+  test("where the engine converts, a run with no value to tell a type by takes the columns the others saw; elsewhere the columns stay unknown") {
+    def run(fields: Field*) = List(Contract("d", ContractVersion(0, 1, 0), "draft", Nil, List(Dataset("out", "/o", None, Schema(fields.toList))), Nil, Map.empty, Map.empty))
+    val (z, a) = (Field("z", "long", required = true, nullable = false, constraints = List(FieldConstraint(FieldConstraintType.Range, Map("gte" -> 0)))), Field("a", "string", required = true))
+    val (empty, full, more) = (run(), run(z, a), run(z.copy(fieldType = "double"), Field("b", "date", required = true)))
+    def optional(f: Field, t: String) = Field(f.name, t, required = false, nullable = true)
+    List(List(empty, full), List(full, empty)).foreach { runs =>
+      assert(mergedRuns(converts = true)(runs: _*).contract.outputs.head.schema.fields == List(optional(z, "long"), optional(a, "string")))
+    }
+    assert(mergedRuns(converts = true)(empty, full, more).contract.outputs.head.schema.fields.map(f => f.name -> f.fieldType) == List("z" -> "double", "a" -> "string", "b" -> "date"))
+    assert(mergedRuns(converts = true)(empty, empty).contract.outputs.head.schema.fields.isEmpty)
+    assert(mergedRuns()(empty, full).contract.outputs.head.schema.fields.isEmpty)
+  }
+
+  test("where the engine converts, a column is declared as the widest number it was; elsewhere two types are a conflict") {
+    def run(t: String) = List(from("/in", "/out", schema("n" -> t, "s" -> "string")))
+    def types(all: String*) = mergedRuns(converts = true)(all.map(run): _*).contract.outputs.head.schema.fields.map(_.fieldType)
+    assert(types("long", "double") == List("double", "string") && types("double", "integer", "float") == List("double", "string"))
+    assert(types("integer", "long", "short") == List("long", "string") && types("float", "float") == List("float", "string"))
+    assert(types("decimal(38,2)", "decimal(38,3)") == List("decimal(38,3)", "string") && types("decimal(5,2)", "decimal(6,1)") == List("decimal(7,2)", "string"))
+    assert(mergedRuns(converts = true)(run("long"), run("double")).notes.last ==
+      "column 'n' of output '/out' is declared double: it is double in one and long in another, and is converted to what the contract declares")
+    List("string" -> "long", "decimal(5,2)" -> "long", "date" -> "timestamp").foreach { case (a, b) =>
+      assert(ContractDraftMerger.mergeRuns(List(run(a), run(b)), "m", ContractVersion(1, 0, 0), keepNames = true).isLeft, s"$a $b")
+    }
+    assert(ContractDraftMerger.mergeRuns(List(run("long"), run("double")), "m", ContractVersion(1, 0, 0)).isLeft)
+  }
+
+  test("datasets a job calls by different names are different ones, wherever they are") {
+    def outputs(a: String, b: String) = {
+      val runs = List(List(from("/in", "/out/t=a/v1", name = a)), List(from("/in", "/out/t=b/v2", name = b)))
+      mergedRuns(converts = true)(runs: _*).contract.outputs.map(o => o.name -> o.location)
+    }
+    assert(outputs("x", "y") == List("x" -> "/out/t=a/v1", "y" -> "/out/t=b/v2"))
+    val numbered = mergedRuns(converts = true)(List(from("/in", "/out/v1", name = "x")), List(from("/in", "/out/v2", name = "y"))).contract.outputs
+    assert(numbered.map(o => o.name -> o.location) == List("x" -> "/out/v1", "y" -> "/out/v2"))
+    assert(mergedRuns(converts = true)(List(from("/in", "/out/v1", name = "x")), List(from("/in", "/out/v2", name = "x"))).contract.outputs.map(_.location) == List("/out/v{number}"))
+  }
+
+  test("a column only some writes have may be empty in the rows of the others") {
+    val never = Field("more", "integer", required = true, nullable = false)
+    val c = merged(from("/in", "/out"), from("/in", "/out", ordersSchema.copy(fields = ordersSchema.fields :+ never)))
+    assert(c.outputs.head.schema.fields.last == never.copy(required = false, nullable = true))
   }
 }

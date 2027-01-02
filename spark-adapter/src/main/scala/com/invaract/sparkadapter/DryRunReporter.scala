@@ -6,7 +6,7 @@ package com.invaract.sparkadapter
 
 import com.invaract.verification.LogText
 import com.invaract.verification.{
-  ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, StructuralVerifier, VerificationOptions, VerificationSetup, Violation
+  ContractInference, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary, InferredWrite, StructuralVerifier, VerificationOptions, VerificationSetup, Violation
 }
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -95,6 +95,8 @@ private[sparkadapter] final class DryRunReporter(
   private val selfChecks = mutable.LinkedHashMap.empty[String, Long]
   // The names of every table a statement removed data from (DROP TABLE, TRUNCATE, DROP PARTITION).
   private val removed = mutable.LinkedHashSet.empty[String]
+  // What the drafts do not say or cannot be sure of (`DryRunSummary.event`'s notes).
+  private val notes = mutable.LinkedHashSet.empty[String]
   private val finished = new AtomicBoolean(false)
 
   /** The check rule body: offered every analyzed plan the session produces. Everything
@@ -138,6 +140,10 @@ private[sparkadapter] final class DryRunReporter(
     lazy val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, yaml)
     // where this run wrote, which the draft may give as every run's (`LocationPattern`)
     val location = Some(StructuralVerifier.normalizeLocation(inferred.writeInfo.location))
+    val toKnow = ContractInference.unknownColumns(
+      InferredWrite(inferred.writeInfo.location, None, None, SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema)), inferred.inputSchemas
+    ) ++ SchemasFromData.notes(inferred.plan, inferred.writeInfo)
+    lock.synchronized(notes ++= toKnow)
     lazy val diagnostics = degradation ++ selfCheckNote
     record(s"draft:$yaml", status, Some(inferred.contract))(
       eventOf(
@@ -268,8 +274,8 @@ private[sparkadapter] final class DryRunReporter(
     */
   def finish(): Unit =
     if (finished.compareAndSet(false, true)) {
-      val (statusCounts, mergeable, removedNames, checked) = lock.synchronized((counts.toMap, drafts.toList, removed.toList, selfChecks.toMap))
-      emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata, checked))
+      val (statusCounts, mergeable, removedNames, checked, toKnow) = lock.synchronized((counts.toMap, drafts.toList, removed.toList, selfChecks.toMap, notes.toList))
+      emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata, checked, toKnow))
       try sink.flush(FlushTimeoutMs)
       catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Dry-run reporting could not flush its sink: $e")) }
     }

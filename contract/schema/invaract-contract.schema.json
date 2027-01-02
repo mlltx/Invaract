@@ -65,7 +65,7 @@
         "location": {
           "type": "string",
           "minLength": 1,
-          "description": "Physical location: table name, file path, topic, etc. A part that changes from run to run is written as a placeholder (com.invaract.contract.LocationPattern): a date or time in DateTimeFormatter letters (`{yyyy-MM-dd}`, `{yyyy}/{MM}/{dd}`, `{yyyyMMddHH}`), `{uuid}`, `{number}` or `{any}`."
+          "description": "Physical location: table name, file path, topic, etc. A part that changes from run to run is written as a placeholder (com.invaract.contract.LocationPattern): a date or time in DateTimeFormatter letters (`{yyyy-MM-dd}`, `{yyyy}/{M}/{d}`, `{yyyyMMddHH}`; `M`, `d`, `H` and `m` with or without a leading zero), `{uuid}`, `{number}` or `{any}`."
         },
         "format": {
           "type": "string",

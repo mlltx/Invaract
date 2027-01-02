@@ -525,7 +525,7 @@ java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
 
 ```
 READY     orders_daily  (2 runs)  contracts/orders_daily.yaml
-    left undeclared, because the job's writes or runs differ:
+    notes:
     - output '/srv/lake/customer_totals' is not required: 1 of 2 runs wrote it
 1 job: 1 READY
 ```
@@ -550,8 +550,14 @@ outputs:
 | `BLOCKED` | Enforcement would refuse the job. The reasons say why. No contract is written. |
 | `NO_WRITES` | No run wrote anything Invaract recognized, so there is nothing to enforce. |
 
+The lines under `notes:` say what the contract leaves undeclared, and why. You don't have to act on them.
+
 Runs are grouped by `spark.invaract.jobId`, or by the job's name if it has none (with any date in it set aside). Give it every
-run you have: an output one run didn't write becomes `required: false`, which one run alone can't show.
+run you have: an output one run didn't write becomes `required: false`, which one run alone can't show. Several runs also show
+what [one run can't](#what-changes-from-run-to-run).
+
+If no two runs of a name wrote the same dataset, the job is `REVIEW`: they may be different jobs that share a name. Give each
+its own `jobId`.
 
 It exits `0` when every job is `READY` or `NO_WRITES`, `1` when one isn't, and `2` when it could collect nothing. A contract
 already in the folder that says something else is kept and reported, so your edits are safe; `--overwrite` replaces it.
@@ -565,8 +571,8 @@ A job with several writes has one draft for each. The contract for the job is th
   `main.sales.orders` → `orders`; a clash gets `_2`, `_3`, ...). Each output's `derivedFrom` is rewritten to those names. In a
   [Python job](/guides/using-invaract-with-python/), datasets keep the names the job reads and writes them by.
 - **What two writes to one location do differently is left undeclared**: a job that overwrites a table and then appends to it
-  gets no `saveMode` for it. A column only one of them writes is `required: false`, and a column either leaves empty is
-  `nullable: true`.
+  gets no `saveMode` for it. A column only one of them writes is `required: false` and `nullable: true`, and a column either
+  leaves empty is `nullable: true`.
 - **An input inside another is a source of whatever reads the outer one**: a job that reads `data/orders.csv` for one output and every
   file in `data` for another has both as inputs, and neither is required.
 - **Each thing left out is a note** (`mergeNotes` in the summary, and in `collect-drafts`' report), so you can declare it
@@ -583,6 +589,45 @@ java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
 
 It prints every conflict and exits `1` when there is one. `--output merged.yaml` writes the contract to a file; `--id` defaults to
 `merged_contract`, `--version` to `0.1.0`. From code, `ContractDraftMerger.merge(drafts, id, version)` does the same.
+
+## What changes from run to run
+
+Tomorrow's run isn't a copy of today's. A dry run allows for what it can tell will change, and says what it can't.
+
+**Names of folders and files.** A part that names a day or a run becomes a
+[placeholder](/reference/contract-format/#locations-that-change-from-run-to-run):
+
+| This run wrote | The contract says |
+|---|---|
+| `/out/dt=2026-12-31` | `/out/dt={yyyy-MM-dd}` |
+| `/out/2026/12/31`, or `/out/2026/9/30` | `/out/{yyyy}/{M}/{d}` |
+| `/out/2026-12-25_2026-12-31` | `/out/{yyyy-MM-dd}_{yyyy-MM-dd}` |
+| `/out/2026Q4` | `/out/{yyyy}Q{number}` |
+| `/out/build=871` | `/out/build={number}` |
+| `/out/31Dec2026` | `/out/{number}{any}{yyyy}` |
+
+A year on its own inside a name (`census_2020`) is kept as it is, because it is as likely to name the dataset as the run.
+If yours changes each year, write `census_{yyyy}` yourself.
+
+**A folder for each tenant.** Outputs that have the same columns and differ only in a partition's value (`/out/tenant=acme`,
+`/out/tenant=bolt`) become one, `/out/tenant={any}`, so a new tenant is accepted. If the list is meant to be fixed, declare
+each one instead.
+
+**A number in a name** (`/state/v17`) can't be told from a fixed one in a single run. Once two runs differ only there, the
+contract says `/state/v{number}`.
+
+**Columns that come from the data.** These depend on what was in the files that day:
+
+- a CSV read with `inferSchema`, or JSON read without a schema, in Spark
+- the types of a CSV or JSON file's columns, in a Python job
+- the columns of a `pivot`
+
+With one run, `collect-drafts` marks such a job `REVIEW` and says which dataset. Collect a second day's run, or give the read a
+schema. If the types do differ, a Python job's contract takes the wider number type, since the package converts to it. Any other
+difference makes the job `BLOCKED`, with the column named.
+
+**Columns with no value that day**, in a Python job: their type can't be known, so the contract leaves them out and a note
+names them. Another run that has values fills them in.
 
 ## Checkpoints
 

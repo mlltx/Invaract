@@ -14,6 +14,8 @@ import threading
 import time
 import uuid
 
+import pyarrow as pa
+
 from . import _attach, _checks, _codescan, _csv, _datasets, _frames, _outputs, _pandas, _protocol, _strict
 from ._checker import Checker, command
 from ._settings import from_environment
@@ -204,6 +206,20 @@ class Run:
             self._ask(describe())
             raise CheckNotRun(f"Invaract's checker did not refuse reading '{name}' as {fmt}, which its contract does not declare")
         fields, partition_by = declared.get("fields", []), declared.get("partitionBy", [])
+        try:
+            return self._read(where, fmt, fields, partition_by, used, describe, as_, dtype_backend, chunksize)
+        except pa.ArrowInvalid as e:
+            unread = e
+        # a value of a text file that is not of its column's declared type: the checker is told the type the column has, and
+        # refuses it as it would a Parquet file's
+        found = _datasets.as_found(where, fmt, fields, partition_by, used)
+        if found is not None:
+            table = _datasets.read_table(where, fmt, found, partition_by, used)
+            self._ask(describe(schema=_protocol.columns(table.schema, _nulls(table))))
+        raise unread
+
+    def _read(self, where, fmt, fields, partition_by, used, describe, as_, dtype_backend, chunksize):
+        """The input at ``where`` as the frame ``as_`` names, once the checker has accepted what ``describe`` says of it."""
         if chunksize is not None:
             # the checker is told the input's empty values before any of it is handed over: one pass counts them, a
             # second reads the chunks, and neither holds the whole input in memory
@@ -217,8 +233,7 @@ class Run:
                 self._ask(describe(schema=_protocol.columns(scanned.schema, scanned.nulls)))
                 return scanned.frame
         table = _datasets.read_table(where, fmt, fields, partition_by, used)
-        nulls = {n: table.column(n).null_count for n in table.column_names}
-        self._ask(describe(schema=_protocol.columns(table.schema, nulls)))
+        self._ask(describe(schema=_protocol.columns(table.schema, _nulls(table))))
         return _frames.as_frame(table, as_, dtype_backend)
 
     def write(self, frame, name, location, fmt, save_mode, partition_by=None, partition_overwrite=None, csv=None):
@@ -402,6 +417,11 @@ def _check_read_arguments(as_, dtype_backend, chunksize):
     _pandas.check_dtype_backend(dtype_backend, as_)
     if chunksize is not None and (isinstance(chunksize, bool) or not isinstance(chunksize, int) or chunksize < 1):
         raise ValueError(f"invaract.read takes chunksize as a number of rows, 1 or more, not {chunksize!r}")
+
+
+def _nulls(table):
+    """How many empty values each column of ``table`` holds."""
+    return {n: table.column(n).null_count for n in table.column_names}
 
 
 def _csv_options(name, fmt, declared, given):

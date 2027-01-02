@@ -31,7 +31,8 @@ object MergeConflict {
     def location: Option[String] = Some(loc)
     def message: String =
       s"input '$loc' was read with ${MergeConflict.differingTypes(schemas)}; " +
-        "reconcile the drafts (re-run against the same data, or fix the stale one) and merge again"
+        "reconcile the drafts (re-run against the same data, or fix the stale one) and merge again. A job that works the types out from " +
+        "the data (inferSchema) gets others when the data changes: give it the schema"
   }
 
   /** One column of an output location was written with different types. */
@@ -72,7 +73,7 @@ final case class MergedDrafts(contract: Contract, notes: List[String])
   * '''The merged contract asks nothing of a write that the write did not do.''' It is what the job is enforced with next, so a
   * declaration holds of every write (or read) of the dataset it is made of, or is not made. Where the writes differ:
   *
-  *  - a column only some have is `required: false`, one any of them allows a null in is nullable, and it keeps the `constraints`
+  *  - a column only some have is `required: false` and nullable, as is one any of them allows a null in, and it keeps the `constraints`
   *    they share. Names that differ in case alone (`id`, `ID`) may or may not be one column to the engine, which a draft does not
   *    say: each is declared, as what holds of them all, unless one write has both;
   *  - `format`, `saveMode`, each `csv` option, the `catalog` and the partition keys are declared when they agree, and left out when
@@ -109,7 +110,7 @@ object ContractDraftMerger {
     mergeRuns(List(drafts), id, version).right.map(_.contract)
 
   /** The same, for the drafts of several runs of one job, each run's in a list of its own: an output that only some of the runs
-    * wrote is `required: false`.
+    * wrote is `required: false`. Datasets the drafts show to be one under a name that changes are declared as one (`aligned`).
     *
     * @param keepNames the drafts' own dataset names are the job's (a Python job reads and writes by name), so they are kept: a location's
     *   is the first a draft gives it */
@@ -119,8 +120,139 @@ object ContractDraftMerger {
     else {
       val malformed = drafts.zipWithIndex.flatMap { case (draft, index) => malformations(draft).map(MalformedDraft(index, _)) }
       if (malformed.nonEmpty) Left(malformed)
-      else mergeWellFormed(runs.filter(_.nonEmpty), id, version, keepNames)
+      else {
+        val (same, notes) = aligned(runs.filter(_.nonEmpty), keepNames)
+        mergeWellFormed(same, id, version, keepNames).right.map(merged => merged.copy(notes = notes ++ merged.notes))
+      }
     }
+  }
+
+  /** `runs`, with each dataset the drafts themselves show to be one written so, and a note for each. What one location cannot tell, several
+    * can:
+    *
+    *  - outputs (or inputs) that differ only in the value of a partition folder (`/out/tenant=acme`, `/out/tenant=bolt`) and have the same
+    *    columns are one dataset a job writes a tenant at a time: `/out/tenant={any}`, which next month's new tenant is in too;
+    *  - a location that is another every run, and differs only in a number (`/state/v17`, then `/state/v18`), is one: `/state/v{number}`.
+    *    One run must never have two of them, which are then two datasets (`/out/part1` and `/out/part2`);
+    *  - where the engine converts a value to the type a contract declares (`converts`, as the Python package does), a column that is a whole
+    *    number one day and, with a value missing, a `double` the next is declared the wider of the two. To any other engine the two types
+    *    are a conflict. So is what a run with no value to tell a type by (a file of headers alone) declares, no columns at all: it takes
+    *    those the other runs saw, none of them required.
+    *
+    * Doing it again changes nothing. */
+  private[invaract] def aligned(runs: List[List[Contract]], converts: Boolean): (List[List[Contract]], List[String]) = {
+    val (folders, folderNotes) = oneFolder(runs, sameName = converts)
+    val (numbers, numberNotes) = if (runs.size < 2) (folders, Nil) else oneNumber(folders, sameName = converts)
+    val (types, typeNotes) = if (converts) oneType(columnsOfOthers(numbers)) else (numbers, Nil)
+    (types, folderNotes ++ numberNotes ++ typeNotes)
+  }
+
+  private val Roles: List[(String, Contract => List[Dataset])] = List("input" -> (_.inputs), "output" -> (_.outputs))
+
+  private def relocated(runs: List[List[Contract]])(at: (String, Dataset) => Dataset): List[List[Contract]] =
+    runs.map(_.map(d => d.copy(inputs = d.inputs.map(at("input", _)), outputs = d.outputs.map(at("output", _)))))
+
+  private def noted(role: String, from: List[String], to: String, why: String): String =
+    s"${role}s ${from.take(3).map(l => s"'$l'").mkString(", ")}${if (from.size > 3) s" and ${from.size - 3} more" else ""} are declared as one, '$to': $why"
+
+  /** Each location of `pieces` (one location's, cut alike) put together again, `placeholder` where they differ. */
+  private def template(pieces: List[List[String]], placeholder: String => String): List[String] =
+    pieces.transpose.map(at => if (at.distinct.size == 1) at.head else placeholder(at.head))
+
+  private def oneFolder(runs: List[List[Contract]], sameName: Boolean): (List[List[Contract]], List[String]) = {
+    def folders(location: String) = Locations.canonical(location).split("/", -1).toList
+    /** A partition folder that says which it is: `tenant=acme`, not `dt={yyyy-MM-dd}`, which already says every. */
+    def nameOf(folder: String): Option[String] =
+      Some(folder.indexOf('=')).filter(at => at > 0 && at < folder.length - 1 && !LocationPattern.isPattern(folder)).map(at => folder.take(at + 1))
+    val one = Roles.map { case (role, of) =>
+      val datasets = runs.flatten.flatMap(of).filter(d => !d.location.startsWith("jdbc:") && folders(d.location).exists(nameOf(_).isDefined))
+      role -> datasets.groupBy { d =>
+        (folders(d.location).map(f => nameOf(f).getOrElse(f)), d.format.map(_.toLowerCase(Locale.ROOT)), columnTypes(d.schema), if (sameName) d.name else "")
+      }.values.toList.map(of => of.map(d => Locations.canonical(d.location)).distinct).filter(_.size > 1)
+        .map(places => places -> template(places.map(folders), folder => nameOf(folder).getOrElse(folder) + "{any}").mkString("/"))
+    }.toMap
+    // two groups of other columns at one template would be one dataset with two schemas: both are left as they are
+    val clear = one.map { case (role, groups) => role -> groups.filter(g => groups.count(_._2 == g._2) == 1) }
+    val to = clear.map { case (role, groups) => role -> groups.flatMap { case (places, general) => places.map(_ -> general) }.toMap }
+    (relocated(runs)((role, d) => to(role).get(Locations.canonical(d.location)).fold(d)(l => d.copy(location = l))),
+      clear.toList.flatMap { case (role, groups) => groups.map { case (places, general) =>
+        noted(role, places.sorted, general, "they have the same columns, and differ only in a partition's value")
+      } }.sorted)
+  }
+
+  private val Digits = "[0-9]+".r
+
+  private def oneNumber(runs: List[List[Contract]], sameName: Boolean): (List[List[Contract]], List[String]) = {
+    /** A location's text around its numbers and the numbers between, those of what comes before its first folder (a host, a bucket) left in the
+      * text. A JDBC location's are its server's and its query's. */
+    def cut(location: String): (List[String], List[String]) = {
+      val start = "^[A-Za-z][A-Za-z0-9+.-]*://[^/]*".r.findPrefixOf(location).fold(0)(_.length)
+      val rest = location.drop(start)
+      if (location.startsWith("jdbc:")) (List(location), Nil)
+      else {
+        val numbers = Digits.findAllMatchIn(rest).toList
+        val around = (0 :: numbers.map(_.end)).zip(numbers.map(_.start) :+ rest.length).map { case (from, until) => rest.substring(from, until) }
+        ((location.take(start) + around.head) :: around.tail, numbers.map(_.matched))
+      }
+    }
+    def joined(around: List[String], between: List[String]) = around.head + between.zip(around.tail).map { case (n, text) => n + text }.mkString
+    val found = Roles.flatMap { case (role, of) =>
+      val perRun = runs.map(_.flatMap(of).map(d => d.copy(location = Locations.canonical(d.location))))
+      perRun.flatten.groupBy(d => cut(d.location)._1).toList.flatMap { case (around, datasets) =>
+        val places = datasets.map(_.location).distinct
+        val oneARun = perRun.forall(_.map(_.location).distinct.count(places.contains) <= 1)
+        if (places.size < 2 || !oneARun || typesDiffer(datasets.map(Member(0, _))) || (sameName && datasets.map(_.name).distinct.size > 1)) None
+        else Some((role, around, places, joined(around, template(places.map(cut(_)._2), _ => "{number}"))))
+      }
+    }
+    // what a job writes under a new number each run it may read back the next, wherever a read alone would not show it
+    val to = found.map { case (_, around, _, general) => around -> general }.groupBy(_._1).collect { case (around, generals) if generals.map(_._2).distinct.size == 1 => around -> generals.head._2 }
+    val known = to.values.toSet
+    (relocated(runs) { (_, d) =>
+      val at = Locations.canonical(d.location)
+      to.get(cut(at)._1).filter(general => LocationPattern.matcher(general).exists(_(at))).fold(d)(l => d.copy(location = l))
+    }, found.collect { case (role, _, places, general) if known(general) => noted(role, places.sorted, general, "no run has two of them, and they differ only in a number") }.sorted)
+  }
+
+  /** The columns of `schema` and their types, whatever their order. */
+  private def columnTypes(schema: Schema): Set[(String, String, List[Field])] = schema.fields.map(f => (f.name, f.fieldType, f.properties)).toSet
+
+  private val WholeNumbers = List("byte", "short", "integer", "long")
+
+  /** The type that holds the values of each of `types`, if they are numbers that one of them, or a `double`, does. */
+  private def widest(types: List[String]): Option[String] = {
+    val parsed = types.map(LogicalType.parse)
+    def scales = parsed.collect { case Some(LogicalType.DecimalType(_, scale)) => scale }
+    def whole = parsed.collect { case Some(LogicalType.DecimalType(precision, scale)) => precision - scale }
+    if (types.forall(WholeNumbers.contains)) Some(WholeNumbers(types.map(WholeNumbers.indexOf(_)).max))
+    else if (types.forall(t => WholeNumbers.contains(t) || t == "float" || t == "double")) Some("double")
+    else if (scales.size == types.size) Some(LogicalType.DecimalType(math.min(38, whole.max + scales.max), scales.max)).map(_.typeName)
+    else None
+  }
+
+  private def columnsOfOthers(runs: List[List[Contract]]): List[List[Contract]] = {
+    val seen = Roles.flatMap { case (role, of) =>
+      runs.flatten.flatMap(of).filter(_.schema.fields.nonEmpty).groupBy(d => Locations.canonical(d.location)).map { case (at, known) =>
+        val fields = known.flatMap(_.schema.fields)
+        (role, at) -> fields.map(_.name).distinct.flatMap(name => fields.find(_.name == name)).map(_.copy(required = false, nullable = true, constraints = Nil))
+      }
+    }.toMap
+    relocated(runs)((role, d) => if (d.schema.fields.nonEmpty) d else seen.get((role, Locations.canonical(d.location))).fold(d)(f => d.copy(schema = Schema(f))))
+  }
+
+  private def oneType(runs: List[List[Contract]]): (List[List[Contract]], List[String]) = {
+    val wider: Map[(String, String, String), (String, List[String])] = Roles.flatMap { case (role, of) =>
+      runs.flatten.flatMap(of).flatMap(d => d.schema.fields.map(f => (role, Locations.canonical(d.location), f.name) -> f.fieldType))
+        .groupBy(_._1).toList.flatMap { case (column, all) =>
+          val types = all.map(_._2).distinct
+          if (types.size < 2) None else widest(types).map(w => column -> (w -> types))
+        }
+    }.toMap
+    (relocated(runs)((role, d) => d.copy(schema = Schema(d.schema.fields.map(f =>
+      wider.get((role, Locations.canonical(d.location), f.name)).fold(f)(w => f.copy(fieldType = w._1)))))),
+      wider.toList.map { case ((role, location, name), (type_, types)) =>
+        s"column '$name' of $role '$location' is declared $type_: it is ${types.sorted.mkString(" in one and ")} in another, and is converted to what the contract declares"
+      }.sorted)
   }
 
   /** One write (or read) of a dataset: the draft it is from, and the dataset as that draft declares it. */
@@ -326,7 +458,8 @@ object ContractDraftMerger {
         val found = columns(columnOf(name))
         ofThisName.head.copy(
           required = ofThisName.size == schemas.size && ofThisName.forall(_.required),
-          nullable = found.exists(_.nullable),
+          // a row one of the others wrote has no value there
+          nullable = found.size < schemas.size || found.exists(_.nullable),
           constraints = ofThisName.head.constraints.filter(c => found.forall(_.constraints.contains(c))),
           sensitivityTags = found.flatMap(_.sensitivityTags).toSet,
           partitioned = partitioned && ofThisName.head.partitioned,

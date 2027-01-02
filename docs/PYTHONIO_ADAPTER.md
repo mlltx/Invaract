@@ -110,6 +110,12 @@ Milestone 1 (design section 12) is the checker's whole side of the protocol, tes
   contract with both `required: true` and `nullable: true` was tried: the package stopped staging at the first empty value, for
   the check to refuse, and the check, which goes by `nullable`, passed: part of the table was published. The package now also
   refuses to publish if the check ever passes a write it stopped.
+- **What a file's values alone say is not taken for the job's.** A column with no value in a run has Arrow's `null` type: a draft
+  leaves it out with a note (`ContractInference.unknownColumns`), as is every column of a CSV of headers alone. The types of a CSV
+  or JSON input's columns are noted as known from one run's data. Under enforcement, a value in one that is not of its declared type
+  (`SW1A` in a `long`) is told to the checker as the type the column has (`_datasets.as_found`), so it is an
+  `INPUT_FIELD_TYPE_MISMATCH` with an event, not pyarrow's own error. A list column whose lists are all empty is written as the
+  declared type, as a column of nulls is.
 - **Dry-run mode** reuses the core's `ContractInference`, `DryRunSelfCheck` and `DryRunSummary`, so
   `reporting.dryRunInference` is supported. The self-check holds each draft to the configured organizational policy too
   (`DryRunPolicy`, shared by every adapter).

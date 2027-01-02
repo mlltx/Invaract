@@ -140,7 +140,8 @@ final class BeamCheck private[beamadapter] (
     }
     // the whole job is known before it runs, so its summary is published straight away rather than when it ends; every draft
     // is merged, a degraded one included (as Spark merges it), so the summary describes every write a draft describes
-    DryRunReporting.summary(sink, logger, job, outcomes.map { case (status, draft, _) => status -> draft }, contractMetadata, outcomes.flatMap(_._3))
+    DryRunReporting.summary(sink, logger, job, outcomes.map { case (status, draft, _) => status -> draft }, contractMetadata, outcomes.flatMap(_._3),
+      notes = translation.writes.flatMap(w => ContractInference.unknownColumns(InferredWrite(w.location, None, None, w.outputSchema.getOrElse(LogicalSchema(Nil))), w.draftInputs)).distinct)
     flush()
   }
 

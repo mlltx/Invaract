@@ -163,3 +163,50 @@ def test_how_options_are_merged_and_spelt():
     with pytest.raises(invaract.CheckNotRun, match="one-character delimiter"):
         _csv.character({"delimiter": "||"}, "delimiter")
     assert _csv.header({}) and not _csv.header({"header": "False"})
+
+
+# a value that is not of its column's declared type
+
+@pytest.mark.parametrize("chunksize", [None, 2])
+@pytest.mark.parametrize("fmt, good, bad", [("csv", "id,city\n1,a\n", "id,city\n1,a\n2,b\nSW1A,c\n"), ("json", '{"id": 1, "city": "a"}\n', '{"id": "SW1A", "city": "c"}\n')])
+def test_a_value_that_is_not_of_its_columns_type_is_a_refusal_that_names_the_column_and_an_event(environment, monkeypatch, fmt, good, bad, chunksize):
+    notify_to_file(monkeypatch)
+    write_contract(inputs=dataset("orders", f"in.{fmt}", fields=(("id", "long", True), ("city", "string", True))).replace("format: csv", f"format: {fmt}"),
+                   outputs=dataset("report", "data/out/report"))
+
+    def read():
+        with invaract.run("contract.yaml"):
+            data = invaract.read("orders", as_="arrow", chunksize=chunksize)
+            rows = (data if chunksize is None else pa.concat_tables(data)).to_pylist()
+            invaract.write(pa.table({"id": [1], "city": ["a"], "day": pa.array([None], pa.date32())}), "report")
+            return rows
+
+    (environment / f"in.{fmt}").write_text(good)
+    assert read() == [{"id": 1, "city": "a"}]
+    (environment / f"in.{fmt}").write_text(bad)
+    with pytest.raises(invaract.ContractViolation) as refused:
+        read()
+    assert refused.value.violations == ["INPUT_FIELD_TYPE_MISMATCH"]
+    assert "field 'id' declares type 'long' but the actual INPUT schema has type 'string'" in str(refused.value)
+    assert refused.value.__context__ is None
+    assert [json.loads(line)["status"] for line in open("events.jsonl") if "CONTRACT_VALIDATION" in line][-1] == "FAILED"
+
+
+def test_a_file_that_cannot_be_read_for_another_reason_fails_as_it_did(environment):
+    write_contract(inputs=dataset("orders", "in.csv"), outputs=dataset("report", "data/out/report"))
+    (environment / "in.csv").write_text("id,city,day\n1,a\n")
+    with pytest.raises(pa.ArrowInvalid, match="Expected 3 columns"):
+        with invaract.run("contract.yaml"):
+            invaract.read("orders")
+
+
+def test_which_columns_do_not_fit_and_one_the_file_lacks_is_not_one_of_them(environment):
+    from invaract import _datasets
+
+    fields = [{"name": n, "type": t} for n, t in (("id", "long"), ("n", "integer"), ("day", "date"), ("gone", "long"), ("city", "string"))]
+    (environment / "in.csv").write_text("id,n,day,city\n1,1.5,31/12/2026,5\n")
+    found = _datasets.as_found("in.csv", "csv", fields)
+    assert [f["name"] for f in found if f["type"] == _datasets.UNTYPED] == ["n", "day"] and found[0] == fields[0]
+    (environment / "in.csv").write_text("id,n,day,city\n1,1,2026-12-31,5\n")
+    assert _datasets.as_found("in.csv", "csv", fields) is None
+    assert _datasets.as_found("in.csv", "parquet", fields) is None

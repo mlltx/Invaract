@@ -54,6 +54,28 @@ def read_table(location, fmt, fields, partition_by=(), csv=None):
     return finish(dataset.to_table(columns=_present(fields, dataset.schema.names) or None))
 
 
+def as_found(location, fmt, fields, partition_by=(), csv=None):
+    """``fields`` with the type taken off each column a value of the text files at ``location`` does not fit (``SW1A`` in a
+    ``long``), so that the dataset can be read, and the checker told the type such a column has. ``None`` when that is not why
+    a read failed."""
+    if fmt.lower() not in ("csv", "json"):
+        return None
+    untyped = [{**f, "type": UNTYPED} for f in fields]
+
+    def fits(i):
+        try:
+            schema, batches = read_batches(location, fmt, untyped[:i] + [fields[i]] + untyped[i + 1:], partition_by, csv)
+            if fields[i]["name"] in schema.names:
+                for _ in batches([fields[i]["name"]]):
+                    pass
+        except pa.ArrowInvalid:
+            return False
+        return True
+
+    found = [f if fits(i) else untyped[i] for i, f in enumerate(fields)]
+    return found if found != list(fields) else None
+
+
 def scan(location, fmt, fields, partition_by=()):
     """The dataset at ``location``, as ``read_table`` reads it, as a Polars LazyFrame whose data is read only when the job
     collects it (``_polars.scan``). ``None`` for what is read whole: a format other than Parquet and Delta, or files Polars
@@ -117,6 +139,10 @@ def _required_database(location):
         raise CheckNotRun(f"Invaract reads and writes jdbc only as PostgreSQL (postgresql://...) and SQLite (sqlite:///...) "
                           f"tables, not {location}")
     return database
+
+
+# not a type a contract can name, so a column of it is read as what its values are
+UNTYPED = "as found"
 
 
 def _names(fields):

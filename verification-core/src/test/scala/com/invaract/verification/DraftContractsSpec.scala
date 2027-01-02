@@ -47,7 +47,7 @@ class DraftContractsSpec extends AnyFunSuite {
     val w = checked("/out", id, List("/in/2026-12-30" -> older, "/in/2026-12-31" -> newer), formats = Map("/in/2026-12-30" -> "json", "/in/2026-12-31" -> "json"))
     val List(input) = draftOf(w).inputs
     assert((input.name, input.location, input.format) == (("input", "/in/{yyyy-MM-dd}", Some("json"))))
-    assert(input.schema.fields == List(Field("id", "long", required = true, nullable = true), Field("region", "string", required = false, nullable = false)))
+    assert(input.schema.fields == List(Field("id", "long", required = true, nullable = true), Field("region", "string", required = false, nullable = true)))
     assert(draftOf(w).outputs.head.derivedFrom == Some(List("input")))
     // region is not in every day's folder, which only a draft that requires no undeclared column of them can say
     assert(VerificationPipeline.evaluateWrite(draftOf(w), w, VerificationOptions(rejectUndeclaredInputs = true), None).passed)
@@ -71,6 +71,51 @@ class DraftContractsSpec extends AnyFunSuite {
     assert(descriptions("/a", "/b") == List(Some("Observed: contributes to at least one produced output column."),
       Some("Observed: referenced only in a Filter/Join condition")))
     assert(descriptions("/elsewhere") == List(None))
+  }
+
+  test("a column with no value this run is not declared, whatever it is inside, with a note: its type is made up, and would refuse the first value") {
+    val none = OtherType("null", "null")
+    val schema = columns("id" -> LongType, "note" -> none, "tags" -> ArrayType(none), "at" -> StructType(List(LogicalField("x", none), LogicalField("y", LongType))),
+      "m" -> MapType(StringType, none), "udt" -> OtherType("void", "void"), "names" -> ArrayType(StringType))
+    val w = checked("/out/2026-12-31", schema, List("/in" -> columns("a" -> none)))
+    val draft = draftOf(w)
+    assert(draft.outputs.head.schema.fields.map(_.name) == List("id", "udt", "names") && draft.inputs.head.schema.fields.isEmpty)
+    val full = columns("id" -> LongType, "note" -> StringType, "tags" -> ArrayType(StringType), "udt" -> OtherType("void", "void"), "names" -> ArrayType(StringType))
+    assert(VerificationPipeline.evaluateWrite(draft, checked("/out/2027-01-01", full, List("/in" -> columns("a" -> StringType))), VerificationOptions(rejectUndeclaredInputs = true), None).passed)
+    def unknown(w: CheckedWrite) = ContractInference.unknownColumns(InferredWrite("/out/2026-12-31", None, None, w.outputSchema), w.inputSchemas)
+    assert(unknown(w) == List("input '/in' does not declare 'a': with no value in a run, its type is not known",
+      "output '/out/{yyyy-MM-dd}' does not declare 'note', 'tags', 'at', 'm': with no value in a run, its type is not known"))
+    assert(unknown(checked("/out", id, List("/in" -> id))).isEmpty)
+  }
+
+  test("a note that a column is not declared goes once another write gives it a type, for that dataset and that column alone") {
+    def unknown(columns: String, role: String = "output", at: String = "/o") = s"$role '$at' does not declare $columns: with no value in a run, its type is not known"
+    val contract = draftOf(checked("/o", columns("a" -> LongType, "b, c" -> LongType), List("/in" -> columns("x" -> LongType))))
+    def left(notes: String*) = ContractInference.stillUnknown(notes.toList, contract)
+    assert(left(unknown("'a'"), "other", unknown("'a', 'z', 'b, c'"), unknown("'x'", "input", "/in")) == List("other", unknown("'z'")))
+    val others = List(unknown("'x'"), unknown("'a'", "input", "/in"), unknown("'a'", at = "/other"))
+    assert(left(others: _*) == others)
+    val dated = draftOf(checked("/o/2026-12-31", columns("a" -> LongType), Nil))
+    assert(ContractInference.stillUnknown(List(unknown("'a'", at = "/o/{yyyy-MM-dd}"), unknown("'a'", at = "/o/2026-12-30")), dated).isEmpty)
+    val job = JobInfo(name = Some("j"))
+    def drafts(types: LogicalType*) = types.toList.map(t => draftOf(checked("/o", columns("a" -> t, "id" -> LongType), Nil)))
+    val note = unknown("'a'")
+    def summary(types: LogicalType*) = DryRunSummary.event(Map.empty, drafts(types: _*), job, 1L, Map.empty, Map.empty, List(note)).mergeNotes
+    assert(summary(OtherType("null", "null"), StringType) == List("output '/o' does not require 'a': not every read or write of it has it"))
+    assert(summary(OtherType("null", "null")) == List(note))
+  }
+
+  test("a contract that takes several places as one is proved against the writes it was made of") {
+    def tenant(t: String, day: String) = draftOf(checked(s"/out/dt=$day/tenant=$t", id, List("/in" -> id)))
+    val merged = DryRunSummary.merge(List(List("a", "b").map(tenant(_, "2026-12-31")), List("a", "c").map(tenant(_, "2027-01-01"))), "j")
+    assert(merged.status == MergeStatus.Merged, merged.conflicts)
+    val contract = ContractParser.parse(merged.yaml.get)
+    assert(contract.outputs.map(_.location) == List("/out/dt={yyyy-MM-dd}/tenant={any}"))
+    assert(refusals(contract, checked("/out/dt=2027-02-01/tenant=new", id, List("/in" -> id))).isEmpty)
+    val numbered = DryRunSummary.merge(List(List(draftOf(checked("/s/v1", id, List("/in" -> id)))), List(draftOf(checked("/s/v2", id, List("/in" -> id, "/s/v1" -> id))))), "j")
+    assert(refusals(ContractParser.parse(numbered.yaml.get), checked("/s/v3", id, List("/in" -> id, "/s/v2" -> id))).isEmpty)
+    val widened = DryRunSummary.merge(List(List(draftOf(checked("/o", id, Nil))), List(draftOf(checked("/o", columns("id" -> DoubleType), Nil)))), "j", keepNames = true)
+    assert(widened.status == MergeStatus.Merged && widened.yaml.get.contains("type: double"), widened)
   }
 
   test("two days whose columns differ in type stay two inputs; one place read two ways declares no columns") {
@@ -211,7 +256,7 @@ class DraftContractsSpec extends AnyFunSuite {
     assert(e.mergeNotes == List("output '/out/a' declares no saveMode: it differs (append, overwrite)") && e.selfCheckCounts == Map("PASSED" -> 2L))
     assert(DryRunReporting.summaryText(e) ==
       s"Invaract dry run summary: INFERRED=2; self-checks PASSED=2; merge MERGED\nOne contract for the whole job:\n${e.mergedContractYaml.get}" +
-        "Left undeclared, because the job's writes differ:\n  - output '/out/a' declares no saveMode: it differs (append, overwrite)")
+        "Notes:\n  - output '/out/a' declares no saveMode: it differs (append, overwrite)")
     val alone = event(append).copy(selfCheckCounts = Map.empty)
     assert(DryRunReporting.summaryText(alone) == s"Invaract dry run summary: INFERRED=2; merge MERGED\nOne contract for the whole job:\n${alone.mergedContractYaml.get}")
     assert(DryRunReporting.summaryText(event()).endsWith("merge NO_DRAFTS"))

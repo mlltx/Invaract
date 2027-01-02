@@ -57,6 +57,22 @@ class PythonIoDryRunRoundTripSpec extends AnyFunSuite {
     assert((contract.inputs ++ contract.outputs).forall(_.schema.fields.forall(_.nullable)))
   }
 
+  test("a column empty that day is not declared, as nobody can tell its type, and the day it has values passes") {
+    def write(t: String) = List(s"""{"op": "write", "name": "report", "location": "out/r", "format": "parquet", "saveMode": "overwrite", "schema": [
+      {"name": "id", "type": "int64", "nullable": true}, {"name": "note", "type": "$t", "nullable": true}]}""".replace("\n", ""), """{"op": "written", "name": "report", "nulls": {"id": 0, "note": 0}}""")
+    val (_, summary) = dryRun(read("orders", "in/o", more = """, {"name": "code", "type": "null", "nullable": true, "nulls": 2}""") +: write("null"))
+    val notes = field(summary, "mergeNotes").get.toString
+    assert(notes == "[input 'in/o' does not declare 'code': with no value in a run, its type is not known, output 'out/r' does not declare 'note': with no value in a run, its type is not known]")
+    val contract = roundTrip(read("orders", "in/o") +: write("null"), read("orders", "in/o") +: write("string"))
+    assert(contract.outputs.head.schema.fields.map(_.name) == List("id"))
+  }
+
+  test("what a dry run has only from the values in text files is said, once an input; a file that states its types says nothing") {
+    def notes(format: String) = field(dryRun(List("in/2026-12-30", "in/2026-12-31").map(l => read("orders", l).replace("parquet", format)) ++ write("report", "out/r"))._2, "mergeNotes").get.toString
+    List("csv", "json").foreach(f => assert(notes(f) == s"[known only from the data of one run: the types of the columns of input 'in/{yyyy-MM-dd}', which are worked out from its $f files]"))
+    assert(notes("parquet") == "[]")
+  }
+
   test("a column Arrow itself says is never empty is drafted so") {
     val (_, summary) = dryRun(read("orders", "in/o", more = ", " + column("key", 0, nullable = false)) +: write("report", "out/r"))
     assert(ContractParser.parse(field(summary, "mergedContractYaml").get.toString).inputs.head.schema.fields.map(f => f.name -> f.nullable) == List("id" -> true, "key" -> false))

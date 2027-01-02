@@ -109,7 +109,7 @@ java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
 BLOCKED   ref_rates  (1 run)
     - write to '/srv/lake/rates': This write reads a DataFrame built from an RDD (createDataFrame(rdd), rdd.toDF), and Invaract cannot see what the RDD was computed from. It was never checked against contract 'inferred_contract@0.1.0'.
 READY     orders_daily  (2 runs)  drafts/orders_daily.yaml
-    left undeclared, because the job's writes or runs differ:
+    notes:
     - output '/srv/lake/customer_totals' is not required: 1 of 2 runs wrote it
 NO_WRITES legacy_export  (1 run)
 3 jobs: 1 NO_WRITES, 1 READY, 1 BLOCKED

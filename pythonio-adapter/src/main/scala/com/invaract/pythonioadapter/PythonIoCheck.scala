@@ -7,7 +7,7 @@ import com.invaract.contract.{Contract, ContractParser, Dataset, LocationPattern
 import com.invaract.ir
 import com.invaract.ir.{CatalogIdentity, DatasetRef, UnknownPlan}
 import com.invaract.verification.{
-  AttachPlan, AttachSetup, CatalogChecker, CheckedWrite, CsvOptionsChecker, ContractInference, InputChecker, ContractViolationException, DataCheckResult, DryRunPolicy, DryRunReporting, DryRunSelfCheck,
+  AttachPlan, AttachSetup, CatalogChecker, CheckedWrite, CsvOptionsChecker, ContractInference, InputChecker, ContractViolationException, DataCheckResult, DryRunPolicy, DryRunReporting, DryRunSelfCheck, DryRunSummary,
   InferredWrite, LocationMatching, RuntimeDataQuality, SchemaChecker, UnverifiableOperation, VerificationOptions, VerificationPipeline, VerificationResult,
   VerificationSetup, Violation, Violations
 }
@@ -89,6 +89,8 @@ private[pythonioadapter] final class Run {
   /** Each output staged, by name: its first staged write, each column nullable if any write of it was, and where it lands. */
   private var staged = Map.empty[String, (Request.Write, String)]
   private var drafts = Vector.empty[(String, Option[Contract])]
+  /** The columns the drafts leave out, as notes (`ContractInference.unknownColumns`). */
+  private var unknown = Vector.empty[String]
   private var selfChecks = Vector.empty[String]
   // what the job calls each place it read and wrote: a contract gives a place one name, and a name one place
   private val readNames = scala.collection.mutable.LinkedHashSet.empty[(String, String)]
@@ -306,7 +308,8 @@ private[pythonioadapter] final class Run {
         // what the job read after its last write is in no draft, and a run with a contract reads only what it declares
         case None =>
           val afterwards = ContractInference.infer(inferredWrite("", LogicalSchema(Nil), Request.Write("", None, None, None, Nil, None)), reads, JobPlan).copy(outputs = Nil)
-          DryRunReporting.summary(run.sink, logger, run.job, drafts, run.contractMetadata, selfChecks, Some(DryRunReporting.tagged(afterwards, run.contractMetadata)))
+          DryRunReporting.summary(run.sink, logger, run.job, drafts, run.contractMetadata, selfChecks, Some(DryRunReporting.tagged(afterwards, run.contractMetadata)),
+            (unknown ++ ContractInference.unknownColumns(InferredWrite("", None, None, LogicalSchema(Nil)), reads) ++ typesFromFiles).distinct)
       }
     } catch {
       case NonFatal(e) =>
@@ -430,6 +433,13 @@ private[pythonioadapter] final class Run {
   private def reads: List[(String, LogicalSchema)] = inputs.toList.map(i => i.location -> i.schema)
 
   /** The format each location was read in (`check.inputFormat`). */
+  /** The inputs whose columns' types a dry run has only from the values in their files, which another day's may not fit (an id missing makes a
+    * whole number `1.0`): a contract gives them types of its own. */
+  private def typesFromFiles: List[String] =
+    inputs.toList.filter(_.format.exists(f => f == "csv" || f == "json")).map(i => LocationPattern.generalize(i.location) -> i.format.get).distinct.map { case (at, format) =>
+      s"${DryRunSummary.FromData}the types of the columns of input '$at', which are worked out from its $format files"
+    }
+
   private def readFormats: Map[String, String] = inputs.flatMap(i => i.format.map(i.location -> _)).toMap
 
   /** The CSV options of every read so far, and of the write to `location` (`check.csvOptions`). */
@@ -476,6 +486,7 @@ private[pythonioadapter] final class Run {
         val selfCheck = namedOnce(DryRunSelfCheck.of(yaml, _ => checkedWrite(plan, schema, w.csv).copy(partitioning = Some(w.partitioning)), run.options,
           PythonIoCapabilities.declared, run.policy))
         selfChecks :+= selfCheck._1
+        unknown ++= ContractInference.unknownColumns(inferredWrite(location, schema, w), reads)
         DryRunReporting.inference(
           run.sink, logger, run.job, InferenceStatus.Inferred, None, Some(location), Some(yaml), Some(selfCheck), run.contractMetadata,
           DryRunReporting.lineage(draft, plan, reads, schema)

@@ -455,3 +455,11 @@ def test_a_file_polars_opens_after_its_sink_failed_is_deleted_too(tmp_path):
     assert os.listdir(tmp_path) == [] and time.monotonic() - started < 0.9, "it waited for longer than the files took"
     _polars._remove_late([never], wait=0.05)
     _polars._remove_late([])
+
+
+def test_lists_that_are_all_empty_that_day_take_the_declared_type(environment):
+    write_contract(outputs=output(fields=[("tags", "array<string>", False), ("note", "string", False)]))
+    with invaract.run("contract.yaml"):
+        invaract.write(pl.DataFrame({"tags": [[], []], "note": [None, None]}), "report")
+    [path] = glob.glob("data/out/report/*.parquet")
+    assert pl.read_parquet(path).schema == {"tags": pl.List(pl.String), "note": pl.String}

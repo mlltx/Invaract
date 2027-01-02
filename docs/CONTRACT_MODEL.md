@@ -737,7 +737,12 @@ it — merges them into one multi-output contract:
   left undeclared, and each such thing is a note (`MergedDrafts.notes`), never a silent pick. A format, save mode,
   catalog, type or CSV option is declared only if every draft gives the same one, so a draft's silence counts as a
   difference (a merged draft may be silent *because* its writes differed). A column only some writes have is
-  `required: false`, one any write allows nulls in is nullable, and a dataset only some runs use is `required: false`;
+  `required: false` and nullable (the rows the others wrote have none), one any write allows nulls in is nullable, and a dataset
+  only some runs use is `required: false`;
+- locations the drafts themselves show to be one dataset are made one first (`aligned`), each with a note: same columns and only a
+  partition's value apart (`tenant={any}`), or, across runs, only a number apart and never two in one run (`v{number}`). Where the
+  engine converts to the declared type (`keepNames`, the Python package), number types are widened, and a run whose columns had no
+  value to tell a type by takes the other runs' columns as optional ones;
 - nothing is guessed: a column with different types at one location
   (`InputSchemaConflict`/`OutputSchemaConflict`), a draft whose `derivedFrom`
   names an input it doesn't declare, an empty draft list, or a result
@@ -754,7 +759,9 @@ is kept in four places.
    locations and metadata made of everything YAML gives a meaning to), and every self-check judges the text that was
    published, parsed again, not the object it was written from.
 2. *A location is every run's, not one's.* `LocationPattern.generalize` replaces the date, UUID or run number in a location
-   with a placeholder (`landing/{yyyy-MM-dd}`), which `LocationMatching` matches by shape. Drafted value rules on dates are
+   with a placeholder (`landing/{yyyy-MM-dd}`), which `LocationMatching` matches by shape. It knows padded and unpadded dates, ranges,
+   weeks, quarters, month names, Airflow's run ids, hashes and `run=`/`build=` numbers; a lone year in a name (`census_2020`) is left,
+   as it may name the dataset (`LocationPatternTest` has the table). Drafted value rules on dates are
    left out for the same reason (`GuaranteedRules.lasts`): they held of one day. On Spark, a read of a partition's folder or of
    a part file is drafted at the table (`ReadLocations.datasetsOf`), and a file with a name of its own at the file.
 3. *The self-check is enforcement.* `DryRunSelfCheck.of` runs `VerificationPipeline.evaluateWrite` on the re-parsed draft,

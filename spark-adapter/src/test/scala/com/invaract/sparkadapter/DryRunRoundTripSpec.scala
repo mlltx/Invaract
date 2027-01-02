@@ -288,6 +288,51 @@ class DryRunRoundTripSpec extends AnyFunSuite {
     assert(dry.contract.outputs.exists(_.schema.fields.exists(_.constraints.nonEmpty)), dry.yaml)
   }
 
+  // ---- what the calendar, the data and the job's own growth change from one run to the next
+
+  test("folders named as schedulers and exporters name them, across new year") {
+    val runs = List("2026/12/31" -> "2027/1/1", "2026-12-25_2026-12-31" -> "2026-12-26_2027-01-01", "2026Q4" -> "2027Q1", "build=871" -> "build=872", "31Dec2026" -> "01Jan2027")
+    val dry = roundTrip()((s, d) => runs.foreach { case (one, two) => orders(s, s"$d/in/$one"); orders(s, s"$d/in/$two") }) { (s, d) =>
+      runs.foreach { case (one, _) => s.read.parquet(s"$d/in/$one").write.mode("overwrite").parquet(s"$d/out/$one") }
+    } { (s, d) => runs.foreach { case (_, two) => s.read.parquet(s"$d/in/$two").write.mode("overwrite").parquet(s"$d/out/$two") } }
+    assert(dry.contract.outputs.map(_.location.replaceAll(".*/out/", "")) == List("{yyyy}/{M}/{d}", "{yyyy-MM-dd}_{yyyy-MM-dd}", "{yyyy}Q{number}", "build={number}", "{number}{any}{yyyy}"))
+  }
+
+  test("one write a tenant, and a tenant more the next day") {
+    def job(tenants: String*)(s: SparkSession, d: Path): Unit =
+      tenants.foreach(t => s.read.parquet(s"$d/orders").filter(col("customer") =!= t).write.mode("overwrite").parquet(s"$d/out/tenant=$t"))
+    val dry = roundTrip()((s, d) => orders(s, s"$d/orders"))(job("acme", "bolt"))(job("acme", "bolt", "core"))
+    assert(dry.contract.outputs.map(_.location.replaceAll(".*/out/", "")) == List("tenant={any}"))
+  }
+
+  test("a table that gains a column, changed again the next day when it has it; a column the code leaves empty") {
+    val delta = Seq("spark.sql.extensions" -> s"io.delta.sql.DeltaSparkSessionExtension,${classOf[InvaractSparkSessionExtension].getName}",
+      "spark.sql.catalog.spark_catalog" -> "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+    val dry = roundTrip(delta: _*)((s, d) => orders(s, s"$d/orders")) { (s, d) =>
+      val o = s.read.parquet(s"$d/orders")
+      o.write.format("delta").mode("append").save(s"$d/table")
+      s.sql(s"update delta.`$d/table` set amount = 0 where id = 1")
+      o.withColumn("more", lit(1)).write.format("delta").mode("append").option("mergeSchema", "true").save(s"$d/table")
+      o.withColumn("reserved", lit(null)).write.mode("overwrite").json(s"$d/json")
+    }()
+    val more = dry.contract.outputs.head.schema.fields.find(_.name == "more").get
+    assert(!more.required && more.nullable)
+    assert(dry.contract.outputs.last.schema.fields.last.fieldType == "void")
+  }
+
+  test("a query that names the day it asks for, and a window of days that reaches over the month's end") {
+    val db = s"jdbc:h2:mem:trip${System.nanoTime};DB_CLOSE_DELAY=-1"
+    def job(day: String, window: String*)(s: SparkSession, d: Path): Unit = {
+      s.read.format("jdbc").option("url", db).option("dbtable", s"(select * from ORDERS where DT = '$day') q").load().write.mode("overwrite").parquet(s"$d/asked")
+      s.read.option("basePath", s"$d/in").parquet(window.map(w => s"$d/in/dt=$w"): _*).write.mode("overwrite").parquet(s"$d/window")
+    }
+    roundTrip() { (s, d) =>
+      val c = java.sql.DriverManager.getConnection(db)
+      try c.createStatement.execute("create table ORDERS(ID bigint, DT varchar(10))") finally c.close()
+      List("2026-12-31", "2027-01-01").foreach(w => orders(s, s"$d/in/dt=$w"))
+    }(job("2026-12-31", "2026-12-31"))(job("2027-01-01", "2026-12-31", "2027-01-01"))
+  }
+
   // ---- the rest
 
   test("several sources in several formats, filtered by a third, through a cache, a checkpoint and a stream") {
