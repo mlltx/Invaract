@@ -108,7 +108,8 @@ class PlanFactsSpec extends AnyFunSuite {
   test("computedFrom: the columns computed from a source, whatever step computes the next one, by name without regard to case, and no other") {
     def ref(name: String): Expr = ColumnReference(ColumnRef(name))
     def raw(name: String): Expr = ColumnReference(ColumnRef(name, Some("raw.staff")))
-    val first = Project(Read(DatasetRef("raw.staff")), List(NamedExpr("Pay", Arithmetic("*", List(raw("salary"), Literal(2, "integer")))), NamedExpr("key", raw("id"))))
+    val first = Project(Read(DatasetRef("raw.staff")), List(
+      NamedExpr("Pay", Arithmetic("*", List(raw("salary"), raw("hours")))), NamedExpr("key", raw("id")), NamedExpr("one", Literal(1, "integer"))))
     val grouped = Aggregate(first, List(ref("key")), List(NamedExpr("top", AggregateCall("max", ref("PAY"))), NamedExpr("key", ref("key"))))
     val facts = PlanFacts.of(Project(grouped, List(NamedExpr("band", ref("top")), NamedExpr("next", ref("key")))))
     assert(facts.computedFrom(_ == ColumnRef("salary", Some("raw.staff")), Set.empty) == Set("pay", "top", "band"))
