@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.ir.{Aggregate, ColumnRef, Filter, Join, Plan, Read, UnknownPlan}
+import com.invaract.ir.{Aggregate, ColumnRef, Expr, Filter, Generate, Join, Plan, Project, Read, UDF, UnknownPlan}
 
 import scala.collection.mutable
 
@@ -36,7 +36,9 @@ private[invaract] final class PlanFacts private (
     val unknownPlans: List[UnknownPlan],
     val aggregates: List[Aggregate],
     val joins: List[Join],
-    val filters: List[Filter]
+    val filters: List[Filter],
+    val generates: List[Generate],
+    val opaqueProjects: List[Project]
 ) {
 
   /** Every column referenced in any `Filter` or `Join` condition anywhere in the
@@ -81,6 +83,8 @@ private[invaract] object PlanFacts {
     val aggregates = List.newBuilder[Aggregate]
     val joins = List.newBuilder[Join]
     val filters = List.newBuilder[Filter]
+    val generates = List.newBuilder[Generate]
+    val opaqueProjects = List.newBuilder[Project]
 
     // Pre-order with children visited left to right: push a node's children in
     // reverse so the leftmost is popped first. A node with children already
@@ -96,11 +100,19 @@ private[invaract] object PlanFacts {
           case a: Aggregate   => aggregates += a
           case j: Join        => joins += j
           case f: Filter      => filters += f
+          case g: Generate    => generates += g
+          case p: Project     => if (p.columns.exists(c => saysNothing(c.expr))) opaqueProjects += p
           case _              => ()
         }
         node.children.reverseIterator.foreach(stack.push)
       }
     }
-    new PlanFacts(plan, reads.result(), unknownPlans.result(), aggregates.result(), joins.result(), filters.result())
+    new PlanFacts(plan, reads.result(), unknownPlans.result(), aggregates.result(), joins.result(), filters.result(), generates.result(), opaqueProjects.result())
+  }
+
+  /** A column computed by something the plan neither names nor says the inputs of: what a database's own query gives. */
+  private def saysNothing(expr: Expr): Boolean = expr match {
+    case UDF(None, Nil, _, _) => true
+    case _                    => false
   }
 }

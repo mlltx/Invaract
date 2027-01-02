@@ -76,7 +76,12 @@ class DryRunRoundTripSpec extends AnyFunSuite {
   }
 
   /** `setup` prepares the data with no Invaract attached; `job` is dry-run, and `again` (the same job, a day later perhaps) enforced. */
-  private def roundTrip(confs: (String, String)*)(setup: (SparkSession, Path) => Unit)(job: (SparkSession, Path) => Unit)(again: (SparkSession, Path) => Unit = job): DryRun = {
+  private def roundTrip(confs: (String, String)*)(setup: (SparkSession, Path) => Unit)(job: (SparkSession, Path) => Unit)(again: (SparkSession, Path) => Unit = job): DryRun =
+    upstreamChanges(confs: _*)(setup)(job)(nothing)(again)
+
+  /** The same, with what others do to the data before the next day's run (`between`), Invaract watching none of it. */
+  private def upstreamChanges(confs: (String, String)*)(setup: (SparkSession, Path) => Unit)(job: (SparkSession, Path) => Unit)(
+      between: (SparkSession, Path) => Unit)(again: (SparkSession, Path) => Unit = job): DryRun = {
     val dir = Files.createTempDirectory("invaract-round-trip")
     def plain(body: (SparkSession, Path) => Unit): Unit = {
       SparkSession.clearActiveSession()
@@ -90,6 +95,7 @@ class DryRunRoundTripSpec extends AnyFunSuite {
     assert(dry.summary.get("mergeStatus").asText == "MERGED", dry.describe)
     assert(dry.statuses.forall(_.endsWith(" PASSED")), dry.describe)
     assert(ContractValidator.validate(dry.contract).errors.isEmpty, dry.describe)
+    plain(between)
     enforce(dir, dry.yaml, confs)(again(_, dir))
     dry
   }
@@ -306,8 +312,6 @@ class DryRunRoundTripSpec extends AnyFunSuite {
   }
 
   test("a table that gains a column, changed again the next day when it has it; a column the code leaves empty") {
-    val delta = Seq("spark.sql.extensions" -> s"io.delta.sql.DeltaSparkSessionExtension,${classOf[InvaractSparkSessionExtension].getName}",
-      "spark.sql.catalog.spark_catalog" -> "org.apache.spark.sql.delta.catalog.DeltaCatalog")
     val dry = roundTrip(delta: _*)((s, d) => orders(s, s"$d/orders")) { (s, d) =>
       val o = s.read.parquet(s"$d/orders")
       o.write.format("delta").mode("append").save(s"$d/table")
@@ -351,5 +355,96 @@ class DryRunRoundTripSpec extends AnyFunSuite {
         .option("checkpointLocation", s"$d/stream-state-${System.nanoTime}").option("path", s"$d/streamed").trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow()).start()
       q.awaitTermination()
     }()
+  }
+
+  // ---- what upstream may drop
+
+  private val delta = Seq("spark.sql.extensions" -> s"io.delta.sql.DeltaSparkSessionExtension,${classOf[InvaractSparkSessionExtension].getName}",
+    "spark.sql.catalog.spark_catalog" -> "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+
+  /** The columns each input of `contract` requires, by its folder's name. */
+  private def needed(contract: Contract): Map[String, String] =
+    contract.inputs.map(i => i.location.split('/').last -> i.schema.fields.filter(_.required).map(_.name).sorted.mkString(" ")).toMap
+
+  private def wide(s: SparkSession, path: String, without: String*): Unit =
+    s.range(6).selectExpr("id", "id as a", "id as b", "id as c", "id as d", "id as e", "id as unused", "array(id) as list", "struct(id as x, id as y) as st").drop(without: _*)
+      .write.mode("overwrite").parquet(path)
+
+  test("an input requires the columns the job uses, and no others, however it uses them") {
+    import org.apache.spark.sql.expressions.Window
+    // each write's name, what it does, and the columns of each input it needs
+    val jobs: List[(String, Map[String, String], (SparkSession, String => org.apache.spark.sql.DataFrame) => org.apache.spark.sql.DataFrame)] = List(
+      ("copied", Map("t" -> "a b c d e id list st unused"), (_, in) => in("t")),
+      ("selected", Map("t" -> "a"), (_, in) => in("t").select("a")),
+      ("filtered", Map("t" -> "a b"), (_, in) => in("t").filter("b > 1").select("a")),
+      ("sorted", Map("t" -> "a c"), (_, in) => in("t").sort("c").limit(2).select("a")),
+      ("latest", Map("t" -> "a b c"), (_, in) => in("t").withColumn("rn", row_number().over(Window.partitionBy("b").orderBy("c"))).filter("rn = 1").select("a")),
+      ("summed", Map("t" -> "a b"), (_, in) => in("t").groupBy("b").agg(sum("a").as("s")).drop("b")),
+      ("deduplicated", Map("t" -> "a c"), (_, in) => in("t").dropDuplicates("c").select("a")),
+      ("exploded", Map("t" -> "a list"), (_, in) => in("t").select(col("a"), explode(col("list")).as("x")).select("a")),
+      ("inside", Map("t" -> "st"), (_, in) => in("t").select("st.x")),
+      ("either", Map("t" -> "a b"), (_, in) => in("t").select(when(col("b") > 1, col("a")).otherwise(0).as("z"))),
+      ("computed", Map("t" -> "a"), (_, in) => in("t").select(udf((x: Long) => x + 1).apply(col("a")).as("z"))),
+      ("joined", Map("t" -> "a c", "u" -> "b d"), (_, in) => in("t").as("t").join(in("u").as("u"), col("t.a") === col("u.b")).select("t.c", "u.d")),
+      ("twice", Map("t" -> "a b c"), (_, in) => in("t").as("l").join(in("t").as("r"), col("l.a") === col("r.b")).select("l.c")),
+      ("together", Map("t" -> "a", "u" -> "a"), (_, in) => in("t").union(in("u")).select("a")),
+      ("except", Map("t" -> "a b", "u" -> "c d"), (_, in) => in("t").select("a", "b").except(in("u").select("c", "d"))),
+      ("asked", Map("t" -> "a c d e", "u" -> "b c d"), { (s, in) =>
+        in("t").createOrReplaceTempView("t"); in("u").createOrReplaceTempView("u")
+        s.sql("select a from t where c in (select b from u) and d <= (select max(c) from u) and exists (select 1 from u where u.d = t.e)")
+      }),
+      ("paths", Map("t" -> "a b", "u" -> "a b"), (s, in) => s.read.parquet(in("t").inputFiles.head.replaceAll("/[^/]*$", ""), in("u").inputFiles.head.replaceAll("/[^/]*$", "")).filter("b > 0").select("a")),
+      ("cached", Map("t" -> "a b"), (_, in) => in("t").cache().filter("b > 0").select("a")),
+      ("checkpointed", Map("t" -> "a b"), (_, in) => in("t").filter("b > 0").checkpoint().select("a")),
+      ("pivoted", Map("t" -> "a b c"), (_, in) => in("t").groupBy("a").pivot("b", Seq(1, 2)).sum("c")),
+      ("cubed", Map("t" -> "a b c"), (_, in) => in("t").cube("a", "b").agg(sum("c").as("s")).select("s")),
+      ("unpivoted", Map("t" -> "a b id"), (_, in) => in("t").unpivot(Array(col("id")), Array(col("a"), col("b")), "k", "v"))
+    )
+    val dry = roundTrip()((s, d) => Seq("t", "u").foreach(n => wide(s, s"$d/$n"))) { (s, d) =>
+      s.sparkContext.setCheckpointDir(s"$d/checkpoints")
+      jobs.foreach { case (name, _, of) => of(s, n => s.read.parquet(s"$d/$n")).write.mode("overwrite").parquet(s"$d/out_$name") }
+      s.readStream.schema(s.read.parquet(s"$d/t").schema).parquet(s"$d/t").filter("b > 0").select("a").writeStream.format("parquet")
+        .option("checkpointLocation", s"$d/state-${System.nanoTime}").option("path", s"$d/out_streamed").trigger(org.apache.spark.sql.streaming.Trigger.AvailableNow()).start().awaitTermination()
+    }()
+    val drafts = dry.writes.map(w => ContractParser.parse(w.get("contractYaml").asText))
+    val found = drafts.map(d => d.outputs.head.location.replaceAll(".*/out_", "") -> needed(d)).toMap
+    (("streamed", Map("t" -> "a b")) :: jobs.map(j => j._1 -> j._2)).foreach { case (name, of) => assert(found(name) == of, name) }
+    // the job's own contract requires what any of its writes does
+    assert(needed(dry.contract) == Map("t" -> "a b c d e id list st unused", "u" -> "a b c d"))
+  }
+
+  test("upstream drops the columns a job does not use, of tables it joins and merges from, and the job's contract still passes") {
+    def merge(s: SparkSession, target: String): Unit =
+      s.sql(s"merge into $target x using source on x.a = source.b when matched and source.d > 1 then update set c = source.c when not matched then insert (a, b, c) values (source.a, 1, 2)")
+    def job(s: SparkSession, d: Path): Unit = {
+      s.read.parquet(s"$d/t").select("a", "b", "c").write.format("delta").mode("overwrite").save(s"$d/target")
+      s.read.parquet(s"$d/source").createOrReplaceTempView("source")
+      merge(s, s"delta.`$d/target`")
+      s.sql(s"update delta.`$d/target` set c = 0 where b = 1")
+      s.read.parquet(s"$d/t").join(s.read.parquet(s"$d/names"), Seq("id")).select("a", "e").drop("e").write.mode("overwrite").parquet(s"$d/joined")
+    }
+    def names(s: SparkSession, d: Path, columns: String*): Unit = s.range(6).selectExpr("id" +: columns: _*).write.mode("overwrite").parquet(s"$d/names")
+    val dry = upstreamChanges(delta: _*) { (s, d) => wide(s, s"$d/t"); wide(s, s"$d/source"); names(s, d, "id as name") }(job) { (s, d) =>
+      wide(s, s"$d/t", "unused", "list", "d"); wide(s, s"$d/source", "unused", "st", "e", "id"); names(s, d, "'x' as other")
+    }()
+    assert(needed(dry.contract) - "target" == Map("t" -> "a b c id", "source" -> "a b c d", "names" -> "id"))
+
+    val iceberg = Files.createTempDirectory("invaract-round-trip-iceberg")
+    val catalog = Seq("spark.sql.catalog.local" -> "org.apache.iceberg.spark.SparkCatalog", "spark.sql.catalog.local.type" -> "hadoop", "spark.sql.catalog.local.warehouse" -> s"$iceberg",
+      "spark.sql.extensions" -> s"org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions,${classOf[InvaractSparkSessionExtension].getName}")
+    val merged = upstreamChanges(catalog: _*)((s, d) => wide(s, s"$d/source")) { (s, d) =>
+      s.sql("create table if not exists local.db.target (a bigint, b bigint, c bigint) using iceberg")
+      s.read.parquet(s"$d/source").createOrReplaceTempView("source")
+      merge(s, "local.db.target")
+    }((s, d) => wide(s, s"$d/source", "unused", "st", "e", "id"))()
+    assert(needed(merged.contract).get("source").contains("a b c d"), merged.describe)
+  }
+
+  test("upstream drops a column the job does use, and the contract refuses the write") {
+    def refusal(drop: String): String = intercept[org.scalatest.exceptions.TestFailedException] {
+      // (an output never written would end the process, and this is the tests')
+      upstreamChanges("spark.invaract.failOnMissingOutput" -> "false")((s, d) => wide(s, s"$d/t"))((s, d) => s.read.parquet(s"$d/t").drop("unused").write.mode("overwrite").parquet(s"$d/o"))((s, d) => wide(s, s"$d/t", drop))()
+    }.getMessage
+    assert(refusal("d").contains("required field 'd' is absent from the actual INPUT schema"))
   }
 }

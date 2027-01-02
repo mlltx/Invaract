@@ -167,6 +167,28 @@ class ContractDraftMergerTest extends AnyFunSuite {
     assert(same.copy(name = "output") == a, "nor is case a difference")
   }
 
+  test("the writes of one run need what any of them does of an input; two runs what both do; and not a column one of them read the place without") {
+    def reads(in: String, description: Option[String], fields: (String, Boolean)*) =
+      draft(List(input("i", in, Schema(fields.toList.map { case (n, required) => Field(n, "long", required = required) }), description)), output("/o", schema("z" -> "long"), None))
+    def needed(runs: List[Contract]*) = ContractDraftMerger.mergeRuns(runs.toList, "j", ContractVersion(1, 0, 0)).fold(c => fail(c.toString), identity)
+      .contract.inputs.map(_.schema.fields.filter(_.required).map(_.name))
+    val one = reads("/a", None, "x" -> true, "y" -> false, "z" -> false)
+    val other = reads("/a/", Some("other"), "x" -> false, "y" -> true, "z" -> false)
+    assert(needed(List(one, other)) == List(List("x", "y")))
+    assert(needed(List(one), List(one, other)) == List(List("x")) && needed(List(one), List(other)) == List(Nil))
+    assert(needed(List(one, reads("/a", None, "x" -> true, "y" -> true))) == List(List("x", "y")))
+    assert(needed(List(one, reads("/a", None, "y" -> true, "z" -> false))) == List(List("y")), "x is not in every read")
+    assert(needed(List(reads("/a", None, "x" -> true), reads("/b", None, "x" -> false))) == List(List("x"), Nil))
+
+    val lacking = ContractDraftMerger.combined(List(reads("/a", None, "x" -> true, "y" -> false), reads("/a", None, "x" -> false, "w" -> true)).map(_.inputs.head)).get
+    assert(lacking.description.contains("Observed: not every read of it has 'y', 'w'."))
+    assert(lacking.schema.fields.map(f => f.name -> f.required) == List("x" -> true, "y" -> false, "w" -> false))
+    val said = lacking.description.map("Observed: 'x' and more. " + _)
+    assert(needed(List(reads("/a", said, "x" -> false, "y" -> false, "w" -> false), reads("/a", None, "x" -> true, "y" -> true, "w" -> true))) == List(List("x")))
+    val whole = ContractDraftMerger.combined(List(reads("/a", None, "x" -> true), reads("/a", None, "x" -> true)).map(_.inputs.head)).get
+    assert(whole.description.isEmpty)
+  }
+
   test("partition keys and an overwrite's mode are declared only when every write to the location has the same") {
     def written(mode: Option[String], save: String, keys: String*) = draft(Nil, output("/out/x", Schema(List(
       Field("id", "long"), Field("day", "date"), Field("region", "string")

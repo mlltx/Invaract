@@ -57,6 +57,14 @@ class PythonIoDryRunRoundTripSpec extends AnyFunSuite {
     assert((contract.inputs ++ contract.outputs).forall(_.schema.fields.forall(_.nullable)))
   }
 
+  test("upstream may drop a column the output has none of: the job's code cannot be seen, and one that uses it fails by itself") {
+    val job = read("orders", "in/orders", more = "," + column("unused", 0)) +: write("report", "out/r")
+    val contract = roundTrip(job, read("orders", "in/orders", more = "," + column("new", 0)) +: write("report", "out/r"))
+    assert(contract.inputs.head.schema.fields.map(f => f.name -> f.required) == List("id" -> true, "unused" -> false))
+    val replies = enforce(ContractParser.write(contract), List(read("orders", "in/orders").replace("\"id\"", "\"unused\"")))
+    assert(replies.exists(_.toString.contains("required field 'id' is absent")), replies)
+  }
+
   test("a column empty that day is not declared, as nobody can tell its type, and the day it has values passes") {
     def write(t: String) = List(s"""{"op": "write", "name": "report", "location": "out/r", "format": "parquet", "saveMode": "overwrite", "schema": [
       {"name": "id", "type": "int64", "nullable": true}, {"name": "note", "type": "$t", "nullable": true}]}""".replace("\n", ""), """{"op": "written", "name": "report", "nulls": {"id": 0, "note": 0}}""")

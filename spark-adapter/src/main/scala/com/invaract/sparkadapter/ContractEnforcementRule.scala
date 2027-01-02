@@ -1081,7 +1081,8 @@ object ContractEnforcementRule {
                 partitioning = writeInfo.partitioning
               ),
               inputSchemas,
-              translated.plan
+              translated.plan,
+              usage = lineagePlanOf(writeInfo, translated.plan, datasets, Some(plan)).getOrElse(translated.plan)
             )),
             plan,
             translated,

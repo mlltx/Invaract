@@ -739,6 +739,14 @@ it — merges them into one multi-output contract:
   difference (a merged draft may be silent *because* its writes differed). A column only some writes have is
   `required: false` and nullable (the rows the others wrote have none), one any write allows nulls in is nullable, and a dataset
   only some runs use is `required: false`;
+- a draft's input requires only the columns its write needs (`ColumnUse`, in `verification-core`): those `ir.Lineage` traces to an
+  output column, or to what decides the rows (filters, joins, groupings, sorts, windows, exploded lists), so that upstream may drop
+  the rest. A Delta `MERGE`/`UPDATE`/`DELETE` is judged by its lineage plan, which has its clauses. For an input beneath a step
+  the plan does not see into, or in no plan at all (a Python job's), a column is needed when the output has one of its name: the
+  loss of any other that the code uses fails the job itself, before it writes, where a guess that it is needed would refuse
+  jobs that are fine. The writes of one run need what any of them does (`neededByRun`), except a column one of them read
+  the dataset without, which the draft's input description says (`Observed: not every read of it has ...`); across runs, a
+  column is required only if every run needs it;
 - locations the drafts themselves show to be one dataset are made one first (`aligned`), each with a note: same columns and only a
   partition's value apart (`tenant={any}`), or, across runs, only a number apart and never two in one run (`v{number}`). Where the
   engine converts to the declared type (`keepNames`, the Python package), number types are widened, and a run whose columns had no

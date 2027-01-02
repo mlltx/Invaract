@@ -311,7 +311,9 @@ inputs:
       nullable: true
 ```
 
-Your datasets keep the names the job uses. Every column may be empty (`nullable: true`), even if none was this time: make a
+Your datasets keep the names the job uses. An input column is `required: true` only if an output has a column of the same name,
+because Invaract can't see what your code does with the others: make those your job can't do without required
+([why](/guides/dry-run-mode/#what-changes-from-run-to-run)). Every column may be empty (`nullable: true`), even if none was this time: make a
 column `nullable: false` when it must always have a value.
 
 A pandas frame is written in a dry run as pandas' own `to_parquet` writes it: every named index level is a column, so a

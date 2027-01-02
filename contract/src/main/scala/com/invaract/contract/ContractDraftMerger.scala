@@ -110,7 +110,7 @@ object ContractDraftMerger {
     mergeRuns(List(drafts), id, version).right.map(_.contract)
 
   /** The same, for the drafts of several runs of one job, each run's in a list of its own: an output that only some of the runs
-    * wrote is `required: false`. Datasets the drafts show to be one under a name that changes are declared as one (`aligned`).
+    * wrote is `required: false`, and a column of an input is required when each of them needed it (`neededByRun`). Datasets the drafts show to be one under a name that changes are declared as one (`aligned`).
     *
     * @param keepNames the drafts' own dataset names are the job's (a Python job reads and writes by name), so they are kept: a location's
     *   is the first a draft gives it */
@@ -139,9 +139,11 @@ object ContractDraftMerger {
     *    are a conflict. So is what a run with no value to tell a type by (a file of headers alone) declares, no columns at all: it takes
     *    those the other runs saw, none of them required.
     *
+    * A column of an input that one of a run's drafts requires is required by all of that run's (`neededByRun`).
+    *
     * Doing it again changes nothing. */
   private[invaract] def aligned(runs: List[List[Contract]], converts: Boolean): (List[List[Contract]], List[String]) = {
-    val (folders, folderNotes) = oneFolder(runs, sameName = converts)
+    val (folders, folderNotes) = oneFolder(runs.map(neededByRun), sameName = converts)
     val (numbers, numberNotes) = if (runs.size < 2) (folders, Nil) else oneNumber(folders, sameName = converts)
     val (types, typeNotes) = if (converts) oneType(columnsOfOthers(numbers)) else (numbers, Nil)
     (types, folderNotes ++ numberNotes ++ typeNotes)
@@ -228,6 +230,23 @@ object ContractDraftMerger {
     else if (types.forall(t => WholeNumbers.contains(t) || t == "float" || t == "double")) Some("double")
     else if (scales.size == types.size) Some(LogicalType.DecimalType(math.min(38, whole.max + scales.max), scales.max)).map(_.typeName)
     else None
+  }
+
+  /** `drafts`, all of one run, with a column of an input that one of them requires required by each: the run needs it. Not by one that
+    * found a read without it (`combined`), and passed. */
+  private def neededByRun(drafts: List[Contract]): List[Contract] = {
+    val needed = drafts.flatMap(_.inputs).groupBy(d => Locations.canonical(d.location)).map { case (at, reads) => at -> neededByAny(reads) }
+    drafts.map(d => d.copy(inputs = d.inputs.map(i => needed(Locations.canonical(i.location))(i))))
+  }
+
+  private def neededByAny(reads: List[Dataset]): Dataset => Dataset = {
+    val columnOf = columnKey(reads.map(_.schema))
+    val needed = reads.flatMap(_.schema.fields.filter(_.required).map(f => columnOf(f.name))).toSet
+    read => {
+      val lacking = read.description.map(d => d.drop(d.indexOfSlice(NotEveryRead))).filter(_.startsWith(NotEveryRead))
+      read.copy(schema = Schema(read.schema.fields.map(f =>
+        if (needed(columnOf(f.name)) && !lacking.exists(_.contains(quoted(f.name)))) f.copy(required = true) else f)))
+    }
   }
 
   private def columnsOfOthers(runs: List[List[Contract]]): List[List[Contract]] = {
@@ -347,10 +366,20 @@ object ContractDraftMerger {
       }
   }
 
-  /** What holds of every one of `datasets`, several reads of one location by one write, by the rules above. `None` when they give a column
+  /** What holds of every one of `datasets`, several reads of one location by one write, by the rules above, requiring what any of them
+    * does. Its description names the columns that not every one of them has, which `neededByRun` goes by. `None` when they give a column
     * different types, or spell it in different cases: the two spellings side by side in one draft would say the engine tells them apart. */
   private[invaract] def combined(datasets: List[Dataset]): Option[Dataset] =
-    if (typesDiffer(datasets.map(Member(0, _))) || spellingsDiffer(datasets.map(_.schema))) None else Some(agreement("", datasets)._1)
+    if (typesDiffer(datasets.map(Member(0, _))) || spellingsDiffer(datasets.map(_.schema))) None
+    else {
+      val names = datasets.map(_.schema.fields.map(_.name))
+      val some = names.flatten.distinct.filterNot(name => names.forall(_.contains(name)))
+      val one = agreement("", datasets.map(neededByAny(datasets)))._1
+      Some(one.copy(description = if (some.isEmpty) None else Some(s"$NotEveryRead${some.map(quoted).mkString(", ")}.")))
+    }
+
+  private val NotEveryRead = "Observed: not every read of it has "
+  private def quoted(name: String): String = s"'$name'"
 
   /** Each draft's datasets, grouped by canonical location, groups (and members) in first-appearance order. */
   private def groupByLocation(drafts: List[List[Dataset]]): List[(String, List[Member])] = {

@@ -95,10 +95,11 @@ private[invaract] object ContractInference {
       datasets.map(by).distinct.map { location => datasets.filter(by(_) == location) }
     grouped(reads, d => LocationPattern.generalize(d.location)).flatMap { found =>
       ContractDraftMerger.combined(found) match {
-        case Some(one) => List(one.copy(location = LocationPattern.generalize(one.location), description = described(found)))
+        case Some(one) => List(one.copy(location = LocationPattern.generalize(one.location), description = described(found :+ one)))
         case None =>
           grouped(found, _.location).map { same =>
-            ContractDraftMerger.combined(same).getOrElse(same.head.copy(schema = Schema(Nil))).copy(description = described(same))
+            val one = ContractDraftMerger.combined(same).getOrElse(same.head.copy(schema = Schema(Nil)))
+            one.copy(description = described(same :+ one))
           }
       }
     }
@@ -107,17 +108,22 @@ private[invaract] object ContractInference {
   private def described(reads: List[Dataset]): Option[String] =
     Some(reads.flatMap(_.description).distinct.mkString(" ")).filter(_.nonEmpty)
 
-  def infer(write: InferredWrite, inputSchemas: List[(String, LogicalSchema)], plan: Plan): Contract = {
+  def infer(write: InferredWrite, inputSchemas: List[(String, LogicalSchema)], plan: Plan): Contract = infer(write, inputSchemas, plan, plan)
+
+  /** `infer`, with the plan that says in full how the write uses its inputs, where that is not `plan`: a `MERGE`'s clauses. */
+  def infer(write: InferredWrite, inputSchemas: List[(String, LogicalSchema)], plan: Plan, usage: Plan): Contract = {
     val locationOf = PlanRuleVerifier.locationResolver(plan)
     val outputContributingQualifiers = Lineage.trace(plan).flatMap(_.sources).flatMap(_.qualifier).toSet.map(locationOf)
     val conditionReferencedQualifiers = PlanRuleVerifier.collectConditionReferences(plan).flatMap(_.qualifier).map(locationOf)
+    val use = new ColumnUse(usage, inputSchemas, write.outputSchema)
     val reads = inputSchemas.map { case (location, schema) =>
       val normalizedLocation = normalizeLocation(location)
+      val declared = schemaOf(schema)
       Dataset(
         name = write.inputNames.getOrElse(location, ""),
         location = normalizedLocation,
         format = write.inputFormats.get(location), // the format the read used, where the adapter reports it
-        schema = schemaOf(schema),
+        schema = declared.copy(fields = declared.fields.map(f => f.copy(required = use.needs(location, f.name)))),
         description = observedUsageDescription(normalizedLocation, outputContributingQualifiers, conditionReferencedQualifiers),
         csv = csvOf(write.formatOptions.get(location))
       )
@@ -250,9 +256,9 @@ private[invaract] object ContractInference {
     * `required = true` for every field: unlike a hand-authored contract
     * (where "required" expresses intent the author holds independently of
     * any one run), every field here was genuinely present in the schema
-    * this write actually produced/consumed — the only fact dry-run mode
-    * has to go on. `nullable` instead reflects the engine's own tracked
-    * nullability exactly (`LogicalField.nullable`), since that one *is*
+    * this write actually produced/consumed. An input then requires only the
+    * columns the write needs (`ColumnUse`). `nullable` instead reflects the
+    * engine's own tracked nullability exactly (`LogicalField.nullable`), since that one *is*
     * something the engine already knows precisely, not a guess.
     */
   private def schemaOf(schema: LogicalSchema): Schema =

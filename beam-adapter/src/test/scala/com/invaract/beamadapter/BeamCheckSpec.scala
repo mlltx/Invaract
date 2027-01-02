@@ -11,7 +11,7 @@ import org.apache.beam.sdk.io.{FileIO, GenerateSequence, TextIO}
 import org.apache.beam.sdk.io.parquet.ParquetIO
 import org.apache.beam.sdk.options.PipelineOptionsFactory
 import org.apache.beam.sdk.extensions.avro.coders.AvroCoder
-import org.apache.beam.sdk.transforms.{Create, MapElements, ParDo, SerializableFunction}
+import org.apache.beam.sdk.transforms.{Create, DoFn, MapElements, ParDo, SerializableFunction}
 import org.apache.beam.sdk.values.TypeDescriptor
 import org.scalatest.funsuite.AnyFunSuite
 
@@ -295,6 +295,29 @@ class BeamCheckSpec extends AnyFunSuite {
     val next = pipeline
     job("2027-01-01")(next)
     InvaractBeam.enforce(contract).verify(next)
+  }
+
+  test("a column the pipeline does not use may go: upstream drops it, and the contract its dry run drafted still passes") {
+    def job(read: String)(p: Pipeline): Unit = {
+      val schema = new org.apache.avro.Schema.Parser().parse(read)
+      val out = new org.apache.avro.Schema.Parser().parse("""{"type":"record","name":"Ids","fields":[{"name":"id","type":"long"}]}""")
+      p.apply("ReadOrders", ParquetIO.read(schema).from("/data/in/orders/*.parquet"))
+        .apply("KeepIds", ParDo.of(new BeamCheckSpec.KeepIds)).setCoder(AvroCoder.of(out))
+        .apply("WriteIds", FileIO.write[GenericRecord]().via(ParquetIO.sink(out)).to("/data/out/ids"))
+    }
+    val capture = new Capture
+    val first = pipeline
+    job(OrdersSchema.toString)(first)
+    new BeamCheck(None, com.invaract.verification.VerificationOptions(), Some(capture), InvaractBeam.jobInfoOf(PipelineOptionsFactory.create()), BeamCapabilities.declared).verify(first)
+    val Seq(summary) = capture.events.collect { case e: DryRunSummaryEvent => e }
+    val contract = com.invaract.contract.ContractParser.parse(summary.mergedContractYaml.get)
+    assert(contract.inputs.flatMap(_.schema.fields.map(f => f.name -> f.required)) == List("id" -> true, "amount" -> false))
+    val next = pipeline
+    job("""{"type":"record","name":"Orders","fields":[{"name":"id","type":"long"}]}""")(next)
+    InvaractBeam.enforce(contract).verify(next)
+    val broken = pipeline
+    job("""{"type":"record","name":"Orders","fields":[{"name":"amount","type":["null","long"]}]}""")(broken)
+    assert(intercept[ContractViolationException](InvaractBeam.enforce(contract).verify(broken)).getMessage.contains("required field 'id' is absent"))
   }
 
   test("dry-run mode drafts a write with no columns as one, and reports rather than guesses at a step it cannot describe") {
@@ -752,5 +775,12 @@ final class ParseOrderLine extends SerializableFunction[String, GenericRecord] {
     record.put("id", id.toLong)
     record.put("amount", amount.toLong)
     record
+  }
+}
+
+object BeamCheckSpec {
+  /** A step Beam describes as the job's own code, and nothing more. */
+  class KeepIds extends DoFn[GenericRecord, GenericRecord] {
+    @DoFn.ProcessElement def each(context: DoFn[GenericRecord, GenericRecord]#ProcessContext): Unit = context.output(context.element())
   }
 }

@@ -19,8 +19,8 @@ Dry-run mode works on Beam too: `--invaractDryRun=true` (Java) or `--invaract_dr
 <Aside type="note" title="A starting point, not a finished contract">
 The draft says what the job **did** in this run, not what it **should** do. It has locations,
 formats, save modes, columns and types. It can't know your rules, such as "a `MERGE` must match on
-`customer_id`": add those yourself. Every column is marked `required: true`, because it was there
-this time.
+`customer_id`": add those yourself. Every output column is marked `required: true`, because it was there
+this time. An input requires [only the columns the job uses](#what-changes-from-run-to-run).
 </Aside>
 
 **The contract a dry run gives you lets the same job through when you enforce it**, tomorrow as well as today. Before
@@ -573,6 +573,7 @@ A job with several writes has one draft for each. The contract for the job is th
 - **What two writes to one location do differently is left undeclared**: a job that overwrites a table and then appends to it
   gets no `saveMode` for it. A column only one of them writes is `required: false` and `nullable: true`, and a column either
   leaves empty is `nullable: true`.
+- **An input column is required if any of the writes uses it.**
 - **An input inside another is a source of whatever reads the outer one**: a job that reads `data/orders.csv` for one output and every
   file in `data` for another has both as inputs, and neither is required.
 - **Each thing left out is a note** (`mergeNotes` in the summary, and in `collect-drafts`' report), so you can declare it
@@ -625,6 +626,30 @@ contract says `/state/v{number}`.
 With one run, `collect-drafts` marks such a job `REVIEW` and says which dataset. Collect a second day's run, or give the read a
 schema. If the types do differ, a Python job's contract takes the wider number type, since the package converts to it. Any other
 difference makes the job `BLOCKED`, with the column named.
+
+**Columns that upstream drops or adds.** A column your job doesn't use is drafted `required: false`, so the team upstream can
+drop it and your job still passes. One your job does use stays `required: true`: in its output, a filter, a join, a grouping, a
+sort or a window. A column they add is accepted too.
+
+```yaml
+- name: customer_id     # joined on
+  type: long
+  required: true
+  nullable: true
+- name: legacy_code     # read from the file, and never used
+  type: string
+  required: false
+  nullable: true
+```
+
+In Spark, a function given whole rows (`mapInPandas`, a typed `map`) counts as using every column it is given: `select` the ones
+it needs first.
+
+Invaract can't see inside a Python job's own code, or a step of your own in a Beam pipeline (a `ParDo`). There, an input column is required only if the output has a column of the same name. If your code uses one in another way, such as
+`amount` to work out `total`, set it to `required: true` yourself and a run without it is refused before it writes. Left as it
+is, most jobs then stop with their own "no such column" error.
+
+An unused column that is still there must keep its type. Delete it from the contract if its type may change too.
 
 **Columns with no value that day**, in a Python job: their type can't be known, so the contract leaves them out and a note
 names them. Another run that has values fills them in.
