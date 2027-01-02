@@ -47,6 +47,7 @@ export default defineConfig({
 						{ label: 'Roadmap', slug: 'project/roadmap' },
 						{ label: 'Architecture', slug: 'project/architecture' },
 						{ label: 'Positioning and Messaging', slug: 'project/positioning' },
+						{ label: 'Architecture Documentation Review', slug: 'project/architecture-docs-review' },
 					],
 				},
 				{

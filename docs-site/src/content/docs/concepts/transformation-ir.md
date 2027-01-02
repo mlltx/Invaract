@@ -1,109 +1,91 @@
 ---
 title: The Transformation IR
-description: Why Invaract translates a Spark plan or a Beam pipeline into an engine-independent representation before checking it.
+description: The common form every adapter describes a job in, what it keeps, what it loses, and what happens to operations it can't describe.
 sidebar:
-  order: 2
+  order: 3
 ---
 
-Before a write is checked against a contract, the job that makes it (a Spark logical plan, or
-a Beam pipeline graph) is translated into Invaract's own
-**transformation IR** (intermediate representation) — an engine-independent algebra of
-plan and expression nodes. Plan nodes: `Read`, `Write`, `Project`, `Filter`, `Join`,
-`Aggregate`, `Union`, `Sort`, `Limit`, and `Window`. Expression nodes: `ColumnReference`,
-`Literal`, `Alias`, `Cast`, `Arithmetic`, `Comparison`, a boolean combinator (`AND`/`OR`/
-`NOT`), `Conditional` (`CASE WHEN`), `Function` (the catch-all for built-in functions),
-`UDF` (a user-defined function, kept explicitly distinct — see below), and `AggregateCall`.
+The **transformation IR** (intermediate representation) is a small tree of nodes that says what a
+write does: what it reads, what it does to it, and where it puts the result. Each
+[adapter](/concepts/adapters/) builds it from its engine's own description. The checks are written
+against the IR, not against Spark or Beam, so there is one implementation of each check.
 
-## Why not check Spark's plan directly
+| Plan nodes | Expression nodes |
+|---|---|
+| `Read`, `Write`, `Project`, `Filter`, `Join`, `Aggregate`, `Union`, `Sort`, `Limit`, `Window`, `Generate`, `Expand`, `UnknownPlan` | `ColumnReference`, `Literal`, `Alias`, `Cast`, `Arithmetic`, `Comparison`, boolean `AND`/`OR`/`NOT`, `Conditional`, `Function`, `AggregateCall`, `UDF`, `StructField`, `StructConstruct`, `UnknownExpression` |
 
-Spark's Catalyst `LogicalPlan` is Spark-specific and version-sensitive — its exact node
-shapes vary across Spark versions and aren't fully specified. Verification logic written
-directly against Catalyst would be coupled to Spark's internals and brittle across
-versions. The IR is the layer that logic is actually written against: an engine adapter
-only needs to translate into the same IR, not reimplement verification. That is how the
-Apache Beam adapters work: they translate a pipeline's graph into the same IR, so the same
-contract is checked by the same code on both engines. What an engine's description of a
-job leaves out (a Beam step written as a function, for instance) is what that engine can't
-check: see [What Each Engine Checks](/reference/what-each-engine-checks/).
+## The same write on two engines
 
-## What gets translated
+Spark describes the whole transformation:
 
-On Spark, `SparkPlanAdapter.translate` walks a Spark logical plan and produces an `ir.Plan`. A
-worked example, run against this project's own demo data
-(`SELECT id, SUM(value) AS lifetime_value FROM orders GROUP BY id`):
-
-```
-Write(gold.customer_orders)
+```text
+Write(file:/srv/revenue/data/out/revenue, format=parquet, saveMode=overwrite)
 └─ Aggregate
-   ├─ Read(file:/.../sample.csv)
-   ├─ GROUP BY id
-   ├─ id = id
-   └─ lifetime_value = SUM(value)
+   ├─ Filter(file:/srv/revenue/data/in/orders.status = <hidden string>)
+   │  └─ Read(file:/srv/revenue/data/in/orders)
+   ├─ GROUP BY file:/srv/revenue/data/in/orders.region
+   ├─ region = file:/srv/revenue/data/in/orders.region
+   └─ total = SUM(file:/srv/revenue/data/in/orders.amount)
 ```
 
-The IR doesn't carry a full schema for each dataset — an `ir.Read` records only which
-columns were *referenced*, not a dataset's complete column set. Schema information
-(field presence, type, nullability) is supplied separately, from Spark's own resolved
-`StructType`, at verification time.
+The same logic written as a Beam pipeline with Python functions:
 
-## Column-level lineage
-
-`Lineage.trace` walks a translated plan and reports, for each output column: which source
-columns it derives from, how directly (a plain passthrough vs. a real computation vs.
-something opaque this IR can't see inside), and which aggregate function(s), if any, it
-passed through:
-
-```
-ColumnLineage(id, Set(.../sample.csv.id), Direct, Set())
-ColumnLineage(lifetime_value, Set(.../sample.csv.value), Computed, Set(AggregationDetail(SUM, false)))
+```text
+Write(data/out/revenue, format=parquet)
+└─ UnknownPlan(row (ParDo))
+   └─ UnknownPlan(sum (CombinePerKey))
+      └─ UnknownPlan(key (ParDo))
+         └─ UnknownPlan(paid (ParDo))
+            └─ Read(data/in/orders)
 ```
 
-This is structural provenance traced from the plan itself, not business-logic
-verification — it answers "where did this column's value come from," not "is the formula
-correct." A contract can also put a `sensitivityTags` label on an input field (e.g.
-`pii`, `financial`). Invaract follows it through the same trace to every output column made
-from that field, and says so when it can't tell what a column holds: see
-[Sensitivity tags](/reference/contract-format/#sensitivity-tags). This is information, not
-enforcement: a tagged field never causes verification to fail on its own.
+Both know what is read and what is written, so both can check location, format and columns. Only
+the first knows there is a filter and a sum, so only there can a rule such as
+`required_filter_columns` be checked. In a Python job the middle is a single
+`UnknownPlan(the job's own Python code)`.
 
-## Checkpoints
+(Literal values are shown as `<hidden string>` in messages when they are text.)
 
-A `.checkpoint()` replaces a Dataset's plan with an opaque node, which would hide everything
-before it from the IR. Invaract puts the original plan back before translating it, so the IR
-of a checkpointed job is the IR of the same job without the checkpoint — the same `Read`
-nodes, joins, filters and column lineage — and every verification that runs on the IR treats
-it that way. See [Violation Types → Checkpoints](/reference/violation-types/#checkpoints)
-for what that changes for a job's results and for the few cases that can't be seen through.
+## What is kept, and what is lost
 
-## Degrading, never crashing
+**Kept:** dataset locations and catalog identity, write format and save mode, join types and
+conditions, filter conditions, grouping and aggregates, which columns each expression refers to.
 
-A real adapter will meet constructs it has no precise translation for. Invaract's answer
-is: **degrade, never crash.**
+**Not kept:**
 
-- An unrecognized **plan** node becomes `ir.UnknownPlan(description, sourceType, children)`
-  — its own children are still translated and remain inspectable.
-- An unrecognized **expression** falls back to `ir.Function`, built generically from
-  Catalyst's own `prettyName`/`children`, covering most of Spark SQL's built-in functions
-  without hardcoding each one. (The IR also has an explicit `ir.UnknownExpression` node
-  for a front end that genuinely can't represent a construct at all — Spark's own
-  expression algebra is generic enough that this translator essentially never needs it,
-  but the node exists for the same reason `ir.UnknownPlan` does: an unrepresentable
-  construct must be visible, never silently dropped.)
-- A user-defined function's body is opaque (it can't be reasoned about), so it's
-  translated as an explicit `ir.UDF` node — never conflated with a real `ir.Function` —
-  carrying its declared name (when the engine exposes one meaningfully) and its
-  argument dependencies, with a diagnostic flagging that lineage tracing can't see
-  inside its actual logic.
+- **Physical execution.** Shuffles, join strategies, partitions and optimizer choices are gone. The
+  IR is what the job asks for, not how it runs.
+- **Schemas.** A `Read` doesn't list its columns. Schemas are passed to verification separately,
+  from the engine's own types.
+- **The inside of functions.** A user-defined function is a `UDF` node that records its name and
+  the columns passed in.
+- **Data.** The IR is built from the description of a job, not from rows.
 
-Every degradation is paired with a diagnostic, so a partially understood pipeline is
-still useful to check — rather than an exception that discards everything the adapter
-*did* understand. This behavior is checked by property-based fuzzing across randomly
-generated operation chains, not just hand-picked examples.
+The IR describes structure, not meaning. It can show that `total` is `SUM(amount)`; it cannot say
+whether `amount` was the right column.
 
-## Where this fits
+## Operations an adapter can't describe
 
-The IR is what [structural verification](/concepts/verification-vs-enforcement/)
-actually compares against a contract — it's the "actual plan" side of "does the actual
-plan match what the contract declares." See
-[Reference → Connector Support](/reference/connector-support/) for exactly
-which Spark write shapes and Beam IOs translate to a recognized `ir.Write` today.
+Translation doesn't fail on something unfamiliar. It marks it:
+
+- An unfamiliar **plan** node becomes `UnknownPlan`, with its inputs still translated underneath,
+  so a read is never hidden by the step above it.
+- An unfamiliar built-in **function** becomes a `Function` with its name and arguments.
+
+An unknown step does **not** by itself refuse a write. What matters is what the checks need from it:
+
+| What is unknown | Result |
+|---|---|
+| A whole command or final step that may write data | Refused: [`UNVERIFIABLE_WRITE`](/concepts/fail-closed/) |
+| A step in the middle, and the contract only checks locations and columns | Checked as usual |
+| A step in the middle, and a value constraint must be proved through it | Refused: `DATA_QUALITY_UNPROVEN` |
+| A rule about the transformation that the engine can't evaluate | Refused: `UNSUPPORTED_CONTRACT_FEATURE` |
+| A cached or checkpointed Spark plan that hides what is behind it | A declared input not found is recorded as unverifiable, **not refused** ([see guarantees](/concepts/guarantees/#where-a-check-does-not-refuse)) |
+
+## Column lineage
+
+Lineage walks the IR and reports, for each output column, which source columns it comes from and
+how: passed through, computed, or through something opaque. Spark only. It feeds
+[sensitivity tags](/reference/contract-format/#sensitivity-tags),
+[OpenLineage](/guides/openlineage/) and rules about how datasets are used. Spark puts a
+`.checkpoint()`'s original plan back before translating, where it saw that plan being made.

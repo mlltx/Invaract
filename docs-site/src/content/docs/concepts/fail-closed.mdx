@@ -2,7 +2,7 @@
 title: Fail-Closed by Default
 description: Why an unrecognized write is rejected outright, rather than silently let through.
 sidebar:
-  order: 4
+  order: 4.5
 ---
 
 Invaract refuses a write it can't verify. If it passed such a write, you would believe it had
@@ -11,7 +11,7 @@ been checked when it hadn't, which is worse than having no check.
 ## On Spark
 
 Spark gives every statement that does something, rather than returning rows, the same marker: it
-is a *command*. Invaract sorts each command into one of three groups:
+is a *command*. (A query plan that is not a command writes nothing, so it is let through.) Invaract sorts each command into one of three groups:
 
 | The command | What happens |
 |---|---|
@@ -84,6 +84,10 @@ The Beam adapters apply the same rule to a pipeline before it runs:
   pipeline runs.
 
 ## What fail-closed cannot cover
+
+One case Invaract does see is recorded rather than refused: a declared input that may be hidden
+behind a cache or checkpoint it can't see through. See
+[where a check does not refuse](/concepts/guarantees/#where-a-check-does-not-refuse).
 
 Fail-closed applies to what Invaract sees: a query plan it cannot translate. A job can also
 read and write without one (an RDD action, code on the executors, data collected to the

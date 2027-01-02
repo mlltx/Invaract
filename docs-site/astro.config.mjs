@@ -131,12 +131,13 @@ export default defineConfig({
 				{
 					label: 'Concepts',
 					items: [
+						{ label: 'How Invaract Works', slug: 'concepts/how-invaract-works' },
 						{ label: 'Data Contracts', slug: 'concepts/data-contracts' },
+						{ label: 'Adapters: What Each Engine Can See', slug: 'concepts/adapters' },
 						{ label: 'The Transformation IR', slug: 'concepts/transformation-ir' },
-						{
-							label: 'Verification vs. Enforcement',
-							slug: 'concepts/verification-vs-enforcement',
-						},
+						{ label: 'Verification vs. Enforcement', slug: 'concepts/verification-vs-enforcement' },
+						{ label: 'Guarantees and Limits', slug: 'concepts/guarantees' },
+						{ label: 'One Contract, Three Engines', slug: 'concepts/one-contract-three-engines' },
 						{ label: 'Fail-Closed by Default', slug: 'concepts/fail-closed' },
 						{ label: 'What Invaract on Spark Cannot See', slug: 'concepts/what-invaract-cannot-see' },
 						{ label: 'Fingerprint Security', slug: 'concepts/fingerprint-security' },

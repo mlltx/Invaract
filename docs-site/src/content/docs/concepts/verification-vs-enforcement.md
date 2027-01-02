@@ -1,91 +1,79 @@
 ---
 title: Verification vs. Enforcement
-description: Two mechanisms, two moments — observing a write after the fact versus blocking it before it happens.
+description: How a contract is evaluated against a job, and when and how each engine can act on the result.
 sidebar:
-  order: 3
+  order: 4
 ---
 
-On Spark, Invaract ships two distinct mechanisms that are easy to conflate, since both end
-up checking a write against a contract. They run at different moments, for different
-purposes, and a real job typically uses both together. (Beam and plain Python work differently: see
-[On Apache Beam](#on-apache-beam) and [In a plain Python job](#in-a-plain-python-job) below.)
+**Verification** produces a verdict: pass, or a list of violations. **Enforcement** is what an
+adapter does with it. Verification is the same code everywhere. Enforcement is not.
 
-## `SparkAdapterListener` — observe, after the fact
+## Verification
 
-A `QueryExecutionListener`, registered once at session construction, invoked by Spark
-*after* every query executes. It translates the write's real plan into the IR for
-reporting purposes.
+For each write, Invaract collects every violation rather than stopping at the first:
 
-By definition, this runs after Spark has already run the query. It's useful for
-reporting and observability. It cannot prevent anything.
+1. Can this engine check everything the contract and settings ask for?
+2. Which declared output is this write? Its location (or catalog table) must match one.
+3. Are the declared inputs read, and nothing else?
+4. Do format, save mode, partitioning, catalog registration and columns match?
+5. Do the contract's rules hold for the transformation?
+6. Can the value constraints be shown to hold? By default, one that can't be shown refuses the write
+   ([`requireProvenConstraints`](/guides/verifying-static-data-quality/)).
 
-## `ContractEnforcementRule` — gate, before execution
+Each [violation](/reference/violation-types/) has a type, a message and a way to correct it. The
+refusal also prints what the contract expects and the plan Invaract saw.
 
-A `SparkSessionExtensions` check rule, installed when the `SparkSession` is built,
-invoked on the analyzed logical plan of every query *before* Spark executes it. Only a
-plan that translates to a recognized write is checked; a violation throws
-`ContractViolationException`, and the query never runs.
+Locations are compared as text after normalizing them, and a relative declared location matches any
+location ending in it: see [Location matching](/reference/contract-format/#location-matching).
 
-```
-Spark application → Logical plan → Invaract → PASS → execute
-                                             └─→ FAIL → abort
-```
+## Enforcement
 
-## Why two mechanisms instead of one
-
-`QueryExecutionListener` fires on success — it has no way to reject a query, only to
-observe it after the fact. Preventing a write requires a hook that runs *before*
-execution and can throw. Spark provides that through a different extension point
-(`SparkSessionExtensions.injectCheckRule`) entirely. Neither mechanism can do the other's
-job:
-
-| | `SparkAdapterListener` | `ContractEnforcementRule` |
+| Engine | Where the decision is applied | How a failure appears |
 |---|---|---|
-| Runs | After a query executes | Before a query executes |
-| Can block a write | No | Yes |
-| Purpose | Reporting / observability | Prevention |
-| Extension point | `QueryExecutionListener` | `SparkSessionExtensions` check rule |
+| Spark | A check rule inside Spark, on each query's analyzed plan, before it runs | `ContractViolationException` from the line that wrote |
+| Beam | A wrapper runner, before the pipeline is submitted | `ContractViolationException` (Java), `ContractViolation` (Python) |
+| Python | The package, before staging and again before publishing | `ContractViolation`, exit status 1; `CheckNotRun`, exit status 2 |
 
-`InvaractSparkSessionExtension` always installs the check rule, which decides whether a
-write happens at all. With a notification sink configured, it also registers the listener,
-which reports the writes that went ahead. See
-[Install the Enforcement Rule](/guides/installing-the-enforcement-rule/) for
-how to wire both into your own job.
+"Dry run" turns enforcement off on every engine: nothing is refused, and drafts of contracts are
+reported instead. See [Dry-Run Mode](/guides/dry-run-mode/).
 
-Each mechanism can also publish an event to an external system at the moment it acts —
-`ContractEnforcementRule` a `ContractValidationEvent` for every check (PASS or FAIL),
-`SparkAdapterListener` a `WriteEvent` once a write actually completes. See
-[Configure a Notification Sink](/guides/notification-sinks/) — this is opt-in and
-changes nothing about either mechanism's own behavior when no sink is configured.
+## On Spark
+
+Spark has two hooks, and Invaract uses each for what it can do:
+
+| | Check rule | Query listener |
+|---|---|---|
+| Runs | Before a query executes | After it has executed |
+| Can block | Yes | No |
+| Used for | The verdict, and the `ContractValidationEvent` | The `WriteEvent`, with row counts and versions |
+
+The check rule judges writes, and also statements that remove or change a table without writing
+rows, Iceberg procedures, and any command it doesn't recognize. Ordinary queries that only read are
+translated and let through.
+
+`df.write.mode("overwrite").saveAsTable(...)` on Spark 3.5 drops the old table before planning the
+new write. Invaract checks the write before the drop, with
+[two exceptions](/concepts/what-invaract-cannot-see/#replacing-a-table-with-saveastable-on-spark-35).
 
 ## On Apache Beam
 
-Beam builds the whole pipeline before any step runs, so Invaract checks it all at once, at
-that moment. `InvaractRunner`, named by `--runner`, receives the finished pipeline, checks
-every write in it against the contract, and only then hands the pipeline to the real runner
-(Dataflow, Flink, the Direct runner). A violation stops the job before anything has read or
-written data.
-
-```
-Beam pipeline → InvaractRunner → PASS → hand to the real runner
-                               └─→ FAIL → nothing is submitted
-```
-
-There is no after-the-fact listener on Beam, so it publishes a `ContractValidationEvent` for
-each check but no `WriteEvent`. See
+The runner checks every write in the built pipeline before submission. A violation stops the job
+before anything has read or written data. There is no listener, so a `ContractValidationEvent` is
+published per check and no `WriteEvent`. See
 [Use Invaract with Apache Beam](/guides/using-invaract-with-apache-beam/).
 
 ## In a plain Python job
 
-There is no plan to check beforehand, so Invaract gates the moment data becomes visible instead. Each read is checked as it is
-made. Each write is checked, then written to a staging area no reader sees. When the job returns, every output is published, or
-none.
+There is no plan to check in advance, so Invaract gates the moment data becomes visible.
 
-```
-read → check → job's own code → write → check → stage → end of run → PASS → publish all
-                                                                    └─→ FAIL → publish nothing
+```text
+read -> check -> your code
+write -> check -> stage
+run ends
+  pass: publish all
+  fail: publish nothing
 ```
 
-So the job's code does run, and may have worked for an hour before a refusal, but nobody sees output that broke the
-contract. A Python job publishes a `WriteEvent` for each output it put in place, as Spark does. See [Use Invaract with
-Python Jobs](/guides/using-invaract-with-python/).
+Your code does run, and may have worked for an hour before a refusal, but no reader sees output
+that broke the contract. Side effects your code has on its own (an API call, a direct file write)
+are not undone.

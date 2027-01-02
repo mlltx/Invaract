@@ -2,75 +2,115 @@
 
 ## Overview
 
-Invaract is a framework for verifying data transformations against
-machine-readable data contracts. This document describes the current
-architecture: what's actually built, how the pieces interact, and the
-design decisions behind them.
+Invaract verifies what a data job does against a machine-readable contract, and on
+supported engines refuses what doesn't match before it takes effect. This document
+describes what is built, how the pieces interact, and the decisions behind them.
 
-**The product is the verification engine — `contract`, `ir`,
-`spark-adapter`, and `fingerprint`.** Everything else in this repository
-(`plugin`, `runner`, `demo`) is an example integration and test
-harness built to prove the engine works against a real Spark job, not
-something a real Invaract user would import. See "Two halves of this
-repository" below before reading further — conflating the two is the
-most common way to misjudge where a change belongs.
+**The product is the verification engine and its adapters** — `contract`, `ir`,
+`fingerprint`, `verification-core`, `spark-adapter`, `beam-adapter`,
+`pythonio-adapter` and `adapter-testkit`. `plugin`, `runner` and `demo` are an
+example integration and test harness. [modules.json](modules.json) is the list of
+modules and says which are built, published and mutation-tested.
+
+The same material for users, with examples from real runs, is the
+[Concepts section of the documentation site](https://invaract.com/concepts/how-invaract-works/).
 
 ## System Architecture
 
-### High-Level Design
+### Layers
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                 Data Contract (contract/, ODCS-shaped)       │
-└──────────────────────────┬──────────────────────────────────┘
-                           │ ContractParser / ContractValidator
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│         A Spark job's real Catalyst logical plan             │
-└──────────────────────────┬──────────────────────────────────┘
-                           │ spark-adapter: SparkPlanAdapter.translate
-                           ▼
-┌─────────────────────────────────────────────────────────────┐
-│     Transformation IR (ir/) — engine-independent Plan/Expr   │
-└──────────────────────────┬──────────────────────────────────┘
-                           │
-              ┌────────────┴────────────┐
-              ▼                         ▼
-   spark-adapter: StructuralVerifier   ir: Lineage.trace
-   (contract vs. IR, before write)     (column-level provenance)
-              │
-              ▼
-   spark-adapter: ContractEnforcementRule
-   (SparkSessionExtensions check rule —
-    aborts the write if verification fails)
-              │
-              │ (opt-in: VerificationOptions.computeFingerprint)
-              ▼
-   fingerprint: TransformationFingerprinter
-   (canonicalizes the same IR Plan into a
-    deterministic SHA-256 hash — never itself
-    a pass/fail signal, see docs/
-    SEMANTIC_LINEAGE_FINGERPRINTING.md)
-              │
-    ┌─────────┴─────────┐
-    ▼                    ▼
- VERIFIED             REJECTED
- (write proceeds)   (ContractViolationException,
-                      write never happens)
+ Contract       contract/            YAML → Contract; validation; compatibility; org policy
+    │
+ Adapter        spark-adapter/       Catalyst plan → IR; check rule, listener
+                beam-adapter/        pipeline graph → IR; wrapper runner (Java and Python)
+                pythonio-adapter/    JSON requests from the `invaract` package → IR
+    │
+ IR             ir/                  Plan / Expr algebra; lineage; property analysis
+    │
+ Verification   verification-core/   VerificationPipeline and every checker (no engine dependency)
+                fingerprint/         canonical form and hashes of the IR (never a verdict)
+    │
+ Enforcement    in each adapter      abort the write / don't submit / don't publish
 ```
 
-This is a real, exercised path, not a design sketch: `ContractEnforcementRule`
-runs on the analyzed plan of every query a `SparkSession` executes once
-installed, and a violation throws before Spark writes anything. See
-[docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md) for the mechanism, and
-[docs/CONTRACT_MODEL.md](docs/CONTRACT_MODEL.md) /
-[docs/TRANSFORMATION_IR.md](docs/TRANSFORMATION_IR.md) for the two things
-that feed it. Fingerprinting is a separate concern layered on top, not a
-verification step itself — it runs (when enabled) regardless of whether
-the check passes or fails, since a rejected write's fingerprint is just as
-useful a diagnostic as a passing one's; see
-[docs/SEMANTIC_LINEAGE_FINGERPRINTING.md](docs/SEMANTIC_LINEAGE_FINGERPRINTING.md)
-§14 for exactly where in `ContractEnforcementRule` this is computed.
+### The adapter boundary
+
+An adapter owns everything engine-specific: recognising an operation, translating it,
+mapping schemas to `contract.LogicalSchema`, classifying row-level changes, reading
+settings (`ConfigSource`) and enforcing. It hands `verification-core` a
+`CheckedWrite` (translated plan, input schemas, output schema, case sensitivity,
+partitioning, formats, the lineage-boundary node types) and calls:
+
+| Entry point (`VerificationPipeline`) | For |
+|---|---|
+| `verifyWrite` | A recognised write |
+| `verifyStateChange` | A committed schema change with no query (Spark: Iceberg `CALL`) |
+| `rejectUnverifiableWrite` | Something that may write and can't be described |
+| `requireSupported` | A contract needing a capability the adapter declares unsupported |
+| `requireOutputsWritten` | Declared outputs never written |
+
+`AttachSetup.select` (dry run or enforce, which contract, which sink) and
+`VerificationSetup` (locations, options, organizational policy) are shared too. Each
+adapter declares what it can check in `invaract-capabilities-<adapter>.yaml`, and
+`adapter-testkit` holds it to that declaration with real jobs. See
+[docs/MULTI_ENGINE_ADAPTERS.md](docs/MULTI_ENGINE_ADAPTERS.md).
+
+### The order of a check (`verifyWrite`)
+
+1. Validate the contract (before the adapter is asked to build the `CheckedWrite`).
+2. `CapabilityCheck`: what the contract or options ask that this adapter can't do.
+3. `StructuralVerifier`: `InputChecker` then `OutputChecker` (existence, location,
+   format, save mode, catalog, schema).
+4. `RuleVerifier` (row-level changes) and `PlanRuleVerifier` (plan shape).
+5. Static data quality, role consistency, run-time data checks, as configured.
+6. Partitioning, CSV options, input formats.
+7. Fingerprint, if asked for.
+8. Publish the `ContractValidationEvent` (delivery required only if
+   `requireEventDelivery`).
+9. Throw `ContractViolationException` if there is any violation.
+
+### Where each adapter calls it
+
+**Spark.** `InvaractSparkPlugin` adds `InvaractSparkSessionExtension`, which installs
+`ContractEnforcementRule` as a check rule. It runs on every analyzed plan:
+
+```
+analyzed plan
+  → CheckpointRegistry resolves .checkpoint() boundaries
+  → SparkPlanAdapter.translate
+      ir.Write                → refusals (hidden RDD source, partitioning) → verifyWrite
+      Iceberg state CALL      → verifyStateChange
+      DROP/TRUNCATE           → DestructiveDdlSupport
+      ALTER TABLE             → SchemaDdlSupport
+      unrecognised command    → rejectUnverifiableWrite   (unless FailClosedCommands lists it)
+      anything else           → nothing (not a write)
+```
+
+`TableReplacements` rehearses the check before Spark 3's `saveAsTable` drops a table.
+`DeclaredOutputs` reports declared outputs never written when the application ends.
+`SparkAdapterListener` publishes `WriteEvent`s after execution and cannot block.
+
+**Beam.** `InvaractRunner.run` → `BeamCheck.verify` → `BeamTranslator.translate` (whole
+pipeline) → `requireSupported`, unverifiable steps, `requireOutputsWritten`, then
+`verifyWrite` per write, then the delegate runner. The Python SDK's wrapper runner
+sends the portable pipeline to the same checker (`PortableCheck`).
+
+**Python.** The `invaract` package starts `PythonIoCheck` once per run and talks JSON
+lines ([docs/PYTHONIO_PROTOCOL.md](docs/PYTHONIO_PROTOCOL.md)): `open`, `read`,
+`write` (checked before staging), `written` (checked again with empty values),
+`finish`, `published`. The plan is `Write(UnknownPlan(reads))`: the job's code is
+never translated. The package stages outputs and publishes all or none, putting back
+published ones where storage allows if a later publish fails.
+
+### Failure behaviour
+
+Translation does not throw: unknown plan nodes become `ir.UnknownPlan`, unknown
+built-ins `ir.Function`. Whether unknown refuses is decided by the adapter and the
+checks (ADR-003 and docs-site's
+[Guarantees](https://invaract.com/concepts/guarantees/)). One case passes: a declared
+input that may be behind an unresolved lineage boundary is reported in
+`unverifiableInputs`, not as a violation.
 
 ## Two halves of this repository
 
@@ -78,20 +118,17 @@ useful a diagnostic as a passing one's; see
 
 | Module | Package | Purpose |
 |---|---|---|
-| `contract/` | `com.invaract.contract` | Parses and validates ODCS-shaped YAML contracts; classifies compatibility between two contract versions. No Spark dependency — a contract is a plain data structure. |
-| `ir/` | `com.invaract.ir` | An engine-independent `Plan`/`Expr` algebra (`Read`, `Write`, `Project`, `Join`, `Aggregate`, ...), plus `Lineage.trace` (structural column-level provenance) and `PlanPrinter` (human-readable rendering). No Spark dependency, no dependency on `contract` — this is meant to be the thing any engine's plan gets translated *into*. |
-| `spark-adapter/` | `com.invaract.sparkadapter` | Translates a real Spark Catalyst `LogicalPlan` into the IR (`SparkPlanAdapter`), verifies it against a contract (`StructuralVerifier`), and enforces that verification inside Spark's own execution lifecycle (`ContractEnforcementRule`, a `SparkSessionExtensions` check rule) or observes it after the fact (`SparkAdapterListener`, a `QueryExecutionListener`). Depends on `ir` and `contract`, and on Spark (`provided`). |
-| `verification-core/` | `com.invaract.sparkadapter` (unchanged — see docs/MULTI_ENGINE_ADAPTERS.md for why) | The engine-neutral verification code extracted from `spark-adapter`: structural checkers (schema, input, output, catalog), rule/data-quality/role verifiers, the result model (`Violation`, `VerificationResult`), notification sinks and events, location resolution. No Spark dependency — a second engine's adapter depends on this module, not on `spark-adapter`. An adapter supplies a translated `ir.Plan`, `LogicalSchema`s, the lineage-boundary node types it uses, a DML classification, and a `ConfigSource`, then calls `VerificationSetup` once and `VerificationPipeline` (`verifyWrite` / `verifyStateChange` / `rejectUnverifiableWrite`) per operation — the orchestration that used to live inline in `ContractEnforcementRule`. See docs/MULTI_ENGINE_ADAPTERS.md. |
-| `fingerprint/` | `com.invaract.fingerprint` | Canonicalizes an `ir.Plan`/`ir.Expr`/`ir.Lineage` value into a deterministic, versioned SHA-256 hash (`Canonicalizer`, `FingerprintHasher`, `TransformationFingerprinter`) — see [docs/SEMANTIC_LINEAGE_FINGERPRINTING.md](docs/SEMANTIC_LINEAGE_FINGERPRINTING.md). Detects a business-logic change (`amount * 1.20` → `amount * 1.25`) that leaves the output schema identical, something schema verification alone cannot. Depends only on `ir`, no Spark dependency — surfaced through `spark-adapter` opt-in (`VerificationOptions.computeFingerprint`), not a required part of verification itself. |
+| `contract/` | `com.invaract.contract` | Contract and organizational-policy model, parsing, validation, version compatibility, `LogicalType`. No Spark dependency. |
+| `ir/` | `com.invaract.ir` | The `Plan`/`Expr` algebra, `Lineage`, property analysis, `PlanPrinter`. No dependencies. |
+| `fingerprint/` | `com.invaract.fingerprint` | Deterministic, versioned hashes of the IR. Depends on `ir`. |
+| `verification-core/` | `com.invaract.verification` | The pipeline, checkers, result model, notification sinks and OpenLineage, location resolution. No engine dependency. |
+| `spark-adapter/` | `com.invaract.sparkadapter` | Spark 3.5 (and 4.1, beta). |
+| `beam-adapter/` | `com.invaract.beamadapter` | Apache Beam, Java and (through `python/invaract_beam`) Python. |
+| `pythonio-adapter/` | `com.invaract.pythonioadapter` | The checker behind the `invaract` Python package in `python/`; `lint/` is `invaract-lint`. |
+| `adapter-testkit/` | `com.invaract.testkit` | Conformance scenarios every adapter runs. Test scope. |
 
-This is where a feature request almost always belongs, and where the
-regression-testing guardrails (property-based fuzzing, mutation testing —
-see CLAUDE.md's "Mutation Testing Requirement" — and the ones still
-outstanding: a multi-Spark-version compatibility matrix, coverage gating)
-are scoped: against these four modules, not against `plugin`/`runner`.
-API-compatibility checking (MiMa) covers all four too, though only
-`contract`/`ir`/`spark-adapter` are (so far) published to Maven Central —
-see "Module Dependencies" below.
+The guardrails (mutation testing, MiMa, coverage, version matrices) are described in
+CLAUDE.md and scoped to the engine, not to `plugin`/`runner`.
 
 ### The example integration & test harness
 
@@ -201,12 +238,9 @@ ExecutionReport (Scala case class, runner/DemoJobHarness.scala)
   additive rather than a rewrite: `contract` and `ir` don't change, only a
   new adapter module translating into the same IR.
 
-**Status of this claim:** true for `contract`/`ir`/`fingerprint`, but a review of
-`spark-adapter` found Spark still leaking into the verification core (schema types,
-function names, location semantics, result/notification model). Closing that — so a
-second engine really is additive — is the staged plan in
-[docs/MULTI_ENGINE_ADAPTERS.md](docs/MULTI_ENGINE_ADAPTERS.md); the engine-neutral
-logical type model (`contract.LogicalType`) is its first stage.
+**Status of this claim:** done. The engine-neutral code is in `verification-core`, and
+Beam and Python adapters are built on it
+([docs/MULTI_ENGINE_ADAPTERS.md](docs/MULTI_ENGINE_ADAPTERS.md)).
 
 **Alternative considered:** Build the IR as a thin Catalyst wrapper.
 **Rejected:** Ties lineage/verification logic to one engine's optimizer
@@ -635,16 +669,10 @@ See [ROADMAP.md](ROADMAP.md) for the authoritative, maintained plan —
 Phase 1 (this document's "verification engine" above) is done; the
 sections below are Phase 2+ at a glance.
 
-### Phase 2: Multi-engine support
+### Further engines
 
-```
-Spark → Spark adapter (done)
-dbt   → dbt adapter (future)   → same Transformation IR → same Verifier
-SQL   → SQL adapter (future)
-```
-
-The IR's engine-independence (ADR-001) is what makes this additive rather
-than a rewrite.
+Spark, Apache Beam and plain Python jobs have adapters. Others (dbt, SQL warehouses,
+Flink) are not built; see [docs/ADDING_AN_ENGINE_ADAPTER.md](docs/ADDING_AN_ENGINE_ADAPTER.md).
 
 ### Phase 3: Contract registry & governance
 
@@ -666,7 +694,7 @@ this contract," "assess the blast radius of a contract change,"
 - [docs/CONTRACT_MODEL.md](docs/CONTRACT_MODEL.md)
 - [docs/TRANSFORMATION_IR.md](docs/TRANSFORMATION_IR.md)
 - [docs/SPARK_ADAPTER.md](docs/SPARK_ADAPTER.md)
-- [Apache Spark Documentation](https://spark.apache.org/docs/3.5.1/)
+- [Apache Spark Documentation](https://spark.apache.org/docs/latest/)
 - [Scala Language Documentation](https://docs.scala-lang.org/2.12/)
 - [sbt Documentation](https://www.scala-sbt.org/)
 - [ODCS Specification](https://github.com/bitol-io/open-data-contract-standard)
@@ -674,6 +702,4 @@ this contract," "assess the blast radius of a contract change,"
 
 ---
 
-**Last Updated:** 2026-09-06
-**Architecture Version:** 0.3.0 — reflects Phase 1 (contract/ir/spark-adapter/
-fingerprint) as built, not as planned.
+**Last Updated:** 2027-01-02

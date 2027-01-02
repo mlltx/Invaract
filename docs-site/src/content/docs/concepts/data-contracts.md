@@ -1,6 +1,6 @@
 ---
 title: Data Contracts
-description: What an Invaract contract is, and its relationship to ODCS.
+description: What an Invaract contract declares, what it doesn't, and its relationship to ODCS.
 sidebar:
   order: 1
 ---
@@ -18,6 +18,37 @@ That makes it more than either of the things it is often taken for:
 | An Invaract contract | what a job may read and write, and how | Yes |
 
 A contract contains schemas, and can contain rules for values. But its subject is the job.
+
+## What it declares
+
+| Part | Says | Checked as |
+|---|---|---|
+| `id`, `version`, `status` | Which contract this is | Named in every violation and event |
+| `inputs[]` | The datasets the job may read: `location`, `format`, `schema`, `catalog` | Reads |
+| `outputs[]` | The datasets it must write: also `saveMode`, partition keys, `derivedFrom` | Writes |
+| Fields | `name`, `type`, `required`, `nullable`, nested `properties`, `constraints`, `sensitivityTags` | Columns, and where the engine allows, values |
+| `rules[]` | Conditions on the transformation: `merge_condition`, `required_filter_columns`, ... | The plan, where the engine shows enough of it |
+| `dataLocationPolicy` | Which cloud and regions the job may run in (Spark) | Where the job runs |
+| Other top-level keys | Owners, SLAs and so on | Kept as `extensions`, not checked |
+
+[Contract Format](/reference/contract-format/) specifies every field, and
+[What Each Engine Checks](/reference/what-each-engine-checks/) says which of them each engine can
+hold a job to.
+
+## What it doesn't declare
+
+- **That the logic is right.** `total: long` is met by a correct sum and by a wrong one.
+- **What the data looked like.** Without constraints, any values of the right type pass.
+- **Who may read a dataset.** That is the platform's access control. A contract limits one job.
+- **When the job runs, or how fresh the data is.** No schedules or freshness targets are checked.
+- **A promise about a table.** Other jobs can write the same table. Each needs its own contract.
+
+## Jobs and data products
+
+A data product is usually a set of datasets with an owner. A contract describes the **job that
+produces or maintains** them, so a product built by three jobs has three contracts, and an output
+of one is an input of the next. A contract can name its product in a field such as `dataProduct`,
+which is kept and reported but not checked.
 
 ## Relationship to ODCS
 
@@ -39,34 +70,16 @@ how to turn one into the other.
 
 ## Parsing is not validation
 
-A contract can be *structurally interpretable* (it parses) without being *well-formed*.
-These are two separate passes:
+- **Parsing** stops at the first thing it can't build a contract from: a missing `id`, an
+  unreadable `version`, a dataset without a `location`.
+- **Validation** then collects every problem, as **errors** (duplicate names, no outputs) or
+  **warnings** (an unknown field type, a dataset that declares no fields).
 
-- **Parsing** (`ContractParser`) is fail-fast on structure it must understand to build
-  the model at all — a missing `id`, an unparsable `version`, a dataset without a
-  `location`. It's permissive on everything else.
-- **Validation** (`ContractValidator`) runs a second pass over an already-parsed
-  contract and collects every issue in one call, distinguishing **errors** (duplicate
-  names, an empty schema, zero declared outputs) from **warnings** (an unrecognized field
-  type, a dataset that declares no fields).
-
-A contract that fails validation never reaches enforcement — see
-[Fail-Closed by Default](/concepts/fail-closed/).
-
-## A contract is not the verification engine
-
-The contract is a plain data structure — parsing and validating one has no dependency on
-Spark at all. **Verification** — checking a contract against a real transformation's
-actual plan — is a separate concern, handled by translating that plan into the
-[transformation IR](/concepts/transformation-ir/) and comparing the two. See
-[What is Invaract?](/introduction/what-is-this/) for how the pieces fit
-together end to end.
+A contract with errors never reaches enforcement. A dataset with no fields is allowed, and its
+columns are not checked.
 
 ## Learn more
 
-- [Write a Contract](/guides/writing-a-contract/) — a hands-on walkthrough of
-  the format
-- [Reference → Contract Format](/reference/contract-format/) — every field,
-  fully specified
-- [Check Contract Compatibility](/guides/checking-contract-compatibility/) —
-  classifying changes between two versions of the same contract
+- [Write a Contract](/guides/writing-a-contract/)
+- [How Invaract Works](/concepts/how-invaract-works/)
+- [Check Contract Compatibility](/guides/checking-contract-compatibility/) between two versions

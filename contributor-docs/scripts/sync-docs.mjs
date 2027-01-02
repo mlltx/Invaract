@@ -40,6 +40,13 @@ const PAGES = [
     order: 3,
   },
   {
+    src: 'docs/ARCHITECTURE_DOCS_REVIEW.md',
+    slug: 'project/architecture-docs-review',
+    section: 'Project',
+    label: 'Architecture Documentation Review',
+    order: 4,
+  },
+  {
     src: 'docs/CONTRACT_MODEL.md',
     slug: 'design/contract-model',
     section: 'Design Docs',
