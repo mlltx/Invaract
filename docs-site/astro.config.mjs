@@ -6,10 +6,10 @@ import { remarkBaseLinks } from './remark-base-links.mjs';
 // Overridable so CI can build a PR preview at its own sub-path
 // (/Invaract/pr-preview/pr-<n>/) without changing content — see
 // .github/workflows/deploy-docs.yml and remark-base-links.mjs.
-const base = process.env.DOCS_BASE_PATH ?? '/Invaract';
+const base = process.env.DOCS_BASE_PATH ?? '/';
 
 export default defineConfig({
-	site: 'https://mlltx.github.io',
+	site: 'https://invaract.com',
 	base,
 	markdown: {
 		remarkPlugins: [[remarkBaseLinks, base]],

@@ -84,7 +84,7 @@ returns a `Scan` with `status`, `counts()` and `to_dict()`.
 
 **When a job runs**, the `invaract` package can run this scan itself as the run starts, publish the result as a `CODE_SCAN`
 event, and, with `INVARACT_LINT=enforce`, refuse the job for a call no marker explains: see [Catch Reads
-and Writes Around Invaract](https://mlltx.github.io/Invaract/guides/python-unchecked-reads-and-writes/). Install the two together with `pip install invaract[lint]`.
+and Writes Around Invaract](https://invaract.com/guides/python-unchecked-reads-and-writes/). Install the two together with `pip install invaract[lint]`.
 
 **In CI**, `--format github` prints each finding as an annotation on the pull request's diff:
 
