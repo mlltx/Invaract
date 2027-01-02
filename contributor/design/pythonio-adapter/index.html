@@ -465,6 +465,11 @@ checker the same protocol lines through <code dir="auto">Run.answer</code>, so i
 <td>attested: <code dir="auto">PythonIoProtocolCasesSpec</code> (the <code dir="auto">org-policy-refused</code> and <code dir="auto">org-policy-satisfied</code> cases)</td>
 </tr>
 <tr>
+<td><code dir="auto">policy.dataLocation</code></td>
+<td>unsupported</td>
+<td>the kit’s “data location: …” test: a contract that names a data location policy is refused with <code dir="auto">UNSUPPORTED_CONTRACT_FEATURE</code></td>
+</tr>
+<tr>
 <td><code dir="auto">config.zeroCodeInstall</code></td>
 <td>partial</td>
 <td><code dir="auto">PythonIoAttachSpec</code> (named by <code dir="auto">PythonIoAttestedClaimsSpec</code>): attached at start-up by the <code dir="auto">.pth</code> file’s own line, <code dir="auto">INVARACT_*</code> variables alone refuse an unmodified pyarrow job at its first read, before it writes, and check and publish (or refuse) a job that writes through the package with no annotation. Partial: a write the job makes itself is refused or reported by strict mode, never checked against the contract, even when it matches the declared output (the spec’s second test)</td>

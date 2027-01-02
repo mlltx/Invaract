@@ -1225,7 +1225,7 @@ under “Input and Output Types” above for the <code dir="auto">typeGuarantees
 covers for <code dir="auto">contract.id</code>) and splits the resulting <code dir="auto">PolicyViolation</code>s by
 <code dir="auto">PolicyMode</code> into <code dir="auto">OrgPolicyEvaluation(enforceViolations, warnViolations)</code>. Every rule — built-in or custom — is evaluated through
 the identical <code dir="auto">CustomPolicyEvaluator</code> interface: <code dir="auto">resolveEvaluator</code>
-checks <code dir="auto">builtinEvaluators</code> (ten of the twelve built-in types, each an
+checks <code dir="auto">builtinEvaluators</code> (eleven of the thirteen built-in types, each an
 ordinary <code dir="auto">CustomPolicyEvaluator</code> compiled into this module) before
 falling back to <code dir="auto">policy.customPolicyTypes</code> for a <code dir="auto">ruleType</code> outside that
 set — see “Custom policy types” below for the full mechanism, and its
@@ -1367,9 +1367,13 @@ and <code dir="auto">checkRequireExtensionIf</code> (<code dir="auto">OrgPolicyE
 <code dir="auto">extensionSatisfies(contract, key, value)</code> helper for this “does
 <code dir="auto">extensions</code> declare <code dir="auto">key</code>[<code dir="auto">=value</code>]” test, since <code dir="auto">require_extension_if</code>
 needs it applied twice — once for its <code dir="auto">if</code>, once for its <code dir="auto">then</code>.</li>
+<li><strong><code dir="auto">require_data_location_policy</code></strong> (no properties, and any given is
+malformed) — the contract must name a <code dir="auto">dataLocationPolicy</code>. Checks the
+contract as a whole, once. Engines also apply it as the driver starts,
+through <code dir="auto">DataLocationCheck</code> (docs/DATA_LOCATION_POLICY_PLAN.md).</li>
 </ul>
 <p><code dir="auto">PolicyRule.interpret: Option[InterpretedPolicy]</code> decodes <code dir="auto">properties</code>
-into one of these ten shapes — <code dir="auto">None</code> for an unrecognized <code dir="auto">ruleType</code>
+into one of these shapes — <code dir="auto">None</code> for an unrecognized <code dir="auto">ruleType</code>
 <em>or</em> malformed properties for a recognized one, the identical
 total/safe design <code dir="auto">ContractRule.interpret</code> already documents; this is
 what lets <code dir="auto">OrgPolicyEvaluator.evaluate</code> run safely even against a policy
@@ -1399,10 +1403,10 @@ built-in type is, without re-deriving it from each evaluator’s own body:</p>
 <code dir="auto">require_control_registration</code>, <code dir="auto">require_registered_control_type</code> and <code dir="auto">require_absolute_location</code>. Each narrows to <code dir="auto">scopedDatasets(contract, rule)</code> (<code dir="auto">datasetsInScope(contract, rule.scope)</code>, further filtered by
 <code dir="auto">rule.when</code>) and checks each dataset independently, producing a
 <code dir="auto">PolicyViolation</code> with <code dir="auto">dataset = Some(name)</code> per offending dataset.</li>
-<li><strong><code dir="auto">ContractPolicy</code></strong> — <code dir="auto">require_extension</code> and <code dir="auto">require_extension_if</code>
+<li><strong><code dir="auto">ContractPolicy</code></strong> — <code dir="auto">require_extension</code>, <code dir="auto">require_extension_if</code> and <code dir="auto">require_data_location_policy</code>
 (<code dir="auto">PolicyType.ContractLevelTypes</code>). Each of these types’ own
 <code dir="auto">builtinEvaluators</code> entry checks <code dir="auto">contract</code> as a whole, exactly once;
-neither ever reads <code dir="auto">rule.scope</code>/<code dir="auto">.when</code> at all, and their
+none ever reads <code dir="auto">rule.scope</code>/<code dir="auto">.when</code> at all, and their
 <code dir="auto">PolicyViolation</code>s always carry <code dir="auto">dataset = None</code>. <code dir="auto">OrgPolicyValidator</code>
 warns — not errors, since the rule still evaluates correctly — if
 <code dir="auto">scope</code>/<code dir="auto">when</code> are set on either rule type anyway, since declaring
@@ -1416,7 +1420,7 @@ would join <code dir="auto">ContractPolicy</code>, not <code dir="auto">DatasetP
 adding one doesn’t force a dataset-shaped evaluation path onto a check
 that was never about any one dataset.</p>
 <div class="sl-heading-wrapper level-h3"><h3 id="custom-policy-types-custompolicyevaluator">Custom policy types (<code dir="auto">CustomPolicyEvaluator</code>)</h3><a class="sl-anchor-link" href="#custom-policy-types-custompolicyevaluator"><span aria-hidden="true" class="sl-anchor-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="m12.11 15.39-3.88 3.88a2.52 2.52 0 0 1-3.5 0 2.47 2.47 0 0 1 0-3.5l3.88-3.88a1 1 0 1 0-1.42-1.42l-3.88 3.89a4.48 4.48 0 0 0 6.33 6.33l3.89-3.88a1 1 0 0 0-1.42-1.42m8.58-12.08a4.49 4.49 0 0 0-6.33 0l-3.89 3.88a1 1 0 1 0 1.42 1.42l3.88-3.88a2.52 2.52 0 0 1 3.5 0 2.47 2.47 0 0 1 0 3.5l-3.88 3.88a1 1 0 0 0 0 1.42 1 1 0 0 0 1.42 0l3.88-3.89a4.49 4.49 0 0 0 0-6.33M8.83 15.17a1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.92-4.92a1 1 0 1 0-1.42-1.42l-4.92 4.92a1 1 0 0 0 0 1.42"></path></svg></span><span class="sr-only" data-pagefind-ignore="">Section titled “Custom policy types (CustomPolicyEvaluator)”</span></a></div>
-<p>The twelve built-in types above are deliberately closed — but an
+<p>The thirteen built-in types above are deliberately closed — but an
 organization’s own policy vocabulary isn’t limited to them. <code dir="auto">OrgPolicy</code>
 carries a fifth field, <code dir="auto">customPolicyTypes: Map[String, String]</code>, mapping
 a <code dir="auto">PolicyRule.ruleType</code> this document uses to the fully-qualified class
@@ -1438,8 +1442,8 @@ team points <code dir="auto">--jars</code> at their own evaluator jar alongside 
 with zero change to any governed job’s own source.</p>
 <p>There is nothing special about <em>most</em> built-in types’ evaluation
 mechanism — <code dir="auto">OrgPolicyEvaluator.resolveEvaluator</code> looks <code dir="auto">ruleType</code> up in
-<code dir="auto">builtinEvaluators</code> (a <code dir="auto">Map[String, CustomPolicyEvaluator]</code> covering ten
-of the twelve built-in types, each an ordinary <code dir="auto">CustomPolicyEvaluator</code>, built
+<code dir="auto">builtinEvaluators</code> (a <code dir="auto">Map[String, CustomPolicyEvaluator]</code> covering eleven
+of the thirteen built-in types, each an ordinary <code dir="auto">CustomPolicyEvaluator</code>, built
 via the private <code dir="auto">interpreted</code> helper — see that method’s own doc for why —
 compiled into this module) before ever consulting <code dir="auto">customPolicyTypes</code>.
 The other two, <code dir="auto">require_control_registration</code> and <code dir="auto">require_registered_control_type</code>,
