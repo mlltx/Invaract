@@ -3,5 +3,5 @@
 # pandas API and Arrow serialization work with (measured: pandas 2.2 and pyarrow 15+ fail, as does numpy 2).
 pyspark==3.5.9
 pandas==2.1.4
-pyarrow==14.0.2
+pyarrow==26.0.1
 numpy<2
