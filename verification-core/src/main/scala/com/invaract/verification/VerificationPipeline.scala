@@ -102,7 +102,8 @@ final case class WritePartitioning(columns: List[String], overwriteMode: String)
   *     that looks like it writes but the adapter could not translate.
   */
 object VerificationPipeline {
-  private val logger = LoggerFactory.getLogger(VerificationPipeline.getClass)
+  // lazy: `collect-drafts` checks contracts in plain Java, with no logging library beside it
+  private lazy val logger = LoggerFactory.getLogger(VerificationPipeline.getClass)
 
   /** Verifies `write` against `contract`, publishes a `ContractValidationEvent`
     * to `sink` when one is configured, and throws `ContractViolationException`

@@ -726,21 +726,53 @@ inside that draft. `ContractDraftMerger.merge(drafts, id, version)` — a pure,
 Spark-free function in this module, with the `MergeDraftsCli` command line over
 it — merges them into one multi-output contract:
 
-- inputs are unified by normalized location (`file:` stripped, `\` as `/`, no
-  trailing `/`) and named from it (last path segment without extension, or the
+- inputs are unified by canonical location (`Locations.canonical`, and a placeholder where the location
+  names a day or a run, below) and named from it (last path segment without extension, or the
   last dotted part of a catalog identifier, lower-cased and sanitized; `_2`,
   `_3` on a clash, in order of first appearance);
 - each output's `derivedFrom` is rewritten from its draft's own names to the
   merged ones; a location written by several drafts is one output, its
   `derivedFrom` the union (or `None` if any draft said "all inputs");
-- nothing is guessed: the same location with different schemas
+- the result is the **weakest contract every draft satisfies**: what the writes to a location do differently is
+  left undeclared, and each such thing is a note (`MergedDrafts.notes`), never a silent pick. A format, save mode,
+  catalog, type or CSV option is declared only if every draft gives the same one, so a draft's silence counts as a
+  difference (a merged draft may be silent *because* its writes differed). A column only some writes have is
+  `required: false`, one any write allows nulls in is nullable, and a dataset only some runs use is `required: false`;
+- nothing is guessed: a column with different types at one location
   (`InputSchemaConflict`/`OutputSchemaConflict`), a draft whose `derivedFrom`
   names an input it doesn't declare, an empty draft list, or a result
   `ContractValidator` rejects all come back as `Left(List[MergeConflict])`,
   never as a contract picked from among the disagreeing ones.
 
-It is additive (a new object and CLI, no existing signature touched), so it is
-not a MiMa break and needs no version bump.
+#### From dry run to enforcement
+
+The migration path is: dry-run a job, keep the contract its `DRY_RUN_SUMMARY` carries, enforce it. So one promise holds
+everything here together: **a contract a dry run hands over as good lets its own job through**, this run and the next. It
+is kept in four places.
+
+1. *The YAML is the contract.* `ContractParser.write` is lossless (`ContractRoundTripTest` writes and re-reads names,
+   locations and metadata made of everything YAML gives a meaning to), and every self-check judges the text that was
+   published, parsed again, not the object it was written from.
+2. *A location is every run's, not one's.* `LocationPattern.generalize` replaces the date, UUID or run number in a location
+   with a placeholder (`landing/{yyyy-MM-dd}`), which `LocationMatching` matches by shape. Drafted value rules on dates are
+   left out for the same reason (`GuaranteedRules.lasts`): they held of one day. On Spark, a read of a partition's folder or of
+   a part file is drafted at the table (`ReadLocations.datasetsOf`), and a file with a name of its own at the file.
+3. *The self-check is enforcement.* `DryRunSelfCheck.of` runs `VerificationPipeline.evaluateWrite` on the re-parsed draft,
+   under the job's own options, policy and adapter capabilities, with the refusals the adapter makes before it looks at a
+   contract. Each adapter has one function that builds the checked write, used by both (`ContractEnforcementRule.writeUnder`,
+   `BeamCheck.checkedWrite`, `PythonIoCheck`).
+4. *The merged contract is proved too.* `DryRunSummary.merge` replays every draft against the merged contract
+   (`MergedProof`); a refusal makes the summary a `CONFLICT` naming it, so a contract that would refuse its own job is never
+   published as `MERGED`.
+
+`CollectDraftsCommand` (`dev/collect-drafts`, and in the released jars) does the same across runs: it merges a job's summaries,
+which is what shows a location that changes or an output only some runs write, proves the result against every run, and
+says whether the job is ready. The property test `DraftContractsSpec` holds all of this over thousands of random jobs, and
+`DryRunRoundTripSpec` (Spark), `BeamCheckSpec`, `PythonIoDryRunRoundTripSpec` and the Python package's `test_run.py` run real
+jobs through it: dry run, save, enforce, next day's run.
+
+A Python job finds a dataset by its contract's name for it, so there the merge keeps the job's own names
+(`DryRunSummary.namesDatasets`); Spark and Beam find it by location, and the merge names it from that.
 
 ## Input and Output Types
 

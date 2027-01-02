@@ -102,6 +102,14 @@ Milestone 1 (design section 12) is the checker's whole side of the protocol, tes
   adapters share it, and gained `dataType` for one type name.
 - **`unverifiable`** writes are refused (`UNVERIFIABLE_WRITE`), which made `failClosed.unverifiableWrites` partial: the kit's
   scenario for it now conforms (42 scenarios in all).
+- **A dry run's contract lets its own job through the next day.** The draft keeps the names the job reads and writes by, allows
+  empty values unless Arrow's own flag rules them out (that none was empty today is no promise), and covers what was read after
+  the last write. A location that changes from run to run is sent to the package as `locationVaries`, and the job's `location=`
+  says which it is. One name for two places, or two names for one, fails the self-check: no contract can say it.
+- **`required` in `open`'s reply is `nullable: false`**, which `required: true` alone means. It was the contract's `required` until a
+  contract with both `required: true` and `nullable: true` was tried: the package stopped staging at the first empty value, for
+  the check to refuse, and the check, which goes by `nullable`, passed: part of the table was published. The package now also
+  refuses to publish if the check ever passes a write it stopped.
 - **Dry-run mode** reuses the core's `ContractInference`, `DryRunSelfCheck` and `DryRunSummary`, so
   `reporting.dryRunInference` is supported. The self-check holds each draft to the configured organizational policy too
   (`DryRunPolicy`, shared by every adapter).

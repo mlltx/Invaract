@@ -376,6 +376,7 @@
         "name": { "type": "string" },
         "location": { "type": "string", "description": "Resolved: a ref://<id> location has already been resolved through the location map." },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/FieldView" } },
+        "locationVaries": { "const": true, "description": "Present when `location` holds a date or a run's id as a placeholder (`landing/{yyyy-MM-dd}`), so it names no place on its own: the package reads or writes where the job's `location=` says, and the checker holds that to the declared location." },
         "format": { "type": "string" },
         "saveMode": { "type": "string" },
         "partitionBy": { "type": "array", "items": { "type": "string" }, "description": "The partition columns, in order (absent when not partitioned)." },
@@ -399,7 +400,7 @@
       "properties": {
         "name": { "type": "string" },
         "type": { "type": "string", "description": "The contract's type, as the contract spells it (`long`, `decimal(10,2)`, `array<struct<sku:string>>`)." },
-        "required": { "type": "boolean" }
+        "required": { "type": "boolean", "description": "Whether the column may hold no empty value: `nullable: false` in the contract, which `required: true` alone means." }
       }
     },
     "DataCheck": {

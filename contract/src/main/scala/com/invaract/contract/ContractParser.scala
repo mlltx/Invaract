@@ -3,7 +3,10 @@
 
 package com.invaract.contract
 
-import org.yaml.snakeyaml.constructor.SafeConstructor
+import org.yaml.snakeyaml.constructor.{AbstractConstruct, SafeConstructor}
+import org.yaml.snakeyaml.nodes.{Node, ScalarNode, Tag}
+import org.yaml.snakeyaml.reader.StreamReader
+import org.yaml.snakeyaml.representer.{Represent, Representer}
 import org.yaml.snakeyaml.{DumperOptions, LoaderOptions, Yaml}
 
 import java.io.{File, FileInputStream, InputStream}
@@ -21,7 +24,7 @@ import scala.collection.JavaConverters._
 object ContractParser {
 
   def parse(yamlText: String): Contract = {
-    val raw = loadMap(yamlSyntax(newSafeYaml().load[Any](yamlText)), "contract")
+    val raw = loadMap(yamlSyntax(newSafeYaml().load[Any](YamlText.reader(yamlText))), "contract")
     parseContract(raw)
   }
 
@@ -55,7 +58,7 @@ object ContractParser {
   }
 
   def parseStream(stream: InputStream): Contract = {
-    val raw = loadMap(yamlSyntax(newSafeYaml().load[Any](stream)), "contract")
+    val raw = loadMap(yamlSyntax(newSafeYaml().load[Any](YamlText.reader(stream))), "contract")
     parseContract(raw)
   }
 
@@ -74,7 +77,44 @@ object ContractParser {
   // anywhere on this call path. A fresh instance per call, like the
   // `new Yaml()` it replaces: SnakeYAML's `Yaml` is not thread-safe for
   // reuse across calls.
-  private def newSafeYaml(): Yaml = new Yaml(new SafeConstructor(new LoaderOptions()))
+  private def newSafeYaml(): Yaml = {
+    val options = new LoaderOptions()
+    options.setCodePointLimit(MaxDocumentCharacters)
+    new Yaml(new TextConstructor(options))
+  }
+
+  /** How long a contract can be. SnakeYAML stops at 3 million characters, which the contract of a job with a few hundred wide outputs
+    * is longer than; a contract comes from whoever runs the job, so this is only what stops a file that is no contract at all. */
+  private val MaxDocumentCharacters = 200 * 1000 * 1000
+
+  /** `SafeConstructor`, reading `!!binary` as the text its bytes spell. YAML has no plain way to write a control character, and a
+    * writer that does not use the escaped one (SnakeYAML, and so Invaract before it wrote its own, `write`) writes the text as
+    * binary: a contract has no other use for it. */
+  private final class TextConstructor(options: LoaderOptions) extends SafeConstructor(options) {
+    yamlConstructors.put(Tag.BINARY, new AbstractConstruct {
+      override def construct(node: Node): AnyRef =
+        new String(
+          java.util.Base64.getMimeDecoder.decode(node.asInstanceOf[ScalarNode].getValue),
+          java.nio.charset.StandardCharsets.UTF_8
+        )
+    })
+  }
+
+  /** Writes text with a control character, or a line break YAML would read back as another one, in double quotes, where each is
+    * escaped (`"\x01"`), so that what is read back is what was written. Everything else is written as SnakeYAML writes it. */
+  private final class TextRepresenter(options: DumperOptions) extends Representer(options) {
+    private val plain = representers.get(classOf[String])
+    representers.put(classOf[String], new Represent {
+      override def representData(data: Any): Node = {
+        val text = data.toString
+        if (StreamReader.isPrintable(text) && !text.exists(c => ReadBackDifferently.indexOf(c) >= 0)) plain.representData(data)
+        else representScalar(Tag.STR, text, DumperOptions.ScalarStyle.DOUBLE_QUOTED)
+      }
+    })
+  }
+
+  /** Line breaks a YAML reader turns into another one, and the byte order mark, which it drops. */
+  private val ReadBackDifferently = "\r\u0085\u2028\u2029\ufeff"
 
   /** Serializes `contract` back to a YAML document `parse`/`parseFile` can
     * read — the inverse of this object's parsing direction. Round-trips
@@ -94,7 +134,24 @@ object ContractParser {
   def write(contract: Contract): String = {
     val options = new DumperOptions()
     options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK)
-    Locations.scrub(new Yaml(options).dump(contractToJava(contract)))
+    new Yaml(new TextRepresenter(options), options).dump(withoutCredentials(contractToJava(contract)))
+  }
+
+  /** `value` with each text in it rid of the credentials a URL in it carries, one text at a time: on the finished document, a URL is
+    * followed by YAML's own quotes, escapes and line breaks. Every map and list is a new one, so the document never refers to one
+    * from another place (`*id001`), which a reader has to look up and a parser allows only so many of. */
+  private def withoutCredentials(value: Any): Any = value match {
+    // until nothing is left to take out: a URL with two `@` is scrubbed again wherever the document is published
+    case text: String => Iterator.iterate(text)(Locations.scrub).sliding(2).collectFirst { case Seq(a, b) if a == b => a }.get
+    case map: java.util.Map[_, _] =>
+      val copy = new java.util.LinkedHashMap[Any, Any]()
+      map.asScala.foreach { case (key, v) => copy.put(withoutCredentials(key), withoutCredentials(v)) }
+      copy
+    case items: java.util.Collection[_] => new java.util.ArrayList[Any](items.asScala.map(withoutCredentials(_)).toSeq.asJava)
+    case map: scala.collection.Map[_, _] => withoutCredentials(map.asJava)
+    case items: Iterable[_]              => withoutCredentials(items.toSeq.asJava)
+    case number: BigDecimal              => number.bigDecimal
+    case other                           => other
   }
 
   // -- Contract -> YAML-dumpable Java structures --------------------------
@@ -139,6 +196,7 @@ object ContractParser {
     dataset.derivedFrom.foreach(names => m.put("derivedFrom", names.asJava))
     dataset.partitionOverwriteMode.foreach(m.put("partitionOverwriteMode", _))
     dataset.csv.foreach(c => m.put("csv", csvToJava(c)))
+    if (!dataset.required) m.put("required", Boolean.box(false)) // what an absent key does not mean
     m
   }
 
@@ -206,7 +264,7 @@ object ContractParser {
   }
 
   private val ContractKeys = Set("id", "version", "status", "inputs", "outputs", "rules", "extensions", "customRuleTypes")
-  private val DatasetKeys = Set("name", "location", "format", "saveMode", "catalog", "description", "type", "derivedFrom", "schema", "partitionOverwriteMode", "csv")
+  private val DatasetKeys = Set("name", "location", "format", "saveMode", "catalog", "description", "type", "derivedFrom", "schema", "partitionOverwriteMode", "csv", "required")
   private val CatalogKeys = Set("required", "technology", "catalogName", "location", "namespace", "table")
   private val SchemaKeys = Set("fields")
   private val FieldKeys = Set("name", "type", "required", "nullable", "sensitivityTags", "properties", "constraints", "partitioned", "partitionKeyPosition")
@@ -259,7 +317,7 @@ object ContractParser {
           fields(s"$at.schema.fields", schema.getOrElse("fields", null))
       }
     val root =
-      try mapOf(newSafeYaml().load[Any](yamlText))
+      try mapOf(newSafeYaml().load[Any](YamlText.reader(yamlText)))
       catch { case _: org.yaml.snakeyaml.error.YAMLException => Map.empty[String, Any] }
     near("", root, ContractKeys) ++ datasets("inputs", root.getOrElse("inputs", null)) ++ datasets("outputs", root.getOrElse("outputs", null))
   }
@@ -317,7 +375,8 @@ object ContractParser {
     // export), and its columns are not checked. ContractValidator warns, so it is never mistaken for a schema left out.
     val schema = raw.get("schema").fold(Schema(Nil))(schemaRaw => parseSchema(loadMap(schemaRaw, s"$context.schema"), s"$context.schema"))
     val partitionOverwriteMode = optString(raw, "partitionOverwriteMode")
-    Dataset(name, location, format, schema, saveMode, catalog, description, datasetType, derivedFrom, partitionOverwriteMode, parseCsv(raw, context))
+    Dataset(name, location, format, schema, saveMode, catalog, description, datasetType, derivedFrom, partitionOverwriteMode, parseCsv(raw, context),
+      required = optBoolean(raw, "required", context).getOrElse(true))
   }
 
   /** Parses a dataset's optional `type:` key — a closed three-value enum

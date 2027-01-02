@@ -56,15 +56,15 @@ outputs:
 | `delimiter` | The character between values (`sep`, Spark's other name for it, is accepted too). `"\t"` is a tab. |
 | `header` | Whether the first line names the columns (`true`) or is already data (`false`). Without a header, the columns are the contract's fields, in order. |
 | `encoding` | The character set: `UTF-8`, `ISO-8859-1` (also `latin1`), `windows-1252`, ... |
-| `quote` | The character values are quoted with. |
-| `escape` | The character that escapes a quote inside a value. |
+| `quote` | The character values are quoted with. `""` is none. |
+| `escape` | The character that escapes a quote inside a value. `""` is none. |
 | `nullValue` | The text a missing value is written as, and read as: `NA`, `\N`, `-`. |
 | `dateFormat`, `timestampFormat` | How dates and timestamps are written, as Java `DateTimeFormatter` patterns: `dd/MM/yyyy`, `yyyy-MM-dd'T'HH:mm:ss`. |
 
 Only the options you declare are checked; one you leave out is the engine's own default. An
 option the block doesn't know is a parse error, so a misspelt one fails loudly instead of
 silently leaving the default in force. The validator also checks that a quote or escape is one
-character, the encoding is a character set it knows, and each date pattern is valid.
+character or none, the encoding is a character set it knows, and each date pattern is valid.
 
 ## What Python jobs do with it
 

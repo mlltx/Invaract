@@ -603,6 +603,68 @@ def test_a_dry_run_reads_and_writes_where_the_job_says_and_infers_a_contract(mon
     assert (written["contract"], written["location"], written["rowCount"], written["fileCount"]) == (None, "data/out/report", 2, 1)
 
 
+NULLABLE = "        - { name: region, type: string, required: true, nullable: true }\n        - { name: total, type: long, required: true, nullable: true }\n"
+
+
+@pytest.mark.parametrize("fmt", ["parquet", "csv", "json"])
+@pytest.mark.parametrize("frame", ["pandas", "arrow", "polars"])
+def test_a_column_that_must_be_there_and_may_be_empty_is_written_whole(fmt, frame):
+    write_contract(outputs=output(fmt=fmt).split("        - ")[0] + NULLABLE)
+    table = pa.table({"region": ["north", None, "south"], "total": pa.array([None, 20, 30], pa.int64())})
+    made = {"pandas": lambda: table.to_pandas(types_mapper=pd.ArrowDtype), "arrow": lambda: table,
+            "polars": lambda: pytest.importorskip("polars").from_arrow(table)}[frame]()
+    with invaract.run("contract.yaml"):
+        invaract.write(made, "report")
+    (path,) = [os.path.join("data/out/report", f) for f in os.listdir("data/out/report")]
+    rows = pq.read_table(path).to_pydict()["total"] if fmt == "parquet" else open(path, encoding="utf-8").read().splitlines()[1 if fmt == "csv" else 0:]
+    assert len(rows) == 3
+
+
+def test_a_table_only_part_of_which_was_staged_is_never_published(monkeypatch):
+    write_contract(outputs=output())
+    ask = invaract._run.Run._ask
+
+    def lenient(self, request):
+        return ask(self, {**request, "nulls": dict.fromkeys(request["nulls"], 0)} if request["op"] == "written" else request)
+    monkeypatch.setattr(invaract._run.Run, "_ask", lenient)
+    with pytest.raises(invaract.CheckNotRun, match="only part of it was written, and nothing is published"):
+        with invaract.run("contract.yaml"):
+            invaract.write(pa.table({"region": ["north", None], "total": [1, 2]}), "report")
+    assert not os.path.exists("data/out/report")
+
+
+def test_the_contract_a_dry_run_hands_over_lets_its_own_job_through_the_next_day(monkeypatch):
+    notify_to_file(monkeypatch)
+    monkeypatch.setenv("INVARACT_DRY_RUN", "true")
+    with invaract.run(name="orders_job.main"):
+        os.makedirs("data/in/2026-12-31")
+        pq.write_table(pa.table({"order_id": [1, 2], "amount": [3, 4]}), "data/in/2026-12-31/part.parquet")
+        orders = invaract.read("orders", location="data/in/2026-12-31", as_="arrow")
+        invaract.write(orders, "daily", location="data/out/dt=2026-12-31")
+        invaract.write(orders, "latest", location="data/out/it's: #latest")
+    drafts = [e for e in events() if e["eventType"] == "CONTRACT_INFERENCE"]
+    assert [d["selfCheck"] for d in drafts] == ["PASSED", "PASSED"]
+    with open("contract.yaml", "w", encoding="utf-8") as f:
+        f.write(event_of("DRY_RUN_SUMMARY")["mergedContractYaml"])
+
+    monkeypatch.delenv("INVARACT_DRY_RUN")
+    os.makedirs("data/in/2027-01-01")
+    pq.write_table(pa.table({"order_id": [5, 6], "amount": pa.array([7, None], pa.int64())}), "data/in/2027-01-01/part.parquet")
+    with invaract.run("contract.yaml"):
+        orders = invaract.read("orders", location="data/in/2027-01-01", as_="arrow")
+        invaract.write(orders, "daily", location="data/out/dt=2027-01-01")
+        invaract.write(orders, "latest")  # a location that is every run's may be left to the contract
+    assert pq.read_table("data/out/dt=2027-01-01").num_rows == 2
+
+    with pytest.raises(invaract.CheckNotRun, match="changes from run to run .*say which it is this time with location="):
+        with invaract.run("contract.yaml"):
+            invaract.read("orders")
+    os.rename("data/in/2027-01-01", "data/in/latest")
+    with pytest.raises(invaract.ContractViolation):
+        with invaract.run("contract.yaml"):
+            invaract.read("orders", location="data/in/latest")
+
+
 def test_a_platform_puts_its_facts_about_the_contract_in_a_dry_runs_drafts_from_the_environment(monkeypatch):
     orders_input()
     notify_to_file(monkeypatch)

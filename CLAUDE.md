@@ -673,7 +673,8 @@ would be.
 │   │   ├── PlanFacts.scala            # one traversal of an ir.Plan shared by every verifier
 │   │   ├── ContractEnforcementRule.scala # SparkSessionExtensions check rule (gates writes)
 │   │   ├── ContractInference.scala    # dry-run mode: infers a Contract from a real write
-│   │   ├── DryRunReporter.scala       # dry-run mode + a sink: per-write inference events + job summary
+│   │   ├── DryRunReporter.scala       # dry-run mode: per-write inference events + job summary, to a sink
+│   │   ├── DryRunLog.scala            # dry-run mode with no sink: the same, in the driver's log
 │   │   ├── SparkAdapterListener.scala # QueryExecutionListener (observes writes)
 │   │   ├── location/                  # Resolves a contract's ref://<id> locations
 │   │   │   ├── LocationRef.scala            # recognizes the ref://<id> shape
@@ -741,6 +742,7 @@ would be.
 │   ├── regression                # Docker-based pass/fail enforcement proof
 │   ├── report                   # Print a run's report as a short summary (plain Python)
 │   ├── fingerprint-diff         # What changed between two runs, from their events (plain Java)
+│   ├── collect-drafts           # One contract for each job, and whether it is ready to enforce, from its dry runs' events (plain Java)
 │   ├── foss-scan                # Known vulnerabilities in a module's open-source components, against its baseline
 │   ├── sast-scan                # Security flaws in the repository's own code (Semgrep, SpotBugs, zizmor, CodeQL), against its baseline
 │   └── pin-actions              # Pins every workflow action to the commit its tag points at (what the SAST gate asks of a new `uses:`)

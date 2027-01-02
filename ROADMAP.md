@@ -3982,6 +3982,21 @@ What holds today, and how it is held: docs/STATIC_DATA_QUALITY_VERIFICATION.md, 
       Corrects an earlier doc claim that dry-run excluded row-level DML (it infers from it,
       weakly). Open: redaction of locations/schemas in events; the receiving contract
       repository (separate repo).
+- [x] **Dry run hardened as the migration path: the contract it drafts lets its own job through**
+      (`contract`, `verification-core`, every adapter; "From dry run to enforcement" in
+      docs/CONTRACT_MODEL.md). Running real jobs through dry run -> save -> enforce found that most
+      contracts did not survive it. Fixed: YAML that read back as something else; a location that
+      named one day's folder (now a placeholder, `landing/{yyyy-MM-dd}`, matched by shape); a merge
+      that picked one write's save mode, format, options or columns, or refused to merge (now the
+      weakest contract every write passes, with a note for each thing left out, and `required: false`
+      on a dataset or column only some writes use); drafted date rules that held of one day; Python
+      drafts that renamed the job's datasets and forbade empty values because none was empty that day.
+      The self-check is now enforcement itself, run on the published YAML, and the merged contract is
+      proved against every draft before it is called `MERGED`. With no sink the whole job's contract is
+      in the log. `dev/collect-drafts` (`CollectDraftsCommand`, in the released jars) makes one contract
+      per job from all its runs' events and says which jobs are ready; it replaces the script the
+      platform guide had users paste. Found on the way: the Python package published part of a table
+      when a contract column was both `required: true` and `nullable: true` and held an empty value.
 - [x] **Follow-up: `controlTables` decides in both directions (`require_registered_control_type`)**
       (`contract`): `require_control_registration` refused a `CONTROL` dataset the platform had
       not registered, but nothing refused a registered control table declared anything else, so

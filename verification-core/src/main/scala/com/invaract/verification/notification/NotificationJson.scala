@@ -156,6 +156,8 @@ object NotificationJson {
         "mergedContractYaml" -> e.mergedContractYaml,
         "mergedContractDigest" -> e.mergedContractYaml.map(sha256Hex),
         "mergeConflicts" -> e.mergeConflicts,
+        "mergeNotes" -> e.mergeNotes,
+        "selfCheckCounts" -> e.selfCheckCounts,
         "job" -> e.job.toMap,
         "metadata" -> e.metadata
       )

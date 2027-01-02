@@ -9,7 +9,7 @@ import com.invaract.ir.{Plan, Read, Write}
 /** `check.csvOptions`: each CSV option a dataset declares against the one its read or write used. Both sides must be known,
   * as for `format`: an option the dataset does not declare, or one the adapter does not report, is not compared, and an
   * adapter that reports no options at all (`CheckedWrite.formatOptions` empty) checks nothing. The comparison is of
-  * meaning, not spelling: `\t` is a tab, `latin1` is `ISO-8859-1`, `TRUE` is `true`. */
+  * meaning, not spelling: `\t` is a tab, an empty quote is Spark's `\u0000`, `latin1` is `ISO-8859-1`, `TRUE` is `true`. */
 private[invaract] object CsvOptionsChecker {
 
   /** Every finding for the write at the top of `plan` and the reads it makes, from the options `used` with each location. */
@@ -52,10 +52,7 @@ private[invaract] object CsvOptionsChecker {
   def same(name: String, expected: String, actual: String): Boolean =
     name match {
       case "delimiter" | "quote" | "escape" =>
-        (CsvText.character(expected), CsvText.character(actual)) match {
-          case (Some(e), Some(a)) => e == a
-          case _                  => expected == actual
-        }
+        CsvText.sameCharacter(expected, actual)
       case "header"   => expected.trim.equalsIgnoreCase(actual.trim)
       case "encoding" => CsvText.canonicalEncoding(expected).equalsIgnoreCase(CsvText.canonicalEncoding(actual))
       case _          => expected == actual
@@ -64,7 +61,7 @@ private[invaract] object CsvOptionsChecker {
   private def describe(options: List[(String, String)]): String =
     options.map { case (name, value) => if (name == "header") s"$name $value" else s"$name '${printable(value)}'" }.mkString(", ")
 
-  private def printable(value: String): String = if (value == "\t") "\\t" else value
+  private def printable(value: String): String = if (value == "\t") "\\t" else if (value == "\u0000") "" else value
 
   /** The option names a CSV dataset can declare (`CsvOptions.Names`), for adapters that report what they used. */
   val Names: List[String] = CsvOptions.Names

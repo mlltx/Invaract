@@ -74,7 +74,9 @@ checks the **pipeline**. A pipeline has to pass both.
 3. ### Collect a contract from each team
 
    Launch each pipeline once in [dry-run and check-only mode](/getting-started/run-on-beam/#let-invaract-draft-the-contract),
-   which runs nothing, and give the team its draft to review. If you already know a fact your
+   which runs nothing, and give the team its draft to review.
+   [`collect-drafts`](/guides/dry-run-mode/#get-one-contract-for-each-job) makes one contract for each pipeline from all their
+   events, and says which are ready to enforce; it is in the `invaract-verification-core` jar. If you already know a fact your
    policy will ask for, add it to the draft with a flag:
    `--invaractContractMetadata=owner=orders-team` (Java) or
    `--invaract_contract_metadata=owner=orders-team` (Python) puts `owner: orders-team` in the

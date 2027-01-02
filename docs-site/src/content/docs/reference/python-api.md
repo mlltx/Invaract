@@ -139,7 +139,9 @@ before anything is checked. `read` or `write` with no run in progress raises `Ru
 
 ## Formats and locations
 
-A dataset's format and location come from the contract (or, in a dry run, from the job's `format=` and `location=`).
+A dataset's format and location come from the contract (or, in a dry run, from the job's `format=` and `location=`). When the
+contract's location [changes from run to run](/reference/contract-format/#locations-that-change-from-run-to-run)
+(`landing/{yyyy-MM-dd}`), the job says which it is this time with `location=`, and a location of another shape is refused.
 Without a format, the location's extension names one (`.csv`; `.json`, `.jsonl` and `.ndjson`; `.orc`; `.avro`;
 `.feather` and `.arrow`; `.xlsx`), a `postgresql://` or `sqlite:///` location is `jdbc`, and anything else is Parquet.
 

@@ -96,56 +96,36 @@ Leave it running until every job has run at least once, including the monthly on
 
 ## Phase 2: see which jobs are ready
 
-Save this as `readiness.py`. It reads the events, says which jobs are ready to enforce, and
-saves a draft contract for each:
-
-```python
-import json, pathlib, sys
-
-events, drafts = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-drafts.mkdir(parents=True, exist_ok=True)
-jobs = {}
-for f in sorted(events.glob("*.json")):  # names start with the time, so the latest run wins
-    e = json.loads(f.read_text())
-    job = jobs.setdefault(e["job"].get("jobId") or e["job"]["name"], {"checks": {}})
-    if e["eventType"] == "CONTRACT_INFERENCE":
-        job["checks"].setdefault(e["job"]["runId"], []).append(e)
-    elif e["eventType"] == "DRY_RUN_SUMMARY":
-        job["summary"] = e
-for name, job in sorted(jobs.items()):
-    s = job.get("summary")
-    checks = job["checks"].get(s["job"]["runId"], []) if s else []
-    ready = bool(checks) and s["mergeStatus"] == "MERGED" and all((c["status"], c["selfCheck"]) == ("INFERRED", "PASSED") for c in checks)
-    print("READY " if ready else "REVIEW", name, dict(s["statusCounts"]) if s else "no summary: the run did not end normally")
-    for c in checks:
-        for why in [c["reason"]] + [v["message"] for v in c["selfCheckViolations"]]:
-            if why:
-                print("       ", why)
-    if s and s.get("mergedContractYaml"):
-        (drafts / f"{name}.yaml").write_text(s["mergedContractYaml"])
-```
-
-Run it on a copy of the events folder:
+One command reads the events, says which jobs are ready to enforce, and writes a contract for each. It is in the
+jar you already have. Run it on a copy of the events folder:
 
 ```bash
-python3 readiness.py events/ drafts/
+java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
+  com.invaract.verification.CollectDraftsCommand \
+  --out drafts/ events/
 ```
 
 ```
-REVIEW legacy_export {'NO_WRITES_OBSERVED': 1}
-READY  orders_daily {'INFERRED': 1}
-REVIEW ref_rates {'INFERRED': 1}
-        This write reads a DataFrame built from an RDD (createDataFrame(rdd), rdd.toDF), and Invaract cannot see what the RDD was computed from. It was never checked against contract 'inferred_contract@0.1.0'.
+BLOCKED   ref_rates  (1 run)
+    - write to '/srv/lake/rates': This write reads a DataFrame built from an RDD (createDataFrame(rdd), rdd.toDF), and Invaract cannot see what the RDD was computed from. It was never checked against contract 'inferred_contract@0.1.0'.
+READY     orders_daily  (2 runs)  drafts/orders_daily.yaml
+    left undeclared, because the job's writes or runs differ:
+    - output '/srv/lake/customer_totals' is not required: 1 of 2 runs wrote it
+NO_WRITES legacy_export  (1 run)
+3 jobs: 1 NO_WRITES, 1 READY, 1 BLOCKED
 ```
 
-`READY` means the draft would have let that run's writes through. For a `REVIEW` job, the
-status says why: see [what each status means](/guides/dry-run-mode/#the-statuses). Here
-`legacy_export` writes with `saveAsTextFile`, which
-[Invaract can't see](/concepts/what-invaract-cannot-see/).
+`READY` means the contract accepts everything **every** run did. The other verdicts come with the reason: see
+[what each one means](/guides/dry-run-mode/#get-one-contract-for-each-job). Here `legacy_export` writes with
+`saveAsTextFile`, which [Invaract can't see](/concepts/what-invaract-cannot-see/).
+
+A job that never uses DataFrames or SQL, only RDDs, isn't listed at all: compare the list with your scheduler's.
+
+Run it again as more runs come in. It keeps a contract you have edited, and tells you so.
 
 <Aside type="caution" title="READY isn't a promise">
-Dry run saw one run, and a job can do something else on another day. Enforce each job in a test
-environment before production.
+A dry run sees what a job did, and a job can do something else on another day. Collect several runs, and enforce each job in
+a test environment before production.
 </Aside>
 
 ## Phase 3: write your organization's rules
@@ -188,8 +168,8 @@ To have every later dry run check its own draft, add the policy to `spark-defaul
 spark.invaract.orgPolicy       /invaract/policy/org-policy.yaml
 ```
 
-Nothing is blocked. Once a rule is no longer `mode: warn`, `readiness.py` lists a job whose draft
-breaks it as `REVIEW`, with the reason. Have the scheduler give each job its owner
+Nothing is blocked. Once a rule is no longer `mode: warn`, `collect-drafts` lists a job whose draft
+breaks it as `BLOCKED`, with the reason. Have the scheduler give each job its owner
 (`--conf spark.invaract.contractMetadata=owner=orders-team`), and the draft arrives with it filled in.
 
 Run the lint in the CI of your contracts repository. It exits `1` when a contract

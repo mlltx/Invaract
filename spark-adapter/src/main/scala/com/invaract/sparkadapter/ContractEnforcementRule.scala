@@ -630,8 +630,7 @@ object ContractEnforcementRule {
         // An output that declares partition keys, written by a shape whose partitioning Spark does not report, is refused
         // as unverifiable rather than passed unchecked (`PartitioningSupport`); the contract is held to be valid first, so
         // an invalid one is still reported as such.
-        val partitioning = WriteCommandSupport.combined.lift(plan).flatMap(_.partitioning)
-        PartitioningSupport.refusal(contract, w, partitioning, plan.getClass.getSimpleName).orElse(refusalOfWrite(plan, translated.plan, options)).foreach { operation =>
+        refusalUnder(contract, plan, w, options).foreach { operation =>
           VerificationPipeline.requireValidContract(contract, sink, applicationId, job)
           VerificationPipeline.rejectUnverifiableWrite(contract, operation, translated.plan, sink, applicationId, job)
         }
@@ -797,6 +796,19 @@ object ContractEnforcementRule {
   private[sparkadapter] val warnedTooDeep = new java.util.concurrent.atomic.AtomicBoolean(false)
   private[sparkadapter] val loggedForeachBatch = new java.util.concurrent.atomic.AtomicBoolean(false)
 
+  /** Why `write`, which `plan` makes, is refused under `contract` without being checked, if it is: the contract partitions an output whose
+    * partitioning `plan` does not state (`PartitioningSupport`), or `refusalOfWrite`. */
+  private[sparkadapter] def refusalUnder(contract: Contract, plan: LogicalPlan, write: com.invaract.ir.Write, options: VerificationOptions): Option[com.invaract.verification.UnverifiableOperation] =
+    PartitioningSupport.refusal(contract, write, WriteCommandSupport.combined.lift(plan).flatMap(_.partitioning), plan.getClass.getSimpleName)
+      .orElse(refusalOfWrite(plan, write, options))
+
+  /** The write `plan` makes, as enforcing `contract` would check it: a DataFrame built from files is read under the contract's own
+    * locations, so the translation is made again for it. */
+  private[sparkadapter] def writeUnder(contract: Contract, plan: LogicalPlan): CheckedWrite = {
+    val declared = contract.inputs.map(_.location)
+    checkedWrite(plan, SparkPlanAdapter.translate(plan, declared), declared, fingerprinting = false)
+  }
+
   /** Why the write `plan` is refused whatever its contract says, if it is. Enforcement and dry run's self-check both ask this, so
     * a dry run cannot call a write ready that enforcement refuses.
     */
@@ -860,7 +872,7 @@ object ContractEnforcementRule {
     * honoured (`SQLConf.get` is the active session's conf on the analyzer
     * thread this rule runs on).
     */
-  private def checkedWrite(plan: LogicalPlan, translated: TranslationResult, declaredInputs: Seq[String], fingerprinting: Boolean): CheckedWrite = {
+  private[sparkadapter] def checkedWrite(plan: LogicalPlan, translated: TranslationResult, declaredInputs: Seq[String], fingerprinting: Boolean): CheckedWrite = {
     val writeInfo = WriteCommandSupport.combined.lift(plan)
     CheckedWrite(
       plan = translated.plan,
@@ -1116,7 +1128,8 @@ object ContractEnforcementRule {
       case FilesOf(h) =>
         // compared in canonical form: Spark spells a file `file:/x` in one list and `file:///x` in the other
         lazy val files = scala.util.Try(h.location.inputFiles.map(com.invaract.contract.Locations.canonical).toSet).getOrElse(Set.empty[String])
-        h.location.rootPaths.map(p => ReadLocations.datasetRoot(p.toString, files.contains(com.invaract.contract.Locations.canonical(p.toString)))).toList
+        val roots = h.location.rootPaths.map(_.toString).toList
+        ReadLocations.datasetsOf(roots, root => files.contains(com.invaract.contract.Locations.canonical(root)))
     }.flatten).distinct
   }
 

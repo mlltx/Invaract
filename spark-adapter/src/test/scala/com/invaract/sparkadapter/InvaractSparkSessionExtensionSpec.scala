@@ -181,22 +181,20 @@ class InvaractSparkSessionExtensionSpec extends AnyFunSuite with BeforeAndAfterA
       try LogCapture.messages(classOf[InvaractSparkSessionExtension].getName, org.apache.logging.log4j.Level.WARN) {
         spark.range(5).write.mode("overwrite").parquet(out)
         assert(Files.exists(java.nio.file.Paths.get(out)))
+        spark.stop() // the job's summary is said as it ends
       }._2.mkString("\n")
       finally spark.stop()
     }
     val logged = run("policy_logged.parquet")
-    assert(logged.contains("What the organizational policy says of this contract:\n  - [ORG_POLICY_VIOLATION] ") && logged.contains("owner"))
+    assert(logged.contains("Enforcing this contract as it is: FAILED\n  - [ORG_POLICY_VIOLATION] ") && logged.contains("owner") && logged.contains("self-checks FAILED=1"))
     val owned = run("policy_owned.parquet", InvaractSparkSessionExtension.ContractMetadataConfPrefix + "owner" -> "orders")
-    assert(owned.contains("owner: orders") && !owned.contains("organizational policy says"))
+    assert(owned.contains("owner: orders") && !owned.contains("ORG_POLICY") && owned.contains("Enforcing this contract would let the same write through."))
+    // the whole job's contract, as it ends, and what to do with it
+    assert(owned.contains("Invaract dry run summary: INFERRED=1; self-checks PASSED=1; merge MERGED\nOne contract for the whole job:\nid: "), owned)
+    assert(owned.contains("set spark.invaract.contract to the file in place of spark.invaract.dryRun."))
     run("policy_sink.parquet", InvaractSparkSessionExtension.NotifyConfigConfKey -> fileSinkProps(events).toString)
     val published = new String(Files.readAllBytes(events), "UTF-8")
     assert(published.contains("\"selfCheck\": \"FAILED\"") && published.contains("ORG_POLICY_VIOLATION"))
-  }
-
-  test("a policy check that throws is said in the log, never thrown at the job") {
-    val draft = com.invaract.contract.ContractParser.parse(passingContractYaml)
-    val broken = com.invaract.verification.OrgPolicyLayers(List(null))
-    assert(InvaractSparkSessionExtension.inferredContractText(draft, broken).contains("the organizational policy could not be checked: "))
   }
 
   test("neither spark.invaract.contract nor spark.invaract.dryRun set fails closed with a clear message") {

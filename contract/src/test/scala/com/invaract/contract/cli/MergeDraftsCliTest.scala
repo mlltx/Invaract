@@ -119,7 +119,7 @@ class MergeDraftsCliTest extends AnyFunSuite with TempDirs {
     val (code, out, err) = run("--output", target.toString, a.toString, b.toString)
 
     assert(code == 1 && out.isEmpty)
-    assert(err.contains("conflict: input '/data/in.csv' has 2 different schemas"), err)
+    assert(err.contains("conflict: input '/data/in.csv' was read with different types of column 'id' (integer and string)"), err)
     assert(!Files.exists(target))
   }
 

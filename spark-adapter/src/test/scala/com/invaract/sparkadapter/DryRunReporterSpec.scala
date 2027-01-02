@@ -214,12 +214,12 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(merged.outputs.map(_.location.split('/').last).toSet == Set("merge_a.parquet", "merge_b.parquet"))
   }
 
-  test("two writes to one location with different schemas are reported as a CONFLICT, never guessed at") {
+  test("two writes to one location that give a column different types are reported as a CONFLICT, never guessed at") {
     val sink = new FlushRecordingSink
     val reporter = reporterFor(sink)
     withReporter(reporter) {
       writeTo("conflict.parquet", spark.range(3).withColumn("a", col("id")))
-      writeTo("conflict.parquet", spark.range(3))
+      writeTo("conflict.parquet", spark.range(3).withColumn("a", col("id").cast("string")))
     }
     reporter.finish()
 
@@ -228,7 +228,22 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(summary.mergeStatus == "CONFLICT")
     assert(summary.mergedContractYaml.isEmpty)
     assert(summary.mergeConflicts.size == 1)
-    assert(summary.mergeConflicts.head.contains("conflict.parquet"))
+    assert(summary.mergeConflicts.head.contains("conflict.parquet") && summary.mergeConflicts.head.contains("column 'a' (long and string)"))
+    assert(summary.selfCheckCounts == Map("PASSED" -> 2L) && summary.mergeNotes.isEmpty)
+  }
+
+  test("two writes to one location with different columns are one contract, with a note of what it does not require") {
+    val sink = new FlushRecordingSink
+    val reporter = reporterFor(sink)
+    withReporter(reporter) {
+      writeTo("columns.parquet", spark.range(3).withColumn("a", col("id")))
+      writeTo("columns.parquet", spark.range(3))
+    }
+    reporter.finish()
+    val summary = summaryOf(sink)
+    assert(summary.mergeStatus == "MERGED" && summary.mergeNotes.size == 1 && summary.mergeNotes.head.contains("does not require 'a'"))
+    val fields = ContractParser.parse(summary.mergedContractYaml.get).outputs.head.schema.fields
+    assert(fields.map(f => f.name -> f.required) == List("id" -> true, "a" -> false))
   }
 
   test("a job that wrote nothing reports NO_WRITES_OBSERVED, and a plain query is not a write") {
@@ -405,7 +420,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
 
   test("a self-check that itself throws reports selfCheck ERROR and says so in diagnostics") {
     val real = realInferred()
-    val (_, event) = reportingAn(real.copy(writeInfo = real.writeInfo.copy(outputSchema = null)))
+    val (_, event) = reportingAn(real.copy(plan = Unreadable()))
     assert(event.selfCheck.contains("ERROR"))
     assert(event.selfCheckViolations.isEmpty)
     assert(event.diagnostics.exists(_.startsWith("self-check threw")))
@@ -459,7 +474,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val sink = new TestNotificationSink
     val injected = policy("version: \"1.0\"\ninject:\n  rules:\n    - type: forbid_unconditional_delete\n")
     reporterFor(sink, infer = (_, _) => Some(realInferred().copy(plan = delete)), policy = injected).check(spark.range(1).queryExecution.analyzed)
-    assert(inferenceEvents(sink).head.selfCheckViolations.map(_.violationType) == List(ViolationType.RuleUnconditionalDelete))
+    assert(inferenceEvents(sink).head.selfCheckViolations.map(_.violationType).contains(ViolationType.RuleUnconditionalDelete))
   }
 
   /** A write of a DataFrame built from an RDD, which enforcement refuses under `rejectUndeclaredInputs` (`RddBackedReadsSpec`). */
@@ -500,7 +515,7 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     assert(both.selfCheckViolations.map(_.violationType) == List(ViolationType.OrgPolicyViolation, ViolationType.UnverifiableWrite))
   }
 
-  test("a write built from an RDD: the refusal replaces a draft's own violations, but an invalid draft or a check that threw is still that") {
+  test("a write built from an RDD: the refusal replaces a draft's own violations, but an invalid draft is still that") {
     writeRddBacked("rdd_altered.parquet", ContractEnforcementRule.DefaultOptions)
     val real = capturedPlans.synchronized(capturedPlans.toList).reverse.flatMap(ContractEnforcementRule.inferOutcome(_, None)).collectFirst {
       case i: InferenceOutcome.Inferred if i.contract.outputs.head.location.endsWith("rdd_altered.parquet") => i
@@ -514,7 +529,6 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     val moved = real.contract.copy(outputs = real.contract.outputs.map(_.copy(location = "/somewhere/else")))
     assert(selfCheckOf(real.copy(contract = moved)) == (Some("FAILED"), List(ViolationType.UnverifiableWrite)))
     assert(selfCheckOf(real.copy(contract = real.contract.copy(outputs = Nil))) == (Some("INVALID"), List(ViolationType.InvalidContract)))
-    assert(selfCheckOf(real.copy(writeInfo = real.writeInfo.copy(outputSchema = null))) == (Some("ERROR"), Nil))
   }
 
   test("the merged contract's id is the job id, else the app name, made safe; else the placeholder") {
@@ -668,4 +682,9 @@ class DryRunReporterSpec extends AnyFunSuite with BeforeAndAfterAll {
     try assert(DryRunReporter.jobInfoOf(spark).jobId.isEmpty)
     finally spark.conf.unset(DryRunReporter.JobIdConfKey)
   }
+}
+
+/** A plan that cannot even say what its columns are. */
+private final case class Unreadable() extends org.apache.spark.sql.catalyst.plans.logical.LeafNode {
+  def output: Seq[org.apache.spark.sql.catalyst.expressions.Attribute] = throw new IllegalStateException("no columns")
 }

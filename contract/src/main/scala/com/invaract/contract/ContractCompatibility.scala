@@ -148,9 +148,17 @@ object ContractCompatibility {
           diffPartitionKeys(s"$kind.$n.schema", prevDs.partitionKeys, nextDs.partitionKeys) ++
           diffOptionalConstraint(s"$kind.$n.partitionOverwriteMode", "partitionOverwriteMode", prevDs.partitionOverwriteMode, nextDs.partitionOverwriteMode) ++
           diffCsv(s"$kind.$n.csv", prevDs.csv, nextDs.csv) ++
+          diffRequired(kind, n, prevDs.required, nextDs.required) ++
           diffSchema(s"$kind.$n.schema", prevDs.schema, nextDs.schema)
       }
     )
+
+  /** `Dataset.required`: a job that left an input unread, or an output unwritten, breaks the contract once it is required (BREAKING). An
+    * output that no longer is may be missing for whoever reads it (BREAKING too); an input that no longer is asks less of the job. */
+  private def diffRequired(kind: String, name: String, previous: Boolean, next: Boolean): List[CompatibilityChange] =
+    if (previous == next || (kind == "inputs" && previous)) Nil
+    else List(CompatibilityChange(CompatibilityLevel.Breaking, s"$kind.$name.required",
+      if (next) s"Dataset '$name' is now required" else s"Dataset '$name' may now be left unwritten"))
 
   /** Compares the set of inputs an output is *effectively* derived from —
     * `derivedFrom` when declared, otherwise every input its own contract

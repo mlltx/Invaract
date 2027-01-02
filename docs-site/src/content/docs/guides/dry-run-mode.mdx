@@ -23,6 +23,12 @@ formats, save modes, columns and types. It can't know your rules, such as "a `ME
 this time.
 </Aside>
 
+**The contract a dry run gives you lets the same job through when you enforce it**, tomorrow as well as today. Before
+Invaract publishes a draft it reads it back and checks the job's own write against it, exactly as enforcement would, and
+says so if that fails. Dates and run ids in a location become
+[placeholders](/reference/contract-format/#locations-that-change-from-run-to-run), and what the job does differently from
+one write to the next is left out rather than guessed.
+
 ## Use it on your own job
 
 Attach Invaract as usual, with `spark.invaract.dryRun=true` in place of a contract:
@@ -35,14 +41,23 @@ spark-submit \
   my-job.jar
 ```
 
-The job runs as before. The driver's log holds one draft per write:
+The job runs as before. The driver's log holds the contract each write would need, and what enforcing it would do:
 
 ```
-WARN InvaractSparkSessionExtension: Invaract dry-run mode (spark.invaract.dryRun=true):
-inferred contract from this session's real inputs/outputs - copy it into a file, review
-it, and set spark.invaract.contract to it to switch to enforced mode:
+WARN InvaractSparkSessionExtension: Invaract dry-run mode (spark.invaract.dryRun=true): inferred contract from this session's real inputs/outputs:
 id: inferred_contract
 ...
+Enforcing this contract would let the same write through.
+```
+
+When the job ends, it holds **one contract for the whole job**:
+
+```
+WARN InvaractSparkSessionExtension: Invaract dry run summary: INFERRED=2; self-checks PASSED=2; merge MERGED
+One contract for the whole job:
+id: orders
+...
+To enforce it, save that contract to a file, review it, and set spark.invaract.contract to the file in place of spark.invaract.dryRun.
 ```
 
 Add `--conf spark.invaract.guaranteedRules=true` and the draft also declares the
@@ -51,7 +66,7 @@ such as `{ type: range, gte: 0 }` for a column filtered on `amount >= 0`. It sho
 
 If `spark.invaract.contract` is set too, it is ignored: dry run wins.
 
-To get one contract for the whole job in a file, rather than one per write in the log, send the
+To get the contract in a file, or to dry-run more than one job, send the
 results to a folder as [below](#report-dry-run-results-to-a-sink-to-roll-invaract-out-across-many-jobs).
 [Run Invaract on Your Spark Platform](/getting-started/run-on-your-platform/) does exactly that,
 step by step.
@@ -76,11 +91,11 @@ spark-submit \
   my-job.jar
 ```
 
-With a sink configured, dry-run mode stops logging the draft and instead publishes two
+With a sink configured, dry-run mode publishes what it found instead of logging it, as two
 kinds of event:
 
 - **`CONTRACT_INFERENCE`**, one per write dry-run mode met — including the writes it
-  *couldn't* infer a contract from, which plain logging never mentioned.
+  *couldn't* infer a contract from.
 - **`DRY_RUN_SUMMARY`**, once, when the application ends — how many writes landed in each
   status, plus every draft from the run merged into one contract.
 
@@ -100,7 +115,7 @@ event to. Treat it as "not enough information", not as "safe".
 
 ### The self-check
 
-Every inferred draft is verified against the very write it came from, under the options
+Every inferred draft is read back from the YAML in the event and verified against the very write it came from, under the options
 enforcement would use (so your `spark.invaract.rejectUndeclaredFields` and friends count).
 The event's `selfCheck` is `PASSED` when turning enforcement on with that contract would
 not have blocked this write, and `FAILED` (with `selfCheckViolations`), `INVALID` or
@@ -122,9 +137,8 @@ If the job has an [organizational policy](/guides/enforcing-organizational-polic
   that would otherwise pass is `ERROR`, because enforcement would refuse to start.
 
 Many policies ask for a fact no plan contains, such as an owner. Give it with
-`spark.invaract.contractMetadata=owner=orders-team`, and the draft carries it. Without a sink, what
-the policy's rules find in the draft follows it in the log. The rules and options the policy adds are
-only checked when there is a sink.
+`spark.invaract.contractMetadata=owner=orders-team`, and the draft carries it. Without a sink, all of
+this follows the draft in the log.
 
 ### What's in an event
 
@@ -136,39 +150,39 @@ the draft itself, and `selfCheck` says it would pass enforcement:
 ```json
 {
   "eventType": "CONTRACT_INFERENCE",
-  "timestamp": 1794984732098,
-  "contractYaml": "id: inferred_contract\nversion: 0.1.0\nstatus: draft\ninputs:\n- name: input\n  location: /tmp/invaract-example/data\n  format: csv\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: value\n      type: integer\n      required: true\n      nullable: true\n  description: 'Observed: contributes to at least one produced output column.'\n  csv:\n    header: true\noutputs:\n- name: output\n  location: /tmp/invaract-example/out/orders_doubled\n  format: parquet\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: doubled\n      type: integer\n      required: true\n      nullable: true\n  saveMode: overwrite\n  derivedFrom:\n  - input\nextensions:\n  source_system: crm\n  owner: orders-team\n",
+  "timestamp": 1798848874006,
+  "contractYaml": "id: inferred_contract\nversion: 0.1.0\nstatus: draft\ninputs:\n- name: input\n  location: /srv/example/data\n  format: csv\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: value\n      type: integer\n      required: true\n      nullable: true\n  description: 'Observed: contributes to at least one produced output column.'\n  csv:\n    header: true\noutputs:\n- name: output\n  location: /srv/example/out/orders_doubled\n  format: parquet\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: doubled\n      type: integer\n      required: true\n      nullable: true\n  saveMode: overwrite\n  derivedFrom:\n  - input\nextensions:\n  owner: orders-team\n  source_system: crm\n",
   "job": {
     "engineDetails": {
       "master": "local[2]",
       "deployMode": "client"
     },
     "name": "SparkSQL::192.0.2.2",
-    "startTimeMs": 1794984722578,
+    "startTimeMs": 1798848866520,
     "attributes": {
       "run_id": "orders_daily__2026-10-04T02:00",
       "dag": "orders_daily"
     },
     "jobId": "orders_nightly",
     "engineVersion": "3.5.9",
-    "runId": "local-1794984723198",
+    "runId": "local-1798848867071",
     "user": "root",
     "engine": "spark"
   },
-  "contractDigest": "963aa65965cf4e3eb7fe052d618ca4c9c538c09f329e74cecc704b3e5423a4f5",
+  "contractDigest": "c2272ed7d20aec54e4d630fda59996cb628f8c48c358dff6761cc3c9365cf359",
   "selfCheckViolations": [],
   "reason": null,
-  "eventId": "69bd241cdfa6db20357a28f62795e74ddbf47c66446b8df85f5772f427115653",
+  "eventId": "727a5ac8d5cbcc5c331807c9e635f9e126427bf3493dde5974e55691987716f5",
   "fingerprints": {
     "...": "the transformation's fingerprint, trimmed here: see Fingerprint a Transformation"
   },
   "diagnostics": [],
   "status": "INFERRED",
   "selfCheck": "PASSED",
-  "writeLocation": "/tmp/invaract-example/out/orders_doubled",
+  "writeLocation": "/srv/example/out/orders_doubled",
   "metadata": {
-    "source_system": "crm",
-    "owner": "orders-team"
+    "owner": "orders-team",
+    "source_system": "crm"
   },
   "schemaVersion": 1
 }
@@ -181,7 +195,7 @@ would reject it:
 ```json
 {
   "eventType": "CONTRACT_INFERENCE",
-  "timestamp": 1794984733528,
+  "timestamp": 1798848875273,
   "contractYaml": null,
   "job": {
     "engineDetails": {
@@ -189,29 +203,29 @@ would reject it:
       "deployMode": "client"
     },
     "name": "SparkSQL::192.0.2.2",
-    "startTimeMs": 1794984722578,
+    "startTimeMs": 1798848866520,
     "attributes": {
       "run_id": "orders_daily__2026-10-04T02:00",
       "dag": "orders_daily"
     },
     "jobId": "orders_nightly",
     "engineVersion": "3.5.9",
-    "runId": "local-1794984723198",
+    "runId": "local-1798848867071",
     "user": "root",
     "engine": "spark"
   },
   "contractDigest": null,
   "selfCheckViolations": [],
   "reason": "'LoadDataCommand' may write data but Invaract has no translation for it; with a contract active, enforcement would reject it as an UNVERIFIABLE_WRITE",
-  "eventId": "24088eb43db60c7571e48d3fa1be55efa79c0d50984b36a4684aa102702b9859",
+  "eventId": "7e84de2666f0e5f38f8dce8cf1a10ddc3eb29d4ae0f35e440ef0d43b069ca242",
   "fingerprints": null,
   "diagnostics": [],
   "status": "SKIPPED_UNRECOGNIZED",
   "selfCheck": null,
   "writeLocation": null,
   "metadata": {
-    "source_system": "crm",
-    "owner": "orders-team"
+    "owner": "orders-team",
+    "source_system": "crm"
   },
   "schemaVersion": 1
 }
@@ -224,36 +238,40 @@ And the summary published when the application ended:
   "mergeStatus": "MERGED",
   "mergeConflicts": [],
   "eventType": "DRY_RUN_SUMMARY",
-  "timestamp": 1794984733828,
+  "timestamp": 1798848875551,
+  "selfCheckCounts": {
+    "PASSED": 1
+  },
   "job": {
     "engineDetails": {
       "master": "local[2]",
       "deployMode": "client"
     },
     "name": "SparkSQL::192.0.2.2",
-    "startTimeMs": 1794984722578,
+    "startTimeMs": 1798848866520,
     "attributes": {
       "run_id": "orders_daily__2026-10-04T02:00",
       "dag": "orders_daily"
     },
     "jobId": "orders_nightly",
     "engineVersion": "3.5.9",
-    "runId": "local-1794984723198",
+    "runId": "local-1798848867071",
     "user": "root",
     "engine": "spark"
   },
-  "mergedContractYaml": "id: orders_nightly\nversion: 0.1.0\nstatus: draft\ninputs:\n- name: data\n  location: /tmp/invaract-example/data\n  format: csv\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: value\n      type: integer\n      required: true\n      nullable: true\n  description: 'Observed: contributes to at least one produced output column.'\n  csv:\n    header: true\noutputs:\n- name: orders_doubled\n  location: /tmp/invaract-example/out/orders_doubled\n  format: parquet\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: doubled\n      type: integer\n      required: true\n      nullable: true\n  saveMode: overwrite\n  derivedFrom:\n  - data\nextensions:\n  source_system: crm\n  owner: orders-team\n",
-  "eventId": "c28cec8ac688608a3e24b54fa07508010ba5c6ba9bb4812dd2cdb60b1fc053f9",
+  "mergedContractYaml": "id: orders_nightly\nversion: 0.1.0\nstatus: draft\ninputs:\n- name: data\n  location: /srv/example/data\n  format: csv\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: value\n      type: integer\n      required: true\n      nullable: true\n  description: 'Observed: contributes to at least one produced output column.'\n  csv:\n    header: true\noutputs:\n- name: orders_doubled\n  location: /srv/example/out/orders_doubled\n  format: parquet\n  schema:\n    fields:\n    - name: id\n      type: integer\n      required: true\n      nullable: true\n    - name: doubled\n      type: integer\n      required: true\n      nullable: true\n  saveMode: overwrite\n  derivedFrom:\n  - data\nextensions:\n  owner: orders-team\n  source_system: crm\n",
+  "eventId": "1298f713414c3fad83ea0df46dd074de17f2e50ef6375c733e32ee6f54214795",
+  "mergeNotes": [],
   "statusCounts": {
     "INFERRED": 1,
     "SKIPPED_UNRECOGNIZED": 1
   },
   "metadata": {
-    "source_system": "crm",
-    "owner": "orders-team"
+    "owner": "orders-team",
+    "source_system": "crm"
   },
   "schemaVersion": 1,
-  "mergedContractDigest": "8beaa652648e67375694ee00f9603de21f85c2aa89ece56a516f935e3cd8a0cf"
+  "mergedContractDigest": "a1caa356aed5c3cf61e0c9d166506cd8fb7074229558eb1c23581d18ef740f3c"
 }
 ```
 
@@ -304,10 +322,10 @@ spelling: `--invaractContractMetadata=owner=orders-team,source_system=crm` on Be
 `--invaract_contract_metadata=...` on Beam Python, and `INVARACT_CONTRACT_METADATA=...` in a
 Python job's environment ([Configuration Settings](/reference/configuration/#reporting)).
 
-The `DRY_RUN_SUMMARY`'s `mergedContractYaml` is the job's drafts merged exactly as
-[`MergeDraftsCli`](#merging-drafts-from-a-job-with-several-writes) does, named for the job.
-If two writes disagree about a location's schema, `mergeStatus` is `CONFLICT` and
-`mergeConflicts` lists them; no contract is guessed at.
+The `DRY_RUN_SUMMARY`'s `mergedContractYaml` is the job's drafts merged into
+[one contract](#how-several-writes-become-one-contract), named for the job, and checked against every one of them. `selfCheckCounts`
+counts the drafts by self-check verdict, and `mergeNotes` says what the contract leaves undeclared. If two writes give one
+column of a location different types, `mergeStatus` is `CONFLICT` and `mergeConflicts` says which; no contract is guessed at.
 
 ### Sending successes and problems to different places
 
@@ -349,13 +367,14 @@ summary of its own.
 Dry-run exists to answer one question per job: is it safe to turn enforcement on? Work
 through the answer like this.
 
-1. **Run the job once with dry-run reporting** (to do this for every job at once, see
+1. **Run the job with dry-run reporting** (to do this for every job at once, see
    [Roll Out Across Your Platform](/getting-started/roll-out-across-your-platform/)), down every code path that writes (a job that
-   writes differently by date or by parameter needs a run for each).
-2. **Read its `DRY_RUN_SUMMARY`.** `statusCounts` says how many writes landed in each status.
-3. **A job is ready when** every write is `INFERRED` with `selfCheck: PASSED`, nothing is
-   `SKIPPED_UNRECOGNIZED`, and `mergeStatus` is `MERGED`.
-4. **If it isn't, the status says what to do:**
+   writes differently by date or by parameter needs a run for each). Two runs on different days are better than one: what
+   changes from day to day shows.
+2. **[Get one contract for the job](#get-one-contract-for-each-job)** with `collect-drafts`, from all its runs.
+3. **A `READY` job is ready.** Every write was `INFERRED` with `selfCheck: PASSED`, and the one contract accepts every write of
+   every run.
+4. **If it isn't, the reasons say what to do:**
    - `SKIPPED_UNRECOGNIZED`: the write is a shape Invaract can't verify, so enforcement would
      reject it. Check [Connector Support](/reference/connector-support/); change the write to a
      supported shape if you can ([an example](/troubleshooting/common-problems/#dry-run-reports-skipped_unrecognized-for-a-write-that-works-fine)).
@@ -366,16 +385,17 @@ through the answer like this.
      what the contract says, not what the job does: fix it when you review the draft.
    - `NO_WRITES_OBSERVED`: Invaract saw no write it recognizes. Either that run never wrote,
      or the write shape isn't recognized; don't read it as "safe".
-   - `CONFLICT`: two writes disagree about one location's schema. `mergeConflicts` names it.
+   - `CONFLICT`: two writes give one column of a location different types. `mergeConflicts` names it.
+     Make the writes agree, or write to two locations.
    - `SKIPPED_UNSUPPORTED` for a `DROP TABLE`, `TRUNCATE TABLE` or `DROP PARTITION`: not a
      blocker. The merged draft declares no `saveMode` for that output, since the job removes its
      data whatever mode its write uses; enforcement then allows the statement. (A job that does
      `DROP TABLE IF EXISTS t` and then `saveAsTable(t)` writes with the default mode `error`, which
      would otherwise refuse the drop.)
-5. **Review the merged draft** (`mergedContractYaml`): replace the placeholder `id`, `version` and
-   `status` (its `extensions` already carry the contract metadata you set), make locations
-   portable, and add the rules dry-run can't infer, as in
-   [Write a Contract](/guides/writing-a-contract/).
+5. **Review the contract**: set its `version` and `status`, give it a real `id` if it has the
+   placeholder, and add the rules dry-run can't infer, as in
+   [Write a Contract](/guides/writing-a-contract/). It works as it is, so each change you make is one you chose: run the
+   job once in a test environment after changing it.
 6. **Switch to enforcement**: replace `spark.invaract.dryRun=true` with
    `spark.invaract.contract=<your reviewed contract>`. The enforcement events carry the same
    `job` (`engine`, `jobId`, `attributes`), so the job's dry run and its enforced runs can be followed together. Enforcement on Spark is
@@ -459,15 +479,16 @@ through the answer like this.
    [Map Outputs to Their Inputs](/guides/mapping-outputs-to-inputs/)). A write that read
    nothing gets `derivedFrom: []`. Inferred input names are positional per write
    (`input`, `input_1`, `input_2`, ...), so they mean different things in different
-   drafts — [merge them with `MergeDraftsCli`](#merging-drafts-from-a-job-with-several-writes)
+   drafts — [let Invaract merge them](#how-several-writes-become-one-contract)
    rather than by hand.
 
    `location` is the absolute `file:`-scheme-stripped path Spark actually reported for this
    run (see [Contract Format](/reference/contract-format/)'s "Location matching") — replace
    it with a portable, relative path (`demo/input/sample.csv`) once you copy this into a real
    contract file. An input is drafted at the dataset, not at the part of it this run happened to
-   read: a job that read one partition's folder (`.../orders/dt=2024-01-01`) or one file gets
-   an input at `.../orders`, so the draft still holds when tomorrow's run reads another day. `value_tier` is inferred `nullable: false` because both branches of its
+   read: a job that read one partition's folder (`.../orders/dt=2024-01-01`) or one of its files (`part-00000-….parquet`) gets
+   an input at `.../orders`, so the draft still holds when tomorrow's run reads another day. A file with a name of its own
+   (`sample.csv`, `orders_20261231.csv`) is an input by itself. `value_tier` is inferred `nullable: false` because both branches of its
    `CASE WHEN` produce a non-null literal.
 
    Save that to a file (`id`, `version`, and `status` are placeholders — replace them once
@@ -484,20 +505,75 @@ merge it with an existing draft. See [Install and Configure Invaract Explicitly 
 Code](/guides/calling-invaract-explicitly/#infer-a-contract-with-a-custom-callback).
 
 `ContractEnforcementRule.dryRun` never throws and never blocks a write, under either
-mechanism — there's no contract to violate. It only calls its callback (or, in the
-conf-driven path, logs) when the analyzed plan is a write Invaract recognizes (see
-[Connector Support](/reference/connector-support/)); a `.count()`, a plain read, or an
-unrecognized write shape produces nothing — unless a sink is configured, which also
-reports the writes it couldn't infer from (see above). If your job performs more than one write, the
+mechanism — there's no contract to violate. It only calls its callback when the analyzed plan is a
+write Invaract recognizes (see [Connector Support](/reference/connector-support/)). The conf-driven path also
+reports the writes it couldn't infer a contract from, in the log or to the sink. If your job performs more than one write, the
 callback fires once per recognized write — capture the one you want by overwriting a
 mutable cell, the same way [the explicit-code example](/guides/calling-invaract-explicitly/#infer-a-contract-with-a-custom-callback)
 does.
 
-## Merging drafts from a job with several writes
+## Get one contract for each job
 
-A job with several writes prints one draft per write. Save each draft to its own file
-(a directory of them works too), then merge them into one multi-output contract with a command
-from the Invaract jar. No Spark job is run:
+The summary of one run holds one contract for that run. `collect-drafts` reads the events of **every** run of every job, and
+makes one contract per job that fits all of them. It is in the Spark jar, and starts no Spark job:
+
+```bash
+java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
+  com.invaract.verification.CollectDraftsCommand \
+  --out contracts/ events/
+```
+
+```
+READY     orders_daily  (2 runs)  contracts/orders_daily.yaml
+    left undeclared, because the job's writes or runs differ:
+    - output '/srv/lake/customer_totals' is not required: 1 of 2 runs wrote it
+1 job: 1 READY
+```
+
+This job writes a folder a day, and its totals only at month end. From two runs, its contract says both:
+
+```yaml
+outputs:
+- name: paid_orders
+  location: /srv/lake/paid_orders/dt={yyyy-MM-dd}
+  # format, schema, saveMode and derivedFrom follow
+- name: customer_totals
+  location: /srv/lake/customer_totals
+  # format, schema, saveMode and derivedFrom follow
+  required: false
+```
+
+| Verdict | Meaning |
+|---|---|
+| `READY` | Enforcing the contract accepts everything the dry runs saw the job do. |
+| `REVIEW` | So does this one, as far as Invaract could see. The reasons say what it could not see. |
+| `BLOCKED` | Enforcement would refuse the job. The reasons say why. No contract is written. |
+| `NO_WRITES` | No run wrote anything Invaract recognized, so there is nothing to enforce. |
+
+Runs are grouped by `spark.invaract.jobId`, or by the job's name if it has none (with any date in it set aside). Give it every
+run you have: an output one run didn't write becomes `required: false`, which one run alone can't show.
+
+It exits `0` when every job is `READY` or `NO_WRITES`, `1` when one isn't, and `2` when it could collect nothing. A contract
+already in the folder that says something else is kept and reported, so your edits are safe; `--overwrite` replaces it.
+`--json` prints the report as JSON. In a clone, `./dev/collect-drafts` runs it.
+
+## How several writes become one contract
+
+A job with several writes has one draft for each. The contract for the job is the strictest one that **every** write passes:
+
+- **Inputs and outputs are one per location**, named after it (`data/orders.csv` → `orders`; a catalog table
+  `main.sales.orders` → `orders`; a clash gets `_2`, `_3`, ...). Each output's `derivedFrom` is rewritten to those names. In a
+  [Python job](/guides/using-invaract-with-python/), datasets keep the names the job reads and writes them by.
+- **What two writes to one location do differently is left undeclared**: a job that overwrites a table and then appends to it
+  gets no `saveMode` for it. A column only one of them writes is `required: false`, and a column either leaves empty is
+  `nullable: true`.
+- **An input inside another is a source of whatever reads the outer one**: a job that reads `data/orders.csv` for one output and every
+  file in `data` for another has both as inputs, and neither is required.
+- **Each thing left out is a note** (`mergeNotes` in the summary, and in `collect-drafts`' report), so you can declare it
+  yourself if the difference was a mistake.
+- **A column with two types is an error, not a pick**: no contract can say it, so none is made.
+
+To merge draft files of your own, such as ones taken from the log, use `MergeDraftsCli`, from the same jar:
 
 ```bash
 java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
@@ -505,51 +581,8 @@ java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
   --id customer_pipeline --version 1.0.0 drafts/
 ```
 
-Given two drafts — one write reading `data/orders.csv`, another reading
-`data/customers.csv` and `data/orders.csv` (as its `input` and `input_1`) — it prints:
-
-```yaml
-inputs:
-- name: orders
-  location: data/orders.csv
-  ...
-- name: customers
-  location: data/customers.csv
-  ...
-outputs:
-- name: orders_report
-  location: out/orders_report.parquet
-  ...
-  derivedFrom:
-  - orders
-- name: customer_totals
-  location: out/customer_totals.parquet
-  ...
-  derivedFrom:
-  - orders
-  - customers
-```
-
-What the merge does, and what it refuses to guess:
-
-- **Inputs are one per location.** The same location read by several writes becomes one
-  input, named after its location (`data/orders.csv` → `orders`; a catalog table
-  `main.sales.orders` → `orders`; a clash gets `_2`, `_3`, ...). Each output's
-  `derivedFrom` is rewritten to those names.
-- **Conflicting schemas are an error, not a pick.** If two drafts saw the same location
-  with different schemas (say, one was inferred before the source changed), the command
-  prints every conflict, exits `1`, and writes nothing. Re-run the stale write and merge
-  again.
-- **Outputs stay distinct by location.** Two writes to one location merge only if they
-  agree on its columns and types. The merged output keeps the `constraints` both have, and
-  allows nulls where either does.
-- **A write that read nothing** keeps `derivedFrom: []`.
-- The merged contract is checked with the same validation as any contract file, and parses
-  back with the normal parser. `--output merged.yaml` writes it to a file instead of
-  standard output; `--id` defaults to `merged_contract`, `--version` to `0.1.0`.
-
-From code, `ContractDraftMerger.merge(drafts, id, version)` does the same on parsed
-`Contract`s and returns either the merged contract or the list of conflicts.
+It prints every conflict and exits `1` when there is one. `--output merged.yaml` writes the contract to a file; `--id` defaults to
+`merged_contract`, `--version` to `0.1.0`. From code, `ContractDraftMerger.merge(drafts, id, version)` does the same.
 
 ## Checkpoints
 

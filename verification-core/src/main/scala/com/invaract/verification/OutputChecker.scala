@@ -67,19 +67,19 @@ private[invaract] object OutputChecker {
     }
 
   /** No write at all: one `MISSING_OUTPUT` per declared output (a single-output
-    * contract reduces to exactly one violation).
+    * contract reduces to exactly one violation, or none when it does not require it).
     */
   private[invaract] def missingOutputs(outputs: List[Dataset]): List[Violation] =
-    outputs.map(Violations.missingOutput)
+    outputs.filter(_.required).map(Violations.missingOutput)
 
   /** One `MISSING_OUTPUT` per declared output that none of a job's writes lands on (`writeLocations`: every name the
     * job's writes answer to - each write's location and, for a catalog table, its table name - by the same
     * `LocationMatching` rule). A single-output contract that the job writes anywhere is not missing its output: the write is
     * checked against that output (`expectedOutputFor`) and a wrong location is reported there, as
-    * `OUTPUT_LOCATION_MISMATCH`, rather than twice. */
+    * `OUTPUT_LOCATION_MISMATCH`, rather than twice. An output the contract does not require is never missing. */
   def unwrittenOutputs(outputs: List[Dataset], writeLocations: List[String]): List[Violation] =
     if (outputs.size == 1 && writeLocations.nonEmpty) Nil
-    else outputs.filterNot(o => writeLocations.exists(l => LocationMatching.matches(o.location, l))).map(Violations.outputNeverWritten)
+    else outputs.filterNot(o => !o.required || writeLocations.exists(l => LocationMatching.matches(o.location, l))).map(Violations.outputNeverWritten)
 
   private def checkWrite(contract: Contract, write: Write, outputSchema: LogicalSchema, options: VerificationOptions, caseSensitive: Boolean): List[Violation] = {
     val names = namesOf(write)

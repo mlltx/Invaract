@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, Dataset, LogicalSchema}
+import com.invaract.contract.{Contract, Dataset, LocationPattern, LogicalSchema}
 import com.invaract.ir.{Read, UnknownPlan}
 
 
@@ -75,10 +75,11 @@ private[invaract] object InputChecker {
     Findings(missing ++ undeclared ++ schema ++ catalog, unverifiable)
   }
 
-  /** The scoped declared inputs none of `readLocations` matches (each read's every name, `LocationMatching.namesOf`). */
+  /** The scoped declared inputs none of `readLocations` matches (each read's every name, `LocationMatching.namesOf`), without those the
+    * contract does not require. */
   private[invaract] def notRead(scoped: Declared, readLocations: List[String]): List[Dataset] = {
     val read: Set[Int] = readLocations.flatMap(scoped.index.matchingIndices).toSet
-    scoped.inputs.zipWithIndex.collect { case (input, i) if !read.contains(i) => input }
+    scoped.inputs.zipWithIndex.collect { case (input, i) if input.required && !read.contains(i) => input }
   }
 
   /** A declared input with no matching `Read` is normally confidently missing -
@@ -155,7 +156,8 @@ private[invaract] object InputChecker {
   /** Schema findings for every declared input a supplied schema matches - the
     * first supplied schema (in the caller's order) whose location matches each
     * input. An input no schema was supplied for has nothing to check; its
-    * existence was already reported by `classifyUnread`.
+    * existence was already reported by `classifyUnread`. An input whose location has placeholders is several datasets, one a day,
+    * say: each one read is checked.
     */
   private[invaract] def schemaFindings(
       all: Declared,
@@ -167,8 +169,12 @@ private[invaract] object InputChecker {
       inputSchemas.foldLeft(Map.empty[Int, LogicalSchema]) { case (acc, (loc, schema)) =>
         all.index.matchingIndices(loc).foldLeft(acc)((m, i) => if (m.contains(i)) m else m + (i -> schema))
       }
+    lazy val matched: Map[Int, List[LogicalSchema]] =
+      inputSchemas.flatMap { case (loc, schema) => all.index.matchingIndices(loc).map(_ -> schema) }.groupBy(_._1).map { case (i, found) => i -> found.map(_._2).distinct }
     all.inputs.zipWithIndex.flatMap { case (input, i) =>
       schemaForInput.get(i) match {
+        case Some(_) if LocationPattern.isPattern(input.location) =>
+          matched(i).flatMap(SchemaChecker.check(input.schema.fields, _, SchemaChecker.Side.Input, input.location, rejectUndeclaredFields, caseSensitive)).distinct
         case Some(schema) => SchemaChecker.check(input.schema.fields, schema, SchemaChecker.Side.Input, input.location, rejectUndeclaredFields, caseSensitive)
         case None         => Nil
       }

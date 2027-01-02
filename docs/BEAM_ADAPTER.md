@@ -240,7 +240,8 @@ place, and the ones marked **decision needed** are for a reviewer to confirm or 
 - **D18. Decided: a dataset may declare no columns.** A write of plain strings (a dead-letter folder of error lines, a log export)
   exposes no columns. The contract format now lets a dataset leave `schema` out (or list no fields): its content is not governed,
   `SchemaChecker` compares nothing for it, and `ContractValidator` warns so the omission is never silent. A Beam write with no
-  columns is refused only when the output it lands on declares columns (`BeamCheck.declaresColumns`); in dry-run mode such a write
+  columns is refused only when the output it lands on declares columns (`BeamCheck.declaresColumns`, inside `BeamCheck.checkedWrite`, which
+  the dry run's self-check uses too); in dry-run mode such a write
   gets a draft whose output declares none (`INFERRED_DEGRADED`, saying why), rather than being skipped. The same holds for a read
   whose columns the pipeline does not state (a text read; in Python, a `ReadFromParquet` of dictionaries, whose file schema is read
   only when the job runs): the draft lists it as an input with no columns (`TranslatedWrite.draftInputs`) and says so, where it

@@ -190,7 +190,7 @@ class Run:
         """``invaract.read``: the input ``name`` described to the checker, then handed over as the frame ``as_`` names."""
         _check_read_arguments(as_, dtype_backend, chunksize)
         declared = self._declared("inputs", name)
-        where = self._where(declared, location)
+        where = self._where(name, declared, location)
         if where is None:
             # a name the contract does not declare, or a dry run with nowhere to read: the checker refuses it
             self._ask(_protocol.read(name, location, schema=[]))
@@ -231,7 +231,7 @@ class Run:
             self._ask(_protocol.unverifiable_write(name, f"a {kind} offers no Arrow stream (__arrow_c_stream__)", location))
             raise CheckNotRun(f"Invaract could not describe the table handed to invaract.write('{name}')")
         schema = described.schema
-        target = self._target(declared, location, fmt, save_mode, partition_by, partition_overwrite)
+        target = self._target(name, declared, location, fmt, save_mode, partition_by, partition_overwrite)
         used = _csv_options(name, target.format.lower(), declared, csv)
 
         def describe(schema, notes):
@@ -259,6 +259,12 @@ class Run:
         self._seconds[name] += time.monotonic() - started
         with _noted(described.library, described.notes):
             self._ask(_protocol.written(name, nulls, checks.results() if checks else None))
+        # staging stopped at the first empty value of a column that may have none, for the checker to refuse: one that let it
+        # through would publish part of the table
+        empty = sorted(column for column in required if nulls.get(column))
+        if empty:
+            raise CheckNotRun(f"the checker let '{name}' through with empty values in {', '.join(empty)}, which the contract does not allow: "
+                              "only part of it was written, and nothing is published")
 
     def _stage(self, name, out, described, required, checks):
         """Stages the frame ``described`` in ``out``, its rows counted and its ``checks`` evaluated, and returns the empty values
@@ -275,10 +281,10 @@ class Run:
         batches = checks.observe(described.batches) if checks else described.batches
         return out.stage(described.schema, self._counted(name, batches), required)
 
-    def _target(self, declared, location, fmt, save_mode, partition_by, partition_overwrite):
+    def _target(self, name, declared, location, fmt, save_mode, partition_by, partition_overwrite):
         """Where and how a write goes: what the job says (``location=``, ``format=``, ...), else what the contract declares,
         else the defaults. It is what the checker is told, so a job that says otherwise than its contract is refused."""
-        where = self._where(declared, location)
+        where = self._where(name, declared, location)
         fmt = fmt or declared.get("format") or (_datasets.format_of(where) if where is not None else _datasets.DEFAULT_FORMAT)
         mode = save_mode or declared.get("saveMode") or DEFAULT_SAVE_MODE
         keys = partition_by if partition_by is not None else declared.get("partitionBy", [])
@@ -332,10 +338,19 @@ class Run:
         """The dataset the contract declares as ``name`` among its ``inputs`` or ``outputs``; ``{}`` when it declares none."""
         return next((d for d in (self.contract or {}).get(side, []) if d["name"] == name), {})
 
-    def _where(self, declared, location):
+    def _where(self, name, declared, location):
         """Where a read or write goes: the job's ``location=`` in a dry run; else the declared dataset's location (the job's
-        own is only reported, so a location that disagrees with the contract is refused, never followed)."""
-        return location if self.dry_run else declared.get("location")
+        own is only reported, so a location that disagrees with the contract is refused, never followed). A declared location
+        that changes from run to run (``landing/{yyyy-MM-dd}``) is no place on its own: the job's says which it is this time,
+        and the checker holds it to the declared one."""
+        if self.dry_run:
+            return location
+        if declared.get("locationVaries"):
+            if location is None:
+                raise CheckNotRun(f"the contract's location for '{name}' changes from run to run ({declared['location']}): "
+                                  "say which it is this time with location=")
+            return location
+        return declared.get("location")
 
     def _job(self):
         """The job, as every event names it (``job``): its name, this run's id, the Python version, and the installed version

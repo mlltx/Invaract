@@ -475,10 +475,14 @@ object MergeStatus {
   * during the run merged (`ContractDraftMerger`) into one contract.
   *
   * `mergeStatus` is `"MERGED"` (`mergedContractYaml` present), `"CONFLICT"`
-  * (two drafts disagreed about one location's schema - `mergeConflicts` says
+  * (two drafts give one column of a location different types - `mergeConflicts` says
   * which, and no contract is guessed at) or `"NO_DRAFTS"`. A job that wrote
   * nothing Invaract recognized reports `NoWritesObserved` here, which is the
   * only way that outcome is ever visible: no per-write event exists for it.
+  *
+  * `mergeNotes` is what the merged contract leaves undeclared because the job's writes differ in it (an output overwritten once and
+  * then appended to declares no `saveMode`), a line each. `selfCheckCounts` is how many drafts had each `SelfCheckStatus`: a job is
+  * ready to enforce when they are all `PASSED` and every write was `INFERRED`.
   */
 case class DryRunSummaryEvent(
   statusCounts: Map[String, Long],
@@ -487,7 +491,9 @@ case class DryRunSummaryEvent(
   mergeConflicts: List[String],
   job: JobInfo,
   timestamp: Long,
-  metadata: Map[String, Any]
+  metadata: Map[String, Any],
+  mergeNotes: List[String] = Nil,
+  selfCheckCounts: Map[String, Long] = Map.empty
 ) extends NotificationEvent {
   val eventType: String = "DRY_RUN_SUMMARY"
 }

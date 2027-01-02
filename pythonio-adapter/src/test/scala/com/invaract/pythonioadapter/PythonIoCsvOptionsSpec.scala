@@ -25,7 +25,7 @@ class PythonIoCsvOptionsSpec extends AnyFunSuite {
   test("the draft declares the options a read and a write reported, and the format the input was read in") {
     val draft = dryRun(read(""", "csv": {"delimiter": ";", "encoding": "ISO-8859-1"}"""), write, written)
     assert(draft.contains("- name: orders\n  location: in/orders.csv\n  format: csv\n  schema:"), draft)
-    assert(draft.contains("    nullable: false\n  csv:\n    delimiter: ;\n    encoding: ISO-8859-1\noutputs:"), draft)
+    assert(draft.contains("    nullable: true\n  csv:\n    delimiter: ;\n    encoding: ISO-8859-1\noutputs:"), draft)
     assert(draft.contains("  - orders\n  csv:\n    delimiter: '|'\n"), draft)
   }
 

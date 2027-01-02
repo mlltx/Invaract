@@ -73,7 +73,10 @@ organisational policy, and refuses, before the job's code runs, a contract askin
 
 - `enforce`, with `contract`: what the package needs of the contract. Each dataset's resolved location, format, save
   mode, partitioning and CSV options, and its declared columns (an input's are the columns the package reads, with their
-  types, which a CSV or database read is typed as; an output's are the ones written not-null when required). With
+  types, which a CSV or database read is typed as; an output's `required` are the ones it must write not-null, which is
+  `nullable: false` in the contract). A location that changes from run to run (`landing/{yyyy-MM-dd}`) is marked
+  `locationVaries`: the package has no place to use until the job's own `location` says which it is, and the checker holds
+  that to the declared one. With
   `runtimeDataQuality` on, each output also gives its data checks, which the package evaluates on the data it stages.
 - `dry-run`: no contract (`dryRun` set). Every read and write must carry its `location`, every write is let through, and
   the checker infers a draft contract from what the job does.
@@ -237,7 +240,7 @@ cannot point a read or a write somewhere the contract does not declare (`locatio
 **Dry runs** (`dryRun`). There is no contract, so every `read` and `write` must carry the job's own `location` and
 `format`. Every write is let through; each staged one gets a draft contract, published as a `CONTRACT_INFERENCE` event
 with its self-check, and `finish` merges them into one draft for the job, named after it (`DRY_RUN_SUMMARY`), as Spark's
-and Beam's dry runs do.
+and Beam's dry runs do. The drafts keep the `name`s the job gave, since that is how its next run finds a dataset.
 
 ## Versions
 

@@ -92,6 +92,7 @@ private[sparkadapter] final class DryRunReporter(
   private val reported = mutable.Set.empty[java.util.UUID]
   private val counts = mutable.LinkedHashMap.empty[String, Long]
   private val drafts = mutable.ListBuffer.empty[Contract]
+  private val selfChecks = mutable.LinkedHashMap.empty[String, Long]
   // The names of every table a statement removed data from (DROP TABLE, TRUNCATE, DROP PARTITION).
   private val removed = mutable.LinkedHashSet.empty[String]
   private val finished = new AtomicBoolean(false)
@@ -134,8 +135,9 @@ private[sparkadapter] final class DryRunReporter(
     val degradation = degradationOf(inferred, rowMutation)
     val status = if (degradation.isEmpty) InferenceStatus.Inferred else InferenceStatus.InferredDegraded
     // like the rest of the event, only worked out for a draft not seen before
-    lazy val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, rowMutation)
-    val location = inferred.contract.outputs.headOption.map(_.location)
+    lazy val (selfCheck, selfCheckViolations, selfCheckNote) = selfCheckOf(inferred, yaml)
+    // where this run wrote, which the draft may give as every run's (`LocationPattern`)
+    val location = Some(StructuralVerifier.normalizeLocation(inferred.writeInfo.location))
     lazy val diagnostics = degradation ++ selfCheckNote
     record(s"draft:$yaml", status, Some(inferred.contract))(
       eventOf(
@@ -148,7 +150,8 @@ private[sparkadapter] final class DryRunReporter(
         diagnostics,
         fingerprintOf(inferred, rowMutation),
         lineageOf(inferred, rowMutation)
-      )
+      ),
+      Some(selfCheck)
     )
   }
 
@@ -178,22 +181,21 @@ private[sparkadapter] final class DryRunReporter(
     (unresolved ++ assumedResolution ++ writeShape ++ dml).distinct
   }
 
-  /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. A write enforcement refuses
-    * whatever its contract says (`ContractEnforcementRule.refusalOfWrite`) is `FAILED` with that refusal, as enforcement
-    * reports it.
+  /** `(verdict, violations, note)`: verdict is `PASSED`, `FAILED`, `INVALID` or `ERROR`. The write is checked as the rule
+    * enforcing the published draft would check it: translated again for the draft's own locations, and refused for what
+    * enforcement refuses whatever its contract says (`ContractEnforcementRule.refusalUnder`).
     */
-  private def selfCheckOf(inferred: InferenceOutcome.Inferred, rowMutation: Option[RowMutationSupport.Classification]): (String, List[Violation], List[String]) =
+  private def selfCheckOf(inferred: InferenceOutcome.Inferred, yaml: String): (String, List[Violation], List[String]) =
     DryRunSelfCheck.of(
-      inferred.contract,
-      inferred.translated.plan,
-      inferred.inputSchemas,
-      SparkSchemas.toLogicalSchema(inferred.writeInfo.outputSchema),
+      yaml,
+      ContractEnforcementRule.writeUnder(_, inferred.plan),
       options,
-      caseSensitive = org.apache.spark.sql.internal.SQLConf.get.caseSensitiveAnalysis,
-      lineageBoundaryTypes = CheckpointRegistry.BoundarySourceTypes,
+      SparkCapabilities.declared,
       policy,
-      rowMutation,
-      ContractEnforcementRule.refusalOfWrite(inferred.plan, inferred.translated.plan, _)
+      (contract, enforced) => inferred.translated.plan match {
+        case write: com.invaract.ir.Write => ContractEnforcementRule.refusalUnder(contract, inferred.plan, write, enforced)
+        case _                            => None
+      }
     )
 
   /** What the write read and wrote, as enforcement under the draft would publish it (an OpenLineage sink publishes it). */
@@ -241,7 +243,7 @@ private[sparkadapter] final class DryRunReporter(
   /** Counts, de-duplicates and publishes one event. `draft` is kept for the
     * end-of-job merge only when this is a first sighting.
     */
-  private def record(key: String, status: String, draft: Option[Contract])(event: => ContractInferenceEvent): Unit = {
+  private def record(key: String, status: String, draft: Option[Contract])(event: => ContractInferenceEvent, selfCheck: => Option[String] = None): Unit = {
     val firstSighting = lock.synchronized {
       val isNew = reported.add(java.util.UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
       if (isNew) {
@@ -250,7 +252,10 @@ private[sparkadapter] final class DryRunReporter(
       }
       isNew
     }
-    if (firstSighting) emit(event)
+    if (firstSighting) {
+      selfCheck.foreach(verdict => lock.synchronized(selfChecks(verdict) = selfChecks.getOrElse(verdict, 0L) + 1L))
+      emit(event)
+    }
   }
 
   private def emit(event: => NotificationEvent): Unit =
@@ -263,8 +268,8 @@ private[sparkadapter] final class DryRunReporter(
     */
   def finish(): Unit =
     if (finished.compareAndSet(false, true)) {
-      val (statusCounts, mergeable, removedNames) = lock.synchronized((counts.toMap, drafts.toList, removed.toList))
-      emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata))
+      val (statusCounts, mergeable, removedNames, checked) = lock.synchronized((counts.toMap, drafts.toList, removed.toList, selfChecks.toMap))
+      emit(DryRunSummary.event(statusCounts, mergeable.map(DryRunReporter.withoutSaveModeOf(removedNames)), job, clock(), contractMetadata, checked))
       try sink.flush(FlushTimeoutMs)
       catch { case NonFatal(e) => logger.warn(LogText.oneLine(s"Dry-run reporting could not flush its sink: $e")) }
     }

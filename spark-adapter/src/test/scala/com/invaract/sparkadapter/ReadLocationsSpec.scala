@@ -55,10 +55,32 @@ class ReadLocationsSpec extends AnyFunSuite {
     assert(of(Nil, Seq("x")) == Nil)
   }
 
+  test("datasetsOf: several files read at once are their folder, unless they are one file on several days") {
+    val files = (root: String) => root.contains(".")
+    assert(ReadLocations.datasetsOf(List("file:/d/eu.csv", "file:/d/us.csv"), files) == List("/d"))
+    assert(ReadLocations.datasetsOf(List("/d/r_20261230.csv", "/d/r_20261231.csv"), files) == List("/d/r_20261230.csv", "/d/r_20261231.csv"))
+    assert(ReadLocations.datasetsOf(List("/d/eu.csv"), files) == List("/d/eu.csv") && ReadLocations.datasetsOf(Nil, files) == Nil)
+    assert(ReadLocations.datasetsOf(List("/d/a", "/d/b"), files) == List("/d/a", "/d/b"), "folders are datasets of their own")
+    assert(ReadLocations.datasetsOf(List("/d/t/dt=1/a.csv", "/d/t/dt=2/b.csv"), files) == List("/d/t"))
+    assert(ReadLocations.datasetsOf(List("/a.csv", "/b.csv"), files) == List("/a.csv", "/b.csv"), "no folder to draft")
+    assert(ReadLocations.datasetsOf(List("/d/a.csv", "/d/b"), files) == List("/d", "/d/b"))
+  }
+
+  test("datasetRoot: a file whose name says which dataset it is stays itself; a piece of one is its folder") {
+    List("orders.csv", "orders_20261231.csv", "orders-2026-12-31.csv.gz", "orders_v2.csv", "ORDERS", "orders_123e4567-e89b-12d3-a456-426614174000.json")
+      .foreach(f => assert(datasetRoot(s"/d/$f", isFile = true) == s"/d/$f"))
+    List("17.json", "orders_17.csv", "orders_v2b.csv", "20261231.csv", "123e4567-e89b-12d3-a456-426614174000.json", "_.csv", "a3f9.json")
+      .foreach(f => assert(datasetRoot(s"/d/$f", isFile = true) == "/d"))
+    assert(datasetRoot("/d/orders/dt=1/orders.csv", isFile = true) == "/d/orders", "a file in a partition folder is a piece of the table")
+    assert(datasetRoot("/orders.csv", isFile = true) == "/orders.csv" && datasetRoot("/17.csv", isFile = true) == "/17.csv", "no folder to draft")
+    assert(datasetRoot("/d/orders.csv", isFile = false) == "/d/orders.csv" && datasetRoot("/", isFile = true) == "/")
+  }
+
   test("datasetRoot: a file's folder, without trailing partition folders") {
     assert(datasetRoot("file:/d/orders/dt=1/h=2/p.parquet", isFile = true) == "/d/orders")
     assert(datasetRoot("/d/orders/dt=1", isFile = false) == "/d/orders")
-    assert(datasetRoot("/d/orders/p.parquet", isFile = true) == "/d/orders")
+    assert(datasetRoot("/d/orders/part-00000-123e4567-e89b-12d3-a456-426614174000-c000.snappy.parquet", isFile = true) == "/d/orders")
+    assert(datasetRoot("/d/orders/part-a.parquet", isFile = true) == "/d/orders")
     assert(datasetRoot("/d/orders", isFile = false) == "/d/orders")
     assert(datasetRoot("/d/orders/x=1/data", isFile = false) == "/d/orders/x=1/data", "only trailing partition folders")
     assert(datasetRoot("/dt=1", isFile = false) == "/dt=1", "a location that is only a partition folder is left whole")

@@ -105,8 +105,9 @@ class CsvOptionsTest extends AnyFunSuite {
   }
 
   test("a quote and an escape are one character each") {
-    assert(errors(contract("      quote: \"''\"")) == List("inputs[0].csv.quote: A quote is one character, not ''''"))
-    assert(errors(contract("      escape: \"\"")) == List("inputs[0].csv.escape: A escape is one character, not ''"))
+    assert(errors(contract("      quote: \"''\"")) == List("inputs[0].csv.quote: A quote is one character (or empty, for none), not ''''"))
+    assert(errors(contract("      escape: ab")) == List("inputs[0].csv.escape: A escape is one character (or empty, for none), not 'ab'"))
+    assert(errors(contract("      quote: \"\"\n      escape: \"\"")).isEmpty, "none at all")
     assert(errors(contract("      quote: \"'\"\n      escape: \\t")).isEmpty)
   }
 

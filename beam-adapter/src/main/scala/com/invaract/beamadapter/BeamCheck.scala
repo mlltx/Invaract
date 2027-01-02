@@ -95,30 +95,7 @@ final class BeamCheck private[beamadapter] (
   }
 
   private def check(c: Contract, w: TranslatedWrite): Unit =
-    VerificationPipeline.verifyWrite(
-      c,
-      // Avro and Beam column names are case-sensitive; there is no cast, row-level change or checkpoint to account for. A read
-      // the adapter sees but cannot locate is where a declared input may be read unseen: its plan node is that boundary.
-      CheckedWrite(
-        BeamCheck.asDeclared(c, w),
-        w.inputSchemas,
-        // `refusal` refuses a write with no schema unless the output it lands on declares no columns either
-        w.outputSchema.getOrElse(LogicalSchema(Nil)),
-        caseSensitive = true,
-        rowMutation = None,
-        lineageBoundaryTypes = Set(BeamTranslator.UnlocatedSourceType),
-        inputFormats = BeamCheck.inputFormatsAsDeclared(c, w),
-        // what a CsvIO write or parse states (check.csvOptions); `refusal` refuses a declared option no step states
-        formatOptions = w.formatOptions,
-        // how the write lays out its data (check.partitioning); `refusal` refuses declared keys a write does not say it keeps
-        partitioning = w.partitioning
-      ),
-      options,
-      sink,
-      runId,
-      capabilities,
-      Some(job)
-    )
+    VerificationPipeline.verifyWrite(c, BeamCheck.checkedWrite(c, w), options, sink, runId, capabilities, Some(job))
 
   private def reject(c: Contract, why: String, w: TranslatedWrite): Unit =
     VerificationPipeline.rejectUnverifiableWrite(c, advice.unstatedWrite(w.location, why), w.plan, sink, runId, Some(job))
@@ -146,23 +123,24 @@ final class BeamCheck private[beamadapter] (
         val (status, reason) =
           if (degradations.isEmpty) (InferenceStatus.Inferred, None) else (InferenceStatus.InferredDegraded, Some(degradations.mkString("; ")))
         // the draft checked against the write it describes, as enforcement would check it
-        val declared = BeamCheck.asDeclared(draft, w)
-        val selfCheck = DryRunSelfCheck.of(draft, declared, w.inputSchemas, schema, options, caseSensitive = true, Set(BeamTranslator.UnlocatedSourceType), policy)
-        report(status, reason, Some(w.location), Some(ContractParser.write(draft)), Some(selfCheck),
-          DryRunReporting.lineage(draft, declared, w.inputSchemas, schema))
-        status -> Some(draft)
+        val yaml = ContractParser.write(draft)
+        val selfCheck = DryRunSelfCheck.of(yaml, BeamCheck.checkedWrite(_, w), options, capabilities, policy,
+          (c, o) => BeamCheck.refusal(c, w, o).map(advice.unstatedWrite(w.location, _)))
+        report(status, reason, Some(w.location), Some(yaml), Some(selfCheck),
+          DryRunReporting.lineage(draft, BeamCheck.asDeclared(draft, w), w.inputSchemas, schema))
+        (status, Some(draft), Some(selfCheck._1))
       } catch {
         case NonFatal(e) =>
           report(InferenceStatus.InferenceError, Some(s"${e.getClass.getSimpleName}: ${e.getMessage}"), Some(w.location), None)
-          InferenceStatus.InferenceError -> None
+          (InferenceStatus.InferenceError, None, None)
       }
     } ++ translation.unverifiable.map { u =>
       report(InferenceStatus.SkippedUnrecognized, Some(u.operation), None, None)
-      InferenceStatus.SkippedUnrecognized -> None
+      (InferenceStatus.SkippedUnrecognized, None, None)
     }
     // the whole job is known before it runs, so its summary is published straight away rather than when it ends; every draft
     // is merged, a degraded one included (as Spark merges it), so the summary describes every write a draft describes
-    DryRunReporting.summary(sink, logger, job, outcomes, contractMetadata)
+    DryRunReporting.summary(sink, logger, job, outcomes.map { case (status, draft, _) => status -> draft }, contractMetadata, outcomes.flatMap(_._3))
     flush()
   }
 
@@ -186,6 +164,25 @@ private[beamadapter] object BeamCheck {
   /** The formats a text writer can be producing: Beam's text writers publish no delimiter or encoding, so a write through one
     * is `text` and nothing in the graph says whether its lines are CSV or JSON (docs/BEAM_ADAPTER.md, D5). */
   private val TextFamily = Set(Formats.Text, Formats.Csv, Formats.Json)
+
+  /** `write` as it is checked against `contract`. Avro and Beam column names are case-sensitive; there is no cast, row-level change or
+    * checkpoint to account for. A read the adapter sees but cannot locate is where a declared input may be read unseen: its plan node is
+    * that boundary. */
+  def checkedWrite(contract: Contract, write: TranslatedWrite): CheckedWrite =
+    CheckedWrite(
+      asDeclared(contract, write),
+      write.inputSchemas,
+      // `refusal` refuses a write with no schema unless the output it lands on declares no columns either
+      write.outputSchema.getOrElse(LogicalSchema(Nil)),
+      caseSensitive = true,
+      rowMutation = None,
+      lineageBoundaryTypes = Set(BeamTranslator.UnlocatedSourceType),
+      inputFormats = inputFormatsAsDeclared(contract, write),
+      // what a CsvIO write or parse states (check.csvOptions); `refusal` refuses a declared option no step states
+      formatOptions = write.formatOptions,
+      // how the write lays out its data (check.partitioning); `refusal` refuses declared keys a write does not say it keeps
+      partitioning = write.partitioning
+    )
 
   /** `write`'s plan, with a text write reported in the text-family format the contract declares for the dataset it is checked
     * against (`csv` and `json` included), since the graph cannot tell them apart; a contract that declares any other format for

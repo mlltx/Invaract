@@ -438,6 +438,11 @@ object DatasetType {
   * @param csv how a CSV dataset's text is laid out (`CsvOptions`): its delimiter, header, encoding, quoting, empty-value
   *   marker and date formats, under Spark's own option names. Absent: nothing is declared, and each engine reads and writes
   *   with its own defaults. Appended last for the same binary-compatibility reason `datasetType` above was.
+  * @param required whether the job must use the dataset every time: an input that is not required may be left unread by a write
+  *   derived from it (`MISSING_INPUT` is not reported), and an output that is not required may be left unwritten by a run
+  *   (`MISSING_OUTPUT` is not). What the contract says of it holds whenever it is read or written. `true` unless the contract says
+  *   otherwise. For a job that loops over its inputs, appending each to one table, or that writes a report only at the month's end.
+  *   Appended last for the same binary-compatibility reason `datasetType` above was.
   */
 case class Dataset(
   name: String,
@@ -450,7 +455,8 @@ case class Dataset(
   datasetType: Option[DatasetType] = None,
   derivedFrom: Option[List[String]] = None,
   partitionOverwriteMode: Option[String] = None,
-  csv: Option[CsvOptions] = None
+  csv: Option[CsvOptions] = None,
+  required: Boolean = true
 ) {
 
   /** The fields the dataset is partitioned by (`Field.partitioned`), in order: by `partitionKeyPosition`, then the ones with
@@ -467,7 +473,8 @@ case class Dataset(
 /** How a CSV dataset's text is laid out: each option a dataset declares is what every read and write of it must use, and an
   * undeclared one is left to the engine. The names, and the meaning of each, are Spark's CSV options, so one contract reads
   * the same on every engine: `delimiter` (Spark's `sep`; one character, `\t` for a tab), `header` (whether the first line
-  * names the columns), `encoding` (a charset name: `UTF-8`, `ISO-8859-1`), `quote` and `escape` (one character each),
+  * names the columns), `encoding` (a charset name: `UTF-8`, `ISO-8859-1`), `quote` and `escape` (one character each, or empty for
+  * none, which is how Spark turns quoting off),
   * `nullValue` (the text an empty value is written as, and read as), `dateFormat` and `timestampFormat` (Java
   * `DateTimeFormatter` patterns: `dd/MM/yyyy`). */
 case class CsvOptions(

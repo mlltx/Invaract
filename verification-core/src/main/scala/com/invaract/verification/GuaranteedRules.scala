@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, Field, FieldConstraint, FieldConstraintType}
+import com.invaract.contract.{Contract, Field, FieldConstraint, FieldConstraintType, LocationPattern, Locations}
 import com.invaract.ir.{ColumnPropertyState, ConstantValues, NullabilityFact, Plan, Property, PropertyAnalysis, Write}
 
 import scala.collection.JavaConverters._
@@ -26,14 +26,29 @@ private[invaract] object GuaranteedRules {
   /** What the code guarantees of one field. */
   final case class OfField(neverNull: Boolean, constraints: List[FieldConstraint])
 
-  /** `draft` with the rules `plan` guarantees declared on its outputs' top-level fields, for a dry run. */
+  /** `draft` with the rules `plan` guarantees declared on its outputs' top-level fields, for a dry run. Not one that may hold of this
+    * run alone: a job that writes the day it runs for, or reads the last week, has that day in its code's constants, and a contract
+    * with it in would refuse the next run. */
   def declaredIn(draft: Contract, plan: Plan): Contract =
     draft.copy(outputs = draft.outputs.map { output =>
       val found = of(plan, output.schema.fields)
       output.copy(schema = output.schema.copy(fields = output.schema.fields.map { f =>
-        found.get(f.name).fold(f)(g => f.copy(nullable = f.nullable && !g.neverNull, constraints = g.constraints))
+        found.get(f.name).fold(f)(g => f.copy(nullable = f.nullable && !g.neverNull, constraints = g.constraints.filter(lasts)))
       }))
     })
+
+  /** Whether `rule` holds of every run as far as its constants tell: none is a date, a run's id or a time in seconds, and none carries a
+    * credential, which a contract is never written with. */
+  private[verification] def lasts(rule: FieldConstraint): Boolean = {
+    def constants(value: Any): List[Any] = value match {
+      case items: java.util.List[_] => items.asScala.toList.flatMap(constants)
+      case other                    => List(other)
+    }
+    rule.constraintType == FieldConstraintType.Unique || rule.properties.values.flatMap(constants).forall { constant =>
+      val text = constant.toString
+      LocationPattern.generalize(text) == text && Locations.scrub(text) == text
+    }
+  }
 
   /** Those `contract` does not declare of the output `facts` writes: of a field it does declare, a rule of a kind it has none of.
     * Nothing is said of the values of a column the contract classifies. */

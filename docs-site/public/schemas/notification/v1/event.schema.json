@@ -321,6 +321,8 @@
         "mergedContractYaml": { "type": ["string", "null"], "description": "Every draft of the run merged into one contract. Present only when mergeStatus is MERGED." },
         "mergedContractDigest": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
         "mergeConflicts": { "type": "array", "items": { "type": "string" } },
+        "mergeNotes": { "type": "array", "items": { "type": "string" }, "description": "What mergedContractYaml leaves undeclared, one line each: what the job's writes differ in (a save mode, a column only some of them write), and what it does not require. Empty when there is nothing to say." },
+        "selfCheckCounts": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "How many drafts had each self-check verdict (PASSED, FAILED, INVALID, ERROR)." },
         "job": { "$ref": "#/$defs/JobInfo" },
         "metadata": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Same as on ContractInferenceEvent: the contract metadata (spark.invaract.contract.metadata.*), also present in mergedContractYaml's extensions." }
       }

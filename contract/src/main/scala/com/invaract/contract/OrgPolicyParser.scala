@@ -27,7 +27,7 @@ import scala.collection.JavaConverters._
   */
 object OrgPolicyParser {
 
-  def parse(yamlText: String): OrgPolicy = parseRaw(newSafeYaml().load[Any](yamlText))
+  def parse(yamlText: String): OrgPolicy = parseRaw(newSafeYaml().load[Any](YamlText.reader(yamlText)))
 
   def parseFile(path: String): OrgPolicy = parseFile(new File(path))
 
@@ -47,7 +47,7 @@ object OrgPolicyParser {
     }
   }
 
-  def parseStream(stream: InputStream): OrgPolicy = parseRaw(newSafeYaml().load[Any](stream))
+  def parseStream(stream: InputStream): OrgPolicy = parseRaw(newSafeYaml().load[Any](YamlText.reader(stream)))
 
   // Same SafeConstructor-based defense-in-depth as ContractParser's own
   // newSafeYaml — see that method's doc for the full reasoning.

@@ -3,10 +3,10 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, ContractDraftMerger, ContractParser, ContractValidator, LogicalSchema}
+import com.invaract.contract.{Contract, ContractDraftMerger, ContractParser, LocationPattern, LogicalSchema}
 import com.invaract.ir.Plan
 import com.invaract.verification.notification.{
-  ContractInferenceEvent, DryRunSummaryEvent, InferenceStatus, JobInfo, MergeStatus, NotificationSink, SelfCheckStatus, WriteLineage
+  ContractInferenceEvent, DryRunSummaryEvent, InferenceStatus, JobInfo, MergeStatus, NotificationSink, WriteLineage
 }
 import org.slf4j.Logger
 
@@ -18,82 +18,70 @@ import scala.util.{Failure, Success, Try}
   * builds it when the application ends; an adapter that sees the whole job before it runs (Beam) builds it straight away. */
 private[invaract] object DryRunSummary {
 
-  def event(statusCounts: Map[String, Long], drafts: List[Contract], job: JobInfo, timestamp: Long, metadata: Map[String, Any]): DryRunSummaryEvent = {
-    val (mergeStatus, mergedYaml, conflicts) =
-      if (drafts.isEmpty) (MergeStatus.NoDrafts, None, Nil)
-      else
-        Try(ContractDraftMerger.merge(drafts, mergedContractId(job), ContractInference.InferredVersion)) match {
-          case Success(Right(merged))         => (MergeStatus.Merged, Some(ContractParser.write(merged)), Nil)
-          case Success(Left(mergeConflicts)) => (MergeStatus.Conflict, None, mergeConflicts.map(_.message))
-          case Failure(e)                     => (MergeStatus.Conflict, None, List(s"merge threw: $e"))
-        }
+  /** `selfChecks` is how many drafts had each `SelfCheckStatus`. */
+  def event(statusCounts: Map[String, Long], drafts: List[Contract], job: JobInfo, timestamp: Long, metadata: Map[String, Any],
+            selfChecks: Map[String, Long] = Map.empty): DryRunSummaryEvent = {
+    val merged = merge(List(drafts), mergedContractId(job), namesDatasets(job.engine))
     DryRunSummaryEvent(
       // a job that wrote nothing Invaract recognised reports it here, the only place that outcome is ever visible
       statusCounts = if (statusCounts.isEmpty) Map(InferenceStatus.NoWritesObserved -> 1L) else statusCounts,
-      mergeStatus = mergeStatus,
-      mergedContractYaml = mergedYaml,
-      mergeConflicts = conflicts,
+      mergeStatus = merged.status,
+      mergedContractYaml = merged.yaml,
+      mergeConflicts = merged.conflicts,
       job = job,
       timestamp = timestamp,
-      metadata = metadata
+      metadata = metadata,
+      mergeNotes = merged.notes,
+      selfCheckCounts = selfChecks
     )
   }
 
+  /** One contract for a job, from its drafts: `status` is a `MergeStatus`, `yaml` the contract, `conflicts` why there is none, and
+    * `notes` what it leaves undeclared because the job's writes differ in it. */
+  final case class Merged(status: String, yaml: Option[String], conflicts: List[String], notes: List[String])
+
+  /** The drafts of each of a job's `runs` as one contract named `id`, which every one of their writes has been shown to pass
+    * (`MergedProof`), as it reads once written and read back. `keepNames` as in `mergeRuns`. */
+  def merge(runs: List[List[Contract]], id: String, keepNames: Boolean = false): Merged = {
+    val drafts = runs.flatten.distinct
+    def conflict(why: List[String]) = Merged(MergeStatus.Conflict, None, why, Nil)
+    if (drafts.isEmpty) Merged(MergeStatus.NoDrafts, None, Nil, Nil)
+    else
+      Try {
+        ContractDraftMerger.mergeRuns(runs, id, ContractInference.InferredVersion, keepNames).right.map { merged =>
+          val yaml = ContractParser.write(merged.contract)
+          val proof = new MergedProof(ContractParser.parse(yaml), ContractDraftMerger.tellsCaseApart(drafts.flatMap(d => d.inputs ++ d.outputs).map(_.schema)))
+          (yaml, merged.notes, drafts.iterator.flatMap(proof.violations).map(_.message).toStream.distinct.take(MostRefusals).toList)
+        }
+      } match {
+        case Success(Right((yaml, notes, Nil)))   => Merged(MergeStatus.Merged, Some(yaml), Nil, notes)
+        case Success(Right((_, _, refusals)))     => conflict(refusals.map(r => s"no one contract describes every write of the job: $r"))
+        case Success(Left(mergeConflicts))      => conflict(mergeConflicts.map(_.message))
+        case Failure(e)                           => conflict(List(s"merge threw: $e"))
+      }
+  }
+
+  /** Whether jobs on `engine` read and write datasets by the names their contract gives them (`invaract.read("orders")`): a contract
+    * with other names would refuse the job. */
+  def namesDatasets(engine: Option[String]): Boolean = engine.contains("pythonio")
+
+  /** How many of a merged contract's refusals of its own job are listed. */
+  private val MostRefusals = 20
+
   /** The merged contract's id: the job's stable identity, made safe for a contract id (`ContractValidator` wants a letter first,
-    * then alphanumerics, `.`, `_` or `-`). */
+    * then alphanumerics, `.`, `_` or `-`). A name many schedulers give each run its own of (`orders-2026-12-31`) loses what is the
+    * run's, so every run drafts the same contract; a `jobId` is taken as it is. */
   def mergedContractId(job: JobInfo): String = {
-    val cleaned = job.jobId.orElse(job.name).map(_.replaceAll("[^A-Za-z0-9._-]", "_")).getOrElse("")
+    val cleaned = job.jobId.orElse(job.name.map(stableName)).map(_.replaceAll("[^A-Za-z0-9._-]", "_")).getOrElse("")
     if (cleaned.isEmpty) ContractInference.InferredId
     else if (cleaned.head.isLetter) cleaned
     else "job_" + cleaned
   }
-}
 
-/** A dry run's check of a draft against the very write it was inferred from (`ContractInferenceEvent.selfCheck`): a draft that
-  * is not valid, or that its own write would not pass, describes the write wrongly, and says so rather than being published as
-  * if it were sound. Every adapter runs it; the arguments are those the adapter's enforcement passes `StructuralVerifier`. The
-  * organizational policy is held against the draft too (`DryRunPolicy`), with the rules it adds to every contract. */
-private[invaract] object DryRunSelfCheck {
-
-  /** `(status, violations, diagnostics)`: a `SelfCheckStatus`, the violations behind `FAILED` or `INVALID`, and what went wrong
-    * for `ERROR` or what a `warn` policy found. A draft that would pass, had the configured policy been usable, is an `ERROR`:
-    * nothing says enforcement would accept it. `outputSchema` is taken by name, so an adapter's conversion of the write's schema
-    * that throws is an `ERROR` too. `refusal`, given the options enforcement would run under, is why the adapter would refuse this
-    * write whatever its contract says: it takes the place of what the write itself breaks, as enforcement reports it. */
-  def of(
-      draft: Contract,
-      plan: Plan,
-      inputSchemas: List[(String, LogicalSchema)],
-      outputSchema: => LogicalSchema,
-      options: VerificationOptions,
-      caseSensitive: Boolean,
-      lineageBoundaryTypes: Set[String],
-      dryRunPolicy: DryRunPolicy,
-      rowMutation: Option[MutationClassification] = None,
-      refusal: VerificationOptions => Option[UnverifiableOperation] = _ => None
-  ): (String, List[Violation], List[String]) =
-    try {
-      val policy = dryRunPolicy.policy
-      val governed = policy.govern(draft)
-      val validation = ContractValidator.validate(governed)
-      if (!validation.isValid) (SelfCheckStatus.Invalid, validation.errors.map(i => Violations.invalidInferredContract(i.path, i.message)), Nil)
-      else {
-        val (refused, warned) = policy.evaluate(governed)
-        val enforced = policy.govern(options)
-        val facts = PlanFacts.of(plan)
-        val found = StructuralVerifier.verify(governed, facts, inputSchemas, outputSchema, enforced, caseSensitive, lineageBoundaryTypes).violations ++
-          VerificationPipeline.ruleViolations(governed, facts, rowMutation)
-        val violations = refused ++ refusal(enforced).fold(found)(op => List(Violations.unverifiableWrite(op, s"${draft.id}@${draft.version}")))
-        val status =
-          if (violations.nonEmpty) SelfCheckStatus.Failed else if (dryRunPolicy.problem.isDefined) SelfCheckStatus.Error else SelfCheckStatus.Passed
-        (status, violations, dryRunPolicy.problem.toList ++ policyWarnings(warned))
-      }
-    } catch {
-      case NonFatal(e) => (SelfCheckStatus.Error, Nil, List(s"self-check threw ${e.getClass.getSimpleName}: ${e.getMessage}"))
-    }
-
-  /** What a `warn` policy found, as notes. */
-  def policyWarnings(warned: List[Violation]): List[String] = warned.map(v => s"organizational policy warning: ${v.message}")
+  private def stableName(name: String): String = {
+    val general = LocationPattern.generalize(name.replace('/', '_'))
+    if (!LocationPattern.isPattern(general)) name else LocationPattern.withoutPlaceholders(general).replaceAll("^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "")
+  }
 }
 
 /** How an adapter that sees each write as it is judged (Beam's pipeline, the Python I/O adapter's run) reports its dry run: each
@@ -151,22 +139,40 @@ private[invaract] object DryRunReporting {
     // lineage matches names ignoring case whatever `caseSensitive` says: its value here changes nothing (an equivalent mutant)
     VerificationPipeline.lineageOf(draft, CheckedWrite(plan, inputs, output, caseSensitive = true, rowMutation, Set.empty, lineagePlan = lineagePlan))
 
-  /** The job's summary: `outcomes` is each write's status, with its draft when one was inferred; `metadata` as for `inference`. */
+  /** The job's summary: `outcomes` is each write's status, with its draft when one was inferred; `metadata` as for `inference`;
+    * `selfChecks` the `SelfCheckStatus` of each draft; `alsoRead` a draft with no outputs, of what the job read that none of its writes
+    * did. */
   def summary(
       sink: Option[NotificationSink],
       logger: Logger,
       job: JobInfo,
       outcomes: Seq[(String, Option[Contract])],
-      metadata: Map[String, String] = Map.empty
+      metadata: Map[String, String] = Map.empty,
+      selfChecks: Seq[String] = Nil,
+      alsoRead: Option[Contract] = None
   ): Unit = {
-    val counts = outcomes.groupBy(_._1).map { case (status, all) => status -> all.size.toLong }
-    val summary = DryRunSummary.event(counts, outcomes.flatMap(_._2).toList, job, System.currentTimeMillis(), metadata)
+    def counted(all: Seq[String]) = all.groupBy(identity).map { case (status, same) => status -> same.size.toLong }
+    val drafts = outcomes.flatMap(_._2).toList
+    val summary = DryRunSummary.event(counted(outcomes.map(_._1)), if (drafts.isEmpty) Nil else drafts ++ alsoRead, job, System.currentTimeMillis(), metadata, counted(selfChecks))
     sink match {
       case Some(s) => s.publish(summary)
       case None =>
-        logger.info(s"Invaract dry run summary: ${summary.statusCounts.toList.sorted.map { case (k, v) => s"$k=$v" }.mkString(", ")}; " +
-          s"merge ${summary.mergeStatus}${summary.mergedContractYaml.map("\n" + _).getOrElse(summary.mergeConflicts.map(c => "\n  " + LogText.oneLine(c)).mkString)}")
+        logger.info(summaryText(summary))
     }
+  }
+
+  /** A job's summary for the log: the counts, then the one contract that covers the job, with what it leaves undeclared and why, or why
+    * there is none. */
+  def summaryText(summary: DryRunSummaryEvent): String = {
+    def counts(of: Map[String, Long]) = of.toList.sorted.map { case (k, v) => s"$k=$v" }.mkString(", ")
+    def listed(lines: List[String]) = lines.map(l => "\n  - " + LogText.oneLine(l)).mkString
+    s"Invaract dry run summary: ${counts(summary.statusCounts)}; " +
+      (if (summary.selfCheckCounts.isEmpty) "" else s"self-checks ${counts(summary.selfCheckCounts)}; ") +
+      s"merge ${summary.mergeStatus}" +
+      summary.mergedContractYaml.fold(listed(summary.mergeConflicts)) { yaml =>
+        "\nOne contract for the whole job:\n" + yaml +
+          (if (summary.mergeNotes.isEmpty) "" else "Left undeclared, because the job's writes differ:" + listed(summary.mergeNotes))
+      }
   }
 
   /** Waits up to `timeoutMs` for the sink to deliver what it was given; a sink that cannot is logged, never thrown, so a run's

@@ -88,7 +88,9 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
     held(DryRunPolicy.Unset, c, out)
   private def held(policy: DryRunPolicy, c: Contract = draft, out: String = "/out/report", mutation: Option[MutationClassification] = None,
                    options: VerificationOptions = VerificationOptions(), refusal: VerificationOptions => Option[UnverifiableOperation] = _ => None) =
-    DryRunSelfCheck.of(c, plan(out), List("/in/orders" -> columns), columns, options, caseSensitive = true, Set.empty, policy, mutation, refusal)
+    DryRunSelfCheck.of(ContractParser.write(c), _ => written(out, mutation), options, None, policy, (_, o) => refusal(o))
+  private def written(out: String, mutation: Option[MutationClassification] = None) =
+    CheckedWrite(plan(out), List("/in/orders" -> columns), columns, caseSensitive = true, mutation, Set.empty)
 
   test("a draft its own write passes is PASSED, with nothing to report") {
     assert(check(draft) == ((SelfCheckStatus.Passed, Nil, Nil)))
@@ -105,14 +107,13 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
   }
 
   test("a self-check that throws is ERROR, with what it threw, never an exception into the job") {
-    val (status, violations, notes) = DryRunSelfCheck.of(draft, null, Nil, columns, VerificationOptions(), caseSensitive = true, Set.empty, DryRunPolicy.Unset)
+    val (status, violations, notes) = DryRunSelfCheck.of(ContractParser.write(draft), _ => null, VerificationOptions(), None, DryRunPolicy.Unset)
     assert(status == SelfCheckStatus.Error && violations.isEmpty && notes.exists(_.startsWith("self-check threw NullPointerException")))
   }
 
   test("an output schema whose conversion throws is ERROR too") {
     val (status, _, notes) =
-      DryRunSelfCheck.of(draft, plan("/out/report"), Nil, throw new IllegalStateException("no schema"), VerificationOptions(), caseSensitive = true, Set.empty,
-        DryRunPolicy.Unset)
+      DryRunSelfCheck.of(ContractParser.write(draft), _ => throw new IllegalStateException("no schema"), VerificationOptions(), None, DryRunPolicy.Unset)
     assert(status == SelfCheckStatus.Error && notes == List("self-check threw IllegalStateException: no schema"))
   }
 
@@ -195,5 +196,10 @@ class DryRunSelfCheckSpec extends AnyFunSuite {
     assert(DryRunReporting.findingsText("Found:", Nil, Nil) == "")
     val violation = Violations.unconditionalDeleteRule()
     assert(DryRunReporting.findingsText("Found:", List(violation), List("a note")) == s"\nFound:\n  - [${violation.violationType}] ${violation.message}\n  - a note")
+  }
+
+  test("only the Python package's jobs have datasets named by their contract") {
+    assert(DryRunSummary.namesDatasets(Some("pythonio")))
+    assert(!List(None, Some("spark"), Some("beam"), Some("beam-python")).exists(DryRunSummary.namesDatasets))
   }
 }

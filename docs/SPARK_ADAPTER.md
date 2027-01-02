@@ -1605,8 +1605,8 @@ names of exactly the inputs that write read — `Some(Nil)` for a write that
 read none — so several drafts merged into one multi-output contract keep
 per-output lineage instead of silently becoming "every input feeds every
 output" (see "Which inputs a write is checked against" above). Inferred input
-names are positional per write (`input`, `input_1`, `input_2`, ...), so merging
-drafts still means reconciling those names by hand.
+names are positional per write (`input`, `input_1`, `input_2`, ...);
+`ContractDraftMerger` names them from their locations.
 
 **Structure only, never business rules.** `rules` is always empty on an
 inferred contract — there is no way to observe "this MERGE must always
@@ -1633,8 +1633,9 @@ wants to know *why* the others weren't - a job whose only write Invaract
 skipped looks exactly like a job with no write at all. `DryRunReporter`
 (`DryRunReporter.scala`) is the reporting counterpart. With
 `spark.invaract.dryRun=true` **and** `spark.invaract.notifyConfig` set,
-`InvaractSparkSessionExtension` installs it instead of the log-only callback
-(no `notifyConfig` keeps the old behavior exactly). It publishes through the
+`InvaractSparkSessionExtension` installs it with that sink; with no `notifyConfig` it installs
+it with `DryRunLog`, a sink that says the same in the driver's log at `WARN`: each draft and what enforcing it would
+find, each statement there is no draft for, and the one contract for the whole job as it ends. It publishes through the
 same `NotificationSink` machinery enforcement does (see "Notification sinks"),
 so every built-in sink, `FanOutNotificationSink` and a custom one work
 unchanged.
@@ -1647,8 +1648,8 @@ unchanged.
   and `job` (`JobInfo`).
 - `DryRunSummaryEvent`, once, from a `SparkListener.onApplicationEnd`: a
   count per status, and every draft merged by `ContractDraftMerger`
-  (`mergeStatus` `MERGED`/`CONFLICT`/`NO_DRAFTS`; a schema disagreement is
-  reported, never resolved by guessing). That listener is also where the sink
+  (`mergeStatus` `MERGED`/`CONFLICT`/`NO_DRAFTS`), with the self-check verdicts counted and a note for
+  each thing the contract leaves undeclared ("From dry run to enforcement" in docs/CONTRACT_MODEL.md). That listener is also where the sink
   is `flush`ed.
 
 **Statuses** (`InferenceStatus`). The classification mirrors what
@@ -1679,13 +1680,14 @@ reports:
   not have this boundary; a throwing callback still propagates.)
 - `NO_WRITES_OBSERVED` - summary only.
 
-**The self-check.** Each draft is verified with `StructuralVerifier.verify`
-against the plan it came from, under `resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session)` -
+**The self-check.** Each draft is rendered to YAML, parsed again, and put through the pipeline enforcement uses
+(`DryRunSelfCheck.of`), against its own plan translated as enforcement under that contract would translate it
+(`ContractEnforcementRule.writeUnder`) and with the adapter's declared capabilities, under `resolveVerificationOptions(ContractEnforcementRule.DefaultOptions, session)` -
 the job's own `spark.invaract.*` conf over what enforcement defaults to, so `PASSED` means "would pass as
 configured". `ContractValidator` runs first (`INVALID`); an exception in the
 check is `ERROR`, with the cause in `diagnostics`. A write enforcement refuses before it looks at the
 contract (one that reads a DataFrame built from an RDD, under `rejectUndeclaredInputs`) is `FAILED` with that
-refusal, and so is one that uses a SQL variable whose value nothing followed: `ContractEnforcementRule.refusalOfWrite` is the one
+refusal, and so is one that uses a SQL variable whose value nothing followed: `ContractEnforcementRule.refusalUnder` is the one
 place that decides it, and both ask it (the self-check through
 `DryRunSelfCheck.of`'s `refusal`), so a new
 refusal of this kind belongs there. The organizational policy enforcement would apply is held against the draft in

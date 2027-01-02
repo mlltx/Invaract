@@ -65,7 +65,7 @@
         "location": {
           "type": "string",
           "minLength": 1,
-          "description": "Physical location: table name, file path, topic, etc."
+          "description": "Physical location: table name, file path, topic, etc. A part that changes from run to run is written as a placeholder (com.invaract.contract.LocationPattern): a date or time in DateTimeFormatter letters (`{yyyy-MM-dd}`, `{yyyy}/{MM}/{dd}`, `{yyyyMMddHH}`), `{uuid}`, `{number}` or `{any}`."
         },
         "format": {
           "type": "string",
@@ -95,6 +95,11 @@
           "description": "What an `overwrite` of a partitioned output replaces: `static` (every existing partition - Spark's default, and what an absent key means) or `dynamic` (only the partitions the write puts data in). Matched case-insensitively; any other value is a ContractValidator Error. Only meaningful with partition keys (a field's `partitioned: true`)."
         },
         "csv": { "$ref": "#/$defs/csvOptions" },
+        "required": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the job must use the dataset every time. `false` on an input: a write derived from it may leave it unread. `false` on an output: a run may leave it unwritten. What the contract says of the dataset holds whenever it is read or written."
+        },
         "schema": { "$ref": "#/$defs/schema" }
       }
     },
@@ -107,8 +112,8 @@
         "sep": { "type": "string", "description": "Spark's name for `delimiter`; give one of the two." },
         "header": { "type": "boolean", "description": "Whether the first line names the columns." },
         "encoding": { "type": "string", "description": "The character set of the text: `UTF-8`, `ISO-8859-1`, `windows-1252`, ..." },
-        "quote": { "type": "string", "description": "The one character values are quoted with." },
-        "escape": { "type": "string", "description": "The one character that escapes a quote inside a quoted value." },
+        "quote": { "type": "string", "description": "The one character values are quoted with, or an empty string for none." },
+        "escape": { "type": "string", "description": "The one character that escapes a quote inside a quoted value, or an empty string for none." },
         "nullValue": { "type": ["string", "number"], "description": "The text an empty value is written as, and read as (`NA`, `\\N`, `\"\"`)." },
         "dateFormat": { "type": "string", "description": "How dates are written, as a Java `DateTimeFormatter` pattern: `dd/MM/yyyy`." },
         "timestampFormat": { "type": "string", "description": "How timestamps are written, as a Java `DateTimeFormatter` pattern: `dd/MM/yyyy HH:mm:ss`." }

@@ -86,21 +86,20 @@ job's test data.
      orders_job.py /data
    ```
 
-   The job behaves as before. Use a new events folder for each job.
+   The job behaves as before.
 
 3. ### Take the drafted contract
 
-   When the job ends, the events folder holds a `DRY_RUN_SUMMARY` file with one contract
-   for everything the job did. If the folder is in object storage, copy it to your machine
-   first. Then:
+   When the job ends, the events folder holds what Invaract found. If the folder is in object storage, copy it to your
+   machine first. Then make the contract from it:
 
    ```bash
-   python3 - /invaract/events > orders-contract.yaml <<'EOF'
-   import json, pathlib, sys
-   for f in sorted(pathlib.Path(sys.argv[1]).glob("*DRY_RUN_SUMMARY*.json")):
-       print(json.loads(f.read_text())["mergedContractYaml"], end="")
-   EOF
+   java -cp "invaract-spark-adapter-0.15.0.jar:$SPARK_HOME/jars/*" \
+     com.invaract.verification.CollectDraftsCommand --out contracts/ /invaract/events
    ```
+
+   It writes `contracts/orders_daily.yaml` and says whether the job is ready to be enforced with it
+   ([what each verdict means](/guides/dry-run-mode/#get-one-contract-for-each-job)).
 
    For the example job, it looks like this (your paths will differ):
 
@@ -149,7 +148,7 @@ job's test data.
      [Resolve Dataset Locations at Runtime](/guides/resolving-dataset-locations/) to keep
      one contract across environments.
 
-   Give it a real `id` and `version`, set `status: active`, and save it to
+   Set its `version`, set `status: active`, and save it to
    `/invaract/contracts/orders.yaml`.
 
 5. ### Enforce it

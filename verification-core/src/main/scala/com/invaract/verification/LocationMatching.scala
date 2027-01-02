@@ -3,7 +3,7 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.Locations
+import com.invaract.contract.{LocationPattern, Locations}
 import com.invaract.ir.CatalogIdentity
 
 /** The one definition of "does a contract's declared location match a location the
@@ -28,6 +28,10 @@ import com.invaract.ir.CatalogIdentity
   * it - deliberately, so a contract need not know a deployment's root. The consequence
   * to design for: a relative declaration cannot tell two tenants' `.../orders` apart,
   * so a contract that must pin one declares it absolute.
+  *
+  * A declared location may have placeholders for the parts that change from run to run
+  * (`landing/{yyyy-MM-dd}`, `contract.LocationPattern`): it matches by the same rule, each placeholder standing for any
+  * text of its kind.
   */
 private[invaract] object LocationMatching {
 
@@ -61,7 +65,8 @@ private[invaract] object LocationMatching {
   def normalizeActual(actual: String): String = Locations.canonical(actual)
 
   def matchesNormalized(normalizedDeclared: String, normalizedActual: String): Boolean =
-    normalizedActual == normalizedDeclared || normalizedActual.endsWith("/" + normalizedDeclared)
+    normalizedActual == normalizedDeclared || normalizedActual.endsWith("/" + normalizedDeclared) ||
+      LocationPattern.matcher(normalizedDeclared).exists(_(normalizedActual))
 
   def matches(declared: String, actual: String): Boolean =
     matchesNormalized(normalizeDeclared(declared), normalizeActual(actual))
@@ -102,15 +107,22 @@ private[invaract] object LocationMatching {
   */
 private[invaract] final class LocationIndex[A] private (private val entries: Vector[(String, A)]) {
   private val normalized: Vector[String] = entries.map { case (declared, _) => LocationMatching.normalizeDeclared(declared) }
-  private val bySegment: Map[String, Vector[Int]] =
-    normalized.indices.groupBy(i => LocationMatching.lastSegment(normalized(i))).map { case (segment, idx) => segment -> idx.toVector.sorted }
+  // A location with placeholders can match whatever its last segment says, so each is tried in turn, compiled once.
+  private val patterns: Vector[(Int, String => Boolean)] =
+    normalized.indices.toVector.flatMap(i => LocationPattern.matcher(normalized(i)).map(i -> _))
+  private val bySegment: Map[String, Vector[Int]] = {
+    val patterned = patterns.map(_._1).toSet
+    normalized.indices.filterNot(patterned).groupBy(i => LocationMatching.lastSegment(normalized(i))).map { case (segment, idx) => segment -> idx.toVector.sorted }
+  }
 
   /** Positions (ascending) of every entry whose declared location matches `actual`. */
   def matchingIndices(actual: String): Vector[Int] = {
     val normalizedActual = LocationMatching.normalizeActual(actual)
-    bySegment
+    val plain = bySegment
       .getOrElse(LocationMatching.lastSegment(normalizedActual), Vector.empty)
       .filter(i => LocationMatching.matchesNormalized(normalized(i), normalizedActual))
+    val patterned = patterns.collect { case (i, matches) if matches(normalizedActual) => i }
+    if (patterned.isEmpty) plain else (plain ++ patterned).sorted
   }
 
   def matching(actual: String): List[A] = matchingIndices(actual).map(entries(_)._2).toList

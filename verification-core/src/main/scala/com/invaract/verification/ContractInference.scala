@@ -3,11 +3,11 @@
 
 package com.invaract.verification
 
-import com.invaract.contract.{Contract, ContractVersion, Dataset, Field, LogicalSchema, Schema}
+import com.invaract.contract.{Contract, ContractDraftMerger, ContractVersion, CsvText, Dataset, Field, LocationPattern, LogicalSchema, Schema}
 import com.invaract.ir.{Lineage, Plan}
 
 
-/** Builds a best-effort starting-point `Contract` from a real write's
+/** Builds a starting-point `Contract` from a real write's
   * actually-observed inputs/outputs — the inverse of what
   * `StructuralVerifier` does with an existing contract. Used by
   * `ContractEnforcementRule.dryRun` (ROADMAP.md's "dry-run mode"): rather
@@ -24,10 +24,17 @@ import com.invaract.ir.{Lineage, Plan}
   * single execution the way `RuleType`'s rule vocabulary expresses it, so
   * `rules` is always empty in an inferred contract. A user is expected to
   * add rules by hand once they know what they want enforced.
+  *
+  * A draft is the contract the same job is enforced with next, tomorrow's run included. So it says where the data is, not where one
+  * run's was: a date, a UUID or a run's number in a location is drafted as a placeholder (`LocationPattern.generalize`). Two reads
+  * of one location (two days' folders, or one table read twice) are one input, declared as what holds of both.
   */
 /** The facts about one write `ContractInference` infers a contract's output
   * from — the engine-neutral slice of an adapter's own write description
   * (for Spark, `WriteCommandInfo`).
+  *
+  * @param outputName what the job itself calls the dataset it writes, and `inputNames` what it calls the one read at each location,
+  *   where its engine reads and writes by name: the contract's datasets are then called that
   */
 private[invaract] case class InferredWrite(
     location: String,
@@ -36,7 +43,9 @@ private[invaract] case class InferredWrite(
     outputSchema: LogicalSchema,
     partitioning: Option[WritePartitioning] = None,
     formatOptions: Map[String, Map[String, String]] = Map.empty,
-    inputFormats: Map[String, String] = Map.empty
+    inputFormats: Map[String, String] = Map.empty,
+    outputName: Option[String] = None,
+    inputNames: Map[String, String] = Map.empty
 )
 
 private[invaract] object ContractInference {
@@ -66,25 +75,46 @@ private[invaract] object ContractInference {
     *   represents observed implementation behavior, not proof of a
     *   semantic role).
     */
-  /** The CSV options a read or write was made with, as a draft declares them; none when it reported none. */
+  /** The CSV options a read or write was made with, as a draft declares them: none when it reported none, and without any a contract
+    * cannot declare (`CsvText.declarable`). */
   private[invaract] def csvOf(options: Option[Map[String, String]]): Option[com.invaract.contract.CsvOptions] =
     options.map(_.filter { case (name, _) => CsvOptionsChecker.Names.contains(name) }).filter(_.nonEmpty).map { o =>
-      com.invaract.contract.CsvOptions(
+      def character(name: String) = o.get(name).map(c => if (CsvText.isNone(c)) "" else c)
+      CsvText.declarable(com.invaract.contract.CsvOptions(
         delimiter = o.get("delimiter"), header = o.get("header").map(_.trim.equalsIgnoreCase("true")), encoding = o.get("encoding"),
-        quote = o.get("quote"), escape = o.get("escape"), nullValue = o.get("nullValue"), dateFormat = o.get("dateFormat"),
+        quote = character("quote"), escape = character("escape"), nullValue = o.get("nullValue"), dateFormat = o.get("dateFormat"),
         timestampFormat = o.get("timestampFormat")
-      )
+      ))
+    }.filter(_.declared.nonEmpty)
+
+  /** `reads` with one dataset for each location, in order of first appearance, as one run's location or as every run's (`general`).
+    * Reads that give a column different types can only be told apart by where exactly they read; when even that is one place, no
+    * columns are declared for it. */
+  private def onePerLocation(reads: List[Dataset]): List[Dataset] = {
+    def grouped(datasets: List[Dataset], by: Dataset => String): List[List[Dataset]] =
+      datasets.map(by).distinct.map { location => datasets.filter(by(_) == location) }
+    grouped(reads, d => LocationPattern.generalize(d.location)).flatMap { found =>
+      ContractDraftMerger.combined(found) match {
+        case Some(one) => List(one.copy(location = LocationPattern.generalize(one.location), description = described(found)))
+        case None =>
+          grouped(found, _.location).map { same =>
+            ContractDraftMerger.combined(same).getOrElse(same.head.copy(schema = Schema(Nil))).copy(description = described(same))
+          }
+      }
     }
+  }
+
+  private def described(reads: List[Dataset]): Option[String] =
+    Some(reads.flatMap(_.description).distinct.mkString(" ")).filter(_.nonEmpty)
 
   def infer(write: InferredWrite, inputSchemas: List[(String, LogicalSchema)], plan: Plan): Contract = {
-    val totalInputs = inputSchemas.size
     val locationOf = PlanRuleVerifier.locationResolver(plan)
     val outputContributingQualifiers = Lineage.trace(plan).flatMap(_.sources).flatMap(_.qualifier).toSet.map(locationOf)
     val conditionReferencedQualifiers = PlanRuleVerifier.collectConditionReferences(plan).flatMap(_.qualifier).map(locationOf)
-    val inputs = inputSchemas.zipWithIndex.map { case ((location, schema), index) =>
+    val reads = inputSchemas.map { case (location, schema) =>
       val normalizedLocation = normalizeLocation(location)
       Dataset(
-        name = inputName(index, totalInputs),
+        name = write.inputNames.getOrElse(location, ""),
         location = normalizedLocation,
         format = write.inputFormats.get(location), // the format the read used, where the adapter reports it
         schema = schemaOf(schema),
@@ -92,12 +122,17 @@ private[invaract] object ContractInference {
         csv = csvOf(write.formatOptions.get(location))
       )
     }
+    val inputsRead = onePerLocation(reads)
+    val inputs = inputsRead.zipWithIndex.map { case (input, index) =>
+      // two places the job calls by one name are two inputs, and a contract has one of each name
+      if (input.name.nonEmpty && !inputsRead.take(index).exists(_.name == input.name)) input else input.copy(name = inputName(index, inputsRead.size))
+    }
     // the partition keys the write used, in its order; a dynamic overwrite is said, a static one is the default
     val keys = write.partitioning.map(_.columns).getOrElse(Nil)
     val schema = schemaOf(write.outputSchema)
     val output = Dataset(
-      name = "output",
-      location = normalizeLocation(write.location),
+      name = write.outputName.getOrElse("output"),
+      location = LocationPattern.generalize(normalizeLocation(write.location)),
       format = write.format,
       schema = schema.copy(fields = schema.fields.map { f =>
         val position = keys.indexOf(f.name)

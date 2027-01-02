@@ -3,17 +3,17 @@
 
 package com.invaract.pythonioadapter
 
-import com.invaract.contract.{Contract, ContractParser, Dataset, LogicalField, LogicalSchema, LogicalType}
+import com.invaract.contract.{Contract, ContractParser, Dataset, LocationPattern, LogicalField, LogicalSchema, LogicalType}
 import com.invaract.ir
 import com.invaract.ir.{CatalogIdentity, DatasetRef, UnknownPlan}
 import com.invaract.verification.{
   AttachPlan, AttachSetup, CatalogChecker, CheckedWrite, CsvOptionsChecker, ContractInference, InputChecker, ContractViolationException, DataCheckResult, DryRunPolicy, DryRunReporting, DryRunSelfCheck,
   InferredWrite, LocationMatching, RuntimeDataQuality, SchemaChecker, UnverifiableOperation, VerificationOptions, VerificationPipeline, VerificationResult,
-  VerificationSetup, Violations
+  VerificationSetup, Violation, Violations
 }
 import com.invaract.verification.notification.{
   CatalogInfo, CodeScan, CodeScanEvent, ContractValidationEvent, InferenceStatus, JobInfo, JobSummaryEvent, NotificationEvent,
-  NotificationJson, NotificationSink, WriteEvent, WriteFieldInfo
+  NotificationJson, NotificationSink, SelfCheckStatus, WriteEvent, WriteFieldInfo
 }
 import org.slf4j.LoggerFactory
 import java.io.{BufferedReader, InputStreamReader, PrintStream}
@@ -89,6 +89,10 @@ private[pythonioadapter] final class Run {
   /** Each output staged, by name: its first staged write, each column nullable if any write of it was, and where it lands. */
   private var staged = Map.empty[String, (Request.Write, String)]
   private var drafts = Vector.empty[(String, Option[Contract])]
+  private var selfChecks = Vector.empty[String]
+  // what the job calls each place it read and wrote: a contract gives a place one name, and a name one place
+  private val readNames = scala.collection.mutable.LinkedHashSet.empty[(String, String)]
+  private val writeNames = scala.collection.mutable.LinkedHashSet.empty[(String, String)]
 
   def answer(line: String): Map[String, Any] =
     Requests.parse(line) match {
@@ -131,7 +135,9 @@ private[pythonioadapter] final class Run {
       AttachSetup.select(config) match {
         case AttachPlan.DryRun(_) if o.check => notChecked("a check needs a contract to judge the frame against")
         case AttachPlan.DryRun(sink) =>
-          state = Opened(None, VerificationOptions(), sink.map(new RunTally(_)), job, VerificationSetup.contractMetadata(config),
+          // what enforcement would check under, which each draft's self-check does
+          val options = VerificationSetup.resolveVerificationOptions(VerificationOptions(), config)
+          state = Opened(None, options, sink.map(new RunTally(_)), job, VerificationSetup.contractMetadata(config),
             policy = DryRunPolicy.of(config))
           Map("ok" -> true, "protocol" -> Requests.Version, "mode" -> DryRunMode)
         case AttachPlan.Enforce(contract, sink) =>
@@ -160,13 +166,13 @@ private[pythonioadapter] final class Run {
   private def assumeDeclaredInputsRead(contract: Contract): Unit =
     inputs = contract.inputs.toVector.map { i =>
       val catalog = i.catalog.filter(_.required).map(c => CatalogIdentity(c.technology, c.catalogName, c.location, c.namespace, c.table))
-      Input(i.location, declaredSchema(i), i.format, catalog, csv = Map.empty)
+      Input(i.location, declaredSchema(i), i.format, catalog, csv = Map.empty, i.name)
     }
 
-  /** A dataset's columns as its contract declares them: a required column never empty. */
+  /** A dataset's columns as its contract declares them. */
   private def declaredSchema(d: Dataset): LogicalSchema =
     LogicalSchema(d.schema.fields.map { f =>
-      LogicalField(f.name, LogicalType.parse(f.fieldType).getOrElse(LogicalType.OtherType(f.fieldType, f.fieldType)), f.nullable && !f.required)
+      LogicalField(f.name, LogicalType.parse(f.fieldType).getOrElse(LogicalType.OtherType(f.fieldType, f.fieldType)), f.nullable)
     })
 
   /** Opens the run on a contract already resolved and governed: what `open` does once the settings are read, and where the
@@ -184,7 +190,8 @@ private[pythonioadapter] final class Run {
     * the package sends when it already knows the read disagrees with the contract, is refused or, if nothing about it
     * disagrees after all, not checked: its columns are never taken on trust. */
   private def read(r: Request.Read, run: Opened): Map[String, Any] = {
-    val schema = LogicalSchema(r.schema.getOrElse(Nil).map(c => c.field(c.nulls)))
+    // a draft is for the days to come: that no value was empty today is no promise, unless Arrow's own flag makes it
+    val schema = LogicalSchema(r.schema.getOrElse(Nil).map(c => c.field(if (run.contract.isEmpty) None else c.nulls)))
     val location = locate(r.name, r.location, "read", run)(_.inputs)
     run.contract.foreach { c =>
       val violations = c.inputs.find(_.name == r.name) match {
@@ -199,11 +206,12 @@ private[pythonioadapter] final class Run {
       if (violations.nonEmpty) reject(c, VerificationResult.of(s"${c.id}@${c.version}", violations), ir.Read(DatasetRef(location), catalog = r.catalog), run)
     }
     if (r.schema.isEmpty) throw new IllegalArgumentException(s"the read of '${r.name}' describes no columns")
-    val input = Input(location, schema, r.format, r.catalog, r.csv)
+    val input = Input(location, schema, r.format, r.catalog, r.csv, r.name)
     inputs = inputs.indexWhere(_.location == location) match {
       case -1 => inputs :+ input
-      case at => inputs.updated(at, input)
+      case at => inputs.updated(at, input.copy(name = inputs(at).name))
     }
+    readNames.add(r.name -> location)
     Map("ok" -> true)
   }
 
@@ -238,7 +246,7 @@ private[pythonioadapter] final class Run {
   private def stage(s: Request.Written, run: Opened): Map[String, Any] = {
     val (w, location) = pending.getOrElse(s.name, throw new IllegalStateException(s"no write of '${s.name}' was described before it was staged"))
     pending -= s.name
-    val schema = LogicalSchema(w.schema.map(c => c.field(s.nulls.get(c.name))))
+    val schema = LogicalSchema(w.schema.map(c => c.field(if (run.contract.isEmpty) None else s.nulls.get(c.name))))
     val plan = writePlan(location, w)
     run.contract match {
       case Some(c) =>
@@ -295,7 +303,10 @@ private[pythonioadapter] final class Run {
       run.contract match {
         // a job that failed publishes nothing, so there is nothing to hold its outputs to
         case Some(c) => if (f.completed) VerificationPipeline.requireOutputsWritten(c, written.toList, JobPlan, run.sink, run.job.runId, Some(run.job))
-        case None    => DryRunReporting.summary(run.sink, logger, run.job, drafts, run.contractMetadata)
+        // what the job read after its last write is in no draft, and a run with a contract reads only what it declares
+        case None =>
+          val afterwards = ContractInference.infer(inferredWrite("", LogicalSchema(Nil), Request.Write("", None, None, None, Nil, None)), reads, JobPlan).copy(outputs = Nil)
+          DryRunReporting.summary(run.sink, logger, run.job, drafts, run.contractMetadata, selfChecks, Some(DryRunReporting.tagged(afterwards, run.contractMetadata)))
       }
     } catch {
       case NonFatal(e) =>
@@ -353,13 +364,13 @@ private[pythonioadapter] final class Run {
   private def writeEvent(o: Request.PublishedOutput, run: Opened): WriteEvent = {
     val (w, location) = staged(o.name)
     val declared = run.contract.flatMap(_.outputs.find(_.name == o.name))
-    val required = declared.toList.flatMap(_.schema.fields).filter(_.required).map(_.name).toSet
+    val required = declared.toList.flatMap(_.schema.fields).filterNot(_.nullable).map(_.name).toSet
     WriteEvent(
       contract = run.contract.map(c => s"${c.id}@${c.version}"),
       location = location,
       format = w.format,
       saveMode = w.saveMode,
-      // as the output is written: a required column not-null, any other as its table's Arrow type says
+      // as the output is written: a column the contract says is never empty not-null, any other as its table's Arrow type says
       schema = w.schema.map(c => WriteFieldInfo(c.name, c.dataType.typeName, c.nullable && !required(c.name))),
       timestamp = System.currentTimeMillis(),
       metadata = run.contract.fold(Map.empty[String, Any])(_.extensions),
@@ -430,17 +441,43 @@ private[pythonioadapter] final class Run {
   private def reject(c: Contract, result: VerificationResult, plan: ir.Plan, run: Opened): Nothing =
     VerificationPipeline.reject(c, result, plan, run.sink, run.job.runId, Some(run.job))
 
+  private def inferredWrite(location: String, schema: LogicalSchema, w: Request.Write): InferredWrite =
+    InferredWrite(location, w.format, w.saveMode, schema, Some(w.partitioning), formatOptions(location, w.csv), readFormats, Some(w.name), inputs.map(i => i.location -> i.name).toMap)
+
+  /** `selfCheck`, failed when the job calls two places by one name, or one place by two: with a contract in force a read or write is found
+    * by its name, and no contract can name both. */
+  private def namedOnce(selfCheck: (String, List[Violation], List[String])): (String, List[Violation], List[String]) = {
+    def clashes(names: Iterable[(String, String)], verb: String): List[Violation] = {
+      val places = names.toList.map { case (name, location) => name -> LocationPattern.generalize(location) }.distinct
+      def quoted(all: List[String]) = all.distinct.mkString("'", "' and '", "'")
+      places.groupBy(_._1).toList.sortBy(_._1).collect { case (name, of) if of.size > 1 =>
+        Violations.invalidInferredContract(verb, s"the job calls ${quoted(of.map(_._2))} by the one name '$name', and a contract gives a name one location: call each by a name of its own")
+      } ++ places.groupBy(_._2).toList.sortBy(_._1).collect { case (location, of) if of.size > 1 =>
+        Violations.invalidInferredContract(verb, s"the job calls '$location' by the names ${quoted(of.map(_._1))}, and a contract gives a location one name: call it by one")
+      }
+    }
+    val (status, violations, notes) = selfCheck
+    clashes(readNames, "inputs") ++ clashes(writeNames, "outputs") match {
+      case Nil   => selfCheck
+      case found => (if (status == SelfCheckStatus.Invalid) status else SelfCheckStatus.Failed, violations ++ found, notes)
+    }
+  }
+
   /** A dry run's staged write: a draft contract for it, checked against the write it describes. */
   private def infer(location: String, w: Request.Write, plan: ir.Write, schema: LogicalSchema, run: Opened): Unit = {
     val outcome =
       try {
         val draft = DryRunReporting.tagged(
-          ContractInference.infer(InferredWrite(location, w.format, w.saveMode, schema, Some(w.partitioning), formatOptions(location, w.csv), readFormats), reads, plan),
+          ContractInference.infer(inferredWrite(location, schema, w), reads, plan),
           run.contractMetadata
         )
-        val selfCheck = DryRunSelfCheck.of(draft, plan, reads, schema, run.options, caseSensitive = true, Set.empty, run.policy)
+        val yaml = ContractParser.write(draft)
+        writeNames.add(w.name -> location)
+        val selfCheck = namedOnce(DryRunSelfCheck.of(yaml, _ => checkedWrite(plan, schema, w.csv).copy(partitioning = Some(w.partitioning)), run.options,
+          PythonIoCapabilities.declared, run.policy))
+        selfChecks :+= selfCheck._1
         DryRunReporting.inference(
-          run.sink, logger, run.job, InferenceStatus.Inferred, None, Some(location), Some(ContractParser.write(draft)), Some(selfCheck), run.contractMetadata,
+          run.sink, logger, run.job, InferenceStatus.Inferred, None, Some(location), Some(yaml), Some(selfCheck), run.contractMetadata,
           DryRunReporting.lineage(draft, plan, reads, schema)
         )
         InferenceStatus.Inferred -> Some(draft)
@@ -483,9 +520,9 @@ private[pythonioadapter] object Run {
   ) extends State
   final case class Publishing(run: Opened) extends State
 
-  /** A location the run has read: its columns as read, the format it was read in, the catalog it is registered in (a catalog
+  /** A location the run has read: what the job calls it (`name`), its columns as read, the format it was read in, the catalog it is registered in (a catalog
     * table's), and the CSV options it was read with. */
-  final case class Input(location: String, schema: LogicalSchema, format: Option[String], catalog: Option[CatalogIdentity], csv: Map[String, String])
+  final case class Input(location: String, schema: LogicalSchema, format: Option[String], catalog: Option[CatalogIdentity], csv: Map[String, String], name: String)
 
   /** The most calls an enforced code scan refuses a run for one by one; the rest are counted in one more violation. */
   val MaxScanViolations = 50
@@ -525,9 +562,14 @@ private[pythonioadapter] object Run {
 
   /** A dataset's name, location, format and save mode, and its declared columns: an input's are the ones the package reads, with
     * their types, and an output's the ones whose required-ness the written file states. */
+  /** `required` is what the check holds the column to: no empty value in it (`nullable: false`, which `required: true` alone means). A
+    * column the contract says must be there and may be empty is not required here: the package stops staging at the first empty value
+    * of one that is, and counts on the check to refuse it. */
   private def dataset(d: Dataset): Map[String, Any] =
-    Map("name" -> d.name, "location" -> d.location, "fields" -> d.schema.fields.map(f => Map("name" -> f.name, "type" -> f.fieldType, "required" -> f.required))) ++
+    Map("name" -> d.name, "location" -> d.location, "fields" -> d.schema.fields.map(f => Map("name" -> f.name, "type" -> f.fieldType, "required" -> !f.nullable))) ++
       d.format.map("format" -> _) ++
+      // a location that names each run's own folder cannot be read or written as it is: the package uses the job's `location=`
+      (if (LocationPattern.isPattern(d.location)) Map("locationVaries" -> true) else Map.empty) ++
       d.saveMode.map("saveMode" -> _) ++
       (if (d.partitionKeys.isEmpty) Map.empty else Map("partitionBy" -> d.partitionKeys, "partitionOverwriteMode" -> d.effectivePartitionOverwriteMode)) ++
       d.csv.map(_.declared).filter(_.nonEmpty).map(o => "csv" -> o.toMap)

@@ -519,7 +519,9 @@ The second rule needs the contract's input locations, so the translator is told 
    file (`h.location.inputFiles` contains it; compare as `new Path(x).toUri.toString`), then
    drop trailing segments of the form `name=value`. Several root paths that reduce to the same
    location collapse to one input. Implement `datasetRoot` in `ReadLocations` as a pure
-   function over strings and a boolean.
+   function over strings and a boolean. (Since changed: a file whose name says which dataset it
+   is, `orders.csv` or `orders_20261231.csv`, is drafted as itself. Two such files of one folder
+   were drafted as one input holding both tables' columns.)
 
 ### Tests
 

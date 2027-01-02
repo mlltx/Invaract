@@ -199,6 +199,14 @@ mimaBinaryIssueFilters ++= Seq(
   ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.ContractInferenceEvent.this"),
   ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.notification.ContractInferenceEvent.unapply"),
   ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.notification.ContractInferenceEvent$"),
+  // Deliberate break, what a dry run's merged contract leaves out and how its drafts fared: DryRunSummaryEvent gained trailing
+  // `mergeNotes` and `selfCheckCounts`, each with a default, so code compiled from source is unaffected. Nothing has been released and
+  // no consumers exist outside this repository.
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.DryRunSummaryEvent.apply"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.DryRunSummaryEvent.copy"),
+  ProblemFilters.exclude[DirectMissingMethodProblem]("com.invaract.verification.notification.DryRunSummaryEvent.this"),
+  ProblemFilters.exclude[IncompatibleResultTypeProblem]("com.invaract.verification.notification.DryRunSummaryEvent.unapply"),
+  ProblemFilters.exclude[MissingTypesProblem]("com.invaract.verification.notification.DryRunSummaryEvent$"),
   // Deliberate, additive: ConfigSource gained `environment(name)` (default: the process environment), so an engine can
   // answer an environment variable its own way - Spark answers OPENLINEAGE_PARENT_ID from the spark.openlineage.parent*
   // settings an orchestrator injects. A concrete default method on a trait; MiMa reports any new trait method, since a

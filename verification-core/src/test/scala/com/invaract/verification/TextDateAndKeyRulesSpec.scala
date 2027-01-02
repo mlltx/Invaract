@@ -192,7 +192,17 @@ class TextDateAndKeyRulesSpec extends AnyFunSuite {
     val checked = ContractValidator.validate(read)
     assert(checked.isValid, checked)
     val verdicts = StaticDataQualityVerifier.verify(read, plan)
-    assert(GuaranteedRules.undeclared(read, PlanFacts.of(plan)).isEmpty)
-    assert(verdicts.map(_.constraint) == List("NOT NULL", "NOT IN (TEST)", "UNIQUE WITH (day, code)", "NOT NULL", "< 2030-01-01", "NOT NULL", "MATCHES '^\\d+$'") && verdicts.forall(_.verdict == Guaranteed), verdicts)
+    assert(verdicts.map(_.constraint) == List("NOT NULL", "NOT IN (TEST)", "UNIQUE WITH (day, code)", "NOT NULL", "NOT NULL", "MATCHES '^\\d+$'") && verdicts.forall(_.verdict == Guaranteed), verdicts)
+    // the date may be this run's own, so the draft leaves it for a person to add
+    assert(GuaranteedRules.undeclared(read, PlanFacts.of(plan)).map(r => r.field -> r.rule) == List("day" -> "{ type: range, lt: \"2030-01-01\" }"))
+  }
+
+  test("a rule whose constants may be one run's own, or carry a credential, does not last") {
+    import scala.collection.JavaConverters._
+    def lasts(kind: String, properties: (String, Any)*) = GuaranteedRules.lasts(FieldConstraint(kind, properties.toMap))
+    assert(lasts("equals", "value" -> "EU") && lasts("range", "gte" -> 0L, "lt" -> 100L) && lasts("oneOf", "values" -> List("a", "b").asJava) && lasts("length", "max" -> 10))
+    assert(!lasts("equals", "value" -> "2026-12-31") && !lasts("range", "gte" -> 0L, "lt" -> 1767225600L) && !lasts("oneOf", "values" -> List("a", "2026-12-31").asJava))
+    assert(!lasts("equals", "value" -> "https://u:p@host/x"))
+    assert(lasts("unique", "with" -> List("run_2026-12-31").asJava), "the names of columns, which are the same every run")
   }
 }

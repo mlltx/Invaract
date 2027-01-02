@@ -68,7 +68,8 @@ extensions:
 | Key | Required | Meaning |
 |---|---|---|
 | `name` | yes | Logical name, referenced in lookups and violation messages. |
-| `location` | yes | Physical location (table name, path, topic) — see [location matching](#location-matching) below. |
+| `location` | yes | Physical location (table name, path, topic) — see [location matching](#location-matching) below. A part that changes from run to run is a [placeholder](#locations-that-change-from-run-to-run), such as `{yyyy-MM-dd}`. |
+| `required` | no | Whether the job must use the dataset every time (default `true`). `false` on an input: a write may leave it unread. `false` on an output: a run may leave it unwritten. Whenever the dataset is read or written, everything else the contract says of it still holds. |
 | `format` | no | Storage/serialization format, compared case-insensitively: an output's against the format the write uses (`OUTPUT_FORMAT_MISMATCH`), an input's against the format the job reads it in (`INPUT_FORMAT_MISMATCH`), each when the engine reports it ([What Each Engine Checks](/reference/what-each-engine-checks/)). The canonical names are `parquet`, `orc`, `avro`, `csv`, `json`, `text`, `excel`, `feather`, `table`, `delta`, `iceberg`, `hudi`, `hive`, `jdbc`, `bigquery` and `kafka`. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it. |
 | `saveMode` | no | Expected write behavior toward existing data (`append`/`overwrite`/`ignore`/`error`, compared case-insensitively). Outputs only; checked against the plan's actual write mode when both are known. Any other value is accepted but draws a validation warning, since only an adapter that reports exactly that string can match it. |
 | `catalog` | no | Expected data-catalog registration — see [Catalog registration](#catalog-registration) below. Meaningful for both inputs and outputs. |
@@ -159,6 +160,7 @@ well-formed. `ContractValidator` collects every issue in one pass:
 | Empty/missing dataset `name` or `location` | Error |
 | Duplicate dataset name within `inputs` or `outputs` | Error |
 | Two `outputs` entries declaring the same `location` | Warning |
+| A `location` with something in braces that isn't a [placeholder](#locations-that-change-from-run-to-run) (`{yyyy-mm-dd}`, `{date}`): it is matched as text | Warning |
 | Dataset with no `schema`, or a schema with zero fields (its columns are not checked) | Warning |
 | Duplicate field name within a schema (including nested `properties`) | Error |
 | Empty field `name` or `type` | Error |
@@ -166,7 +168,7 @@ well-formed. `ContractValidator` collects every issue in one pass:
 | Output `saveMode`, dataset `format` or `catalog.technology` outside the canonical names | Warning |
 | A partition key that is nested, or not a scalar type; a position below 1 or used twice; every field a key; a `partitionOverwriteMode` other than `static`/`dynamic` | Error |
 | A `partitionKeyPosition` without `partitioned: true`; a `partitionOverwriteMode` with no partition keys | Warning |
-| A `csv` quote or escape that is not one character, an empty delimiter, an encoding the JVM doesn't know, a `dateFormat` or `timestampFormat` that isn't a `DateTimeFormatter` pattern | Error |
+| A `csv` quote or escape that is neither one character nor empty (none), an empty delimiter, an encoding the JVM doesn't know, a `dateFormat` or `timestampFormat` that isn't a `DateTimeFormatter` pattern | Error |
 | `csv` options on a dataset whose format isn't `csv`; a delimiter of more than one character (Spark reads it, the Python package doesn't) | Warning |
 | Rule with empty `type` | Error |
 | Interpretable rule type (the three [DML rule types](/guides/enforcing-dml-rules/) or the four [transformation shape rule types](/guides/enforcing-transformation-rules/)) with malformed/missing properties | Error |
@@ -343,6 +345,33 @@ policy.
 | `Orders` | `/data/orders` | ❌ case matters |
 | `orders` (an output) | `/data/orders/date=2024-01-01` | ❌ a write into a partition's folder is somewhere else |
 | `orders` (an input) | `/data/orders/date=2024-01-01` | ✅ a read inside a declared input (below) |
+
+### Locations that change from run to run
+
+A job that writes `/exports/2026-12-31` today writes `/exports/2027-01-01` tomorrow. Put a placeholder where the
+location changes, and one contract covers every day:
+
+```yaml
+inputs:
+  - name: landing
+    location: s3://lake/landing/{yyyy-MM-dd}
+outputs:
+  - name: daily_orders
+    location: /warehouse/orders/dt={yyyyMMdd}
+```
+
+| Placeholder | Stands for |
+|---|---|
+| `{yyyy-MM-dd}`, `{yyyyMMdd}`, `{yyyyMMddHHmmss}`, or one part a folder: `{yyyy}/{MM}/{dd}` | A date or time. Made of `yyyy`, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `ss` and `SSS`, with `-`, `_`, `.`, `:` or nothing between them. Months and minutes differ only in case: `MM` is the month, `mm` the minute. |
+| `{uuid}` | A UUID |
+| `{number}` | One or more digits |
+| `{any}` | One or more characters |
+
+A placeholder never stands for a `/`, and the numbers must be a real month, day or hour: `/exports/2026-13-01` and
+`/exports/latest` don't match `/exports/{yyyy-MM-dd}`. Any date does, not only today's. Two locations that name the same
+placeholder don't have to hold the same date.
+
+A [dry run](/guides/dry-run-mode/) writes these for you, for the dates and run ids it finds in a location.
 
 ### Reading part of an input
 

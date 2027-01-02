@@ -237,6 +237,13 @@ object ContractValidator {
       issues += ValidationIssue(ValidationSeverity.Error, s"$path.location", "Dataset location must not be empty")
     }
 
+    // `${name}` is another tool's variable, and a location with one of our own in it is one its author knows how to write
+    LocationPattern.unknownPlaceholders(dataset.location.replace("${", "$")).foreach { unknown =>
+      issues += ValidationIssue(ValidationSeverity.Warning, s"$path.location",
+        s"'$unknown' is not a placeholder Invaract knows, so it is matched as text. A date is written {yyyy-MM-dd} or {yyyy}/{MM}/{dd}; " +
+          "{uuid}, {number} and {any} stand for other text that changes from run to run.")
+    }
+
     dataset.catalog.foreach { catalog =>
       val declaresIdentity =
         catalog.technology.isDefined || catalog.catalogName.isDefined || catalog.location.isDefined ||
@@ -279,7 +286,7 @@ object ContractValidator {
     issues.result()
   }
 
-  /** A dataset's `csv:` options: one character for a quote or an escape (and a delimiter that is not empty), a character set
+  /** A dataset's `csv:` options: one character, or none, for a quote or an escape (and a delimiter that is not empty), a character set
     * the JVM knows, and date and timestamp patterns `DateTimeFormatter` accepts. On a dataset whose format is not CSV they have
     * no effect, which is worth a warning. */
   private def validateCsv(path: String, format: Option[String], csv: CsvOptions): List[ValidationIssue] = {
@@ -294,8 +301,8 @@ object ContractValidator {
           s"A delimiter of more than one character ('$d') is read by Spark but not by every engine (the Python package takes one)")
     }
     List("quote" -> csv.quote, "escape" -> csv.escape).foreach { case (name, value) =>
-      value.filter(v => CsvText.character(v).isEmpty).foreach { v =>
-        issues += ValidationIssue(ValidationSeverity.Error, s"$path.$name", s"A $name is one character, not '$v'")
+      value.filter(v => !CsvText.isNone(v) && CsvText.character(v).isEmpty).foreach { v =>
+        issues += ValidationIssue(ValidationSeverity.Error, s"$path.$name", s"A $name is one character (or empty, for none), not '$v'")
       }
     }
     csv.encoding.filterNot(CsvText.knownEncoding).foreach { e =>

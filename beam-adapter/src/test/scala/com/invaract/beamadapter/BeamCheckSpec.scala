@@ -275,6 +275,28 @@ class BeamCheckSpec extends AnyFunSuite {
     assert(event.selfCheck.contains(SelfCheckStatus.Passed) && event.selfCheckViolations.isEmpty, "the draft passes against its own write")
   }
 
+  test("the contract a dry run's summary carries lets its own pipeline through when it is enforced, the next day too") {
+    def job(day: String)(p: Pipeline): Unit = {
+      p.apply("ReadOrders", ParquetIO.read(OrdersSchema).from(s"/data/in/$day/*.parquet"))
+        .apply("WriteReport", FileIO.write[GenericRecord]().via(ParquetIO.sink(OrdersSchema)).to(s"/data/out/dt=$day"))
+      p.apply("ReadAgain", ParquetIO.read(OrdersSchema).from("/data/reference/*.parquet"))
+        .apply("WriteCopy", FileIO.write[GenericRecord]().via(ParquetIO.sink(OrdersSchema)).to("/data/out/it's a: #copy"))
+      stringsToText(p)
+    }
+    val capture = new Capture
+    val first = pipeline
+    job("2026-12-31")(first)
+    new BeamCheck(None, com.invaract.verification.VerificationOptions(), Some(capture), InvaractBeam.jobInfoOf(PipelineOptionsFactory.create()), BeamCapabilities.declared).verify(first)
+    val drafts = capture.events.collect { case e: ContractInferenceEvent => e }
+    val Seq(summary) = capture.events.collect { case e: DryRunSummaryEvent => e }
+    assert(summary.selfCheckCounts.values.sum == drafts.size && summary.mergeStatus == MergeStatus.Merged, summary)
+    val contract = com.invaract.contract.ContractParser.parse(summary.mergedContractYaml.get)
+    assert(contract.outputs.map(_.location).contains("/data/out/dt={yyyy-MM-dd}"))
+    val next = pipeline
+    job("2027-01-01")(next)
+    InvaractBeam.enforce(contract).verify(next)
+  }
+
   test("dry-run mode drafts a write with no columns as one, and reports rather than guesses at a step it cannot describe") {
     val capture = new Capture
     val check = new BeamCheck(None, com.invaract.verification.VerificationOptions(), Some(capture), InvaractBeam.jobInfoOf(PipelineOptionsFactory.create()), None)
