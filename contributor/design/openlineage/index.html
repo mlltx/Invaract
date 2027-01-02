@@ -363,7 +363,7 @@ The <code dir="auto">catalog</code> facet’s <code dir="auto">warehouseUri</cod
 <tr>
 <td><code dir="auto">columnLineage</code></td>
 <td>outputs</td>
-<td><code dir="auto">ir.Lineage.traceDetailed</code> over the write’s plan (section 11), each source column resolved to its read (<code dir="auto">PlanFacts.locationResolver</code>). <code dir="auto">DIRECT</code> edges per output column (<code dir="auto">IDENTITY</code>, <code dir="auto">TRANSFORMATION</code>, <code dir="auto">AGGREGATION</code>, <code dir="auto">masking</code> for a hash, <code dir="auto">mask</code> or a count); <code dir="auto">INDIRECT</code> edges per output column (<code dir="auto">CONDITIONAL</code>: a <code dir="auto">CASE WHEN</code>’s tests; <code dir="auto">WINDOW</code>: a window’s partitioning and ordering) and for the whole output (<code dir="auto">FILTER</code>, <code dir="auto">JOIN</code>, <code dir="auto">GROUP_BY</code>, <code dir="auto">SORT</code>; with <code dir="auto">columnLineage.datasetLineageEnabled=false</code>, on every output column instead), every one resolved through the plan to the read columns it comes from. A read’s reported columns bound what it can be a source of, and only the columns the write has get lineage</td>
+<td><code dir="auto">ir.Lineage.traceDetailed</code> over the write’s plan (section 11), each source column resolved to its read (<code dir="auto">PlanFacts.locationResolver</code>). <code dir="auto">DIRECT</code> edges per output column (<code dir="auto">IDENTITY</code>, <code dir="auto">TRANSFORMATION</code>, <code dir="auto">AGGREGATION</code>, <code dir="auto">masking</code> for a hash, a count, or a <code dir="auto">mask</code> not told to keep capitals, small letters or digits); <code dir="auto">INDIRECT</code> edges per output column (<code dir="auto">CONDITIONAL</code>: a <code dir="auto">CASE WHEN</code>’s tests; <code dir="auto">WINDOW</code>: a window’s partitioning and ordering) and for the whole output (<code dir="auto">FILTER</code>, <code dir="auto">JOIN</code>, <code dir="auto">GROUP_BY</code>, <code dir="auto">SORT</code>; with <code dir="auto">columnLineage.datasetLineageEnabled=false</code>, on every output column instead), every one resolved through the plan to the read columns it comes from. A read’s reported columns bound what it can be a source of, and only the columns the write has get lineage</td>
 </tr>
 <tr>
 <td><code dir="auto">dataQualityAssertions</code></td>
@@ -820,7 +820,7 @@ without the warehouse, and SQL inserts and Iceberg deletes had other fingerprint
 </tr>
 <tr>
 <td>No <code dir="auto">masking</code></td>
-<td>set for a hash, <code dir="auto">mask</code> or a count</td>
+<td>set for a hash, a count, or a <code dir="auto">mask</code> not told to keep letters or digits</td>
 </tr>
 <tr>
 <td>A path-based Delta MERGE/UPDATE/DELETE was located at its plan’s text (<code dir="auto">Relation [none#0L,none#1L] parquet</code>), so a correct MERGE was refused, and any two tables of one shape matched one contract</td>
