@@ -9,10 +9,10 @@ import { remarkBaseLinks } from './remark-base-links.mjs';
 // Deployed in production as a subfolder of the same GitHub Pages site
 // docs-site/ uses (see .github/workflows/deploy-contributor-docs.yml), not
 // a separate Pages site.
-const base = process.env.CONTRIBUTOR_DOCS_BASE_PATH ?? '/Invaract/contributor';
+const base = process.env.CONTRIBUTOR_DOCS_BASE_PATH ?? '/contributor';
 
 export default defineConfig({
-	site: 'https://mlltx.github.io',
+	site: 'https://invaract.com',
 	base,
 	markdown: {
 		remarkPlugins: [[remarkBaseLinks, base]],

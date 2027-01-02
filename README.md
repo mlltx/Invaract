@@ -12,14 +12,14 @@ pipelines and plain Python jobs too.
 
 | You | Start here |
 |---|---|
-| have a Spark job | **[Run it on your own Spark platform](https://mlltx.github.io/Invaract/getting-started/run-on-your-platform/)**: download a jar, dry-run your job to get a draft contract, then enforce it. No build needed |
-| have an Apache Beam pipeline | **[Run it on your Beam pipelines](https://mlltx.github.io/Invaract/getting-started/run-on-beam/)**: the same steps for Java and Python pipelines, before they reach Dataflow, Flink or any other runner |
-| run Spark for other teams | **[Roll out across your platform](https://mlltx.github.io/Invaract/getting-started/roll-out-across-your-platform/)**: watch every job without blocking any, then set organization-wide rules and enforce job by job |
-| already use Pandera, Great Expectations, Soda, dbt contracts, a schema registry or OpenLineage | **[How Invaract compares](https://mlltx.github.io/Invaract/introduction/how-it-compares/)**: what overlaps, and what to keep |
+| have a Spark job | **[Run it on your own Spark platform](https://invaract.com/getting-started/run-on-your-platform/)**: download a jar, dry-run your job to get a draft contract, then enforce it. No build needed |
+| have an Apache Beam pipeline | **[Run it on your Beam pipelines](https://invaract.com/getting-started/run-on-beam/)**: the same steps for Java and Python pipelines, before they reach Dataflow, Flink or any other runner |
+| run Spark for other teams | **[Roll out across your platform](https://invaract.com/getting-started/roll-out-across-your-platform/)**: watch every job without blocking any, then set organization-wide rules and enforce job by job |
+| already use Pandera, Great Expectations, Soda, dbt contracts, a schema registry or OpenLineage | **[How Invaract compares](https://invaract.com/introduction/how-it-compares/)**: what overlaps, and what to keep |
 
-🐍 **[Quick start for pandas, Polars, DuckDB and pyarrow jobs](https://mlltx.github.io/Invaract/getting-started/python-quick-start/)**
+🐍 **[Quick start for pandas, Polars, DuckDB and pyarrow jobs](https://invaract.com/getting-started/python-quick-start/)**
 
-📖 **[Full documentation](https://mlltx.github.io/Invaract/)**
+📖 **[Full documentation](https://invaract.com/)**
 
 ## See it fail, for real
 
@@ -94,7 +94,7 @@ partial gets committed — the write is stopped before Spark touches disk.
 This is the exact mechanism `./dev/regression` checks in CI on every push
 (both directions: a satisfying write goes through, a violating one is
 aborted) — see [Prove Enforcement with the Regression
-Pack](https://mlltx.github.io/Invaract/guides/running-the-regression-pack/).
+Pack](https://invaract.com/guides/running-the-regression-pack/).
 
 ## What's the product
 
@@ -119,7 +119,7 @@ cd Invaract
 ```
 
 Needs JDK 21, sbt, and Spark 3.5.9 on your `PATH` — see
-[Build from Source](https://mlltx.github.io/Invaract/getting-started/installation/).
+[Build from Source](https://invaract.com/getting-started/installation/).
 Don't want to install those locally? [GitHub
 Codespaces](https://github.com/features/codespaces) is a supported,
 zero-setup alternative — its dev container provisions all three for you.
@@ -150,7 +150,7 @@ Delta and Iceberg. Where a rule genuinely can't be checked (e.g. Iceberg
 merge-on-read `UPDATE`), the write is aborted with
 `RULE_UNVERIFIABLE_DML` rather than silently let through unverified. Full
 details: [Enforce Row-Level DML
-Rules](https://mlltx.github.io/Invaract/guides/enforcing-dml-rules/).
+Rules](https://invaract.com/guides/enforcing-dml-rules/).
 
 ## Commands
 
@@ -185,7 +185,7 @@ Rules](https://mlltx.github.io/Invaract/guides/enforcing-dml-rules/).
 
 ## Documentation
 
-- **[Full user documentation](https://mlltx.github.io/Invaract/)** —
+- **[Full user documentation](https://invaract.com/)** —
   install, write your first contract, install the enforcement rule in
   your own job, guides, concepts, and reference.
 - [ARCHITECTURE.md](ARCHITECTURE.md) — component breakdown, data flow, ADRs

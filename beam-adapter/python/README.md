@@ -11,7 +11,7 @@ python my_job.py --runner=invaract_beam.InvaractRunner --invaract_delegate=Dataf
     --invaract_contract=contracts/orders_report.yaml ...
 ```
 
-[Run Invaract on Your Beam Pipelines](https://mlltx.github.io/Invaract/getting-started/run-on-beam/) goes through it step by
+[Run Invaract on Your Beam Pipelines](https://invaract.com/getting-started/run-on-beam/) goes through it step by
 step, including how to have the contract drafted for you.
 
 The runner writes the pipeline's portable form to a file and runs Invaract's checker on it. The wheels for Linux and macOS
